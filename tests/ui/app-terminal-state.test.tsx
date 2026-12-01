@@ -2,8 +2,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../../src/ui/App.js'
 import { createClient } from '../../src/ui/client.js'
+import { showHome, $appPage } from '../../src/ui/state/app-page.js'
 import { OPERATIONS, WORKBENCH_PROTOCOL_VERSION, type SessionSummary } from '../../src/protocol/index.js'
-import { $dockOpen, $dockSessionId, $dockChunks, $activeSessionId, $projects, $providers, $sessions, $终端归属, $terminalAgentSessions, setActiveProjectId, setActiveSessionId, setDockOpen, setDockSessionId, setView } from '../../src/ui/state/index.js'
+import { $dockOpen, $dockSessionId, $dockChunks, $activeSessionId, $projects, $providers, $sessions, $tempSessions, $终端归属, $terminalAgentSessions, setActiveProjectId, setActiveSessionId, setDockOpen, setDockSessionId, setView } from '../../src/ui/state/index.js'
 
 // The state/navigation integration is under test; real PTYs and canvas are covered in Electron.
 vi.mock('../../src/ui/terminal.js', () => ({ TerminalPane: () => <div className="term-host" /> }))
@@ -18,6 +19,7 @@ function harness() {
   const modeReplies: ((value: unknown) => void)[] = []
   const modeChangeReplies: (() => void)[] = []
   const selectionReplies: (() => void)[] = []
+  const tasks: { taskId: string; workspace: string; pinned: boolean; sortOrder: number; createdAt: string }[] = []
   let projectIds = ['p1', 'p2']
   let serial = 0, defer = false, deferSnapshots = false, holdMode = false, holdSelection = false, holdModeChange = false, rejectModeChange = false, rejectedSelection: string | undefined
   const invoke = async (op: string, req: any) => {
@@ -29,7 +31,9 @@ function harness() {
       case 'getProviders': value = { agents: [{ agentId: 'chat', kind: 'native', provider: 'deepseek', model: 'deepseek-flash' }, { agentId: 'shell', kind: 'pty', command: '/bin/bash' }], providers: [{ providerId: 'deepseek', models: ['deepseek-flash'] }] }; break
       case 'listCredentials': value = { configured: ['deepseek'], encrypted: true }; break
       case 'listSessions': if (!projectIds.includes(req.projectId)) throw Error('project no longer exists'); value = entries.filter(x => x.projectId === req.projectId); break
-      case 'listTemporarySessions': case 'listTasks': case 'listRuns': case 'listConnections': case 'listSchedules': value = []; break
+      case 'listTemporarySessions': value = entries.filter(x => x.projectId === 'scratch'); break
+      case 'listTasks': value = tasks; break
+      case 'listRuns': case 'listConnections': case 'listSchedules': value = []; break
       case 'listMcpServers': value = { servers: [], problems: [] }; break
       case 'listPlugins': value = { plugins: [] }; break
       case 'listArchivedSessions': value = { sessions: [] }; break
@@ -72,6 +76,8 @@ function harness() {
     rejectSelection(id: string) { rejectedSelection = id },
     holdNextSelection() { holdSelection = true },
     remoteOwner() { entries[0]!.remote = { connectionId: 'server-a', label: 'Research server', cwd: '/remote/work' } },
+    temporaryOwner() { entries.push(session('temporary', 'native', 'scratch')) },
+    unboundTask() { tasks.push({ taskId: 'unbound', workspace: '/work/p1', pinned: false, sortOrder: 0, createdAt: date }) },
     removeProjects() { projectIds = []; $projects.set([]) },
     defer() { defer = true },
     holdSnapshots() { deferSnapshots = true },
@@ -88,6 +94,125 @@ async function mount(h: ReturnType<typeof harness>, owner?: string) {
   if (owner) await act(async () => { setActiveSessionId(owner) })
   await act(async () => { setDockOpen(true) })
 }
+
+it('enters the workbench without creating a task or changing the selected project and conversation', async () => {
+  const h = harness()
+  render(<App client={h.client} />)
+  await waitFor(() => expect($providers.get().agents).toHaveLength(2))
+  await act(async () => { setActiveProjectId('p1'); setActiveSessionId('s1'); showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+  expect($appPage.get()).toBe('workbench')
+  expect($activeSessionId.get()).toBe('s1')
+  expect($dockOpen.get()).toBe(false)
+  expect(document.querySelectorAll('.sidebar .proj-item')).toHaveLength(2)
+  expect(h.calls.some(x => ['createTask', 'createTerminalSession'].includes(x.op))).toBe(false)
+})
+
+it('enters a full terminal from home without a conversation and keeps project navigation available', async () => {
+  const h = harness()
+  showHome(); render(<App client={h.client} />)
+  await waitFor(() => expect($providers.get().agents).toHaveLength(2))
+  fireEvent.click(screen.getByRole('button', { name: '终端模式' }))
+  await waitFor(() => expect($dockSessionId.get()).toBe('t1'))
+  expect($appPage.get()).toBe('workbench')
+  expect($activeSessionId.get()).toBeUndefined()
+  expect(document.querySelector('.main.terminal-active .terminal-workspace')).toBeTruthy()
+  expect(document.querySelector('.sidebar .proj-list')).toBeTruthy()
+  expect(document.querySelectorAll('.sidebar .proj-item')).toHaveLength(2)
+  expect(h.calls.some(x => x.op === 'createTask')).toBe(false)
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[1]!)
+  await waitFor(() => expect($dockSessionId.get()).toBe('t2'))
+  expect(h.calls.filter(x => x.op === 'createTerminalSession').at(-1)!.req.projectId).toBe('p2')
+  expect($dockOpen.get()).toBe(true)
+})
+
+it('starting the first conversation after choosing a project uses that project directory', async () => {
+  const h = harness()
+  showHome(); render(<App client={h.client} />)
+  await waitFor(() => expect($providers.get().agents).toHaveLength(2))
+  fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[1]!)
+  fireEvent.change(screen.getByPlaceholderText(/输入问题/), { target: { value: '分析所选项目' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送' }))
+  await waitFor(() => expect(h.calls.find(x => x.op === 'createTask')?.req.workspace).toBe('/work/p2'))
+})
+
+it('expanding the selected project or browsing in bulk selection preserves the conversation terminal', async () => {
+  const h = harness(); await mount(h, 's1')
+  await waitFor(() => expect($dockSessionId.get()).toBe('t1'))
+  await act(async () => { showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[0]!)
+  expect($activeSessionId.get()).toBe('s1')
+  expect($dockSessionId.get()).toBe('t1')
+  fireEvent.click(screen.getByRole('button', { name: '多选项目' }))
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[1]!)
+  expect($activeSessionId.get()).toBe('s1')
+  expect($dockSessionId.get()).toBe('t1')
+  expect(h.calls.filter(x => x.op === 'createTerminalSession')).toHaveLength(1)
+})
+
+it('can choose the retained project while a temporary conversation is active', async () => {
+  const h = harness(); h.temporaryOwner()
+  render(<App client={h.client} />)
+  await waitFor(() => expect($tempSessions.get().some(x => x.sessionId === 'temporary')).toBe(true))
+  await act(async () => { setActiveProjectId('p1'); setActiveSessionId('temporary'); showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[0]!)
+  expect($activeSessionId.get()).toBeUndefined()
+  fireEvent.change(screen.getByPlaceholderText(/输入问题/), { target: { value: '在所选项目中开始' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送' }))
+  await waitFor(() => expect(h.calls.find(x => x.op === 'createTask')?.req.workspace).toBe('/work/p1'))
+})
+
+it('can select a retained project whose old task has no active conversation', async () => {
+  const h = harness(); h.unboundTask()
+  render(<App client={h.client} />)
+  await waitFor(() => expect($providers.get().agents).toHaveLength(2))
+  await act(async () => { setActiveProjectId('p1'); showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+  fireEvent.click(document.querySelectorAll('.sidebar .proj-item .row')[0]!)
+  fireEvent.change(screen.getByPlaceholderText(/输入问题/), { target: { value: '在没有活动会话的项目中开始' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送' }))
+  await waitFor(() => expect(h.calls.find(x => x.op === 'createTask')?.req.workspace).toBe('/work/p1'))
+})
+
+it('the homepage conversation entry detaches remote DAWN using the existing return lifecycle', async () => {
+  const h = harness(); h.remoteOwner(); await mount(h, 's1')
+  await waitFor(() => expect($dockSessionId.get()).toBe('t1'))
+  h.modes.set('t1', { ...h.modes.get('t1'), mode: 'dawn' })
+  await act(async () => { showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '会话模式' }))
+  await waitFor(() => expect($appPage.get()).toBe('workbench'))
+  await waitFor(() => expect($dockOpen.get()).toBe(false))
+  expect($activeSessionId.get()).toBe('s1')
+  expect(h.calls.filter(x => x.op === 'setTerminalAgentMode').map(x => x.req)).toEqual([{ terminalId: 't1', mode: 'normal' }])
+  expect(h.calls.some(x => ['abortSession', 'stopSession', 'createTask'].includes(x.op))).toBe(false)
+})
+
+it('starting a new chat from home exposes the composer after using terminal mode', async () => {
+  const h = harness(); await mount(h)
+  await waitFor(() => expect($dockSessionId.get()).toBe('t1'))
+  await act(async () => { showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '新建对话' }))
+  await waitFor(() => expect($dockOpen.get()).toBe(false))
+  expect($activeSessionId.get()).toBeUndefined()
+  expect($appPage.get()).toBe('workbench')
+})
+
+it('a pending homepage conversation return cannot override a later visit to home', async () => {
+  const h = harness(); await mount(h, 's1')
+  await waitFor(() => expect($dockSessionId.get()).toBe('t1'))
+  h.holdNextMode()
+  await act(async () => { showHome() })
+  fireEvent.click(screen.getByRole('button', { name: '会话模式' }))
+  await waitFor(() => expect(h.modeReplies).toHaveLength(1))
+  await act(async () => { showHome() })
+  await act(async () => { h.modeReplies[0]!({ mode: 'dawn', sessionId: 's2', projectId: 'p1' }) })
+  expect($appPage.get()).toBe('home')
+  expect($activeSessionId.get()).toBe('s1')
+  expect($dockOpen.get()).toBe(true)
+})
 
 it('a slow creation cannot overwrite the terminal of the conversation switched to afterwards', async () => {
   const h = harness(); h.defer(); await mount(h, 's1')

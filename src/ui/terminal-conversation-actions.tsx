@@ -24,25 +24,25 @@ export function TerminalConversationActions({ client, terminalId, sessionId, onF
     try {
       const state = await client.get<TerminalAgentState>('getTerminalAgentMode', { terminalId })
       if (!active.current || current.current !== identity) return
-      if (state.sessionId !== sessionId || state.mode === 'starting' || state.mode === 'stopping') throw Error(t('当前终端会话已变化，请稍后重试'))
+      if (state.sessionId !== sessionId || state.mode === 'starting' || state.mode === 'stopping') throw Error(t("当前终端会话已变化，请稍后重试"))
       const result = await client.get<{ path: string; turns: number }>('exportSession', { sessionId })
-      if (active.current && current.current === identity) setNotice({ scope: identity, text: tf('已导出 {0} 轮到 {1}', result.turns, result.path), bad: false, nonce: Date.now() })
+      if (active.current && current.current === identity) setNotice({ scope: identity, text: tf("已导出 {0} 轮到 {1}", result.turns, result.path), bad: false, nonce: Date.now() })
     } catch (error) {
-      if (active.current && current.current === identity) setNotice({ scope: identity, text: tf('导不了：{0}', error instanceof Error ? error.message : String(error)), bad: true, nonce: Date.now() })
+      if (active.current && current.current === identity) setNotice({ scope: identity, text: tf("导不了：{0}", error instanceof Error ? error.message : String(error)), bad: true, nonce: Date.now() })
     } finally {
       if (pending.current === identity) pending.current = undefined
       if (active.current && current.current === identity) setBusy(undefined)
     }
   }
   return <span className="export-anchor terminal-conversation-actions">
-    <span className="conv-actions" role="group" aria-label={t('终端会话操作')}>
+    <span className="conv-actions" role="group" aria-label={t("终端会话操作")}>
       <span className="conv-action-tip-wrap">
-        <Button variant="secondary" size="icon" aria-label={t('搜索历史')} aria-describedby={findTip} aria-keyshortcuts="Meta+f Control+f" onClick={onFind}><搜索图标 /></Button>
-        <span id={findTip} role="tooltip" className="conv-action-tip">{t('搜索当前终端历史内容')}</span>
+        <Button variant="secondary" size="icon" aria-label={t("搜索历史")} aria-describedby={findTip} aria-keyshortcuts="Meta+f Control+f" onClick={onFind}><搜索图标 /></Button>
+        <span id={findTip} role="tooltip" className="conv-action-tip">{t("搜索当前终端历史内容")}</span>
       </span>
       <span className="conv-action-tip-wrap">
-        <Button variant="secondary" size="icon" className="conv-export" aria-label={t('导出会话')} aria-describedby={exportTip} disabled={!client || !sessionId || exporting} aria-busy={exporting} onClick={() => void exportConversation()}><下载图标 /></Button>
-        <span id={exportTip} role="tooltip" className="conv-action-tip">{sessionId ? t('导出当前 DAWN 会话') : t('进入 DAWN 模式后可导出会话')}</span>
+        <Button variant="secondary" size="icon" className="conv-export" aria-label={t("导出会话")} aria-describedby={exportTip} disabled={!client || !sessionId || exporting} aria-busy={exporting} onClick={() => void exportConversation()}><下载图标 /></Button>
+        <span id={exportTip} role="tooltip" className="conv-action-tip">{sessionId ? t("导出当前 DAWN 会话") : t("进入 DAWN 模式后可导出会话")}</span>
       </span>
     </span>
     {notice?.scope === identity ? <导出提示 {...notice} onDone={() => setNotice(undefined)} /> : null}

@@ -1,6 +1,6 @@
 import { test, expect, CANNED_REPLY } from './fixtures.js'
-import { join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 
 test.describe('App homepage', () => {
   test.use({ dawnOptions: { showHome: true } })
@@ -10,7 +10,7 @@ test.describe('App homepage', () => {
     await expect(page.locator('.app-home-project-card').first()).toBeVisible()
     await expect(page.locator('.app-home-shell > header')).toHaveCount(0)
     const actions = await page.locator('.app-home-actions button').evaluateAll(buttons => buttons.map(button => ({ y: button.getBoundingClientRect().y, height: button.getBoundingClientRect().height, icon: button.querySelector('svg')!.getBoundingClientRect().width })))
-    expect(actions).toHaveLength(3)
+    expect(actions).toHaveLength(4)
     expect(new Set(actions.map(action => action.y)).size).toBe(1)
     expect(actions.every(action => action.height >= 40 && action.icon >= 20)).toBe(true)
     const star = page.locator('.app-home-project-card').first().getByRole('button', { name: /^收藏项目：/ })
@@ -26,6 +26,101 @@ test.describe('App homepage', () => {
     await page.setViewportSize({ width: 390, height: 760 })
     expect(await page.locator('.app-home').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await page.screenshot({ animations: 'disabled', path: info.outputPath('home-mobile-light.png') })
+  })
+
+  test('enters a terminal directly, selects empty projects and runs shell and natural language in place', async ({ dawn }, info) => {
+    const { page } = dawn
+    const created = await page.evaluate(async parentDirectory => {
+      const response = await window.dawn!.invoke('createProject', { parentDirectory, name: '第二个项目', scienceLayout: false })
+      if (!response.ok) throw new Error(JSON.stringify(response.error))
+      return response.data as { workspace: string }
+    }, dawn.dir)
+    await page.reload()
+    await expect(page.locator('.app-home-project-card')).toHaveCount(2)
+    await expect(page.getByRole('button', { name: '会话模式', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '终端模式', exact: true }).click()
+    const dock = page.locator('.main .terminal-workspace')
+    await expect(dock.locator('.xterm-helper-textarea')).toBeAttached()
+    await expect(page.locator('.sidebar .proj-item')).toHaveCount(2)
+    expect(await page.evaluate(async () => (await window.dawn!.invoke('listTasks', {})).data)).toEqual([])
+    await page.locator('.sidebar .proj-item').filter({ hasText: basename(created.workspace) }).locator('.row').first().click()
+    await expect(dock.locator('.dock-cwd')).toHaveAttribute('title', created.workspace)
+    await dock.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.type('printf "%s" "$PWD" > terminal-project-proof.txt')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => existsSync(join(created.workspace, 'terminal-project-proof.txt'))).toBe(true)
+    expect(readFileSync(join(created.workspace, 'terminal-project-proof.txt'), 'utf8')).toBe(created.workspace)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('home-terminal-project-light.png') })
+    await dock.getByRole('button', { name: 'DAWN 模式', exact: true }).click()
+    await expect(dock.getByRole('button', { name: 'DAWN 模式', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await dock.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.type('首页终端自然语言入口验证')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => dawn.requests.length).toBeGreaterThan(0)
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    await expect(page.getByRole('button', { name: '终端模式', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '会话模式', exact: true }).click()
+    await expect(page.locator('.main .composer textarea')).toBeVisible()
+    await expect(page.locator('.dock')).toHaveCount(0)
+    await expect(page.locator('.main .turns')).toContainText('首页终端自然语言入口验证')
+    await expect(page.locator('.main .turns')).toContainText(CANNED_REPLY)
+  })
+
+  test('opens the workbench without a new task and keeps mode entries usable in narrow English dark windows', async ({ dawn }, info) => {
+    const { page } = dawn
+    await expect(page.getByRole('button', { name: '进入工作台', exact: true })).toBeEnabled()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('home-modes-light.png') })
+    await page.getByRole('button', { name: '进入工作台', exact: true }).click()
+    await expect(page.locator('.main .composer textarea')).toBeVisible()
+    await expect(page.locator('.sidebar .proj-item')).toHaveCount(1)
+    expect(await page.evaluate(async () => (await window.dawn!.invoke('listTasks', {})).data)).toEqual([])
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    await page.addInitScript(() => {
+      localStorage.setItem('dawn.global.lang', 'en')
+      localStorage.setItem('dawn.global.theme', 'dark')
+    })
+    await page.reload()
+    await page.setViewportSize({ width: 390, height: 760 })
+    const home = page.locator('.app-home')
+    await expect(home.getByRole('button', { name: 'Conversation mode', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    for (const name of ['Conversation mode', 'Terminal mode', 'New chat', 'Open project', 'New project', 'Open workbench']) {
+      const button = home.getByRole('button', { name, exact: true })
+      await expect(button).toBeInViewport()
+      const bounds = (await button.boundingBox())!
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+    }
+    expect(await home.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('home-modes-english-dark-390.png') })
+    await home.getByRole('button', { name: 'Terminal mode', exact: true }).click()
+    await expect(page.locator('.main .terminal-workspace')).toBeVisible()
+    await expect(page.locator('.main .dock .term-host')).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('home-terminal-english-dark-390.png') })
+    // The existing <=768px layout hides navigation; desktop terminal mode retains it.
+    await page.setViewportSize({ width: 900, height: 760 })
+    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sidebar .proj-item')).toHaveCount(1)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('home-terminal-english-dark-900.png') })
+  })
+
+  test('choosing a different empty project in the workbench routes the first message to that directory', async ({ dawn }) => {
+    const { page } = dawn
+    const created = await page.evaluate(async parentDirectory => {
+      const response = await window.dawn!.invoke('createProject', { parentDirectory, name: '会话选择项目', scienceLayout: false })
+      if (!response.ok) throw new Error(JSON.stringify(response.error))
+      return response.data as { workspace: string }
+    }, dawn.dir)
+    await page.reload()
+    await page.locator('.app-home-project').filter({ hasText: basename(dawn.workspace) }).first().click()
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    await page.getByRole('button', { name: '进入工作台', exact: true }).click()
+    await page.locator('.sidebar .proj-item').filter({ hasText: basename(created.workspace) }).locator('.row').first().click()
+    await page.locator('.main .composer textarea').fill('这是在新选择项目中的第一条消息')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.locator('.main .turns')).toContainText(CANNED_REPLY)
+    const tasks = await page.evaluate(async () => (await window.dawn!.invoke('listTasks', {})).data) as { workspace?: string }[]
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]!.workspace).toBe(created.workspace)
   })
 
   test('scrolls project and conversation lists independently and keeps narrow windows usable', async ({ dawn }, info) => {

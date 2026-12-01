@@ -1299,6 +1299,7 @@ export function SessionSidebar({
   刚选的工作区,
   workspaceActions,
   workspaceFolders = [],
+  showAllProjects = false,
   projects,
   排序全集,
   agents,
@@ -1348,6 +1349,8 @@ export function SessionSidebar({
   更新入口?: React.ReactNode
   workspaceActions?: React.ReactNode
   workspaceFolders?: readonly string[]
+  /** Homepage workspace entries allow browsing registered projects before their first conversation. */
+  showAllProjects?: boolean
   projects: readonly ProjectSummary[]
   /**
    * **拖拽排序算新次序时的那个全集**（2026-08-19 从 `sessions` 改名）。
@@ -1763,8 +1766,9 @@ export function SessionSidebar({
   if (刚选的工作区 && !项目组.some(([p]) => p === 刚选的工作区)) {
     项目组.unshift([刚选的工作区, []])
   }
-  // 只有人从“工作区”显式加入的空目录才常驻；不展开所有历史项目。
-  for (const path of workspaceFolders) {
+  // Explicit workspace entry also exposes registered projects with no conversation yet.
+  const browsableFolders = showAllProjects ? [...workspaceFolders, ...projects.map(project => project.workspace)] : workspaceFolders
+  for (const path of browsableFolders) {
     if (按内容 || (search?.value && !path.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()))) continue
     if (!项目组.some(([p]) => p === path)) 项目组.push([path, []])
   }
@@ -2312,7 +2316,12 @@ export function SessionSidebar({
                     <Row
                       active={展开}
                       /* 多选时点行仍是展开/收起，选整组只靠前面那颗勾选框——与机器那一行同一套（2026-08-23 作者定的） */
-                      onClick={() => 设展开(路径, !展开)}
+                      onClick={() => {
+                        设展开(路径, !展开)
+                        const viewingProjectConversation = Boolean(activeSessionId) && (里面的.some(task => task.sessionId === activeSessionId)
+                          || projectSessions.some(session => session.sessionId === activeSessionId && session.projectId === projectId && !session.remote))
+                        if (showAllProjects && !选项目中 && projectId && (projectId !== activeProjectId || !viewingProjectConversation)) onPickProject(projectId)
+                      }}
                     >
                       <span className="sess">
                         <span className="name">

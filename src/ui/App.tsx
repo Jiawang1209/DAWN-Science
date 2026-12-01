@@ -362,6 +362,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const rightDockTenant = useStore($rightDockTenant)
   const legacyDockWidth = useStore($rightDockWidth)
   const workspaceFolders = useStore($workspaceFolders)
+  const [browseAllProjects, setBrowseAllProjects] = useState(false)
   const legacySidebarWidth = useStore($sidebarWidth)
   const sidebarCollapsed = useStore($sidebarCollapsed)
   const [conversationHeaderTarget, setConversationHeaderTarget] = useState<HTMLDivElement | null>(null)
@@ -3786,10 +3787,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    */
   const [刚选的工作区, 设刚选的工作区] = useState<string | undefined>(undefined)
   const enterHomeProject = (project?: ProjectSummary) => {
-    回到初始画面()
-    setHomeWorkspaceIntent({ path: project?.workspace })
-    设刚选的工作区(project?.workspace)
-    setActiveProjectId(project?.projectId)
+    return enterHomeConversation(() => {
+      回到初始画面()
+      setHomeWorkspaceIntent({ path: project?.workspace })
+      设刚选的工作区(project?.workspace)
+      setActiveProjectId(project?.projectId)
+    })
   }
 
   // 两个入口共用选目录、注册项目与刷新列表；添加工作区不切换会话或清空草稿。
@@ -4181,6 +4184,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }
   const returnToTerminalConversation = async (legacyId?: string) => {
     const request = ++terminalIntent.current
+    const pageRevision = appPageRevision()
     const terminalId = legacyId ?? $dockSessionId.get(), owner = $activeSessionId.get(), project = $activeProjectId.get()
     const legacy = session?.kind === 'pty' && owner === terminalId
     if ($view.get() !== 'conversation' || !terminalId || !legacyId && terminalId !== currentTerminalId) {
@@ -4188,7 +4192,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       return
     }
     const current = () => request === terminalIntent.current && (Boolean(legacyId) || $dockOpen.get() && $dockSessionId.get() === terminalId)
-      && $activeSessionId.get() === owner && $activeProjectId.get() === project && $view.get() === 'conversation'
+      && appPageRevision() === pageRevision && $activeSessionId.get() === owner && $activeProjectId.get() === project && $view.get() === 'conversation'
     setReturningTerminalId(terminalId)
     try {
       const state = await client.get<TerminalAgentState>('getTerminalAgentMode', { terminalId })
@@ -4225,6 +4229,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       })
     } catch (error) { if (current()) { if (legacy) leaveLegacyTerminal(); fail(error) } }
     finally { if (request === terminalIntent.current) setReturningTerminalId(id => id === terminalId ? undefined : id) }
+  }
+
+  /** Homepage conversation actions share terminal return semantics and navigation ownership. */
+  const enterHomeConversation = async (afterReturn?: () => void) => {
+    setView('conversation')
+    const revision = appPageRevision()
+    if ($dockOpen.get()) await returnToTerminalConversation()
+    if (appPageRevision() !== revision || $appPage.get() !== 'workbench' || $dockOpen.get()) return
+    afterReturn?.()
   }
 
   /** 取消归档并打开（原先写在「已归档」那屏的 `onOpen` 里；2026-09-27 抽出来——全文搜索点到归档了的走同一条） */
@@ -5373,6 +5386,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   return (<>
     {appPage === 'home' ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
+        workspaceMode={dockOpen ? 'terminal' : 'conversation'}
+        onEnterMode={mode => {
+          setBrowseAllProjects(true)
+          if (mode === 'conversation') return enterHomeConversation()
+          setView('conversation')
+          setDockOpen(true)
+        }}
+        onEnterWorkbench={() => { setBrowseAllProjects(true); showWorkbench() }}
         onCreateProject={() => setHomeProjectDialog({ revision: appPageRevision() })}
         onEditProject={project => setHomeProjectDialog({ project, revision: appPageRevision() })}
         onToggleFavorite={async project => {
@@ -5384,7 +5405,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         onChooseProject={async () => {
           const pageRevision = appPageRevision()
           const selected = await chooseWorkspaceDirectory(undefined, true)
-          if (selected && appPageRevision() === pageRevision) enterHomeProject($projects.get().find(project => project.projectId === selected.projectId))
+          if (selected && appPageRevision() === pageRevision) await enterHomeProject($projects.get().find(project => project.projectId === selected.projectId))
         }}
         onOpenSession={async selected => {
           const pageRevision = appPageRevision()
@@ -5394,11 +5415,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           // A newer page or guide intent owns navigation and the active selection.
           if (appPageRevision() !== pageRevision) return
           if (!latest.some(row => row.sessionId === selected.sessionId && !row.archivedAt)) throw new Error(t("这段会话已不在最近列表中，请刷新后重试。"))
-          if (temporary) setTempSessions(latest)
-          else { setSessions(latest); setActiveProjectId(selected.projectId) }
-          标未读(selected.sessionId, false)
-          setActiveSessionId(selected.sessionId)
-          setView('conversation')
+          await enterHomeConversation(() => {
+            if (temporary) setTempSessions(latest)
+            else { setSessions(latest); setActiveProjectId(selected.projectId) }
+            标未读(selected.sessionId, false)
+            setActiveSessionId(selected.sessionId)
+          })
         }} />
       <footer className="statusbar app-home-status"><span>{t("本机")}</span><div>
         <Button variant="ghost" size="status" onClick={打开首次引导}><导航图标 />{t("导航栏")}</Button>
@@ -5624,6 +5646,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       >
         <SessionSidebar
           workspaceFolders={workspaceFolders}
+          showAllProjects={browseAllProjects}
           workspaceActions={<>
             <Button
               ref={搜索按钮} variant="ghost" size="icon" className="side-search-toggle"
@@ -5669,6 +5692,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           activeSessionId={sessionId}
           view={view}
           onPickProject={(id) => {
+            const project = projects.find(row => row.projectId === id)
+            setHomeWorkspaceIntent({ path: project?.workspace })
+            设刚选的工作区(project?.workspace)
             setActiveProjectId(id)
             setActiveSessionId(undefined)
             setView("conversation")

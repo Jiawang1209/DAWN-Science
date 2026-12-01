@@ -3,7 +3,7 @@ import { useStore } from '@nanostores/react'
 import type { ProjectSummary, SessionSummary, RemoteConnection } from '../protocol/index.js'
 import type { WorkbenchClient } from './client.js'
 import { Button } from './primitives.js'
-import { 文件夹图标, 加号图标, 返回图标, 收藏图标, 设置图标, 对话描边图标, 服务器图标, 文件夹描边图标 } from './icons.js'
+import { 文件夹图标, 加号图标, 返回图标, 收藏图标, 设置图标, 对话描边图标, 服务器图标, 文件夹描边图标, 终端图标, 概览图标 } from './icons.js'
 import rpIcon from '../../packaging/icon.svg'
 import { 短路径, 多久之前 } from './format.js'
 import { $lang, t, tf } from './i18n/index.js'
@@ -18,13 +18,16 @@ export interface AppHomeProps {
   onOpenSession: (session: SessionSummary) => Promise<void>
   onChooseProject: () => Promise<void>
   onNewChat: () => void
+  workspaceMode?: 'conversation' | 'terminal' | undefined
+  onEnterMode: (mode: 'conversation' | 'terminal') => void | Promise<void>
+  onEnterWorkbench: () => void
   onCreateProject?: (() => void) | undefined
   onEditProject?: ((project: ProjectSummary) => void) | undefined
   onToggleFavorite?: ((project: ProjectSummary) => Promise<void>) | undefined
 }
 
 /** Backend summaries are not written into the active project's session store. */
-export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onChooseProject, onNewChat, onCreateProject, onEditProject, onToggleFavorite }: AppHomeProps) {
+export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onChooseProject, onNewChat, workspaceMode = 'conversation', onEnterMode, onEnterWorkbench, onCreateProject, onEditProject, onToggleFavorite }: AppHomeProps) {
   useStore($lang)
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([])
   const [projectsLoaded, setProjectsLoaded] = useState(false)
@@ -95,10 +98,17 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
   return <main className="app-home" aria-label={t("首页")}><div className="app-home-content">
     <div className="app-home-hero">
       <div className="app-home-brand"><img src={rpIcon} alt="" /><div><h1>DAWN Science</h1><p>{t("让想法，在研究中生长。")}</p></div></div>
+      <div className="app-home-entry">
+      <div className="app-home-modes" role="group" aria-label={t("工作模式")}>
+        <Button variant="ghost" size="sm" aria-pressed={workspaceMode === 'conversation'} disabled={busy} onClick={() => void act(async () => onEnterMode('conversation'))}><对话描边图标 />{t("会话模式")}</Button>
+        <Button variant="ghost" size="sm" aria-pressed={workspaceMode === 'terminal'} disabled={!ready || busy} onClick={() => void act(async () => onEnterMode('terminal'))}><终端图标 />{t("终端模式")}</Button>
+      </div>
       <div className="app-home-actions">
         <Button variant="secondary" size="action" disabled={busy} onClick={onNewChat}><对话描边图标 />{t("新建对话")}</Button>
         <Button variant="secondary" size="action" disabled={!ready || busy} onClick={() => void act(onChooseProject)}><文件夹描边图标 />{t("打开项目")}</Button>
         {onCreateProject ? <Button variant="secondary" size="action" disabled={!ready || busy} onClick={onCreateProject}><加号图标 />{t("新建项目")}</Button> : null}
+        <Button variant="secondary" size="action" disabled={!ready || busy} onClick={onEnterWorkbench}><概览图标 />{t("进入工作台")}</Button>
+      </div>
       </div>
     </div>
     {actionProblem ? <p className="caveat" role="alert">{actionProblem}</p> : null}

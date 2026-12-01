@@ -7,11 +7,42 @@ const project = (id: string, temporary?: true): ProjectSummary => ({ projectId: 
 const session = (id: string, pid: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({ sessionId: id, projectId: pid, agentId: 'model', kind: 'native', state: 'alive', pinned: false, sortOrder: 0, createdAt: '2026-11-01T00:00:00Z', title: `Chat ${id}`, ...extra })
 function fixture(projects: ProjectSummary[], rows: Record<string, SessionSummary[]>) {
   const get = vi.fn(async (op: string, request: unknown): Promise<unknown[]> => op === 'listProjects' ? projects : rows[(request as { projectId: string }).projectId] ?? [])
-  const props: AppHomeProps = { client: { get: get as AppHomeProps['client']['get'] }, projects, ready: true, onOpenProject: vi.fn(), onOpenSession: vi.fn().mockResolvedValue(undefined), onChooseProject: vi.fn().mockResolvedValue(undefined), onNewChat: vi.fn() }
+  const props: AppHomeProps = { client: { get: get as AppHomeProps['client']['get'] }, projects, ready: true, onOpenProject: vi.fn(), onOpenSession: vi.fn().mockResolvedValue(undefined), onChooseProject: vi.fn().mockResolvedValue(undefined), onNewChat: vi.fn(), onEnterMode: vi.fn(), onEnterWorkbench: vi.fn() }
   return { props, get }
 }
 
 describe('App homepage', () => {
+  it('defaults to conversation mode and offers terminal entry alongside four work actions', async () => {
+    const { props } = fixture([], {})
+    render(<AppHome {...props} onCreateProject={vi.fn()} />)
+    const modes = screen.getByRole('group', { name: '工作模式' })
+    expect(within(modes).getByRole('button', { name: '会话模式' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(modes).getByRole('button', { name: '终端模式' }).getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelectorAll('.app-home-actions button')).toHaveLength(4)
+    fireEvent.click(within(modes).getByRole('button', { name: '终端模式' }))
+    await waitFor(() => expect(props.onEnterMode).toHaveBeenCalledWith('terminal'))
+    await waitFor(() => expect((screen.getByRole('button', { name: '进入工作台' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+    expect(props.onEnterWorkbench).toHaveBeenCalledOnce()
+  })
+  it('reports the active terminal mode and exposes conversation entry', async () => {
+    const { props } = fixture([], {})
+    render(<AppHome {...props} workspaceMode="terminal" />)
+    expect(screen.getByRole('button', { name: '终端模式' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '会话模式' }))
+    await waitFor(() => expect(props.onEnterMode).toHaveBeenCalledWith('conversation'))
+  })
+  it('waits for connection readiness before terminal or workbench entry', () => {
+    const { props } = fixture([], {})
+    render(<AppHome {...props} ready={false} />)
+    for (const name of ['终端模式', '进入工作台']) {
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(props.onEnterMode).not.toHaveBeenCalled()
+    expect(props.onEnterWorkbench).not.toHaveBeenCalled()
+  })
   it('exposes project creation, metadata settings and persisted favorites', async () => {
     const a = project('a'), b = { ...project('b'), favorite: true as const, description: 'Project description' }
     const { props } = fixture([a, b], {})

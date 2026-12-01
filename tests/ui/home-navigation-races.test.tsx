@@ -37,6 +37,14 @@ function leaveAndReturn() {
   fireEvent.click(screen.getByRole('button',{name:'首页'}))
 }
 describe('Home asynchronous navigation ownership',()=>{
+  it('a late recent-session read cannot replace a newer terminal entry',async()=>{
+    const h=await openPending()
+    leaveAndReturn()
+    fireEvent.click(screen.getByRole('button',{name:'终端模式'}))
+    await act(async()=>h.release())
+    expect($appPage.get()).toBe('workbench')
+    expect($activeSessionId.get()).toBeUndefined()
+  })
   it('a late recent-session read does not override a newer home visit or selection',async()=>{
     const h=await openPending();leaveAndReturn()
     await act(async()=>h.release())

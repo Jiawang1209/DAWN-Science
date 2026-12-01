@@ -16,7 +16,7 @@ An open-source, local-first AI workbench where multiple agents collaborate with 
 
 ## What it is
 
-An **open-source, local-first desktop environment for research work**. You talk to a model; the model runs Python / R in a **persistent kernel** — variables remain across executions while that conversation’s kernel is running — and you can keep typing into the same kernel from a notebook pane, with your cells recorded in the conversation. A project is a folder; a server becomes a remote workspace over SSH, without installing a DAWN service. Remote Python/R execution uses the interpreters and kernel packages configured on that server.
+An **open-source, local-first desktop environment for research work**. Work with an AI agent through a conversation or a full-page terminal. The model runs Python / R in a **persistent kernel** — variables remain across executions while that conversation’s kernel is running — and you can keep typing into the same kernel from a notebook pane, with your cells recorded in the conversation. A project is a folder; a server becomes a remote workspace over SSH, without installing a DAWN service. Remote Python/R execution uses the interpreters and kernel packages configured on that server.
 
 **The idea:**
 
@@ -69,10 +69,28 @@ Download from [Releases](https://github.com/Jiawang1209/DAWN-Science/releases). 
 
 ---
 
+## Choose how to work
+
+After the first-run guide, DAWN opens its homepage. **Conversation mode** is the default; choose either mode to enter its workspace:
+
+| Entry | What opens |
+|---|---|
+| **Conversation mode** | The graphical conversation workspace, with messages, tool activity, notebooks and results |
+| **Terminal mode** | A full-page terminal with project navigation on the left; select a project to work in its directory |
+
+The homepage also offers **New chat · Open project · New project · Open workbench**. *Open workbench* keeps your current selection and lets you choose a project inside the workspace, including registered projects with no conversations yet. Opening the workbench alone does not create a task. *New chat* starts an unassigned conversation; a task is created when you send the first message.
+
+Inside the terminal, **Normal mode** accepts Shell commands; **DAWN mode** accepts natural-language requests through the configured AI model. You can also type `dawn` to enter the Agent and `/exit` to return to the Shell. *Return to conversation* opens the corresponding Agent conversation so you can continue in the graphical interface. See [terminal and CLI usage](docs/CLI.md).
+
+For remote work, first open a remote conversation through DAWN's server navigation, then open its terminal and enter DAWN mode. Commands and file operations use that server; the remote terminal shares the original conversation's context. Typing `ssh` in a local terminal does not automatically change the AI tools' execution target.
+
+---
+
 ## Features
 
 | | |
 |---|---|
+| **Conversation & terminal modes** | Two homepage entries into the workbench; use graphical conversations or a full-page terminal, with project navigation and a shared return path to Agent conversations |
 | **Kernel in the conversation** | The model calls `run_code`; you watch every cell stream by in the dock's *Notebook* pane, type into the same kernel yourself, and your cells land in the conversation |
 | **Persistent kernels** | Variables remain across cells and view switches while the kernel is running. Stopping the conversation/kernel or quitting DAWN ends local kernel memory |
 | **Remote workspaces** | SSH files, terminals, transfers and configured Python/R kernels, without a DAWN service on the server |
@@ -142,7 +160,7 @@ agent says "mergeable", diff ≠ plan             → back to REWORKING
 
 | | |
 |---|---|
-| Validation | Vitest node/UI/kernel groups; Electron, real-kernel, visual and streaming-performance checks. See the dated [project audit](docs/validation/project-audit-20261112/README.md) and [project information validation](docs/validation/project-info-20261113/README.md) for actual results and limits |
+| Validation | Vitest node/UI/kernel groups; Electron, real-kernel, visual and streaming-performance checks. See the dated [project audit](docs/validation/project-audit-20261112/README.md), [project information validation](docs/validation/project-info-20261113/README.md) and [homepage/terminal validation](docs/reviews/2026-12-01-home-workspace-modes-verification.md) for actual results and limits |
 | Platforms | Packaging targets macOS, Windows and Linux. Recent validation is primarily on macOS; packaging success does not establish Windows/Linux real-machine compatibility |
 | Research evidence | Frozen task contracts, file fingerprints, host acceptance and independent review support inspection. A passed check is limited to its configured rules and does not certify scientific correctness |
 | Real-model evaluation | A [bounded single-/multi-agent comparison](docs/validation/research-budget-300-20261108/README.md) completed both delivery paths on one synthetic task; it does not establish general quality, cost or speed gains |
@@ -181,7 +199,7 @@ npm run build:cli
 ./bin/dawn
 ```
 
-Normal is your existing Shell; `dawn` enters Agent, `/exit` returns. CLI uses its own data directory and environment credentials. See [CLI setup](docs/CLI.md).
+Normal is your existing Shell; `dawn` enters Agent, `/exit` returns. In DAWN's built-in terminal, the Agent reuses the desktop runtime, configured models and credential store. Standalone CLI mode uses its own data directory and environment credentials; conversation-history selection/resume requires a running desktop connection. See [CLI setup](docs/CLI.md).
 
 Cross-compiling and Linux build deps: [打包与发布](docs/打包与发布.md).
 
@@ -215,6 +233,7 @@ Most docs are in Chinese.
 | [Design contract](docs/DESIGN.md) | How the UI looks and why |
 | [Reference map](docs/REFERENCES.md) | Which project to read for which component |
 | [Skills](docs/skills.md) / [MCP](docs/mcp.md) | Configure extensions, tool results, cancellation and recovery |
+| [Terminal & CLI](docs/CLI.md) | DAWN / Normal modes, return to conversation, desktop model reuse and standalone CLI setup |
 | [Project audit](docs/validation/project-audit-20261112/README.md) | Dated local validation results and platform limits |
 | [Packaging & release](docs/打包与发布.md) | How to package and install on a fresh machine |
 | [Development history](docs/DEVELOPMENT_HISTORY.md) | Every change and its reason |
@@ -268,7 +287,7 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 ## 这是什么
 
-一个**开源、本地优先的桌面科研工作环境**。你在里面和模型对话，模型在**同一台内核**里跑 Python / R——该对话的内核运行期间，变量在连续执行之间保留；你可以在旁边的笔记本里接着敲，敲的记进对话。项目绑定文件夹，通过 SSH 使用远端工作区，不需要安装 DAWN 服务；远端 Python/R 执行使用服务器上配置的解释器和内核包。
+一个**开源、本地优先的桌面科研工作环境**。你可以通过会话或整页终端与 AI 协作，模型在**同一台内核**里跑 Python / R——该对话的内核运行期间，变量在连续执行之间保留；你可以在旁边的笔记本里接着敲，敲的记进对话。项目绑定文件夹，通过 SSH 使用远端工作区，不需要安装 DAWN 服务；远端 Python/R 执行使用服务器上配置的解释器和内核包。
 
 **设计理念：**
 
@@ -321,10 +340,28 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 ---
 
+## 选择工作方式
+
+首次向导完成后进入首页，默认是**会话模式**。点击模式按钮，直接进入相应工作页面：
+
+| 入口 | 打开什么 |
+|---|---|
+| **会话模式** | 图形会话工作区，查看消息、工具过程、笔记本和结果 |
+| **终端模式** | 整页终端，左侧保留项目导航；选择项目后，在它的目录里工作 |
+
+首页同时提供 **新建对话 · 打开项目 · 新建项目 · 进入工作台**。「进入工作台」保留当前选择，进去后再自由选择项目，尚未创建会话的已登记项目也能选择；仅进入工作台不会创建任务。「新建对话」从未指定项目的会话开始，首次发送消息时才创建任务。
+
+终端内部还有 **Normal 模式**和 **DAWN 模式**：Normal 用来输入 Shell 命令，DAWN 用来通过已配置的 AI 模型接收自然语言请求。也可以输入 `dawn` 进入 Agent、输入 `/exit` 回到 Shell。点击「返回会话」，打开对应的 Agent 会话，在图形界面继续交流。详见[终端与 CLI 使用说明](docs/CLI.md)。
+
+远端工作时，先从 DAWN 的服务器入口打开远端会话，再打开它所属的终端，进入 DAWN 模式。命令和文件操作在对应服务器上执行，远端终端沿用原会话的上下文。在本地终端手动输入 `ssh` 登录，不会自动切换 AI 工具的执行目标。
+
+---
+
 ## 有什么
 
 | | |
 |---|---|
+| **会话与终端模式** | 首页两个入口，分别使用图形会话或整页终端，保留项目导航，并可从终端返回对应 Agent 会话 |
 | **对话里的内核** | 模型调 `run_code`，你在坞里的「笔记本」格看它的每个 cell 流过；在同一台内核里自己敲，敲的记进对话 |
 | **持久内核** | 内核运行期间，变量在连续 cell 和视图切换之间保留，可中断；停止对话/内核或退出应用会结束本地内核内存状态 |
 | **远端工作区** | 通过 SSH 使用文件、终端、传输和已配置的 Python/R 内核，无需在服务器上安装 DAWN 服务 |
@@ -394,7 +431,7 @@ agent 说「可合并」，但 diff 与计划不一致     → 回到 REWORKING
 
 | | |
 |---|---|
-| 验证 | Vitest 的 node/UI/kernel 分组，以及 Electron、真实内核、视觉和流式性能检查。实际结果与边界见带日期的[项目审查](docs/validation/project-audit-20261112/README.md)和[项目信息验证](docs/validation/project-info-20261113/README.md) |
+| 验证 | Vitest 的 node/UI/kernel 分组，以及 Electron、真实内核、视觉和流式性能检查。实际结果与边界见带日期的[项目审查](docs/validation/project-audit-20261112/README.md)、[项目信息验证](docs/validation/project-info-20261113/README.md)和[首页与终端验收](docs/reviews/2026-12-01-home-workspace-modes-verification.md) |
 | 平台 | 提供 macOS、Windows、Linux 打包目标；近期验证主要在 macOS，打包成功不等于 Windows/Linux 真机兼容性已验收 |
 | 科研证据 | 冻结任务契约、文件指纹、宿主验收和独立审阅支持追溯；通过仅表示满足已配置规则，不等于科学结论已获认证 |
 | 真实模型评测 | [有界的单/多执行者对照](docs/validation/research-budget-300-20261108/README.md)已在一个自制任务上走通两条交付路径，不能据此宣称普遍的质量、费用或速度收益 |
@@ -433,7 +470,7 @@ npm run build:cli
 ./bin/dawn
 ```
 
-Normal 就是原来的 Shell；输入 `dawn` 进入 Agent，`/exit` 返回。CLI 使用独立数据目录和环境凭证，详见[配置与使用](docs/CLI.md)。
+Normal 就是原来的 Shell；输入 `dawn` 进入 Agent，`/exit` 返回。DAWN 内置终端中的 Agent 复用桌面的运行时、已配置模型和凭证库；独立 CLI 模式使用自己的数据目录和环境凭证，历史会话选择/恢复需要连接正在运行的桌面。详见[配置与使用](docs/CLI.md)。
 
 打包细节（交叉打包能不能、Linux 要装什么）见 [打包与发布](docs/打包与发布.md)。
 
@@ -465,6 +502,7 @@ Normal 就是原来的 Shell；输入 `dawn` 进入 Agent，`/exit` 返回。CLI
 | [视觉与交互契约](docs/DESIGN.md) | 界面怎么长、为什么 |
 | [参考地图](docs/REFERENCES.md) | 实现某个部件时，去读哪个项目的哪一段 |
 | [技能](docs/skills.md) / [MCP](docs/mcp.md) | 扩展配置、工具结果、取消与恢复 |
+| [终端与 CLI](docs/CLI.md) | DAWN / Normal 模式、返回会话、复用桌面模型，以及独立 CLI 配置 |
 | [项目审查](docs/validation/project-audit-20261112/README.md) | 带日期的本地验证结果及平台边界 |
 | [打包与发布](docs/打包与发布.md) | 怎么打包、装到新电脑 |
 | [开发历史](docs/DEVELOPMENT_HISTORY.md) | 每次变更与其理由 |

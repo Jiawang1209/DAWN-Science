@@ -51,7 +51,15 @@ export class CliTranscript implements Component {
   private add(node: Node) {
     this.nodes.push(node)
     // Native conversation owns the complete record; bound the live terminal view.
-    if (this.nodes.length > 500) { this.nodes.splice(0, this.nodes.length - 500); this.trimmed = true }
+    if (this.nodes.length > 500) {
+      const count=this.nodes.length-500
+      const boundary=this.nodes.slice(0,count).findLast(n=>n.kind==='identity'||n.kind==='user')
+      this.nodes.splice(0,count)
+      // A retained response fragment still needs its original identity and fold control.
+      // Replace its oldest content slot so the live view stays bounded at 500 nodes.
+      if(boundary?.kind==='identity'&&this.nodes[0]?.kind!=='identity'&&this.nodes[0]?.kind!=='user')this.nodes.splice(0,1,boundary)
+      this.trimmed = true
+    }
   }
   stopThinking() { if (this.thought) this.thought.active = false; this.thought = undefined }
   finish() { this.current = undefined; this.stopThinking() }

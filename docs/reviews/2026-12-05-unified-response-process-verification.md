@@ -1,5 +1,7 @@
 # 回复过程与模型 Logo 统一验证
 
+本文件记录最初分支开发阶段；后续合并前审查与 main 复验见 `2026-12-05-unified-response-process-main-verification.md`。
+
 日期：2026-12-05。分支：`codex/unified-response-process`。基线：`main` / `758a09f0`。
 
 ## 最终行为
@@ -23,7 +25,7 @@
 ## 验证结果
 
 - 基线相关测试：184 通过。
-- 功能完整后的 Vitest 全回归：292 文件、2988 项通过，0 跳过（字号/间距微调前）。
+- 功能完整后的 Vitest 相关回归：292 文件、2988 项通过，0 跳过（字号/间距微调前）。
 - 字号/间距调整后相关回归：6 文件、174 项通过。
 - TypeScript 检查与完整 Electron/CLI/UI 构建通过；最后 1px 边框修正后重新构建 UI 通过。
 - 原有相关 Electron 测试：24 项通过。

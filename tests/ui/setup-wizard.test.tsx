@@ -273,7 +273,7 @@ describe("SetupWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "稍后配置" }))
     await screen.findAllByRole("button", { name: "重新检测" })
     expect(onProbe).toHaveBeenCalledTimes(1)
-    expect(screen.getByText("/a/python")).toBeTruthy()
+    expect(await screen.findByText("/a/python")).toBeTruthy()
     expect(screen.getByText("/usr/local/bin/R")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "更换 Python 路径" }))
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Python 解释器候选" })).getAllByRole("radio")[0]!)

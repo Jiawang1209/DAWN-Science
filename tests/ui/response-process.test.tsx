@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ConversationView,TranscriptRow } from '../../src/ui/views.js'
 import { $workStepMode } from '../../src/ui/state/work-steps.js'
 import { resetAllState } from '../../src/ui/state/index.js'
+import { 滚到并高亮 } from '../../src/ui/search-jump.js'
 import type { TranscriptItem, SessionSummary } from '../../src/protocol/index.js'
 const session:SessionSummary={sessionId:'response',projectId:'p',agentId:'ds-chat',kind:'native',pinned:false,sortOrder:0,state:'alive',createdAt:'2026-12-05T00:00:00Z'}
 const user:TranscriptItem={type:'turn',id:'u',who:'user',text:'检查',final:true}
@@ -51,4 +52,12 @@ it('does not create reasoning for tool-only responses and keeps errors visible i
   expect(container.querySelector('.response-process-head')?.textContent).toContain('1')
   expect(container.querySelector('.response-process-head')?.textContent).toContain('失败')
   expect(container.querySelector('.response-thought')).toBeNull()
+})
+it('searches the answer itself when its thinking fragments are already expanded',()=>{
+  $workStepMode.set('standard')
+  const {container}=render(view([user,...tools,answer]))
+  expect(container.querySelectorAll('.response-thought')).toHaveLength(2)
+  expect(滚到并高亮(container,'a',['最终回答'])).toBe(true)
+  expect(container.querySelector('[data-turn-id="a"]')?.getAttribute('data-search-hit')).toBe('true')
+  expect(container.querySelector('.response-thought[data-search-hit]')).toBeNull()
 })

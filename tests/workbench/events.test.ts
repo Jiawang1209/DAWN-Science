@@ -648,6 +648,19 @@ describe("这一轮是谁答的", () => {
  * 于是先前那条的思考永远没停。
  */
 describe("思考的秒表", () => {
+  it('工具后再次思考时显式恢复活动状态，历史累计时长不会误关动画',()=>{
+    const h=new SessionTranscripts({terminalMaxChars:1000});h.track('a','native')
+    const current=()=>h.subscribe('a').items.findLast(x=>x.type==='turn'&&x.who==='agent') as any
+    h.ingest('a',{kind:'thinking',sessionId:'a',delta:'第一段'})
+    expect(current().thinkingActive).toBe(true)
+    h.ingest('a',{kind:'tool_start',sessionId:'a',toolCallId:'tc',toolName:'bash',input:{}})
+    expect(current().thinkingActive).toBe(false)
+    h.ingest('a',{kind:'turn_end',sessionId:'a'})
+    h.ingest('a',{kind:'thinking',sessionId:'a',delta:'第二段'})
+    expect(current().thinkingActive).toBe(true)
+    h.ingest('a',{kind:'output',sessionId:'a',data:'答案'})
+    expect(current().thinkingActive).toBe(false)
+  })
   const 定时 = (t: number[]) => {
     let i = 0
     const h = new SessionTranscripts({

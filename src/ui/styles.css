@@ -1273,7 +1273,10 @@ pre {
  */
 .tool-group {
   margin: 2px 0;
-  padding: 2px 0;
+  padding: var(--dawn-space-2) var(--dawn-space-3);
+  border: 1px solid var(--dawn-stroke-4);
+  border-radius: var(--dawn-radius-lg);
+  background: var(--dawn-surface-sidebar);
   font-size: var(--dawn-fs-meta);
 }
 .tool-group-head {
@@ -1286,7 +1289,7 @@ pre {
 }
 .tool-group-head .caret { flex: 0 0 auto; width: 0.8em; color: var(--dawn-text-3); }
 .tool-group-head .thinking { margin-left: var(--dawn-space-2); }
-.tool-group-say { flex: 0 1 auto; min-width: 0; color: var(--dawn-text-3); }
+.tool-group-say { flex: 0 1 auto; min-width: 0; color: var(--dawn-text-2); }
 .tool-group-head:hover .tool-group-say { color: var(--dawn-text-1); }
 .completed-process-head {
   display: flex;
@@ -4170,6 +4173,19 @@ pre {
 /* 思考（2026-08-12，形态学自 Hermes）。
    **它不是回答**：不进气泡、字更小、色更淡——一眼分出「对自己说的」与「对我说的」 */
 .thought { margin-bottom: var(--dawn-space-2); }
+.brain-circuit-icon { width: 22px; height: 22px; flex: 0 0 auto; color: currentColor; }
+.brain-circuit-brain { animation: none; }
+.terminal-thinking-anchor { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; color: var(--dawn-text-3); }
+.terminal-thinking-anchor .brain-circuit-icon { width: 100%; height: 100%; }
+.brain-circuit-icon[data-active="true"] { color: var(--dawn-accent); }
+.brain-circuit-icon[data-active="true"] .brain-circuit-wires path {
+  stroke-dasharray: 4 3;
+  animation: dawn-circuit-flow 1.4s linear infinite;
+}
+@keyframes dawn-circuit-flow { from { stroke-dashoffset: 14; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .brain-circuit-icon[data-active="true"] .brain-circuit-wires path { animation: none; stroke-dasharray: none; }
+}
 .thought-head { width: 100%; max-width: 100%; min-width: 0; gap: var(--dawn-space-2); color: var(--dawn-text-3); font-size: 0.85em; }
 .thought-head .caret { flex: 0 0 auto; }
 .thought-preview {
@@ -4219,6 +4235,7 @@ pre {
 
 /* 只有思考、没有正文的那一条：**不画气泡与用量**，只留思考本身 */
 .turn.thought-only { display: block; }
+.turn.thought-only .who, .turn.thought-only .bubble, .turn.thought-only .turn-actions { display: none; }
 /* 会话头文字与累计统计共用次要文字色；统计已移至输入卡下方。 */
 .conv-head-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .session-usage {

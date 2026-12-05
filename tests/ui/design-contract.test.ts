@@ -1531,13 +1531,23 @@ describe("设计契约 · 过程压低、人话抬高", () => {
     return text.slice(i, j).replace(/\/\*[\s\S]*?\*\//g, "")
   }
 
-  it("**工具行与工具组没有线也没有底**", () => {
+  it("**单条工具保持扁平，执行步骤组使用用户确认的浅底卡片**", () => {
     const text = css()
-    for (const 选择器 of [".tool", ".tool-group"]) {
+    for (const 选择器 of [".tool"]) {
       const 块 = 规则块(text, 选择器)
       expect(块, `${选择器} 又画了线——过程是配角`).not.toMatch(/(^|[;\s])border(-left)?:/)
       expect(块, `${选择器} 又有了底`).not.toMatch(/(^|[;\s])background(-color)?:/)
     }
+    expect(规则块(text,'.tool-group')).toContain('var(--dawn-surface-sidebar)')
+  })
+
+  it('脑形电路是本地单色矢量，仅右侧线路使用流光且支持减少动画',()=>{
+    const source=read('brain-circuit.tsx'),text=css()
+    expect(source).not.toMatch(/[🧠🤖]|<img|https?:/u)
+    expect(source).toContain('stroke="currentColor"')
+    expect(规则块(text,'.brain-circuit-brain')).toContain('animation: none')
+    expect(text).toContain('.brain-circuit-icon[data-active="true"] .brain-circuit-wires path')
+    expect(text).toMatch(/prefers-reduced-motion: reduce[\s\S]*?brain-circuit-wires path \{ animation: none; stroke-dasharray: none/)
   })
 
   it("**成功的「成功」只对眼睛藏，读屏照读**（不许 display:none / visibility:hidden）", () => {

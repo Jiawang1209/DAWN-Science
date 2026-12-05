@@ -174,7 +174,7 @@ export function SubagentPane(p: {
               {item.who === "user" ? <div className="subagent-user-head"><span className="subagent-message-label">{t("你")}</span><CopyButton text={item.text} label={t("复制我说的这段")}/></div> : <span className="sr-only">{名称}</span>}
               {answer ? <div className="subagent-answer-head"><span>{t("答复")}</span><CopyButton text={item.text} label={t("复制这段回答")}/></div> : null}
               {item.who === "agent" && item.final && item.text && !answer ? <CopyButton text={item.text} label={t("复制这段回答")}/> : null}
-              {item.thinking ? <ThinkingBlock text={item.thinking} ms={item.thinkingMs}/> : null}
+              {item.thinking ? <ThinkingBlock text={item.thinking} ms={item.thinkingMs} active={!item.final && (item.thinkingActive ?? (!item.text && item.thinkingMs === undefined))}/> : null}
               {item.images?.length ? <div className="turn-images">{item.images.map((src, index) => <img key={index} className="turn-image" src={src} alt={tf("这一轮附的第 {0} 张图", index + 1)}/>)}</div> : null}
               <AgentMarkdown text={item.text} streaming={!item.final}/>
             </article>

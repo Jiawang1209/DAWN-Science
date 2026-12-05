@@ -89,6 +89,8 @@ const TurnItem = z
     thinking: z.string().min(1).optional(),
     /** 想了多久（毫秒）。**只有想完了才有**——还在想时界面自己掐表 */
     thinkingMs: z.int().nonnegative().optional(),
+    /** Explicit activity: cumulative time may already exist when another thinking segment starts. */
+    thinkingActive: z.boolean().optional(),
     /**
      * 这一段模型输出花了多少 token（3.2，2026-08-10）。
      *

@@ -12,6 +12,9 @@ import { TerminalFindBar } from './terminal-find.js'
 import { terminalSearchKey, type TerminalSearchRequest, dawnEditorKey } from './terminal-keys.js'
 import { terminalImageDecorations, type TerminalPicture } from './terminal-image-decorations.js'
 import { terminalContextDecoration, type ContextAnchor } from './terminal-context-decoration.js'
+import { terminalThinkingDecorations, type ThinkingAnchor } from './terminal-thinking-decoration.js'
+import { BrainCircuitIcon } from './brain-circuit.js'
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "@nanostores/react"
 import { $theme, resolveTheme } from "./state/theme.js"
@@ -62,6 +65,7 @@ export function TerminalPane({
   onResize?: ((cols: number, rows: number) => void) | undefined
 }) {
   const [findOpen, setFindOpen] = useState(false), [findText, setFindText] = useState('')
+  const [thinkingAnchors,setThinkingAnchors]=useState<ThinkingAnchor[]>([])
   const [findResult, setFindResult] = useState({ resultIndex: -1, resultCount: 0 })
   const search = useRef<import('@xterm/addon-search').SearchAddon | undefined>(undefined)
   const searchRef = useRef(searchRequest); searchRef.current = searchRequest
@@ -100,6 +104,7 @@ export function TerminalPane({
     if (!el) return
     let disposeImages: (() => void) | undefined
     let disposeContext: (() => void) | undefined
+    let disposeThinking: (() => void) | undefined
     let disposed = false
     let instance: import("@xterm/xterm").Terminal | undefined
 
@@ -161,6 +166,7 @@ export function TerminalPane({
       finder.onDidChangeResults(result => { if (!disposed) setFindResult(result) })
       instance.open(el)
       disposeContext = terminalContextDecoration(instance, anchor => contextRef.current?.(anchor))
+      disposeThinking=terminalThinkingDecorations(instance,anchors=>{if(!disposed)setThinkingAnchors(anchors)})
       if (imageRef.current.readImage) disposeImages = terminalImageDecorations(instance,
         id => imageRef.current.readImage!(id), image => imageRef.current.onOpenImage?.(image))
       instance.onResize(size => resizeRef.current?.(size.cols, size.rows))
@@ -205,6 +211,7 @@ export function TerminalPane({
       window.removeEventListener("resize", onResize)
       disposeImages?.()
       disposeContext?.()
+      disposeThinking?.()
       instance?.dispose()
       term.current = undefined
       fit.current = undefined
@@ -287,6 +294,7 @@ export function TerminalPane({
 
   return <div className="terminal-pane">
     <div className="term-host" ref={host} />
+    {thinkingAnchors.map(a=>createPortal(<BrainCircuitIcon active={a.active}/>,a.element,a.id))}
     {findOpen ? <TerminalFindBar text={findText} result={findResult} onQuery={text => { setFindText(text); find(text, 1, true) }} onNavigate={direction => find(findText, direction)} onClose={closeFind} /> : null}
   </div>
 }

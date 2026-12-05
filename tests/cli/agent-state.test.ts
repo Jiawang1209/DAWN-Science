@@ -12,7 +12,7 @@ const harness = vi.hoisted(() => ({
   usages: [] as SessionUsage[],
   suggestions: [] as string[], draft: '',
   permissions: [] as unknown[], notices: [] as string[],
-  plans: [] as unknown[], users: [] as string[],
+  plans: [] as unknown[], users: [] as string[], thoughts: [] as string[],
   questions: [] as { record: QuestionRecord; index: number; answers: unknown[] }[],
 }))
 vi.mock('../../src/cli/context.js', () => ({ openCliContext: async () => harness.context }))
@@ -34,6 +34,7 @@ vi.mock('../../src/cli/tui.js', () => ({
     recoverDraft(text: string) { if (harness.draft) return false; harness.draft = text; return true }
     finish() {}
     reply() {}
+    thinking(delta:string) { harness.thoughts.push(delta) }
     image() {}
     toolStart() {}
     toolEnd() {}
@@ -45,7 +46,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 async function interactiveAgent(options: { shared?: boolean; directory?: string } = {}) {
   harness.permissions = []; harness.notices = []
-  harness.plans = []; harness.users = []; harness.questions = []
+  harness.plans = []; harness.users = []; harness.questions = []; harness.thoughts = []
   harness.options = undefined; harness.states = []; harness.started = false; harness.usages = []; harness.suggestions = []; harness.draft = ''
   // Replace only the stream getters; the worker's actual terminal and signal
   // handlers are never driven by these controller tests.
@@ -281,6 +282,7 @@ it.each([
     await agent.submit('首轮'); agent.emit({ kind: 'idle', sessionId: 'state-test-session' })
     await vi.waitFor(() => expect(harness.suggestions.at(-1)).toBe('检查缺失值'))
     agent.suggest.mockResolvedValue({ text: '' }); agent.emit(event)
+    if(event.kind==='thinking')expect(harness.thoughts).toEqual([event.delta])
     expect(agent.state()).toMatchObject({ busy: event.kind === 'thinking' }); expect(harness.suggestions.at(-1)).toBe('')
     agent.emit({ kind: 'turn_end', sessionId: 'state-test-session' }); agent.emit({ kind: 'idle', sessionId: 'state-test-session' })
     await vi.waitFor(() => expect(agent.suggest).toHaveBeenCalledTimes(2))

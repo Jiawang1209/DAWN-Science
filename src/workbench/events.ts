@@ -698,6 +698,7 @@ export class SessionTranscripts {
           text: 旧?.type === "turn" ? 旧.text : "",
           final: false,
           ...(想的 ? { thinking: 想的 } : {}),
+          thinkingActive: true,
           // **并过来的时长也要带上**：漏了它，前一段思考就白算了
           ...(并来的.thinkingMs === undefined ? {} : { thinkingMs: 并来的.thinkingMs }),
           ...(e.当前模型 ? { by: e.当前模型 } : {}),
@@ -1094,6 +1095,7 @@ export class SessionTranscripts {
       final: false,
       // **思考要带着走**：不带的话，正文的第一个字就把它冲掉了
       ...(想的内容 ? { thinking: 想的内容 } : {}),
+      ...(想的内容 ? { thinkingActive: false } : {}),
       ...(想了 === undefined ? {} : { thinkingMs: 想了 }),
       ...(e.当前模型 ? { by: e.当前模型 } : {}),
     })
@@ -1156,7 +1158,7 @@ export class SessionTranscripts {
      * 而 `思考起于` 只在真有新一段时才有值，所以这里不会被反复累加：
      * 停过一次之后它就是 undefined，上面那句直接返回了。
      */
-    this.putItem(sessionId, e, { ...item, thinkingMs: (item.thinkingMs ?? 0) + ms })
+    this.putItem(sessionId, e, { ...item, thinkingMs: (item.thinkingMs ?? 0) + ms, thinkingActive: false })
   }
 
   private 开子转录(会话: SessionId, toolCallId: string, index: number, agent: string, task: string): void {

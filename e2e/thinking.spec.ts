@@ -30,7 +30,7 @@ test.describe("思考", () => {
      */
     await expect(块.locator(".thought-body")).toHaveCount(0)
     // 标题固定，思考原文仍可展开
-    await expect(块.locator(".thought-label")).toHaveText("深度思考")
+    await expect(块.locator(".thought-label")).toHaveText("思考过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
 
     await 块.locator(".thought-head").click()
@@ -83,7 +83,7 @@ test.describe("思考", () => {
     // 只有思考的块仍在，而且使用相同标题
     const 块 = page.locator(".thought").first()
     await expect(块).toBeVisible()
-    await expect(块.locator(".thought-label")).toHaveText("深度思考")
+    await expect(块.locator(".thought-label")).toHaveText("思考过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
   })
 

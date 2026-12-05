@@ -110,7 +110,7 @@ export async function runCliAgent(agentId?: string, resume?: string | true): Pro
       case 'desktop_image':
         beginActivity()
         flush(); if (view) view.image(event); else say(event.name); break
-      case 'thinking': beginActivity(); break
+      case 'thinking': beginActivity(); view?.thinking(event.delta); break
       case 'output': beginActivity(); if (view) view.reply(event.data); else answer += plain(event.data); break
       case 'turn_end': flush(); break
       case 'model': suggestions?.reset(); updateSuggestion(); void refreshUsage(); break

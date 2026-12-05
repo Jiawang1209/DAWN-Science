@@ -106,6 +106,7 @@ import { ComposerInputSurface, useComposerCallback } from "./composer-input-surf
 import { $workStepMode } from "./state/work-steps.js"
 import { 分组已完成过程 } from "./turn-process.js"
 import { 思考段落摘要 } from "./thinking-summary.js"
+import { BrainCircuitIcon } from "./brain-circuit.js"
 /**
  * **一分钟走一格的「现在」**（2026-08-19）。
  *
@@ -3641,11 +3642,11 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * 「它在想什么」那一块（2026-08-12，形态学自 Hermes）。
  *
- * 标题统一为深度思考；活动动画、摘要及展开原文保留，标题不再显示秒数。
+ * 思考过程：本地图标、活动状态、摘要与展开原文；标题不显示秒数。
  */
-export function ThinkingBlock({ text, ms }: { text: string; ms?: number | undefined }) {
+export function ThinkingBlock({ text, ms, active }: { text: string; ms?: number | undefined; active?: boolean }) {
   const [open, setOpen] = useState(false)
-  const 在想 = ms === undefined
+  const 在想 = active ?? (ms === undefined)
   const 摘要 = 思考段落摘要(text, !在想)
 
   return (
@@ -3657,9 +3658,10 @@ export function ThinkingBlock({ text, ms }: { text: string; ms?: number | undefi
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
+        <BrainCircuitIcon active={在想} />
+        <span className="thought-label">{t("思考过程")}</span>
         <三角图标 className={`caret${open ? " open" : ""}`} />
-        <span className="thought-label">{t("深度思考")}</span>
-        {在想 ? <Thinking /> : null}
+        {在想 ? <span className="sr-only">{t("正在思考")}</span> : null}
         {摘要 ? <span className="thought-preview-separator" aria-hidden="true">·</span> : null}
         {摘要 ? <span className={`thought-preview${在想 ? " sweeping" : ""}`}>{摘要}</span> : null}
       </Button>
@@ -5095,7 +5097,7 @@ export function ConversationView({
             * `Loader` 的 label 是必填的（primitives 那条纪律：
             * **说不出在等什么的加载指示等于没说**）。
             */}
-          {等回话 !== undefined ? <等着 从={等回话时刻} 在想={正在想} /> : null}
+          {等回话 !== undefined && !正在想 ? <等着 从={等回话时刻} 在想={false} /> : null}
         </StickToBottom.Content>
         {/**
           * **跟随撒手之后的出路**（2026-09-08，作者：*「分析的内容不更新，
@@ -6182,7 +6184,8 @@ function TranscriptRowImpl({
   /** 正在改的那份文字。**undefined = 没在改** */
   const [编辑, 设编辑] = useState<string | undefined>(undefined)
   // hooks 之后再判空（2026-08-23 审查抓的：条件 return 在 useState 前面违反 hooks 顺序）
-  if (没说话(item)) return null
+  const thoughtOnly = !mine && 没说话(item) && Boolean(item.thinking) && !hideThinking
+  if (没说话(item) && !thoughtOnly) return null
 
   /**
    * **改一句自己说过的话，再发出去**（2026-08-11，作者提，仿 Codex）。
@@ -6253,7 +6256,7 @@ function TranscriptRowImpl({
   const 回显 = 是回显(item.id)
   const 时间 = mine ? item.at !== undefined ? <time className="turn-time" dateTime={new Date(item.at).toISOString()}>{年月日时分(new Date(item.at).toISOString())}</time> : <span className="turn-time">{t("时间不明")}</span> : null
   return (
-    <div className={`turn ${item.who}`} data-turn-id={item.id} {...(回显 ? { "data-echo": "" } : {})}>
+    <div className={`turn ${item.who}${thoughtOnly ? " thought-only" : ""}`} data-turn-id={item.id} {...(回显 ? { "data-echo": "" } : {})}>
       {/**
        * **身份不能只靠底色。**
        *
@@ -6311,7 +6314,7 @@ function TranscriptRowImpl({
         * **它不是回答**，所以不进气泡、字号更小、颜色更淡——
         * 一眼要能分出「这是它对自己说的」和「这是它对我说的」。
         */}
-      {!mine && item.thinking && !hideThinking ? <ThinkingBlock text={item.thinking} ms={item.thinkingMs} /> : null}
+      {!mine && item.thinking && !hideThinking ? <ThinkingBlock text={item.thinking} ms={item.thinkingMs} active={!item.final && (item.thinkingActive ?? (!item.text && item.thinkingMs === undefined))} /> : null}
       <div className="bubble">
         {/**
           * **发完之后，附的图仍然看得见**（协议 4.14，2026-08-13，
@@ -7066,13 +7069,6 @@ function ToolGroupRowImpl({
     return () => clearTimeout(timer)
   }, [当前运行文案?.label, 保留运行文案?.label, 最近开始时间])
   const 显示运行文案 = 当前运行文案 ?? 保留运行文案
-  const 已完成短句 = 短句.map((x) => {
-    if (x.kind === "read") return tf("读了 {0} 个文件", x.count)
-    if (x.kind === "write") return tf("写了 {0} 个文件", x.count)
-    if (x.kind === "command") return tf("跑了 {0} 条命令", x.count)
-    if (x.kind === "tool") return tf("调用了 {0} 次 {1}", x.count, x.name)
-    return ""
-  }).filter(Boolean).join("、")
   return (
     <div className={`tool-group${open ? " open" : ""}`} data-running={显示运行文案 ? "true" : "false"}>
       <Button
@@ -7082,13 +7078,12 @@ function ToolGroupRowImpl({
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <三角图标 className={`caret${open ? " open" : ""}`} />
         <span className="tool-name">{显示运行文案 ? TOOL_STATUS.running.mark : TOOL_STATUS.ok.mark}</span>
         {显示运行文案 ? (
           <span className="tool-peek">{tf("正在运行 · {0}", 显示运行文案.label)}</span>
         ) : (
           <span className="tool-group-say">
-            {已完成短句 || tf("调用了 {0} 次工具", 汇.条数)}
+            {tf("已执行 {0} 步 · {1}", 汇.条数, 汇.全是命令 ? "Shell" : t("工具"))}
           </span>
         )}
         {汇.失败 > 0 ? <span className="tool-group-failed">{tf("· {0} 条失败", 汇.失败)}</span> : null}
@@ -7096,6 +7091,7 @@ function ToolGroupRowImpl({
           <span className="tool-elapsed" title={t("耗时")}>{tf("共 {0}", formatDuration(汇.总毫秒))}</span>
         ) : null}
         {显示运行文案 ? <Thinking /> : null}
+        <三角图标 className={`caret${open ? " open" : ""}`} />
       </Button>
       {!open ? tools.filter(x => x.status === "ok" && !x.interrupted && x.skillRead).map(x =>
         <SkillReadSummary key={x.id} receipt={x.skillRead!} />) : null}

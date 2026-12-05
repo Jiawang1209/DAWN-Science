@@ -614,7 +614,8 @@
 /** 8.55: complete code document reads and optimistic, atomic human saves. */
 /** 8.56: optional local tool discovery, explicit executable selections and per-launch local command environments. */
 /** 8.57: explicit project creation, display metadata and persistent favorites. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.57"
+/** 8.58: explicit thought activity for the shared conversation/terminal process presentation. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.58"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

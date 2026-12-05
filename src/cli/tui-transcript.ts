@@ -1,4 +1,4 @@
-import { Markdown, wrapTextWithAnsi, visibleWidth, truncateToWidth, type MarkdownTheme, type Component } from '@earendil-works/pi-tui'
+import { Markdown, wrapTextWithAnsi, visibleWidth, truncateToWidth, type MarkdownTheme, type Component, type TuiMouseEvent } from '@earendil-works/pi-tui'
 import { plain, toolDetail } from './presentation.js'
 import { highlightCliCode } from './code-highlighting.js'
 import type { PlanItem } from '../protocol/events.js'
@@ -10,6 +10,7 @@ export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; 
 export type Picture = { id: string; name: string }
 export type Placement = { id: string; row: number; col: number; width: number; height: number }
 type Node = { kind: 'user' | 'notice'; text: string } | { kind: 'assistant'; text: string; markdown: Markdown }
+  | { kind: 'thought'; id: string; text: string; active: boolean }
   | { kind: 'plan'; plan: CliPlan; markdown: Markdown }
   | { kind: 'question'; record: QuestionRecord; index: number; answers: QuestionAnswer['answers'] }
   | { kind: 'tool'; start: ToolStart; end?: ToolEnd } | { kind: 'image'; image: Picture }
@@ -30,17 +31,32 @@ export class CliTranscript implements Component {
   private nodes: Node[] = []
   private current: Extract<Node, { kind: 'assistant' }> | undefined
   private expanded = false
+  private readonly opened = new Map<string, boolean>()
+  private thought: Extract<Node, {kind:'thought'}> | undefined
+  private thoughtSeq = 0
+  private headers: {id:string; row:number; height:number; open:boolean}[] = []
+  thoughts: {id:string; row:number; col:number; active:boolean}[] = []
   private trimmed = false
   placements: Placement[] = []
   readonly style: ReturnType<typeof cliTheme>
-  constructor(color: boolean) { this.style = cliTheme(color) }
+  constructor(color: boolean, private readonly desktopGlyphs = false) { this.style = cliTheme(color) }
   invalidate() { for (const n of this.nodes) if (n.kind === 'assistant' || n.kind === 'plan') n.markdown.invalidate() }
   private add(node: Node) {
     this.nodes.push(node)
     // Native conversation owns the complete record; bound the live terminal view.
     if (this.nodes.length > 500) { this.nodes.splice(0, this.nodes.length - 500); this.trimmed = true }
   }
-  finish() { this.current = undefined }
+  stopThinking() { if (this.thought) this.thought.active = false; this.thought = undefined }
+  finish() { this.current = undefined; this.stopThinking() }
+  thinking(delta: string) {
+    if (!delta) return
+    if (!this.thought) {
+      this.current = undefined
+      this.thought = {kind:'thought',id:`thought:${++this.thoughtSeq}`,text:'',active:true}
+      this.add(this.thought)
+    }
+    this.thought.text = (this.thought.text + plain(delta)).slice(-200_000)
+  }
   user(text: string) { this.finish(); this.add({ kind: 'user', text: plain(text) }) }
   notice(text: string) {
     this.finish(); const last = this.nodes.at(-1)
@@ -48,6 +64,7 @@ export class CliTranscript implements Component {
     else this.add({ kind: 'notice', text: plain(text) })
   }
   reply(text: string) {
+    this.stopThinking()
     if (!this.current) {
       this.current = { kind: 'assistant', text: '', markdown: new Markdown('', 0, 0, this.style.theme) }; this.add(this.current)
     }
@@ -79,16 +96,47 @@ export class CliTranscript implements Component {
     for (const n of this.nodes) if (n.kind === 'plan' && n.plan.status === 'proposed' && n.plan.version < plan.version) n.plan = { ...n.plan, status: 'superseded' }
     this.add({ kind: 'plan', plan, markdown: new Markdown(plain(plan.markdown), 0, 0, this.style.theme) })
   }
-  toggleTools() { this.expanded = !this.expanded }
+  toggleTools() { this.expanded = !this.expanded; this.opened.clear() }
+  handleMouse(event: TuiMouseEvent) {
+    if (event.button !== 'left' || event.shift || event.alt || event.ctrl) return undefined
+    const hit = this.headers.find(h=>event.y>=h.row && event.y<h.row+h.height)
+    if (!hit) return undefined
+    if (event.type === 'press') return {handled:true, capture:true}
+    if (event.type === 'click') { this.opened.set(hit.id,!hit.open); return {handled:true} }
+    return undefined
+  }
   render(width: number): string[] {
     const { accent, dim, paint } = this.style, lines: string[] = []
     this.placements = []
+    this.thoughts = []; this.headers = []
     const contentWidth = Math.max(1, width - 4)
     const wrap = (text: string, indent = '  ') => wrapTextWithAnsi(text, Math.max(1, width - indent.length)).map(line => indent + styled(line).trimEnd())
     if (this.trimmed) lines.push(...wrap(dim('较早记录已收起，返回会话可查看完整过程。')), '')
     if (!this.nodes.length) lines.push(...wrap(dim('在下方输入问题，或粘贴文字与图片。')), '')
-    for (const node of this.nodes) {
+    for (let index=0;index<this.nodes.length;index++) {
+      const node=this.nodes[index]!
+      if (node.kind==='tool' && this.nodes[index-1]?.kind!=='tool') {
+        let end=index+1
+        while (this.nodes[end]?.kind==='tool') end++
+        const tools=this.nodes.slice(index,end) as Extract<Node,{kind:'tool'}>[]
+        if (tools.length>=2) {
+          const id=`group:${node.start.toolCallId}`, failed=tools.filter(n=>n.end?.isError).length
+          const open=this.opened.get(id)??(this.expanded||failed>0), running=tools.some(n=>!n.end)
+          const label=`${running?'◌ 正在执行':'✓ 已执行'} ${tools.length} 步 · ${tools.every(n=>n.start.toolName==='bash')?'Shell':'工具'}${failed?` · ${failed} 步失败`:''} ${open?'⌄':'›'}`
+          const row=lines.length; lines.push(...wrap(failed?paint('31',label):dim(label)))
+          this.headers.push({id,row,height:lines.length-row,open})
+          if (!open) { lines.push(''); index=end-1; continue }
+        }
+      }
       switch (node.kind) {
+        case 'thought': {
+          const open=this.opened.get(node.id)??false, row=lines.length
+          lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} 思考过程 ${open?'⌄':'›'}${node.active?' · 正在思考':''}`)))
+          this.thoughts.push({id:node.id,row,col:2,active:node.active})
+          this.headers.push({id:node.id,row,height:lines.length-row,open})
+          if(open)lines.push(...wrap(dim(node.text),'    '))
+          lines.push('');break
+        }
         case 'user': {
           const prefix = '❯ ', indent = ' '.repeat(visibleWidth(prefix))
           lines.push(...wrapTextWithAnsi(node.text, Math.max(1, width - visibleWidth(prefix))).map((line, i) => (i ? indent : dim(prefix)) + styled(line).trimEnd()), '')
@@ -134,14 +182,17 @@ export class CliTranscript implements Component {
         }
         case 'tool': {
           const end = node.end, status = !end ? '◌' : end.isError ? '× 失败' : '✓'
+          const id=`tool:${node.start.toolCallId}`, open=this.opened.get(id)??(this.expanded||Boolean(end?.isError))
           const name = ({ bash: '运行命令', read: '读取文件', write: '写入文件', edit: '编辑文件', grep: '搜索内容', find: '查找文件', ls: '查看目录', run_code: '运行代码' } as Record<string, string>)[node.start.toolName] ?? plain(node.start.toolName)
           const detail = toolDetail(node.start.input)
-          const summary = (end?.isError ? paint('31', status) : dim(status)) + ' ' + name + (detail ? dim(' · ' + detail.split('\n')[0]!.slice(0, 140)) : '')
-          if (!this.expanded && !end?.isError) lines.push('  ' + truncateToWidth(summary, Math.max(1, width - 2), '…'))
+          const summary = (end?.isError ? paint('31', status) : dim(status)) + ' ' + name + (detail ? dim(' · ' + detail.split('\n')[0]!.slice(0, 140)) : '') + dim(open?' ⌄':' ›')
+          const row=lines.length
+          if (!open) lines.push('  ' + truncateToWidth(summary, Math.max(1, width - 2), '…'))
           else lines.push(...wrap(summary))
-          if (detail && (this.expanded || end?.isError)) lines.push(...wrap(dim(detail), '    '))
-          if (end && (this.expanded || end.isError)) {
-            const output = plain(end.text).trim().split('\n'), take = this.expanded ? 120 : end.isError ? 6 : 2
+          this.headers.push({id,row,height:lines.length-row,open})
+          if (detail && open) lines.push(...wrap(dim(detail), '    '))
+          if (end && open) {
+            const output = plain(end.text).trim().split('\n'), take = 120
             if (end.text.trim()) lines.push(...wrap(output.slice(0, take).join('\n'), '    '))
             if (output.length > take) lines.push(...wrap(dim(`其余 ${output.length - take} 行已省略 · Tab ${this.expanded ? '收起' : '展开'}工具详情`), '    '))
           }

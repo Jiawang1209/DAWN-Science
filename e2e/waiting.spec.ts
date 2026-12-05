@@ -187,7 +187,7 @@ test.describe("会思考的模型", () => {
    *
    * 这条用**真时间**验：假模型停 2.5 秒，而记号必须一直在。
    */
-  test("**想完到开口那段真空里，记号不撤**", async ({ dawn }) => {
+  test("思考到开口期间保留一个活动提示，思考行替代初始等待", async ({ dawn }) => {
     const { page } = dawn
     await 开一段临时会话(page)
     await 等进了对话(page)
@@ -202,7 +202,8 @@ test.describe("会思考的模型", () => {
     // **停在真空中间再看一眼**：这一刻屏幕上还没有任何回答
     await page.waitForTimeout(2000)
     await expect(page.getByText(/假模型已应答/)).toHaveCount(0)
-    await expect(记号, "回答还没出来，记号却先撤了——那正是作者报的那个空窗").toBeVisible()
+    await expect(page.locator('.thought .brain-circuit-icon[data-active="true"]')).toHaveCount(1)
+    await expect(记号).toHaveCount(0)
 
     // 真的说出字了，才撤
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
@@ -214,7 +215,7 @@ test.describe("会思考的模型", () => {
    * 一个不动的转圈回答不了「它是慢，还是卡住了」——而那正是人盯着屏幕时
    * 唯一想知道的事。
    */
-  test("**记号自己会走秒**", async ({ dawn }) => {
+  test("思考期间不重复显示等待秒数，流光支持减少动态效果，结束后恢复静态", async ({ dawn }) => {
     const { page } = dawn
     await 开一段临时会话(page)
     await 等进了对话(page)
@@ -223,15 +224,13 @@ test.describe("会思考的模型", () => {
     await 框.fill("在吗")
     await 框.press("Enter")
 
-    const 秒 = page.locator(".waiting .thought-secs")
-    await expect(秒).toBeVisible()
-    await expect(秒).toHaveText(/^\d+s$/)
-
-    // **它真的在走**，不是画了个 0s 在那儿
-    const 头 = Number((await 秒.textContent())!.replace("s", ""))
-    await page.waitForTimeout(2200)
-    const 后 = Number((await 秒.textContent())!.replace("s", ""))
-    expect(后, `秒数没有在走：${头}s → ${后}s`).toBeGreaterThan(头)
+    const icon=page.locator('.thought .brain-circuit-icon')
+    await expect(icon).toHaveAttribute('data-active','true')
+    await expect(page.locator('.waiting')).toHaveCount(0)
+    await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await icon.locator('.brain-circuit-wires path').evaluate(e=>getComputedStyle(e).animationName)).toBe('none')
+    await expect(icon).toHaveAttribute('data-active','false')
+    expect(await icon.evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
   })
 })
 

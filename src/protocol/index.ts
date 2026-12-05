@@ -148,3 +148,6 @@ export {TaskArtifactSchema,TaskArtifactCheckSchema} from './task-artifacts.js'
 export type {TaskArtifact,TaskArtifactCheck} from './task-artifacts.js'
 
 export { validProjectFolderName } from './project-name.js'
+
+export { SelectionQuoteSchema, formatSelectionQuotes, TerminalQuotesSchema, TerminalQuoteUpdateSchema } from './selection-quotes.js'
+export type { SelectionQuote, TerminalQuoteUpdate } from './selection-quotes.js'

@@ -616,7 +616,8 @@
 /** 8.57: explicit project creation, display metadata and persistent favorites. */
 /** 8.58: explicit thought activity for the shared conversation/terminal process presentation. */
 /** 8.59: per-reply model identity and ordered thinking fragments. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.59"
+/** 8.60: selected conversation/terminal text context and scoped terminal pending quotes. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.60"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

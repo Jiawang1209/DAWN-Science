@@ -24,6 +24,8 @@ function backend(): WorkbenchBackend {
     searchBrowserFiles: async () => ({ matches: [], visited: 0, skippedDirs: 0, unreadable: 0 }),
     openBrowserFile: async () => ({}),
     ...createArtifactOperations({session:()=>undefined}),
+    getTerminalAgentQuotes: async () => ({ revision: 0, pending: [] }),
+    updateTerminalAgentQuotes: async () => { throw new Error('Terminal unavailable in this fixture') },
     getTerminalAgentAttachments: async () => ({ revision: 0, pending: [] }),
     updateTerminalAgentAttachments: async () => { throw new Error('Terminal unavailable in this fixture') },
     getTerminalAgentImage: async () => { throw new Error('Terminal unavailable in this fixture') },

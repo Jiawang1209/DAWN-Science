@@ -1,3 +1,7 @@
+import { locateTerminalQuote } from './terminal-quote-source.js'
+import { installTerminalTextSelection } from './terminal-text-selection.js'
+import type { TextSelection } from './selection-actions.js'
+import { $selectionQuoteJump } from './state/selection-quotes.js'
 import { TerminalFindBar } from './terminal-find.js'
 /**
  * 终端窗格（Task 2.20）。
@@ -55,7 +59,11 @@ export function TerminalPane({
   agentEditing = false,
   onContextAnchor,
   searchRequest,
+  selectionSource,
+  onSelection,
 }: {
+  selectionSource?: TextSelection["source"] | undefined
+  onSelection?: ((value: TextSelection | undefined) => void) | undefined
   searchRequest?: TerminalSearchRequest | undefined
   onContextAnchor?: ((anchor: ContextAnchor | undefined) => void) | undefined
   agentEditing?: boolean | undefined
@@ -67,12 +75,14 @@ export function TerminalPane({
   onResize?: ((cols: number, rows: number) => void) | undefined
 }) {
   const [findOpen, setFindOpen] = useState(false), [findText, setFindText] = useState('')
+  const [sourceNotice, setSourceNotice] = useState('')
   const [modelAnchors,setModelAnchors]=useState<ModelAnchor[]>([])
   const [thinkingAnchors,setThinkingAnchors]=useState<ThinkingAnchor[]>([])
   const [findResult, setFindResult] = useState({ resultIndex: -1, resultCount: 0 })
   const search = useRef<import('@xterm/addon-search').SearchAddon | undefined>(undefined)
   const searchRef = useRef(searchRequest); searchRef.current = searchRequest
   const handledSearch = useRef(0)
+  const handledQuoteSource = useRef<number | undefined>(undefined)
   const findState = useRef({ open: findOpen, text: findText }); findState.current = { open: findOpen, text: findText }
   const imageRef = useRef({ readImage, onOpenImage }); imageRef.current = { readImage, onOpenImage }
   const contextRef = useRef(onContextAnchor); contextRef.current = onContextAnchor
@@ -98,6 +108,10 @@ export function TerminalPane({
    * 只在创建时读一次的话，开着终端切明暗会留下一块**上一套配色的砖**——
    * 而它就贴在对话下面，两者挨着，差一点都看得出来。
    */
+  const quoteJump = useStore($selectionQuoteJump)
+  const quoteJumpRef = useRef(quoteJump); quoteJumpRef.current = quoteJump
+  const navigatingQuote = useRef(false)
+  const selectionRef = useRef({ source: selectionSource, report: onSelection }); selectionRef.current = { source: selectionSource, report: onSelection }
   const theme = useStore($theme)
   inputRef.current = onInput
   const editingRef = useRef(agentEditing); editingRef.current = agentEditing
@@ -109,6 +123,7 @@ export function TerminalPane({
     let disposeContext: (() => void) | undefined
     let disposeThinking: (() => void) | undefined
     let disposeModels: (() => void) | undefined
+    let disposeTextSelection: (() => void) | undefined
     let disposed = false
     let instance: import("@xterm/xterm").Terminal | undefined
 
@@ -174,6 +189,18 @@ export function TerminalPane({
       disposeModels=terminalModelDecorations(instance,anchors=>{if(!disposed)setModelAnchors(anchors)})
       if (imageRef.current.readImage) disposeImages = terminalImageDecorations(instance,
         id => imageRef.current.readImage!(id), image => imageRef.current.onOpenImage?.(image))
+      const reportSelection = () => {
+        if (navigatingQuote.current) return
+        const source = selectionRef.current.source, text = instance?.getSelection(), position = instance?.getSelectionPosition()
+        if (!source || !text || !position) { selectionRef.current.report?.(undefined); return }
+        const screen = instance!.element?.querySelector('.xterm-screen')
+        if (!screen) return
+        const bounds = screen.getBoundingClientRect(), cw = bounds.width / instance!.cols, ch = bounds.height / instance!.rows
+        const row = Math.max(0, Math.min(instance!.rows - 1, position.start.y - instance!.buffer.active.viewportY))
+        selectionRef.current.report?.({text, source: {...source, itemId: `row:${position.start.y}:${position.start.x}`}, rect: {left: bounds.left + position.start.x * cw, top: bounds.top + row * ch, width: Math.max(cw, (position.end.x-position.start.x)*cw), height: ch}})
+      }
+      instance.onSelectionChange(reportSelection)
+      disposeTextSelection = installTerminalTextSelection(instance, () => editingRef.current && !!selectionRef.current.source, reportSelection)
       instance.onResize(size => resizeRef.current?.(size.cols, size.rows))
       addon.fit()
       instance.attachCustomKeyEventHandler(event => {
@@ -188,7 +215,8 @@ export function TerminalPane({
       term.current = instance
       fit.current = addon
       // 挂载前已经堆着的历史要补写，否则打开 dock 只能看到之后的输出
-      flush(); refreshAgent(); applySearchRequest()
+      instance.onWriteParsed(() => { if (!disposed) applyQuoteSource() })
+      flush(); refreshAgent(); applySearchRequest(); applyQuoteSource()
     })().catch((err: unknown) => {
       /**
        * **失败必须出声**（规格 7.5）。
@@ -218,6 +246,7 @@ export function TerminalPane({
       disposeContext?.()
       disposeThinking?.()
       disposeModels?.()
+      disposeTextSelection?.()
       instance?.dispose()
       term.current = undefined
       fit.current = undefined
@@ -228,7 +257,7 @@ export function TerminalPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function closeFind() { setFindOpen(false); search.current?.clearDecorations(); term.current?.focus() }
+  function closeFind() { setFindOpen(false); setSourceNotice(''); search.current?.clearDecorations(); term.current?.focus() }
   function openSearch(kind: TerminalSearchRequest['kind']) {
     const terminal = term.current
     if (!terminal) return
@@ -248,7 +277,22 @@ export function TerminalPane({
     const options = { incremental, decorations: { matchBorder: accent, matchOverviewRuler: accent, activeMatchBorder: accent, activeMatchColorOverviewRuler: accent } }
     const found = direction > 0 ? search.current?.findNext(text, options) : search.current?.findPrevious(text, options)
     if (!found) setFindResult({ resultIndex: -1, resultCount: 0 })
+    return Boolean(found)
   }
+  function applyQuoteSource() {
+    const quote = quoteJumpRef.current?.quote
+    if (handledQuoteSource.current === quoteJumpRef.current?.sequence) return
+    if (!term.current || !quote || quote.source.kind !== "terminal" || quote.source.terminalId !== selectionRef.current.source?.terminalId) return
+    const text = quote.text.split(/\r?\n/).find(line => line.trim()) ?? quote.text
+    setFindText(text); setFindOpen(true)
+    navigatingQuote.current = true
+    const found = find(text, 1, true)
+    const anchored = locateTerminalQuote(term.current, quote.source.itemId, text)
+    if (anchored || found) handledQuoteSource.current = quoteJumpRef.current?.sequence
+    setSourceNotice(anchored ? '' : t("原位置已变化，正在查找引用文字"))
+    requestAnimationFrame(() => { navigatingQuote.current = false })
+  }
+  useEffect(applyQuoteSource, [quoteJump])
   useEffect(applySearchRequest, [searchRequest])
   useEffect(() => { setFindOpen(false); setFindText(''); search.current?.clearDecorations() }, [agentEditing])
   function flush() {
@@ -303,5 +347,6 @@ export function TerminalPane({
     {modelAnchors.map(a=>createPortal(<ServiceMark provider={a.provider} label={a.provider||a.model}/>,a.element,a.id))}
     {thinkingAnchors.map(a=>createPortal(<BrainCircuitIcon active={a.active}/>,a.element,a.id))}
     {findOpen ? <TerminalFindBar text={findText} result={findResult} onQuery={text => { setFindText(text); find(text, 1, true) }} onNavigate={direction => find(findText, direction)} onClose={closeFind} /> : null}
+    {findOpen && sourceNotice ? <div className="terminal-source-note" role="status">{sourceNotice}</div> : null}
   </div>
 }

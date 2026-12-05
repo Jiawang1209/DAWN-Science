@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TerminalImageShell } from '../../src/ui/terminal-images.js'
 import { $lang } from '../../src/ui/i18n/index.js'
 $lang.set('zh')
-vi.mock('../../src/ui/terminal.js', () => ({ TerminalPane: ({ onInput }: any) => <textarea aria-label="Shell 输入" onKeyDown={e => { if (e.key === 'Enter') onInput('\r') }} /> }))
+vi.mock('../../src/ui/terminal.js', () => ({ TerminalPane: ({ onInput, onSelection, selectionSource }: any) => <><textarea aria-label="Shell 输入" onKeyDown={e => { if (e.key === 'Enter') onInput('\r') }} /><button onClick={()=>onSelection?.({text:'输出片段',source:selectionSource,rect:{left:0,top:100,width:100,height:20}})}>选择终端片段</button></> }))
 const id = '58b52380-f46a-4a64-8450-f66a696571c4'
 const thumb = 'data:image/png;base64,iVBORw0KGgo='
 const state = { mode: 'dawn' as const, sessionId: 'agent' }
@@ -11,6 +11,7 @@ const state = { mode: 'dawn' as const, sessionId: 'agent' }
 function mount(mode = state) {
   let revision = 0, pending: any[] = []
   const get = vi.fn(async (op: string, p: any) => {
+    if (op === 'getTerminalAgentQuotes') return {sessionId:'agent',revision:0,pending:[]}
     if (op === 'updateTerminalAgentAttachments') { revision++; pending = p.action === 'add' ? [{ id, name: '截图.png', thumbnail: thumb }] : []; }
     if (op === 'getTerminalAgentImage') return { id, name: '截图.png', dataUrl: thumb, thumbnail: thumb }
     return { sessionId: 'agent', revision, ...(p.afterRevision === revision ? {} : { pending }) }
@@ -59,7 +60,7 @@ it('does not attach pictures in Normal mode or forward them to a hidden composer
 
 it('does not open a late pending-image preview after exiting Agent mode', async () => {
   let finish!: (value: unknown) => void
-  const get = vi.fn(async (op: string) => op === 'getTerminalAgentImage'
+  const get = vi.fn(async (op: string) => op === 'getTerminalAgentQuotes' ? {sessionId:'agent',revision:0,pending:[]} : op === 'getTerminalAgentImage'
     ? new Promise(resolve => { finish = resolve })
     : { sessionId: 'agent', revision: 1, pending: [{ id, name: '截图.png', thumbnail: thumb }] })
   const props = { client: { get: get as never }, terminalId: 't', chunks: [], onInput: vi.fn() }
@@ -70,4 +71,13 @@ it('does not open a late pending-image preview after exiting Agent mode', async 
   finish({ id, name: '截图.png', thumbnail: thumb, dataUrl: thumb })
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(screen.queryByRole('dialog', { name: '图片预览' })).toBeNull()
+})
+
+it('adds a Normal-mode selection to its linked conversation without sending Shell input', async()=>{
+  const add=vi.fn(),onInput=vi.fn(),get=vi.fn(async()=>({sessionId:'agent',revision:0,pending:[]}))
+  render(<TerminalImageShell client={{get:get as never}} terminalId="terminal" state={{mode:'normal',sessionId:'agent'}} chunks={[]} onInput={onInput} onSelectionConversation={add}/>)
+  fireEvent.click(screen.getByRole('button',{name:'选择终端片段'}))
+  fireEvent.click(screen.getByRole('button',{name:'添加到对话'}))
+  await waitFor(()=>expect(add).toHaveBeenCalledWith(expect.objectContaining({text:'输出片段'}),'agent'))
+  expect(onInput).not.toHaveBeenCalled()
 })

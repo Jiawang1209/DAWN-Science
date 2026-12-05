@@ -1175,7 +1175,7 @@ pre {
    * 作者点名过「输入框看不出边」。dsh 同样是白卡白底，靠的就是细描边 + 轻阴影。
    * 这推翻了 08-12 照 WorkBuddy 的「无边框」：那时卡下面是浅灰底，阴影够用；现在不够了。
    */
-  border: 1px solid var(--dawn-stroke-accent);
+  border: 1px solid color-mix(in srgb, var(--dawn-accent) 55%, var(--dawn-surface-input));
   border-radius: var(--dawn-radius-composer);
   box-shadow: var(--dawn-shadow-composer);
   /* **不许 `overflow: hidden`**：模型与会话设置的菜单都往上弹，剪了就点不到（2026-08-22 e2e 抓的）。圆角由上下两半各自负责 */
@@ -10148,3 +10148,21 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .environment-path-choice > .icon { flex-shrink: 0; color: var(--dawn-text-3); }
 
 .app-home-forward { transform: rotate(180deg); }
+
+/* Selected excerpts are drafts until the user sends their question. */
+.selection-actions { position: fixed; z-index: var(--z-modal-popover); display: flex; flex-wrap: wrap; padding: 4px; gap: 2px; border: 1px solid var(--dawn-stroke-accent); border-radius: var(--dawn-radius-md); background: var(--dawn-surface-input); box-shadow: var(--dawn-shadow-composer); }
+.selection-actions > .btn { flex: 1 1 auto; white-space: nowrap; color: var(--dawn-text-1); }
+.selection-actions > .btn + .btn { border-left: 1px solid var(--dawn-stroke-3); border-radius: 0 var(--dawn-radius-sm) var(--dawn-radius-sm) 0; }
+.selection-actions > .hint, .selection-error { flex: 1 1 100%; padding: 4px 8px; font-size: var(--dawn-fs-meta); }
+.selection-error { color: var(--dawn-danger); }
+.selection-quote-cards { display: flex; flex-wrap: wrap; gap: var(--dawn-space-2); padding: var(--dawn-space-2) var(--dawn-space-3); min-width: 0; flex: 0 0 auto; }
+.selection-quote-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; flex: 1 1 200px; min-width: 0; max-width: 100%; border: 1px solid var(--dawn-stroke-accent); border-left: 3px solid var(--dawn-accent); border-radius: var(--dawn-radius-sm); padding: var(--dawn-space-2); background: var(--dawn-accent-soft); }
+.selection-quote-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: var(--dawn-accent); font-size: var(--dawn-fs-meta); justify-self: start; max-width: 100%; }
+.selection-quote-preview { grid-column: 1 / -1; color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.terminal-image-shell > .selection-quote-cards { max-height: 160px; overflow-y: auto; }
+
+.terminal-source-note { position: absolute; top: 42px; right: var(--dawn-space-2); padding: var(--dawn-space-2); border-radius: var(--dawn-radius-sm); background: var(--dawn-surface-input); color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); z-index: var(--z-tooltip); max-width: 90%; }
+/* Opening side chat narrows the terminal independently of the window width. */
+.terminal-workspace { container-type: inline-size; }
+.terminal-workspace .dock-title { white-space: nowrap; flex-shrink: 0; }
+@container (max-width: 760px) { .terminal-workspace .dock-tabs { flex-wrap: wrap; gap: var(--dawn-space-2); } }

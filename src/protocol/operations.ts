@@ -1,3 +1,4 @@
+import { TerminalQuotesSchema, TerminalQuoteUpdateSchema } from './selection-quotes.js'
 import { fileBrowserOperations } from './file-browser.js'
 import { validProjectFolderName } from './project-name.js'
 import { localToolOperations } from './local-tools.js'
@@ -661,6 +662,13 @@ export const OPERATIONS = {
     mutating: true,
   },
 
+  getTerminalAgentQuotes: {
+    request: z.object({ terminalId: z.string().min(1), afterRevision: z.number().int().nonnegative().optional() }).strict(),
+    response: TerminalQuotesSchema, mutating: false,
+  },
+  updateTerminalAgentQuotes: {
+    request: TerminalQuoteUpdateSchema, response: TerminalQuotesSchema, mutating: true,
+  },
   getTerminalAgentAttachments: {
     request: z.object({ terminalId: z.string().min(1), afterRevision: z.number().int().nonnegative().optional() }).strict(),
     response: TerminalAttachmentsSchema, mutating: false,

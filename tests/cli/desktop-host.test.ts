@@ -263,3 +263,51 @@ it('preserves the authoritative project and last model after the CLI disconnects
     expect(host.state('t')).toEqual({ mode: 'normal', sessionId: 'cli', projectId: 'project', selection })
   } finally { await host.dispose(); rmSync(root, { recursive: true, force: true }) }
 })
+
+it('scopes pending quotes to DAWN connections, serializes user input, and restores quotes and images after failed delivery', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dawn-quote-host-'))
+  const call = vi.fn(async (_op: string, _input: any) => ({}))
+  const host = new DesktopCliHost({ entry: '/unused', executable: process.execPath, descriptor: join(root, 'desktop.json'), launch: async () => {},
+    open: async () => ({ sessionId: 'owned', model: 'desktop/model', directory: root, call, attach: () => () => {}, waitForIdle: async () => {}, close: async () => {} }) })
+  const q = { id: '11111111-1111-4111-8111-111111111111', text: 'result\nline2', source: { kind: 'terminal' as const, label: '终端 1' } }
+  const add = { terminalId: 't', sessionId: 'owned', action: 'add' as const, quote: q }
+  try {
+    await expect(host.updateQuotes(add)).rejects.toThrow()
+    const env = await host.environment('t'), client = await connectDesktopCli(JSON.parse(readFileSync(env.DAWN_CLI_DESCRIPTOR!, 'utf8')), root, 't')
+    await host.updateQuotes(add)
+    await expect(host.updateQuotes({ terminalId: 't', sessionId: 'stale', action: 'remove', quoteId: q.id })).rejects.toThrow()
+    expect(host.quotes('other').pending).toEqual([])
+    expect(host.quotes('t', host.quotes('t').revision)).not.toHaveProperty('pending')
+    expect(call).not.toHaveBeenCalled()
+    await client.call('writeToSession', { sessionId: 'owned', as: 'agent', data: 'internal' })
+    expect(host.quotes('t').pending).toEqual([q])
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGO4o6YGRAwQCgAjRgSh7v9IEwAAAABJRU5ErkJggg=='
+    await host.updateAttachments({ terminalId: 't', sessionId: 'owned', action: 'add', images: [{ name: 'a.png', mimeType: 'image/png', data }] })
+    call.mockRejectedValueOnce(new Error('offline'))
+    await expect(client.call('writeToSession', { sessionId: 'owned', as: 'user', data: '解释' })).rejects.toThrow('offline')
+    expect(host.quotes('t').pending).toEqual([q]); expect(host.attachments('t').pending).toHaveLength(1)
+    await client.call('writeToSession', { sessionId: 'owned', as: 'user', data: '解释' })
+    expect(call).toHaveBeenLastCalledWith('writeToSession', expect.objectContaining({ data: '引用（来源：终端 1）：\n> result\n> line2\n\n解释', images: [{ from: 'bytes', data, mimeType: 'image/png' }] }))
+    expect(host.quotes('t').pending).toEqual([]); expect(host.attachments('t').pending).toEqual([])
+    await host.updateQuotes(add); await client.close()
+    await vi.waitFor(() => expect(host.state('t').mode).toBe('normal'))
+    expect(host.quotes('t').pending).toEqual([])
+    await expect(host.updateQuotes(add)).rejects.toThrow()
+  } finally { await host.dispose(); rmSync(root, { recursive: true, force: true }) }
+})
+
+it('ends pending quote ownership immediately when its terminal is forgotten before the socket closes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dawn-forgotten-quotes-'))
+  const host = new DesktopCliHost({ entry: '/unused', executable: process.execPath, descriptor: join(root, 'desktop.json'), launch: async () => {},
+    open: async () => ({ sessionId: 'owned', model: 'desktop/model', directory: root, call: async () => ({}), attach: () => () => {}, waitForIdle: async () => {}, close: async () => {} }) })
+  try {
+    const env = await host.environment('t'), client = await connectDesktopCli(JSON.parse(readFileSync(env.DAWN_CLI_DESCRIPTOR!, 'utf8')), root, 't')
+    const quote = { id: '11111111-1111-4111-8111-111111111111', text: 'selected', source: { kind: 'terminal' as const, label: '终端' } }
+    const add = { terminalId: 't', sessionId: 'owned', action: 'add' as const, quote }
+    await host.updateQuotes(add)
+    host.forgetTerminal('t')
+    expect(host.quotes('t').pending).toEqual([])
+    await expect(host.updateQuotes(add)).rejects.toThrow()
+    await client.close()
+  } finally { await host.dispose(); rmSync(root, { recursive: true, force: true }) }
+})

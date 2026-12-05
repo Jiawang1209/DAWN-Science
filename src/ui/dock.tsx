@@ -1,3 +1,4 @@
+import type { SelectionQuote } from '../protocol/selection-quotes.js'
 import { TerminalConversationActions } from './terminal-conversation-actions.js'
 import type { TerminalSearchRequest } from './terminal-keys.js'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -20,6 +21,8 @@ import { 终端图标, 加号图标, 返回图标 } from './icons.js'
 import { TerminalPermissionControl } from './terminal-permissions.js'
 export function TerminalDock({
   client,
+  onSelectionSideAsk,
+  onSelectionConversation,
   terminals,
   currentId,
   workspace,
@@ -34,6 +37,8 @@ export function TerminalDock({
   returning = false,
 }: {
   client?: Pick<WorkbenchClient, 'get'> | undefined
+  onSelectionSideAsk?: ((quote: SelectionQuote) => void | Promise<void>) | undefined
+  onSelectionConversation?: ((quote: SelectionQuote, sessionId: string) => void | Promise<void>) | undefined
   /** 这个项目里活着的终端会话 */
   terminals: readonly SessionSummary[]
   currentId: string | undefined
@@ -132,7 +137,7 @@ export function TerminalDock({
         ) : currentId ? (
           <>
             <div className="dock-shell">
-              {client ? <TerminalImageShell searchRequest={searchRequest} key={currentId} client={client} terminalId={currentId}
+              {client ? <TerminalImageShell searchRequest={searchRequest} key={currentId} client={client} terminalId={currentId} onSelectionSideAsk={onSelectionSideAsk} onSelectionConversation={onSelectionConversation}
                 state={!exited && agentState?.terminalId === currentId ? agentState.state : { mode: 'normal' }} chunks={chunks} onInput={data => { if (!exited) onInput(data) }} onResize={onResize} />
                 : <TerminalPane searchRequest={searchRequest} key={currentId} chunks={chunks} onInput={exited ? undefined : onInput} onResize={onResize} />}
             </div>

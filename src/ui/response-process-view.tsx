@@ -20,6 +20,6 @@ export function ResponseProcessView({process,open,onToggle,renderTool}:{process:
       {process.steps?<span className="response-process-status">{running?tf("正在运行 · {0}",running.item.name):tf("已执行 {0} 步",process.steps)}</span>:null}
       {process.failed?<span className="response-process-failed">{tf("· {0} 条失败",process.failed)}</span>:null}
     </Button>
-    {open?<div className="response-process-body">{process.entries.map(entry=>entry.kind==='tool'?<div className="response-process-entry" key={entry.item.id}>{renderTool(entry.item)}</div>:<details key={entry.id} className="response-thought" data-thought-id={entry.id} open={entry.active||undefined}><summary>{t("思考内容")}</summary><div className="response-thought-text">{entry.text}</div></details>)}</div>:null}
+    {open?<div className="response-process-body">{process.entries.map(entry=>entry.kind==='tool'?<div className="response-process-entry" key={entry.item.id}>{renderTool(entry.item)}</div>:<details key={entry.id} className="response-thought" data-thought-id={entry.id} data-source-turn-id={entry.turnId} open={entry.active||undefined}><summary>{t("思考内容")}</summary><div className="response-thought-text">{entry.text}</div></details>)}</div>:null}
   </div>
 }

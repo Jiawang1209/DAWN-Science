@@ -208,6 +208,10 @@ export interface WorkbenchBackendOptions {
     state: (id: string) => import('../protocol/terminal.js').TerminalAgentState
     setMode: (id: string, mode: 'normal' | 'dawn', resumeSessionId?: string) => Promise<import('../protocol/terminal.js').TerminalAgentState>
   }
+  terminalQuotes?: {
+    read: (id: string, revision?: number) => ResponseOf<'getTerminalAgentQuotes'>
+    update: (request: import('../protocol/selection-quotes.js').TerminalQuoteUpdate) => Promise<ResponseOf<'updateTerminalAgentQuotes'>>
+  }
   terminalImages?: {
     read: (id: string, revision?: number) => ResponseOf<'getTerminalAgentAttachments'>
     update: (request: import('../protocol/terminal.js').TerminalAttachmentUpdate) => Promise<ResponseOf<'updateTerminalAgentAttachments'>>
@@ -3081,6 +3085,15 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return 起一个会话(归属.projectId, agentId, homedir())
     },
 
+    getTerminalAgentQuotes: async ({ terminalId, afterRevision }) => terminalRequest(() => {
+      if (!terminalService().state(terminalId).alive) return { revision: 0, pending: [] }
+      return opts.terminalQuotes?.read(terminalId, afterRevision) ?? { revision: 0, pending: [] }
+    }),
+    updateTerminalAgentQuotes: async request => terminalRequest(async () => {
+      if (!terminalService().state(request.terminalId).alive) throw new Error('终端已经结束，请新开终端')
+      if (!opts.terminalQuotes) throw new Error('本次运行没有装配终端引用')
+      return opts.terminalQuotes.update(request)
+    }),
     getTerminalAgentAttachments: async ({ terminalId, afterRevision }) => terminalRequest(() => {
       terminalService().state(terminalId)
       return opts.terminalImages?.read(terminalId, afterRevision) ?? { revision: 0, pending: [] }

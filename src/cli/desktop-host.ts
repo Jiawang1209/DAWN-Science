@@ -3,6 +3,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdtemp, mkdir, writeFile, chmod, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname, delimiter } from 'node:path'
+import { DesktopQuotes } from './desktop-quotes.js'
+import { TerminalQuoteUpdateSchema, type TerminalQuoteUpdate } from '../protocol/selection-quotes.js'
 import { DesktopImages } from './desktop-images.js'
 import { z } from 'zod'
 import { SessionPermissionValueSchema } from '../protocol/permissions.js'
@@ -14,7 +16,7 @@ import { frames, send, type DesktopDescriptor, type DesktopScope, type CliHistor
 interface Target { sessionId: string; projectId?: string; selection?: { provider: string; model: string } }
 const targetOf = (scope: DesktopScope): Target => ({ sessionId: scope.sessionId, ...(scope.projectId ? { projectId: scope.projectId } : {}), ...(scope.selection ? { selection: scope.selection } : {}) })
 type Mode = 'normal' | 'dawn' | 'starting' | 'stopping'
-interface Connection { socket: Socket; scope: DesktopScope; media: DesktopImages; done: Promise<void>; finish: () => void }
+interface Connection { socket: Socket; scope: DesktopScope; media: DesktopImages; quotes: DesktopQuotes; done: Promise<void>; finish: () => void }
 export interface DesktopCliOptions {
   entry: string; executable: string; descriptor: string
   launch: (terminalId: string, resumeSessionId?: string) => Promise<void>
@@ -65,6 +67,15 @@ export class DesktopCliHost {
   async history(workspace: string): Promise<CliHistoryEntry[]> {
     return (await this.opts.history?.(workspace) ?? []).map(({ sessionId, title, createdAt, lastActiveAt }) => ({ sessionId, ...(title ? { title } : {}), createdAt, ...(lastActiveAt ? { lastActiveAt } : {}) }))
   }
+  quotes(terminalId: string, afterRevision?: number) {
+    return this.connections.get(terminalId)?.quotes.read(afterRevision) ?? { revision: 0, pending: [] }
+  }
+  async updateQuotes(request: TerminalQuoteUpdate) {
+    const input = TerminalQuoteUpdateSchema.parse(request)
+    const connection = this.connections.get(input.terminalId)
+    if (!connection || connection.scope.sessionId !== input.sessionId || this.transitions.has(input.terminalId)) throw new Error('终端 Agent 已切换，请重新引用')
+    return input.action === 'add' ? connection.quotes.add(input.quote) : connection.quotes.remove(input.quoteId)
+  }
   attachments(terminalId: string, afterRevision?: number) {
     return this.connections.get(terminalId)?.media.read(afterRevision) ?? { revision: 0, pending: [] }
   }
@@ -84,6 +95,7 @@ export class DesktopCliHost {
     throw new Error('这张终端图片已不在缓存中，请返回会话或打开原文件')
   }
   forgetTerminal(terminalId: string): void {
+    this.connections.get(terminalId)?.quotes.close()
     this.latestSessions.delete(terminalId)
     for (const media of this.imageScopes.get(terminalId) ?? []) media.close()
     this.imageScopes.delete(terminalId)
@@ -123,6 +135,7 @@ export class DesktopCliHost {
         this.latestSessions.set(terminal, targetOf(connection.scope))
       }
       connection.media.close()
+      connection.quotes.close()
       try { await connection.scope.close() } catch { /* Workbench may already be closing. */ }
       this.opened.delete(connection)
       if (terminal && this.connections.get(terminal) === connection) this.connections.delete(terminal)
@@ -160,7 +173,7 @@ export class DesktopCliHost {
         }
         if (socket.destroyed || this.disposed || terminal && this.connections.has(terminal)) { await scope.close(); if (claimed) this.claimedSessions.delete(claimed); socket.destroy(); return }
         let finish!: () => void
-        connection = { socket, scope, media: new DesktopImages(scope.sessionId, scope.directory, { remote: scope.remote === true }), done: new Promise<void>(r => { finish = r }), finish: () => finish() }
+        connection = { socket, scope, quotes: new DesktopQuotes(scope.sessionId), media: new DesktopImages(scope.sessionId, scope.directory, { remote: scope.remote === true }), done: new Promise<void>(r => { finish = r }), finish: () => finish() }
         this.opened.add(connection)
         if (terminal) {
           this.connections.set(terminal, connection)
@@ -234,7 +247,7 @@ export class DesktopCliHost {
           if (frame.operation === 'acquireLease' && frame.input.holder !== 'user') throw new Error('CLI 仅支持用户控制权')
           if (frame.operation === 'writeToSession') {
             if (connection!.media.read().pending?.length && scope.canReadImages && !scope.canReadImages()) throw new Error('当前模型不支持图片，请切换到看图模型或启用已配置的视觉服务')
-            result = await connection!.media.send(frame.input, input => scope.call(frame.operation, input), image => send(socket, { event: image }))
+            result = await connection!.quotes.send(frame.input, quoted => connection!.media.send(quoted, input => scope.call(frame.operation, input), image => send(socket, { event: image })))
           } else result = await scope.call(frame.operation, frame.input)
         }
         send(socket, { id: frame.id, result })

@@ -1374,6 +1374,10 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       preparingRemoteTurns.set(id, (preparingRemoteTurns.get(id) ?? 0) + 1)
       return () => { const left = (preparingRemoteTurns.get(id) ?? 1) - 1; if (left) preparingRemoteTurns.set(id, left); else preparingRemoteTurns.delete(id) }
     },
+    terminalQuotes: {
+      read: (id, revision) => cliHost?.quotes(id, revision) ?? { revision: 0, pending: [] },
+      update: async request => { if (!cliHost) throw new Error('本次运行没有装配 DAWN CLI'); return cliHost.updateQuotes(request) },
+    },
     terminalImages: {
       read: (id, revision) => cliHost?.attachments(id, revision) ?? { revision: 0, pending: [] },
       update: async request => { if (!cliHost) throw new Error('本次运行没有装配 DAWN CLI'); return cliHost.updateAttachments(request) },

@@ -90,3 +90,19 @@ CLI 回归先复现“子步骤与汇总同为 2 格缩进”，修复后断言�
 修复分支 86 项事件/思考组件回归、类型检查和完整构建通过。失败证据 `postmerge-duration-red.log`，修复后 `postmerge-duration-fix.log`、`duration-typecheck.log`、`duration-build.log`。
 
 修复分支重新运行真实会话展示场景通过（`duration-electron.log`）：多个思考增量后动画停止、展开内容、步骤与标题对齐、明暗主题及窄窗均通过。仅本次自动生成的截图另存 `duration-evidence/` 后还原为已提交版本；不修改逐像素视觉基线。
+
+## 修复再次合并后的最终验收
+
+计时修复提交 `b4415c28` 已从独立分支快进合并本地 main，无冲突。直接在 main 再次执行：
+
+| 检查 | 最终结果 | 日志 |
+|---|---|---|
+| 类型检查 | 通过 | `final-main-typecheck.log` |
+| 完整构建（Electron / CLI / UI） | 通过 | `final-main-build.log` |
+| UI / CLI / 协议 / 会话事件相关回归 | 283 文件，2887 项通过，0 跳过 | `final-main-regression.log` |
+| 真实会话、坞终端、首页终端展示与交互 | 3 项通过（35.3 秒） | `final-main-electron.log` |
+| 源码及最终工作区差异检查 | `git diff --check` 通过，工作区干净 | Git 状态核验 |
+
+最终 main 重采 10 张专项截图另存 `/Users/liuyue/.codex/worktrees/dawn-thinking-process-20261205/final-main-evidence/`；人工检查会话对齐、终端展开层级及暗色窄窗单行统计。仓库里保留已提交截图，测试自动写入的图片已按测试前字节副本恢复。源码验收点为 `b4415c28`；后续收尾提交仅更新本报告与实施计划，不改变已验收源码和测试。
+
+本轮检查中发现的两项缺陷均已通过独立修复分支解决并纳入 main：按钮名称子串冲突、多段流式思考累计时长丢失。最终范围内没有发现遗留阻塞缺陷；此结论限于上述相关自动化与隔离配置的 macOS Electron/PTY + 假模型验证，未验证真实服务提供商、远程服务器与其他操作系统。未推送、未发布、未替换正式应用；正式配置、数据库与凭证未使用。分支工作区和完整日志保留供复核。

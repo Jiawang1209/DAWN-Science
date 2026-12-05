@@ -80,3 +80,13 @@ CLI 回归先复现“子步骤与汇总同为 2 格缩进”，修复后断言�
 本轮完整相关回归（不带 testNamePattern、无跳过）：283 文件、2886 项通过。类型检查与完整构建均通过；`git diff --check` 通过。日志为 `premerge-regression.log`、`premerge-typecheck.log`、`premerge-build.log`。源码复审覆盖状态停表、SVG 动画范围、OSC 坐标校验及清理、鼠标命中与层级、底栏压缩条件和上下文按钮；未发现新增阻塞缺陷。
 
 合并前真实 Electron 回归：`npx playwright test e2e/thinking-process-ui.spec.ts e2e/thinking.spec.ts e2e/thinking-progress.spec.ts e2e/tool-group.spec.ts e2e/waiting.spec.ts e2e/terminal-search.spec.ts e2e/terminal-permissions.spec.ts e2e/terminal-cli-interaction.spec.ts`，34 项全部通过（3.0 分钟）。日志 `premerge-electron.log`。重新采集全部 10 张专项截图，人工检查会话宽/窄窗对齐、明暗主题、终端三级展开层级与单行底栏；未发现新增展示缺陷。
+
+## 首次合并后的验证与计时修复
+
+本地 main 从 `f8f0caab` 快进至 `6c487f01`，包含功能分支及独立按钮命名修复，无冲突。直接在 main checkout 重新执行类型检查、完整构建、283 文件 2886 项相关回归（无跳过）以及 9 个真实 Electron/PTY 场景，均通过。日志：`postmerge-typecheck.log`、`postmerge-build.log`、`postmerge-regression.log`、`postmerge-electron.log`。真实窗口覆盖会话/坞/首页终端、折叠、单行统计及上下文按钮、搜索/导出、权限继承和恢复。main 重采图另存工作区旁 `postmerge-initial-evidence/`，仅恢复本次测试自动写入的 PNG，保留原提交截图不变。
+
+合并后继续检查流式边界，发现思考事件只在“吸收前一条”时带入 thinkingMs；同一段的第二个及后续增量重建 turn 条目时漏带既有时长。新建 `codex/fix-streamed-thinking-duration`（基于 main `6c487f01`），用可控时钟先复现：首段 2000ms 在后续增量变成 undefined。修复为每次增量保留当前条目的累计时长，新条目则继承被吸收条目的时长；活动标志仍独立维护。精确回归断言首段 2000ms + 第二段 3000ms = 5000ms，并检查流式活动、结束静态与完整文本。
+
+修复分支 86 项事件/思考组件回归、类型检查和完整构建通过。失败证据 `postmerge-duration-red.log`，修复后 `postmerge-duration-fix.log`、`duration-typecheck.log`、`duration-build.log`。
+
+修复分支重新运行真实会话展示场景通过（`duration-electron.log`）：多个思考增量后动画停止、展开内容、步骤与标题对齐、明暗主题及窄窗均通过。仅本次自动生成的截图另存 `duration-evidence/` 后还原为已提交版本；不修改逐像素视觉基线。

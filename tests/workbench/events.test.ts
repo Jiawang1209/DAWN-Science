@@ -648,6 +648,27 @@ describe("这一轮是谁答的", () => {
  * 于是先前那条的思考永远没停。
  */
 describe("思考的秒表", () => {
+  it('工具间多段流式思考保留历史时长，结束时累计全部片段', () => {
+    let now = 1000
+    const h = new SessionTranscripts({ terminalMaxChars: 1000, now: () => now })
+    h.track('a', 'native')
+    const current = () => h.subscribe('a').items.findLast(x => x.type === 'turn' && x.who === 'agent') as Extract<TranscriptItem, { type: 'turn' }>
+    h.ingest('a', { kind: 'thinking', sessionId: 'a', delta: '第一段。' })
+    now = 3000
+    h.ingest('a', { kind: 'tool_start', sessionId: 'a', toolCallId: 'duration-tool', toolName: 'bash', input: {} })
+    h.ingest('a', { kind: 'turn_end', sessionId: 'a' })
+    now = 4000
+    h.ingest('a', { kind: 'thinking', sessionId: 'a', delta: '第二段' })
+    now = 4500
+    h.ingest('a', { kind: 'thinking', sessionId: 'a', delta: '的后续增量。' })
+    expect(current().thinkingMs).toBe(2000)
+    expect(current().thinkingActive).toBe(true)
+    now = 7000
+    h.ingest('a', { kind: 'output', sessionId: 'a', data: '答案' })
+    expect(current().thinking).toBe('第一段。第二段的后续增量。')
+    expect(current().thinkingMs).toBe(5000)
+    expect(current().thinkingActive).toBe(false)
+  })
   it('工具后再次思考时显式恢复活动状态，历史累计时长不会误关动画',()=>{
     const h=new SessionTranscripts({terminalMaxChars:1000});h.track('a','native')
     const current=()=>h.subscribe('a').items.findLast(x=>x.type==='turn'&&x.who==='agent') as any
@@ -746,14 +767,7 @@ describe("思考只出现一处", () => {
     // 两段思考都在
     expect(全部[0]!.thinking).toContain("先看看目录")
     expect(全部[0]!.thinking).toContain("念给他")
-    /**
-     * 时长**至少是第一段**（它被并过来了，没有丢）。
-     *
-     * **这里不断言「两段之和」，因为我还没把它做对**——
-     * 第二段的时长目前没有累加进去。合并本身是好的（只剩一条、两段思考都在），
-     * 差的是那个数字。**写成断言之后再去修，比留一条假装验过的绿色强。**
-     * 修好之后把这条改成 `toBeGreaterThan(1000)`。
-     */
+    // 本用例检查合并没有丢掉首段；多增量的精确累计另由“思考的秒表”回归覆盖。
     expect(全部[0]!.thinkingMs).toBeGreaterThanOrEqual(1000)
     expect(全部[0]!.text).toBe("当前路径下有…")
   })

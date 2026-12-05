@@ -691,6 +691,7 @@ export class SessionTranscripts {
         const 并来的 = 旧 ? {} : this.吸收只想没说的(sessionId, e, id)
         const 想的 =
           (并来的.thinking ?? "") + (旧?.type === "turn" ? (旧.thinking ?? "") : "") + event.delta
+        const 累计思考毫秒 = 旧?.type === "turn" ? 旧.thinkingMs : 并来的.thinkingMs
         this.putItem(sessionId, e, {
           type: "turn",
           id,
@@ -700,7 +701,7 @@ export class SessionTranscripts {
           ...(想的 ? { thinking: 想的 } : {}),
           thinkingActive: true,
           // **并过来的时长也要带上**：漏了它，前一段思考就白算了
-          ...(并来的.thinkingMs === undefined ? {} : { thinkingMs: 并来的.thinkingMs }),
+          ...(累计思考毫秒 === undefined ? {} : { thinkingMs: 累计思考毫秒 }),
           ...(e.当前模型 ? { by: e.当前模型 } : {}),
         })
         return

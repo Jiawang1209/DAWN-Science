@@ -24,16 +24,26 @@
 
 ## 本地 main 合并
 
-合并前检查已完成；用户已授权本地 fast-forward 合并，结果随后记录。
+本地 main 从 `758a09f0` fast-forward 到 `950bab6b`，无冲突。功能提交 `3c24177d` 及合并前修复均已进入 main。调试 worktree 保留，未关闭用户正在查看的预览窗口。
 
 ## 合并后复查
 
-等待在合并后的 main 独立构建、执行相关回归及真实 Electron/PTY 场景。
+从 `/Users/liuyue/Desktop/Github_repos/dawn-science` 的 main 独立执行：
+
+- `npm run typecheck`：通过。
+- `npm run build`：Electron、CLI、UI 全部通过。
+- `npx vitest run tests/cli tests/protocol tests/runtime tests/workbench tests/ui tests/subagent/run-dir.test.ts --maxWorkers=4`：419 文件、4161 项全部通过，0 跳过（119.15 秒）。
+- `npx playwright test e2e/unified-response-process.spec.ts e2e/conversation-search.spec.ts e2e/terminal-cli-interaction.spec.ts e2e/case-cards.spec.ts`：18 项全部通过（1.9 分钟）。
+- 重新人工查看 main 的展开会话截图、暗色窄窗终端截图；模型/过程层级、字号比例、对齐、间距与折叠正常。会话正文搜索高亮、终端草稿与单输入、单条工具明细及整体收起均通过断言。
+
+合并后未发现新的阻塞问题，因此无需再开修复分支。测试结束后只更新本验证文档，没有继续修改产品源码。
 
 ## 证据与边界
 
 日志位于 `/Users/liuyue/.codex/worktrees/dawn-response-process-20261205/`，`merge-pre-*` 是首次检查，`merge-trim-red.log` / `merge-search-red.log` 是两项真实回归的红色证据，`merge-fixes-*` / `merge-final-*` 是修复后的检查。
 
-最终截图在运行后另存到该目录的 evidence 子目录；恢复测试自动重写的受跟踪截图，未更新视觉基准。正式应用配置、DB 与已安装 App 均未修改；没有推送或发布。
+最终截图另存在该目录的 `merge-post-evidence/artifacts/unified-response-process/`；恢复测试自动重写的受跟踪截图，未更新视觉基准。正式应用配置、DB 与已安装 App 均未修改；没有推送或发布。
 
 实际 UI 验证使用 macOS Electron、真实 PTY 与本地模拟推理服务；不代表真实云模型、真实远端服务器或 Windows/Linux 已验收。内核相关条件跳过以最终 Vitest 输出为准。
+
+main 复查日志：`merge-post-typecheck.log`、`merge-post-build.log`、`merge-post-vitest.log`、`merge-post-electron.log`。构建仅有既有 direct-eval / 大 chunk 提示；jsdom 既有 canvas 提示不影响本次通过结果。

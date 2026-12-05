@@ -90,6 +90,11 @@ test.describe('shared thought icon and execution details',()=>{
     await darkTheme(page)
     await expect(screen).toContainText('KEEP_DRAFT')
     await page.setViewportSize({width:900,height:750})
+    await expect.poll(async()=>{
+      const rows=await screen.locator('.xterm-rows>div').allTextContents()
+      return rows.filter(row=>/输入.*输出.*缓存.*命中/.test(row)).length
+    }).toBe(1)
+    await expect(screen).not.toContainText('（跟随默认）')
     await screenshot(page,'06-terminal-dark-narrow')
     await page.getByRole('button',{name:'Normal 模式',exact:true}).click()
     await expect(page.locator('.dock .terminal-thinking-anchor')).toHaveCount(0)

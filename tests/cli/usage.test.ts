@@ -2,6 +2,20 @@ import { expect, it } from 'vitest'
 import { visibleWidth } from '@earendil-works/pi-tui'
 import { usageLines } from '../../src/cli/usage.js'
 
+it('keeps desktop token statistics on one line when repeated metadata would force wrapping',()=>{
+  const lines=usageLines({input:4600,output:14700,cacheRead:1090000,turns:5,tools:70,toolMs:831000},80,'deepseek-flash',' '.repeat(10),'完全访问权限')
+  expect(lines).toHaveLength(1)
+  expect(lines[0]).toContain('输入 4.6k · 输出 14.7k · 缓存 1.09M · 命中 100%')
+  expect(lines[0]).not.toContain('deepseek-flash')
+  expect(visibleWidth(lines[0]!)).toBeLessThanOrEqual(80)
+})
+it('keeps unknown and partial fields honest and pending plans visible in a compact desktop footer',()=>{
+  const lines=usageLines({input:100,cacheRead:0,partial:['cacheRead']},80,'model',' '.repeat(10),'请求批准','方案待审')
+  const text=lines.join('\n')
+  expect(lines).toHaveLength(1)
+  expect(text).toContain('方案待审');expect(text).toContain('输出 未提供');expect(text).toContain('缓存 未确认');expect(text).toContain('命中 未提供')
+})
+
 it('puts the current model first and current context last, independent of cumulative tokens', () => {
   const lines = usageLines({ input: 4600, output: 14700, cacheRead: 1090000, turns: 5,
     context: { model: 'deepseek-flash', usedTokens: 28100, contextWindow: 1000000 } } as never, 220)

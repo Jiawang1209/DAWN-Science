@@ -62,3 +62,11 @@ CLI 回归先复现“子步骤与汇总同为 2 格缩进”，修复后断言�
 截图：[默认收起](../../artifacts/thinking-process/09-terminal-collapsed.png)、[层级展开](../../artifacts/thinking-process/05-terminal-expanded.png)。
 
 本次复验：相关 5 个 Vitest 文件 167 项通过，沿用前述 1 条已确认的基线跳过；类型检查、完整构建及最终 UI 构建通过；3 个 Electron 场景通过。记录为工作区旁 `p1-red.log`、`p2-red.log`、`p1p2-tests-final.log`、`p1p2-typecheck-final.log`、`p1p2-build.log`、`p1p2-ui-build-final.log` 和 `p1p2-e2e-final.log`。未重跑无关的全量回归。
+
+## 终端 Token 底栏
+
+底栏权限名称不再附加“（跟随默认）”；权限继承本身未改变，`/permissions` 和 `/status` 仍可查看完整来源。桌面底栏在完整信息会挤成多行时，优先显示输入、输出、缓存、命中和原生上下文按钮；模型和权限可从已有顶部入口查看，轮数和工具次数不再挤占该行。方案待审等活动状态保留。宽度充足时继续显示完整统计；极窄终端按字段换行，保留未知/部分统计语义与上下文按钮。
+
+先用失败回归确认 80 列底栏原本分成两行，再验证压缩为一行；180 列验证权限名称可见而无继承后缀。900px 实际窗口同一行包含输入、输出、缓存和命中。上下文按钮仍可点击查看详情；权限切换、继承与历史恢复验证通过。
+
+本次：CLI 相关 88 项测试通过，补充宽窗断言通过；类型检查、构建通过；5 项真实 Electron/PTY 用例通过。日志位于工作区旁 `footer-red.log`、`footer-tests.log`、`footer-wide-check.log`、`footer-typecheck.log`、`footer-build.log`、`footer-e2e.log`。最新截图：[900px 暗色窗口单行统计](../../artifacts/thinking-process/06-terminal-dark-narrow.png)。

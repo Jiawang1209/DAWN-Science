@@ -5,6 +5,21 @@ import { CliTui } from '../../src/cli/tui.js'
 import { visibleWidth } from '@earendil-works/pi-tui'
 
 const cleanup: (() => void)[] = []
+it('omits default-inheritance wording from the desktop footer and keeps tokens on one row',async()=>{
+  const f=fixture(80,28,true)
+  f.ui.setPermissions({current:'inherit',effective:'allow-all'})
+  f.ui.setPlanState({planning:false})
+  f.ui.setUsage({input:4600,output:14700,cacheRead:1090000,turns:5,tools:70,toolMs:831000})
+  await f.flush()
+  expect(f.text()).not.toContain('跟随默认')
+  const row=f.text().split('\n').find(x=>x.includes('输入 4.6k'))!
+  expect(row).toContain('输出 14.7k');expect(row).toContain('缓存 1.09M');expect(row).toContain('命中 100%')
+  const frame=JSON.parse([...f.bytes().matchAll(/\x1b\]777;dawn-context;([^\x07]+)\x07/g)].at(-1)![1]!)
+  expect(frame.row).toBe(27);expect(frame.col+frame.width).toBeLessThanOrEqual(80)
+  f.resize(180,28);await f.flush()
+  expect(f.text()).toContain('完全访问权限')
+  expect(f.text()).not.toContain('（跟随默认）')
+})
 it('renders real thought deltas and stops the desktop circuit on output, tools and idle', async () => {
   const f = fixture(100, 38, true)
   f.ui.thinking('检查目录与参数'); await f.flush()

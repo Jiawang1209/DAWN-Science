@@ -5,7 +5,7 @@ import { plain } from './presentation.js'
 import type { CliHistory } from './desktop-wire.js'
 import { usageLines, type CliUsage } from './usage.js'
 import type { SessionPermission } from '../protocol/permissions.js'
-import { permissionLabel } from './permissions.js'
+import { permissionName } from './permissions.js'
 import type { SessionPlan } from '../protocol/planning.js'
 import type { CliPlan } from './tui-transcript.js'
 import type { QuestionRecord, QuestionAnswer } from '../protocol/questions.js'
@@ -120,7 +120,7 @@ export class CliTui {
       : this.suggestion || (this.firstPrompt ? INPUT_HELP : '继续提问…')
     const footer: Component = { invalidate() {}, render: width => {
       const slot = options.contextButton && width >= 10 ? ' '.repeat(10) : undefined
-      const lines = usageLines(this.usage, width, options.model, slot, this.permissions ? permissionLabel(this.permissions) : '权限未读取', !this.planning ? '方案状态未读取' : this.planning.planning ? '先出方案（只看不改）' : this.planning.plan?.status === 'proposed' ? '方案待审' : undefined)
+      const lines = usageLines(this.usage, width, options.model, slot, this.permissions ? permissionName(this.permissions.effective) : '权限未读取', !this.planning ? '方案状态未读取' : this.planning.planning ? '先出方案（只看不改）' : this.planning.plan?.status === 'proposed' ? '方案待审' : undefined)
       this.contextPlacement = slot ? { row: this.terminal.rows - 1, col: visibleWidth(lines.at(-1)!) - slot.length, width: slot.length } : undefined
       return [...(this.terminal.rows <= 12 ? [] : ['']), ...lines.map(dim)]
     } }

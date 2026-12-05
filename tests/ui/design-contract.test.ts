@@ -1724,7 +1724,9 @@ describe("设计契约 · 完成轮答复永远留在过程收纳之外", () => 
 
     const view = read("views.tsx")
     expect(view).toContain("过程归属.get(块.item.id)") // only selected process IDs can suppress a row
-    expect(view).toContain("owner && !过程开着吗(owner) ? null : body")
+    expect(view).toContain("owner ? null : body")
+    expect(read("response-process.ts")).toContain("itemIds:tools.map(t=>t.id)")
+    expect(view).toContain("ResponseProcessView")
     expect(view).toContain("案例表.has(item.id)")
     expect(view).toContain("generated: 本轮产物")
     expect(view).toContain("hideThinking: true")

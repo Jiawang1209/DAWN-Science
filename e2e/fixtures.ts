@@ -443,6 +443,7 @@ export interface DawnOptions {
    * 不补的话，那一整块在 mock 与 e2e 里永远不出现。
    */
   thinking?: string
+  thinkingBeforeTools?: boolean
   /** 想完之后停多久再开口。**演的是真实模型「想完了还不说话」那段真空** */
   thinkingHoldMs?: number
   /**
@@ -653,6 +654,7 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
       ...(dawnOptions.sciencePipeline ? {scenario:sciencePipelineScenario(dawnOptions.sciencePipeline)} : {}),
       ...(dawnOptions.reply !== undefined ? { reply: dawnOptions.reply } : {}),
       ...(dawnOptions.thinking ? { thinking: dawnOptions.thinking } : {}),
+      ...(dawnOptions.thinkingBeforeTools ? { thinkingBeforeTools: true } : {}),
       ...(dawnOptions.thinkingHoldMs ? { thinkingHoldMs: dawnOptions.thinkingHoldMs } : {}),
       ...(dawnOptions.failStatus ? { failStatus: dawnOptions.failStatus } : {}),
       ...(dawnOptions.firstChunkDelayMs

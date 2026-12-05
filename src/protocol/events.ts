@@ -91,6 +91,10 @@ const TurnItem = z
     thinkingMs: z.int().nonnegative().optional(),
     /** Explicit activity: cumulative time may already exist when another thinking segment starts. */
     thinkingActive: z.boolean().optional(),
+    /** Ordered fragments anchored to the last actual tool; absent in older histories. */
+    thinkingSegments: z.array(z.object({ text: z.string().min(1), afterToolCallId: z.string().min(1).optional() }).strict()).optional(),
+    /** Model snapshot for this reply; never inferred from a later selection. */
+    model: z.string().min(1).optional(),
     /**
      * 这一段模型输出花了多少 token（3.2，2026-08-10）。
      *

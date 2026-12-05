@@ -202,7 +202,7 @@ test.describe("会思考的模型", () => {
     // **停在真空中间再看一眼**：这一刻屏幕上还没有任何回答
     await page.waitForTimeout(2000)
     await expect(page.getByText(/假模型已应答/)).toHaveCount(0)
-    await expect(page.locator('.thought .brain-circuit-icon[data-active="true"]')).toHaveCount(1)
+    await expect(page.locator('.response-process .brain-circuit-icon[data-active="true"]')).toHaveCount(1)
     await expect(记号).toHaveCount(0)
 
     // 真的说出字了，才撤
@@ -224,7 +224,7 @@ test.describe("会思考的模型", () => {
     await 框.fill("在吗")
     await 框.press("Enter")
 
-    const icon=page.locator('.thought .brain-circuit-icon')
+    const icon=page.locator('.response-process .brain-circuit-icon')
     await expect(icon).toHaveAttribute('data-active','true')
     await expect(page.locator('.waiting')).toHaveCount(0)
     await page.emulateMedia({reducedMotion:'reduce'})

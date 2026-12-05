@@ -615,7 +615,8 @@
 /** 8.56: optional local tool discovery, explicit executable selections and per-launch local command environments. */
 /** 8.57: explicit project creation, display metadata and persistent favorites. */
 /** 8.58: explicit thought activity for the shared conversation/terminal process presentation. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.58"
+/** 8.59: per-reply model identity and ordered thinking fragments. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.59"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

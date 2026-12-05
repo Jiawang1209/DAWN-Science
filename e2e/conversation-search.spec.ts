@@ -7,8 +7,8 @@ const shots = "tmp/ui-refresh-verification/conversation-search"
 test("会话内搜索：折叠工具参数与输出也能定位", async ({ dawn }, info) => {
   const { page } = dawn
   await 开一段临时会话(page, "跑个 Cox 看看")
-  await expect(page.locator(".completed-process-head")).toBeVisible()
-  const process = page.locator(".completed-process-head")
+  await expect(page.locator(".response-process-head")).toBeVisible()
+  const process = page.locator(".response-process-head")
   if (await process.getAttribute("aria-expanded") === "true") await process.click()
   await expect(page.locator(".tool")).toHaveCount(0)
   await page.locator("main.main").getByRole("button", { name: "查找当前对话", exact: true }).click()

@@ -165,7 +165,10 @@ export function 创建转录槽() {
     if (!delta) return false
     const item = 攒着的.get(id) ?? $items.get().find((x) => x.id === id)
     if (item?.type !== "turn" || item.who !== "agent" || item.final || typeof item[field] !== "string") return false
-    攒着的.set(id, { ...item, [field]: item[field] + delta })
+    const thinkingSegments = field === "thinking" && item.thinkingSegments?.length
+      ? item.thinkingSegments.map((segment, index, all) => index === all.length - 1 ? { ...segment, text: segment.text + delta } : segment)
+      : item.thinkingSegments
+    攒着的.set(id, { ...item, [field]: item[field] + delta, ...(thinkingSegments ? { thinkingSegments } : {}) })
     攒的定时器 ??= setTimeout(flush, 攒的间隔毫秒)
     return true
   }

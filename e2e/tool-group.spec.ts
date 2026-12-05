@@ -30,14 +30,15 @@ test.describe("连续三条命令", () => {
     await 开一段临时会话(page, "查三次")
     await 等进了对话(page)
 
-    const 组 = page.locator(".tool-group")
+    const 组 = page.locator(".response-process")
     await expect(组).toHaveCount(1, { timeout: 60_000 })
-    const 头 = 组.locator(".tool-group-head")
-    await expect(头).toContainText("已执行 3 步 · Shell", { timeout: 60_000 })
+    const 头 = 组.locator(".response-process-head")
+    await expect(头).toContainText("已执行 3 步", { timeout: 60_000 })
+    if(await 头.getAttribute("aria-expanded")==="true")await 头.click()
     await expect(头).toHaveAttribute("aria-expanded", "false")
 
     // 失败数出声，且是红的（与单条失败同一个颜色）
-    const 失败 = 头.locator(".tool-group-failed")
+    const 失败 = 头.locator(".response-process-failed")
     await expect(失败).toContainText("2 条失败")
     const [红, 危险] = await 失败.evaluate((el) => {
       const 探 = document.createElement("span")

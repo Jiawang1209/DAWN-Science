@@ -104,7 +104,8 @@ import { 案例卡片们 } from "./case-cards-view.js"
 import type { ArtifactList } from "./state/catalog.js"
 import { ComposerInputSurface, useComposerCallback } from "./composer-input-surface.js"
 import { $workStepMode } from "./state/work-steps.js"
-import { 分组已完成过程 } from "./turn-process.js"
+import { responseProcesses } from "./response-process.js"
+import { ResponseIdentity, ResponseProcessView } from "./response-process-view.js"
 import { 思考段落摘要 } from "./thinking-summary.js"
 import { BrainCircuitIcon } from "./brain-circuit.js"
 /**
@@ -4603,7 +4604,7 @@ export function ConversationView({
   const 块们 = useMemo(() => 分组转录(items), [items])
   const 起点 = Math.max(0, 块们.length - 预算)
   const 可见块 = 起点 > 0 ? 块们.slice(起点) : 块们
-  const 可收过程 = useMemo(() => 分组已完成过程(items), [items])
+  const 可收过程 = useMemo(() => responseProcesses(items), [items])
   const 块下标 = useMemo(() => {
     const out = new Map<string, number>()
     块们.forEach((block, index) => {
@@ -4636,7 +4637,7 @@ export function ConversationView({
     }
     return out
   }, [可见过程, 块下标, items])
-  const 过程开着吗 = (turnId: string) => 轮次过程展开[turnId] ?? workStepMode === "standard"
+  const 过程开着吗 = (turnId: string) => 轮次过程展开[turnId] ?? (workStepMode === "standard")
   /**
    * **从全文搜索点进来：找到那一条 → 放进预算 → 等它画出来 → 滚到中间并高亮**（会话全文搜索，2026-09-27，spec §7）。
    *
@@ -4994,20 +4995,11 @@ export function ConversationView({
               const absoluteIndex = 起点 + visibleIndex
               const process = 过程标题在.get(absoluteIndex)
               const open = process ? 过程开着吗(process.turnId) : false
-              const header = process ? (
-                <Button
-                  variant="ghost"
-                  size="inline"
-                  className="completed-process-head"
-                  aria-expanded={open}
-                  onClick={() => 设轮次过程展开((old) => ({ ...old, [process.turnId]: !open }))}
-                >
-                  <三角图标 className={`caret${open ? " open" : ""}`} />
-                  <span>{t("已完成")}</span>
-                  {process.durationMs !== undefined ? <span>{tf("用时 {0}", formatDuration(process.durationMs))}</span> : null}
-                  <span>{tf("{0} 步", process.steps)}</span>
-                </Button>
-              ) : null
+              const header = process ? <>
+                <ResponseIdentity provider={process.provider} label={process.provider ? (行回调.nameOf?.(process.provider) ?? process.provider) : agentLabel ? agentLabel(session.agentId) : session.agentId} model={process.model}/>
+                <ResponseProcessView process={process} open={open} onToggle={() => 设轮次过程展开(old => ({ ...old, [process.turnId]: !open }))}
+                  renderTool={tool => <ToolRow item={tool} 在组里 展开={搜索命中id === tool.id}/>}/>
+              </> : null
               const body = 块.kind === "group" ? (
                 <ToolGroupRow
                   tools={块.tools}
@@ -5016,7 +5008,8 @@ export function ConversationView({
               ) : ((item, 下标) => (
               <TranscriptRow
                 item={item}
-                {...(item.type === "turn" && 思考归属.has(item.id) && !过程开着吗(思考归属.get(item.id)!) ? { hideThinking: true } : {})}
+                {...(item.type === "turn" && 思考归属.has(item.id) ? { hideThinking: true } : {})}
+                {...(item.type === "turn" && item.who === "agent" && 可见过程.some(group => group.agentTurnIds.includes(item.id)) ? { hideIdentity: true } : {})}
                 {...(item.id === 搜索命中id ? { 搜索命中: true } : {})}
                 agentId={agentLabel ? agentLabel(session.agentId) : session.agentId}
                 currentKernel={kernelInstanceId}
@@ -5081,7 +5074,7 @@ export function ConversationView({
               } else {
                 owner = 过程归属.get(块.item.id)
               }
-              return <Fragment key={块.key}>{header}{owner && !过程开着吗(owner) ? null : body}</Fragment>
+              return <Fragment key={块.key}>{header}{owner ? null : body}</Fragment>
             })
           )}
           {/**
@@ -6038,6 +6031,7 @@ function TranscriptRowImpl({
   currentKernels,
   onResend,
   hideThinking,
+  hideIdentity,
   onRewind,
   rewindBlocked,
   onOpenWeb,
@@ -6100,6 +6094,7 @@ function TranscriptRowImpl({
   onResend?: ((text: string) => void) | undefined
   /** 已完成轮在简洁模式收纳思考时使用；只隐藏过程字段，答复正文仍留在行内 */
   hideThinking?: boolean | undefined
+  hideIdentity?: boolean | undefined
   /**
    * 回到这句之前（2026-09-27）。**不给就不画**；给了就每句自己说的话下面常驻一颗，**带字**——悬停才出现的等于不存在，
    * 只画一个箭头又会被读成「没有这个功能」（「新建项目」那颗裸 `＋` 的教训）。
@@ -6256,7 +6251,7 @@ function TranscriptRowImpl({
   const 回显 = 是回显(item.id)
   const 时间 = mine ? item.at !== undefined ? <time className="turn-time" dateTime={new Date(item.at).toISOString()}>{年月日时分(new Date(item.at).toISOString())}</time> : <span className="turn-time">{t("时间不明")}</span> : null
   return (
-    <div className={`turn ${item.who}${thoughtOnly ? " thought-only" : ""}`} data-turn-id={item.id} {...(回显 ? { "data-echo": "" } : {})}>
+    <div className={`turn ${item.who}${thoughtOnly ? " thought-only" : ""}${hideIdentity ? " response-answer" : ""}`} data-turn-id={item.id} {...(回显 ? { "data-echo": "" } : {})}>
       {/**
        * **身份不能只靠底色。**
        *
@@ -6286,18 +6281,16 @@ function TranscriptRowImpl({
        * 头像取名字首字：**没有素材就不要画一个假的头像**，
        * 一个字母比一个占位图形诚实。
        */}
-      <span className={`who${mine ? " sr-only" : ""}`}>
+      {!hideIdentity ? <span className={`who${mine ? " sr-only" : ""}`}>
         {mine ? null : (
-          <span className="who-avatar" aria-hidden="true">
-            {(item.by ? (nameOf?.(item.by) ?? item.by) : agentId).slice(0, 1).toUpperCase()}
-          </span>
+          <ServiceMark provider={item.by} label={item.by ? (nameOf?.(item.by) ?? item.by) : agentId}/>
         )}
         {/* **名字单独一个元素**：与头像混在同一个 span 里，
             读到的文本会变成「DDeepSeek」——`who-answered` 那条 e2e 当场抓到 */}
         <span className="who-name">
           {mine ? t("你") : item.by ? (nameOf?.(item.by) ?? item.by) : agentId}
         </span>
-      </span>
+      </span> : null}
       <div className="turn-body">
       {/**
         * **思考**（2026-08-12，作者要的形态学自 Hermes）。

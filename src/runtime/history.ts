@@ -31,6 +31,8 @@ export type 历史消息 =
   | { role: "user"; content: string | { type: string; text?: string }[]; timestamp?: number }
   | {
       role: "assistant"
+      provider?: string
+      model?: string
       content: ({ type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: unknown } | { type: "thinking" })[]
       timestamp?: number
     }
@@ -96,7 +98,7 @@ export function 消息转历史(消息: readonly 历史消息[]): RestoredItem[]
         .filter((c): c is { type: "text"; text: string } => c.type === "text")
         .map((c) => c.text)
         .join("")
-      if (text.trim()) 出.push({ kind: "text", who: "agent", text, ...时刻(m) })
+      if (text.trim()) 出.push({ kind: "text", who: "agent", text, ...(m.provider ? { provider: m.provider } : {}), ...(m.model ? { model: m.model } : {}), ...时刻(m) })
       for (const c of m.content ?? []) {
         if (c.type !== "toolCall") continue
         const 条: RestoredItem & { kind: "tool" } = {

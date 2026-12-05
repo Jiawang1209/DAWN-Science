@@ -164,6 +164,7 @@ interface Entry {
    * 没换过时 agent 名本来就是对的。
    */
   当前模型: string | undefined
+  当前模型名?: string | undefined
   /** 正在压缩的那条标记的 id（2026-09-27）。`compaction_end` 收它；没有（没有 start 的 end）就新起一条 */
   压缩中: string | undefined
   /**
@@ -206,6 +207,12 @@ export class SessionTranscripts {
 
   private now(): number {
     return (this.opts.now ?? Date.now)()
+  }
+
+  /** Seed the already-selected runtime identity without inventing a model-switch notice. */
+  setModelIdentity(sessionId: SessionId, provider: string, model: string): void {
+    const entry=this.entries.get(sessionId)
+    if(entry){entry.当前模型=provider;entry.当前模型名=model}
   }
 
   /** 会话创建时登记。`kind` 决定字节进终端还是进对话，之后不会变。 */
@@ -673,6 +680,7 @@ export class SessionTranscripts {
        * 最容易变得说不清的地方。
        */
       case "thinking": {
+        if (!event.delta) return
         /**
          * **思考累进当前这一轮，与正文分开**（2026-08-12）。
          *
@@ -684,6 +692,7 @@ export class SessionTranscripts {
           e.openTurnId = `a${e.turnSeq}`
         }
         // **第一个增量就是起点**：想了多久要从这里算
+        const newSegment = e.思考起于 === undefined
         e.思考起于 ??= this.now()
         const id = e.openTurnId
         const 旧 = e.items.find((x) => x.id === id)
@@ -692,6 +701,12 @@ export class SessionTranscripts {
         const 想的 =
           (并来的.thinking ?? "") + (旧?.type === "turn" ? (旧.thinking ?? "") : "") + event.delta
         const 累计思考毫秒 = 旧?.type === "turn" ? 旧.thinkingMs : 并来的.thinkingMs
+        const thinkingSegments = [...(并来的.thinkingSegments ?? []), ...(旧?.type === "turn" ? 旧.thinkingSegments ?? [] : [])].map(x => ({ ...x }))
+        if (newSegment || !thinkingSegments.length) {
+          const sinceUser = e.items.slice(e.items.findLastIndex(x => x.type === "turn" && x.who === "user") + 1)
+          const tool = sinceUser.findLast(x => x.type === "tool")
+          thinkingSegments.push({ text: event.delta, ...(tool ? { afterToolCallId: tool.id } : {}) })
+        } else thinkingSegments[thinkingSegments.length - 1]!.text += event.delta
         this.putItem(sessionId, e, {
           type: "turn",
           id,
@@ -700,6 +715,8 @@ export class SessionTranscripts {
           final: false,
           ...(想的 ? { thinking: 想的 } : {}),
           thinkingActive: true,
+          thinkingSegments,
+          ...(e.当前模型名 ? { model: e.当前模型名 } : {}),
           // **并过来的时长也要带上**：漏了它，前一段思考就白算了
           ...(累计思考毫秒 === undefined ? {} : { thinkingMs: 累计思考毫秒 }),
           ...(e.当前模型 ? { by: e.当前模型 } : {}),
@@ -710,6 +727,7 @@ export class SessionTranscripts {
       case "model":
         // **从这一刻起的每一轮都记在它头上**（历史那些不动）
         e.当前模型 = event.provider
+        e.当前模型名 = event.model
         this.putItem(sessionId, e, {
           type: "notice",
           id: `model-${++e.turnSeq}`,
@@ -1097,6 +1115,8 @@ export class SessionTranscripts {
       // **思考要带着走**：不带的话，正文的第一个字就把它冲掉了
       ...(想的内容 ? { thinking: 想的内容 } : {}),
       ...(想的内容 ? { thinkingActive: false } : {}),
+      ...(停好的?.type === "turn" && 停好的.thinkingSegments ? { thinkingSegments: 停好的.thinkingSegments } : {}),
+      ...(e.当前模型名 ? { model: e.当前模型名 } : {}),
       ...(想了 === undefined ? {} : { thinkingMs: 想了 }),
       ...(e.当前模型 ? { by: e.当前模型 } : {}),
     })
@@ -1116,7 +1136,7 @@ export class SessionTranscripts {
    * **只吸收「没有正文」的那种**——已经说过话的那条是真的一轮发言，
    * 吞掉它就是删掉了模型说过的话。
    */
-  private 吸收只想没说的(sessionId: SessionId, e: Entry, 新id: string): { thinking?: string; thinkingMs?: number } {
+  private 吸收只想没说的(sessionId: SessionId, e: Entry, 新id: string): { thinking?: string; thinkingMs?: number; thinkingSegments?: { text: string; afterToolCallId?: string | undefined }[] } {
     const i = e.items.findIndex(
       (x) => x.type === "turn" && x.who === "agent" && x.id !== 新id && 没说话(x) && x.thinking,
     )
@@ -1129,6 +1149,7 @@ export class SessionTranscripts {
     return {
       ...(旧.thinking === undefined ? {} : { thinking: 旧.thinking }),
       ...(旧.thinkingMs === undefined ? {} : { thinkingMs: 旧.thinkingMs }),
+      ...(旧.thinkingSegments ? { thinkingSegments: 旧.thinkingSegments } : {}),
     }
   }
 
@@ -1257,8 +1278,12 @@ export class SessionTranscripts {
       const before = prior[field]
       const after = next[field]
       if (typeof before !== "string" || typeof after !== "string" || after.length <= before.length || !after.startsWith(before)) continue
-      const sameRest = (Object.keys(prior) as (keyof typeof prior)[]).every((key) => key === field || prior[key] === next[key]) &&
-        (Object.keys(next) as (keyof typeof next)[]).every((key) => key === field || prior[key] === next[key])
+      const delta = after.slice(before.length)
+      const expectedSegments = prior.thinkingSegments?.map((segment, index, all) => index === all.length - 1 ? { ...segment, text: segment.text + delta } : segment)
+      const segmentAppend = field === "thinking" && expectedSegments?.length && JSON.stringify(expectedSegments) === JSON.stringify(next.thinkingSegments)
+      const equal = (key: keyof typeof prior) => key === field || (key === "thinkingSegments" && segmentAppend) || prior[key] === next[key]
+      const sameRest = (Object.keys(prior) as (keyof typeof prior)[]).every(equal) &&
+        (Object.keys(next) as (keyof typeof next)[]).every(equal)
       if (sameRest) return { field, delta: after.slice(before.length) }
     }
     return

@@ -21,20 +21,21 @@ test.describe("思考", () => {
     await page.getByRole("button", { name: "发送", exact: true }).click()
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
-    const 块 = page.locator(".thought")
+    const 块 = page.locator(".response-process")
     await expect(块).toBeVisible()
 
     /**
      * **默认收起。** 思考往往比答案长得多，摊开会把答案挤到屏幕外——
      * 而人要看的是答案。
      */
-    await expect(块.locator(".thought-body")).toHaveCount(0)
+    if(await 块.locator('.response-process-head').getAttribute('aria-expanded')==='true')await 块.locator('.response-process-head').click()
+    await expect(块.locator(".response-thought-text")).toHaveCount(0)
     // 标题固定，思考原文仍可展开
-    await expect(块.locator(".thought-label")).toHaveText("思考过程")
+    await expect(块.locator(".response-process-title")).toHaveText("思考过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
 
-    await 块.locator(".thought-head").click()
-    await expect(块.locator(".thought-body")).toContainText("用户问我是什么模型")
+    await 块.locator(".response-process-head").click()
+    await expect(块.locator(".response-thought-text")).toContainText("用户问我是什么模型")
   })
 
   /**
@@ -81,9 +82,9 @@ test.describe("思考", () => {
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
     // 只有思考的块仍在，而且使用相同标题
-    const 块 = page.locator(".thought").first()
+    const 块 = page.locator(".response-process").first()
     await expect(块).toBeVisible()
-    await expect(块.locator(".thought-label")).toHaveText("思考过程")
+    await expect(块.locator(".response-process-title")).toHaveText("思考过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
   })
 

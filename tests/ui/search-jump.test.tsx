@@ -43,7 +43,7 @@ describe("跳到那一处", () => {
       <ConversationView session={session} items={items} onSend={() => {}} 搜索跳到={{ sessionId: "s1", itemId: "t2", nth: 0, 词们: ["coxph"], 起: Date.now() }} />,
     )
     await waitFor(() => expect(container.querySelector('[data-item-id="t2"]')?.className).toMatch(/\bopen\b/))
-    expect(container.querySelector(".tool-group")?.className).toMatch(/\bopen\b/)
+    expect(container.querySelector(".response-process-head")?.getAttribute("aria-expanded")).toBe("true")
   })
 
   it("找不到：到点出声一次（不假装跳到了）", async () => {

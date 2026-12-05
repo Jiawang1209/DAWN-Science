@@ -178,7 +178,7 @@ export class DesktopCliHost {
             await media.observe(event, image => send(socket, { event: image }), message => send(socket, { event: { kind: 'notice', sessionId: scope.sessionId, text: message } }))
           }).catch(() => { send(socket, { event: { kind: 'notice', sessionId: scope.sessionId, text: '终端图片预览未完成，请返回会话查看' } }) })
         })
-        send(socket, { ready: { sessionId: scope.sessionId, model: scope.model, directory: scope.directory,
+        send(socket, { ready: { sessionId: scope.sessionId, model: scope.model, ...(scope.selection ? { provider: scope.selection.provider } : {}), directory: scope.directory,
           resumed: scope.resumed ?? Boolean(frame.resumeSessionId), ...(scope.shared === true ? { shared: true } : {}),
         } })
         return

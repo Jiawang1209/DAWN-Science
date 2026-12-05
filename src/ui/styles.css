@@ -4174,10 +4174,30 @@ pre {
 /* 思考（2026-08-12，形态学自 Hermes）。
    **它不是回答**：不进气泡、字更小、色更淡——一眼分出「对自己说的」与「对我说的」 */
 .thought { margin-bottom: var(--dawn-space-2); }
+.response-identity { display: flex; align-items: center; gap: var(--dawn-space-2); margin: var(--dawn-space-3) 0; min-width: 0; flex-wrap: wrap; font-size: var(--dawn-fs-sub); }
+.response-identity .service-mark { width: 22px; height: 22px; background: transparent; }
+.response-provider { font-weight: var(--dawn-weight-medium); }
+.response-model { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
+.response-process { padding-left: 0; margin-bottom: var(--dawn-space-3); }
+.response-process-head { display: flex; align-items: center; gap: var(--dawn-space-2); flex-wrap: wrap; color: var(--dawn-text-3); text-align: left; font-size: var(--dawn-fs-sub); border: 0; }
+.turn.agent.response-answer .turn-body { padding-left: calc(22px + var(--dawn-space-2)); }
+.response-process-title { color: var(--dawn-text-2); }
+.response-process-head .caret { transition: transform .15s; }
+.response-process-head .caret.open { transform: rotate(90deg); }
+.response-process-status { font-size: var(--dawn-fs-meta); }
+.response-process-failed { color: var(--dawn-danger); }
+.response-process-body { margin: var(--dawn-space-2) 0 0 var(--dawn-space-3); padding-left: var(--dawn-space-4); border-left: 1px solid var(--dawn-stroke-4); }
+.response-thought { margin: var(--dawn-space-2) 0; color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
+.response-thought summary { cursor: pointer; }
+.response-thought-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--dawn-space-2) 0; }
+.response-process-entry { margin: var(--dawn-space-2) 0; }
+@container (max-width: 520px) { .response-process { padding-left: 0; } }
 .brain-circuit-icon { width: 22px; height: 22px; flex: 0 0 auto; color: currentColor; }
 .brain-circuit-brain { animation: none; }
 .terminal-thinking-anchor { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; color: var(--dawn-text-3); }
 .terminal-thinking-anchor .brain-circuit-icon { width: 100%; height: 100%; }
+.terminal-model-anchor { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; color: var(--dawn-text-2); }
+.terminal-model-anchor .service-mark { width: 100%; height: 100%; background: transparent; }
 .brain-circuit-icon[data-active="true"] { color: var(--dawn-accent); }
 .brain-circuit-icon[data-active="true"] .brain-circuit-wires path {
   stroke-dasharray: 4 3;

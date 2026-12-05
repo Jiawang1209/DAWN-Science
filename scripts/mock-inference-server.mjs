@@ -389,6 +389,7 @@ export const 塞满用量 = { prompt_tokens: 120000, completion_tokens: 8, total
  * @param {string} [opts.reply] 固定回复正文
  * @param {(body: any) => {toolName: string, args: object, say?: string} | undefined} [opts.toolCall]
  * @param {{toolCall: (body: any) => any, reply: (body: any) => string | undefined}} [opts.scenario] Explicit isolated demo; owns tools and prose without falling into another canned scenario.
+ * @param {boolean} [opts.thinkingBeforeTools] Emit actual reasoning before tool calls for process-order inspection.
  * @param {number} [opts.thinkingHoldMs] 想完之后停多久再开口。**演的是 kimi 那段真空**
  * @param {string} [opts.thinking] 假模型「想」的内容。**给了才发**——
  *   大多数用例不需要它，平白多一段思考会把别的断言的上下文搅乱
@@ -705,7 +706,7 @@ export function startMockInferenceServer(opts = {}) {
        */
       if (opts.firstChunkDelayMs) await new Promise((r) => setTimeout(r, opts.firstChunkDelayMs))
       const 慢 = !摘要 && !tool && 最后一句.includes("慢慢说")
-      for (const chunk of streamChunks(reply, tool, opts.thinking, 慢 ? 慢速.每段字数 : undefined, 用量, finishReason)) {
+      for (const chunk of streamChunks(reply, tool, opts.thinking, 慢 ? 慢速.每段字数 : undefined, 用量, finishReason, opts.thinkingBeforeTools)) {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`)
         /**
          * **想完之后停一会儿再说话**（2026-08-14，准入规则 1）。
@@ -752,7 +753,7 @@ const 下一个调用id = () => `call_mock_${++调用序号}`
 const MODEL_ID = "mock-model"
 
 /** 把回复切成几段发，**让流式路径真的被走到**——一次性发完等于没测流式 */
-function streamChunks(reply, tool, thinking, 每段字数, 用量 = 默认用量, finishReason = "stop") {
+function streamChunks(reply, tool, thinking, 每段字数, 用量 = 默认用量, finishReason = "stop", thinkingBeforeTools = false) {
   const id = "chatcmpl-mock"
   const head = { id, object: "chat.completion.chunk", model: MODEL_ID, choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }] }
 
@@ -775,6 +776,7 @@ function streamChunks(reply, tool, thinking, 每段字数, 用量 = 默认用量
       : []
     return [
       head,
+      ...(thinkingBeforeTools && thinking ? [{ id, object: "chat.completion.chunk", model: MODEL_ID, choices: [{ index: 0, delta: { reasoning_content: thinking }, finish_reason: null }] }] : []),
       ...先说,
       {
         id, object: "chat.completion.chunk", model: MODEL_ID,

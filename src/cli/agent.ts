@@ -23,7 +23,7 @@ export async function runCliAgent(agentId?: string, resume?: string | true): Pro
   const workspace = shared ? context.directory : process.cwd()
   const input = process.stdin, output = process.stdout, interactive = Boolean(input.isTTY && output.isTTY)
   const rl = interactive ? undefined : createInterface({ input, terminal: false, historySize: 200 })
-  const view = interactive ? new CliTui({ model: context.model, workspace, color: !process.env.NO_COLOR,
+  const view = interactive ? new CliTui({ model: context.model, provider: context.provider, workspace, color: !process.env.NO_COLOR,
     contextButton: Boolean(process.env.DAWN_TERMINAL_ID),
     onDraftChange: () => updateSuggestion(),
     onSubmit: text => { void handle(text).catch(e => { failed = true; say(String(e), true); prompt() }) },
@@ -113,7 +113,7 @@ export async function runCliAgent(agentId?: string, resume?: string | true): Pro
       case 'thinking': beginActivity(); view?.thinking(event.delta); break
       case 'output': beginActivity(); if (view) view.reply(event.data); else answer += plain(event.data); break
       case 'turn_end': flush(); break
-      case 'model': suggestions?.reset(); updateSuggestion(); void refreshUsage(); break
+      case 'model': view?.setModel(event.provider,event.model); suggestions?.reset(); updateSuggestion(); void refreshUsage(); break
       case 'config_options': void refreshPermissions(); planRevision++; void refreshPlan(); break
       case 'plan':
         planRevision++

@@ -9,7 +9,8 @@ export type ToolStart = { toolCallId: string; toolName: string; input: unknown }
 export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; text: string; truncated: boolean; fullOutputPath?: string | undefined }
 export type Picture = { id: string; name: string }
 export type Placement = { id: string; row: number; col: number; width: number; height: number }
-type Node = { kind: 'user' | 'notice'; text: string } | { kind: 'assistant'; text: string; markdown: Markdown }
+type Identity = {kind:'identity';id:string;provider:string;model:string}
+type Node = Identity | { kind: 'user' | 'notice'; text: string } | { kind: 'assistant'; text: string; markdown: Markdown }
   | { kind: 'thought'; id: string; text: string; active: boolean }
   | { kind: 'plan'; plan: CliPlan; markdown: Markdown }
   | { kind: 'question'; record: QuestionRecord; index: number; answers: QuestionAnswer['answers'] }
@@ -34,12 +35,18 @@ export class CliTranscript implements Component {
   private readonly opened = new Map<string, boolean>()
   private thought: Extract<Node, {kind:'thought'}> | undefined
   private thoughtSeq = 0
+  private identitySeq = 0
+  private responseIdentity: Identity | undefined
+  private selected: {provider:string;model:string}
+  models: {id:string;row:number;col:number;provider:string;model:string}[] = []
   private headers: {id:string; row:number; height:number; open:boolean}[] = []
   thoughts: {id:string; row:number; col:number; active:boolean}[] = []
   private trimmed = false
   placements: Placement[] = []
   readonly style: ReturnType<typeof cliTheme>
-  constructor(color: boolean, private readonly desktopGlyphs = false) { this.style = cliTheme(color) }
+  constructor(color: boolean, private readonly desktopGlyphs = false, model={provider:'',model:''}) { this.style = cliTheme(color); this.selected=model }
+  setModel(provider:string,model:string,restoreCurrent=false) { this.selected={provider:plain(provider),model:plain(model)}; if(restoreCurrent&&this.responseIdentity)Object.assign(this.responseIdentity,this.selected) }
+  private identify() { if(!this.responseIdentity){this.responseIdentity={kind:'identity',id:`response:${++this.identitySeq}`,...this.selected};this.add(this.responseIdentity)} }
   invalidate() { for (const n of this.nodes) if (n.kind === 'assistant' || n.kind === 'plan') n.markdown.invalidate() }
   private add(node: Node) {
     this.nodes.push(node)
@@ -50,6 +57,7 @@ export class CliTranscript implements Component {
   finish() { this.current = undefined; this.stopThinking() }
   thinking(delta: string) {
     if (!delta) return
+    this.identify()
     if (!this.thought) {
       this.current = undefined
       this.thought = {kind:'thought',id:`thought:${++this.thoughtSeq}`,text:'',active:true}
@@ -57,13 +65,14 @@ export class CliTranscript implements Component {
     }
     this.thought.text = (this.thought.text + plain(delta)).slice(-200_000)
   }
-  user(text: string) { this.finish(); this.add({ kind: 'user', text: plain(text) }) }
+  user(text: string) { this.finish(); this.responseIdentity=undefined; this.add({ kind: 'user', text: plain(text) }) }
   notice(text: string) {
     this.finish(); const last = this.nodes.at(-1)
     if (last?.kind === 'notice') last.text += '\n' + plain(text)
     else this.add({ kind: 'notice', text: plain(text) })
   }
   reply(text: string) {
+    this.identify()
     this.stopThinking()
     if (!this.current) {
       this.current = { kind: 'assistant', text: '', markdown: new Markdown('', 0, 0, this.style.theme) }; this.add(this.current)
@@ -72,7 +81,7 @@ export class CliTranscript implements Component {
     if (this.current.text.length > 1_000_000) this.current.text = '较早正文已收起，返回会话可查看完整记录。\n\n' + this.current.text.slice(-800_000)
     this.current.markdown.setText(this.current.text)
   }
-  toolStart(start: ToolStart) { this.finish(); this.add({ kind: 'tool', start }) }
+  toolStart(start: ToolStart) { this.identify(); this.finish(); this.add({ kind: 'tool', start }) }
   toolEnd(end: ToolEnd) {
     const node = this.nodes.findLast((n): n is Extract<Node, { kind: 'tool' }> => n.kind === 'tool' && n.start.toolCallId === end.toolCallId)
     if (node) node.end = end
@@ -108,41 +117,53 @@ export class CliTranscript implements Component {
   render(width: number): string[] {
     const { accent, dim, paint } = this.style, lines: string[] = []
     this.placements = []
-    this.thoughts = []; this.headers = []
+    this.thoughts = []; this.models=[]; this.headers = []
     const contentWidth = Math.max(1, width - 4)
     const wrap = (text: string, indent = '  ') => wrapTextWithAnsi(text, Math.max(1, width - indent.length)).map(line => indent + styled(line).trimEnd())
     if (this.trimmed) lines.push(...wrap(dim('较早记录已收起，返回会话可查看完整过程。')), '')
     if (!this.nodes.length) lines.push(...wrap(dim('在下方输入问题，或粘贴文字与图片。')), '')
-    for (let index=0;index<this.nodes.length;index++) {
-      const node=this.nodes[index]!
-      if (node.kind==='tool' && this.nodes[index-1]?.kind!=='tool') {
-        let end=index+1
-        while (this.nodes[end]?.kind==='tool') end++
-        const tools=this.nodes.slice(index,end) as Extract<Node,{kind:'tool'}>[]
-        if (tools.length>=2) {
-          const id=`group:${node.start.toolCallId}`, failed=tools.filter(n=>n.end?.isError).length
-          const open=this.opened.get(id)??(this.expanded||failed>0), running=tools.some(n=>!n.end)
-          const label=`${running?'◌ 正在执行':'✓ 已执行'} ${tools.length} 步 · ${tools.every(n=>n.start.toolName==='bash')?'Shell':'工具'}${failed?` · ${failed} 步失败`:''} ${open?'⌄':'›'}`
-          const row=lines.length; lines.push(...wrap(failed?paint('31',label):dim(label)))
-          this.headers.push({id,row,height:lines.length-row,open})
-          if (!open) { lines.push(''); index=end-1; continue }
-        }
-      }
+    // Preserve chronological output, including tools arriving after a spoken partial answer.
+    const ordered=this.nodes
+    let processOpen=false
+    for (let index=0;index<ordered.length;index++) {
+      const node=ordered[index]!
+      if((node.kind==='thought'||node.kind==='tool')&&!processOpen)continue
       switch (node.kind) {
-        case 'thought': {
-          const open=this.opened.get(node.id)??false, row=lines.length
-          lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} 思考过程 ${open?'⌄':'›'}${node.active?' · 正在思考':''}`)))
-          this.thoughts.push({id:node.id,row,col:2,active:node.active})
-          this.headers.push({id:node.id,row,height:lines.length-row,open})
-          if(open)lines.push(...wrap(dim(node.text),'    '))
+        case 'identity': {
+          const row=lines.length
+          const brand=({deepseek:'DeepSeek',openai:'OpenAI',anthropic:'Anthropic',claude:'Claude',google:'Gemini',kimi:'Kimi',moonshot:'Kimi'} as Record<string,string>)[node.provider]??node.provider
+          const label=brand&&node.model?`${brand} · ${node.model}`:node.model||brand||'AI 助手'
+          lines.push(...wrap(accent(this.style.bold(`${this.desktopGlyphs?'   ':'●'} ${label}`))))
+          if(this.desktopGlyphs)this.models.push({id:node.id,row,col:2,provider:node.provider,model:node.model})
+          lines.push('')
+          let end=index+1;while(end<ordered.length&&ordered[end]?.kind!=='identity'&&ordered[end]?.kind!=='user')end++
+          const content=ordered.slice(index+1,end), tools=content.filter((n):n is Extract<Node,{kind:'tool'}>=>n.kind==='tool')
+          const thoughts=content.filter((n):n is Extract<Node,{kind:'thought'}>=>n.kind==='thought')
+          const active=thoughts.some(n=>n.active),running=tools.some(n=>!n.end),failed=tools.filter(n=>n.end?.isError).length
+          const id=`process:${node.id}`
+          processOpen=this.opened.get(id)??(this.expanded||failed>0)
+          if(tools.length||thoughts.length){
+            const summary=active?'正在思考':running?'正在执行':'思考过程'
+            const currentTool=tools.findLast(n=>!n.end)
+            const peek=currentTool?toolDetail(currentTool.start.input).split('\n')[0]!.slice(0,140):''
+            const count=tools.length?(running?` · 第 ${tools.length} 步 · ${peek||currentTool?.start.toolName}`:` · 已执行 ${tools.length} 步 · ${tools.every(n=>n.start.toolName==='bash')?'Shell':'工具'}`):''
+            const failedText=failed?paint('31',` · ${failed} 步失败`):''
+            const headRow=lines.length
+            lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} ${summary} ${processOpen?'⌄':'›'}${count}${failedText}`)))
+            this.headers.push({id,row:headRow,height:lines.length-headRow,open:processOpen})
+            this.thoughts.push({id,row:headRow,col:2,active})
+          }
           lines.push('');break
+        }
+        case 'thought': {
+          lines.push(...wrap(dim('思考内容 · '+node.text),'        '),'');break
         }
         case 'user': {
           const prefix = '❯ ', indent = ' '.repeat(visibleWidth(prefix))
           lines.push(...wrapTextWithAnsi(node.text, Math.max(1, width - visibleWidth(prefix))).map((line, i) => (i ? indent : dim(prefix)) + styled(line).trimEnd()), '')
           break
         }
-        case 'assistant': lines.push(...node.markdown.render(contentWidth).map((line, i) => (i ? '  ' : accent('● ')) + styled(line).trimEnd()), ''); break
+        case 'assistant': lines.push(...node.markdown.render(contentWidth).map(line => '  ' + styled(line).trimEnd()), ''); break
         case 'notice': lines.push(...wrap(paint('33', node.text)), ''); break
         case 'question': {
           const { record, index, answers } = node
@@ -183,8 +204,7 @@ export class CliTranscript implements Component {
         case 'tool': {
           const end = node.end, status = !end ? '◌' : end.isError ? '× 失败' : '✓'
           const id=`tool:${node.start.toolCallId}`, open=this.opened.get(id)??(this.expanded||Boolean(end?.isError))
-          const inGroup=this.nodes[index-1]?.kind==='tool'||this.nodes[index+1]?.kind==='tool'
-          const stepIndent=inGroup?'    ':'  ',detailIndent=stepIndent+'  '
+          const stepIndent='      ',detailIndent=stepIndent+'  '
           const name = ({ bash: '运行命令', read: '读取文件', write: '写入文件', edit: '编辑文件', grep: '搜索内容', find: '查找文件', ls: '查看目录', run_code: '运行代码' } as Record<string, string>)[node.start.toolName] ?? plain(node.start.toolName)
           const detail = toolDetail(node.start.input)
           const summary = (end?.isError ? paint('31', status) : dim(status)) + ' ' + name + (detail && !open ? dim(' · ' + detail.split('\n')[0]!.slice(0, 140)) : '') + dim(open?' ⌄':' ›')

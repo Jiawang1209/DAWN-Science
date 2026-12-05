@@ -56,7 +56,7 @@ export async function openCliContext(agentId?: string, resume?: string | true) {
     await call('setPermissionMode', { mode: 'ask-risky' })
     const task = await call<{ sessionId: string }>('createTask', { agentId: selected, workspace: process.cwd() })
     await call('acquireLease', { sessionId: task.sessionId, holder: 'user' })
-    return { call, sessionId: task.sessionId, model: `${def.provider}/${def.model}`, directory, resumed: false,
+    return { call, sessionId: task.sessionId, provider: def.provider, model: `${def.provider}/${def.model}`, directory, resumed: false,
       history: async () => ({ items: [], pictures: [], truncated: false }),
       suggest: () => suggestLatestPrompt(workbench.events.peek(task.sessionId)?.items ?? [], turnId => call<{ text: string }>('suggestNextPrompt', { sessionId: task.sessionId, turnId })),
       usage: async () => workbench.sessionUsage(task.sessionId),

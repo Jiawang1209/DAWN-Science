@@ -792,6 +792,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
   /** 创建、恢复与工作目录迁移共用；收摊等 exited 再退订，保留停止期间的最后一笔账。 */
   function 接上会话事件(sessionId: string): void {
     会话事件接线.get(sessionId)?.()
+    const identity=(sessions.runtimeOf(sessionId) as NativeRuntime | undefined)?.currentModel?.(sessionId)
+    if(identity)events.setModelIdentity(sessionId,identity.provider,identity.model)
     const 退订 = sessions.attach(sessionId, (e) => {
       try {
         try {

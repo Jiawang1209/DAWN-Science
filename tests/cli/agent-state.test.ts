@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => ({
 vi.mock('../../src/cli/context.js', () => ({ openCliContext: async () => harness.context }))
 vi.mock('../../src/cli/tui.js', () => ({
   CliTui: class {
+    setModel() {}
     constructor(options: NonNullable<typeof harness.options>) { harness.options = options }
     start() { harness.started = true }
     stop() {}

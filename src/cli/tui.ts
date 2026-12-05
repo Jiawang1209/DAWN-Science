@@ -11,7 +11,7 @@ import type { CliPlan } from './tui-transcript.js'
 import type { QuestionRecord, QuestionAnswer } from '../protocol/questions.js'
 
 type State = { busy: boolean; permission?: boolean; question?: boolean }
-type Options = { model: string; workspace: string; color: boolean; terminal?: Terminal; contextButton?: boolean;
+type Options = { model: string; provider?: string | undefined; workspace: string; color: boolean; terminal?: Terminal; contextButton?: boolean;
   onDraftChange?: () => void; onSubmit: (text: string) => void; onInterrupt: () => void; onExit: () => void }
 const localCommand = (text: string) => /^\/(?:exit|quit|help|status)$|^\/(?:permissions|plan)(?:\s|$)/.test(text.trim())
 const INPUT_HELP = 'Enter 发送 · Shift/Alt+Enter 换行 · Tab 补全建议/展开工具 · /exit 返回 Shell'
@@ -64,7 +64,7 @@ export class CliTui {
   private readonly inputs: string[] = []
   constructor(private readonly options: Options) {
     const native = options.terminal ?? new ProcessTerminal()
-    this.transcript = new CliTranscript(options.color, options.contextButton)
+    this.transcript = new CliTranscript(options.color, options.contextButton, {provider:options.provider??(options.model.includes('/')?options.model.split('/')[0]!:''),model:options.model.includes('/')?options.model.slice(options.model.indexOf('/')+1):options.model})
     // Image coordinates are emitted after the viewport render, never inserted into model text.
     this.terminal = new Proxy(native, { get: (target, key) => {
       if (key === 'write') return (data: string) => { target.write(data); if (!this.stopped && data.includes('\x1b[?2026l')) this.imageFrame(target) }
@@ -188,6 +188,8 @@ export class CliTui {
       const thoughts=(this.tui.overlayFocused?[]:this.transcript.thoughts)
         .map(x=>({...x,row:this.headerRows+x.row-start})).filter(x=>x.row>=0&&x.row<height).slice(-100)
       target.write(`\x1b]777;dawn-thinking;${JSON.stringify(thoughts)}\x07`)
+      const models=(this.tui.overlayFocused?[]:this.transcript.models).map(x=>({...x,row:this.headerRows+x.row-start})).filter(x=>x.row>=0&&x.row<height).slice(-100)
+      target.write(`\x1b]777;dawn-model;${JSON.stringify(models)}\x07`)
     }
     if (this.options.contextButton) target.write(`\x1b]777;dawn-context;${JSON.stringify(this.contextPlacement ? { ...this.contextPlacement, revision: this.usageRevision } : null)}\x07`)
   }
@@ -200,7 +202,7 @@ export class CliTui {
     if (this.stopped) return
     this.stopped = true
     this.terminal.write('\x1b]777;dawn-viewport;{"images":[]}\x07')
-    if(this.options.contextButton)this.terminal.write('\x1b]777;dawn-thinking;[]\x07')
+    if(this.options.contextButton){this.terminal.write('\x1b]777;dawn-thinking;[]\x07');this.terminal.write('\x1b]777;dawn-model;[]\x07')}
     if (this.options.contextButton) this.terminal.write('\x1b]777;dawn-context;null\x07')
     this.tui.stop({ preserveScreen: true })
   }
@@ -236,6 +238,7 @@ export class CliTui {
   draft() { return this.editor.getExpandedText() }
   following() { return this.scroll.isFollowingEnd }
   reply(data: string) { this.transcript.reply(data); this.tui.requestRender() }
+  setModel(provider:string,model:string) { this.transcript.setModel(provider,model); this.tui.requestRender() }
   thinking(delta: string) { this.transcript.thinking(delta); this.tui.requestRender() }
   finish() { this.transcript.finish(); this.tui.requestRender() }
   notice(text: string, urgent = false) { this.transcript.notice(text); if (urgent) this.scroll.scrollToEnd(); this.tui.requestRender() }
@@ -246,10 +249,11 @@ export class CliTui {
     this.firstPrompt = false
     this.transcript.notice('已恢复原会话，继续之前的对话。')
     if (history.truncated) this.transcript.notice('较早记录已收起，返回会话可查看完整过程；模型仍使用原会话上下文。')
+    this.transcript.setModel('', '历史模型未记录')
     for (const item of history.items) {
       if (item.kind === 'text') {
         if (item.who === 'user') { this.transcript.user(item.text); this.rememberInput(item.text) }
-        else { this.transcript.reply(item.text); this.transcript.finish() }
+        else { this.transcript.setModel(item.provider??'',item.model??'历史模型未记录',true); this.transcript.reply(item.text); this.transcript.finish() }
       } else if (item.kind === 'tool') {
         this.transcript.toolStart({ toolCallId: item.id, toolName: item.name, input: item.input })
         this.transcript.toolEnd({ toolCallId: item.id, toolName: item.name, text: item.result ?? '', isError: item.isError ?? false, truncated: item.truncated ?? Boolean(item.fullOutputPath), ...(item.fullOutputPath ? { fullOutputPath: item.fullOutputPath } : {}) })
@@ -260,6 +264,7 @@ export class CliTui {
     for (const picture of history.pictures) this.transcript.image(picture)
     for (const warning of history.warnings ?? []) this.transcript.notice(warning)
     if (this.planning?.plan) this.transcript.plan(this.planning.plan)
+    this.transcript.setModel(this.options.provider??'',this.options.model)
     this.scroll.scrollToEnd(); this.tui.requestRender()
   }
 }

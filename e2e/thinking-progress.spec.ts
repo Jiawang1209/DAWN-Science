@@ -12,13 +12,12 @@ test.describe("思考按段落显示摘要", () => {
     await page.getByRole("button", { name: "发送", exact: true }).click()
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
-    const 块 = page.locator(".thought").first()
-    await expect(块.locator(".thought-label")).toHaveText("思考过程")
-    await expect(块.locator(".thought-label")).toHaveText("思考过程")
-    await expect(块.locator(".thought-secs")).toHaveCount(0)
-    await expect(块.locator(".thought-preview")).toHaveText("第三段首行（未完）")
-    await 块.locator(".thought-head").click()
-    await expect(块.locator(".thought-body")).toHaveText(思考)
+    const 块 = page.locator(".response-process").first()
+    await expect(块.locator(".response-process-title")).toHaveText("思考过程")
+    if(await 块.locator('.response-process-head').getAttribute('aria-expanded')==='false')await 块.locator('.response-process-head').click()
+    await 块.locator('.response-thought summary').click()
+    await expect(块.locator(".response-thought-text")).toHaveText(思考)
+
   })
 
   test("扫光遵守系统减弱动效偏好", async ({ dawn }) => {

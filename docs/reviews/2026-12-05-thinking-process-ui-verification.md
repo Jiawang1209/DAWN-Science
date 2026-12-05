@@ -3,7 +3,7 @@
 - 日期：2026-12-05，Asia/Shanghai。
 - 分支：`codex/thinking-process-ui`；基线：`f8f0caab`。
 - 工作区：`/Users/liuyue/.codex/worktrees/dawn-thinking-process-20261205/dawn-science`。
-- 交付范围：会话、坞终端、首页全屏终端的脑形电路和可折叠步骤；仅本地分支。
+- 交付范围：会话、坞终端、首页全屏终端的脑形电路和可折叠步骤；用户已授权验收后本地合并 main。
 
 ## 思考图标
 
@@ -45,7 +45,7 @@
 
 完整执行日志保存在工作区旁的 `/Users/liuyue/.codex/worktrees/dawn-thinking-process-20261205/`：`regression-final.log`、`typecheck-final.log`、`build-final.log`、`e2e-final.log`、`e2e-appearance-final.log`；首轮失败现场说明见 `e2e-first.log`。不更新既有逐像素视觉基线。
 
-main checkout 保持原状；未推送、未合并、未替换安装的应用，未使用正式应用数据库或凭证。
+上述为首次实现阶段记录；本轮用户另行授权合并，最新集成与合并后结果见下节。未推送、未替换安装的应用，未使用正式应用数据库或凭证。
 
 ## P1 · 会话思考与执行步骤对齐
 
@@ -70,3 +70,13 @@ CLI 回归先复现“子步骤与汇总同为 2 格缩进”，修复后断言�
 先用失败回归确认 80 列底栏原本分成两行，再验证压缩为一行；180 列验证权限名称可见而无继承后缀。900px 实际窗口同一行包含输入、输出、缓存和命中。上下文按钮仍可点击查看详情；权限切换、继承与历史恢复验证通过。
 
 本次：CLI 相关 88 项测试通过，补充宽窗断言通过；类型检查、构建通过；5 项真实 Electron/PTY 用例通过。日志位于工作区旁 `footer-red.log`、`footer-tests.log`、`footer-wide-check.log`、`footer-typecheck.log`、`footer-build.log`、`footer-e2e.log`。最新截图：[900px 暗色窗口单行统计](../../artifacts/thinking-process/06-terminal-dark-narrow.png)。
+
+## 合并前检查与独立修复分支
+
+用户授权：全部开发、实际检查展示效果后合并本地 main；合并后复验，遇到缺陷开修复分支再合并。
+
+分支 `codex/fix-terminal-find-label` 从功能分支 `94503661` 建立。合并前重新运行设计契约，复现之前已记录的 main 既有失败（106 通过、1 失败）：终端“搜索历史”可及名称同时包含常驻“搜索”“历史”按钮名称。将该按钮命名为“查找终端文本”，同步翻译键与查询名称；查找功能及快捷键保持原行为。既有扫描用例直接覆盖原失败，不添加豁免、不再跳过。修复后的设计契约和相关终端 UI 回归共 118 项通过。日志：`premerge-design.log`、`premerge-label-fix.log`。
+
+本轮完整相关回归（不带 testNamePattern、无跳过）：283 文件、2886 项通过。类型检查与完整构建均通过；`git diff --check` 通过。日志为 `premerge-regression.log`、`premerge-typecheck.log`、`premerge-build.log`。源码复审覆盖状态停表、SVG 动画范围、OSC 坐标校验及清理、鼠标命中与层级、底栏压缩条件和上下文按钮；未发现新增阻塞缺陷。
+
+合并前真实 Electron 回归：`npx playwright test e2e/thinking-process-ui.spec.ts e2e/thinking.spec.ts e2e/thinking-progress.spec.ts e2e/tool-group.spec.ts e2e/waiting.spec.ts e2e/terminal-search.spec.ts e2e/terminal-permissions.spec.ts e2e/terminal-cli-interaction.spec.ts`，34 项全部通过（3.0 分钟）。日志 `premerge-electron.log`。重新采集全部 10 张专项截图，人工检查会话宽/窄窗对齐、明暗主题、终端三级展开层级与单行底栏；未发现新增展示缺陷。

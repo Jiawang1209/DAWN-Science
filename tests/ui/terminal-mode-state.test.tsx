@@ -39,7 +39,7 @@ it('removes both conversation actions and the mode switch after the last termina
   const view = render(<TerminalDock {...props} terminals={[terminal]} currentId="t" />)
   await waitFor(() => expect((screen.getByRole('button', { name: '导出会话' }) as HTMLButtonElement).disabled).toBe(false))
   view.rerender(<TerminalDock {...props} terminals={[]} currentId={undefined} />)
-  expect(screen.queryByRole('button', { name: '搜索历史' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '查找终端文本' })).toBeNull()
   expect(screen.queryByRole('button', { name: '导出会话' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Normal 模式' })).toBeNull()
 })

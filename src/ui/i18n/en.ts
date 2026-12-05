@@ -840,7 +840,7 @@ export const EN: Readonly<Record<string, string>> = {
   "工作模式": "Workspace mode",
   "进入工作台": "Open workbench",
   "终端会话操作": "Terminal conversation actions",
-  "搜索历史": "Find in history",
+  "查找终端文本": "Find in history",
   "搜索当前终端历史内容": "Search current terminal history",
   "导出会话": "Export conversation",
   "进入 DAWN 模式后可导出会话": "Enter DAWN mode to export the conversation",

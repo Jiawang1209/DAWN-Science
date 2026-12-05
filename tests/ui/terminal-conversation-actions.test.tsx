@@ -4,7 +4,7 @@ import { TerminalConversationActions } from '../../src/ui/terminal-conversation-
 it('shows only content search and session export, with a reason when no DAWN conversation is bound', () => {
   const find = vi.fn(), get = vi.fn()
   render(<TerminalConversationActions client={{ get: get as never }} terminalId="t" onFind={find} />)
-  fireEvent.click(screen.getByRole('button', { name: '搜索历史' })); expect(find).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: '查找终端文本' })); expect(find).toHaveBeenCalledOnce()
   expect((screen.getByRole('button', { name: '导出会话' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.queryByRole('button', { name: '找回输入' })).toBeNull()
   expect(screen.getByText('进入 DAWN 模式后可导出会话')).toBeTruthy(); expect(get).not.toHaveBeenCalled()

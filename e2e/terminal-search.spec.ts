@@ -17,7 +17,7 @@ async function input(page: Page, text: string, send = false) {
 
 test('DAWN searches offscreen history and finds prior input without submitting or losing drafts', async ({ dawn }) => {
   const { page } = dawn; await open(page, true)
-  await expect(page.getByRole('button', { name: '搜索历史', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '查找终端文本', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '导出会话', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '找回输入', exact: true })).toHaveCount(0)
   await input(page, 'DAWN_SEARCH_OLD 中文历史', true)
@@ -28,7 +28,7 @@ test('DAWN searches offscreen history and finds prior input without submitting o
   const turns = () => page.evaluate(async id => (await window.dawn!.invoke('subscribeSession', { sessionId: id }) as any).data.items.filter((x: any) => x.type === 'turn' && x.who === 'user').length, sessionId)
   await expect(screen).not.toContainText('❯ DAWN_SEARCH_OLD 中文历史')
   await input(page, 'KEEP_SEARCH_DRAFT')
-  await page.getByRole('button', { name: '搜索历史', exact: true }).click(); await page.keyboard.type('DAWN_SEARCH_OLD')
+  await page.getByRole('button', { name: '查找终端文本', exact: true }).click(); await page.keyboard.type('DAWN_SEARCH_OLD')
   await expect(screen).toContainText('1/1'); await page.keyboard.press('Enter'); expect(await turns()).toBe(1)
   await page.keyboard.press('Escape'); await expect(screen).not.toContainText('↑ Shift+Enter'); await expect(screen).toContainText('> DAWN KEEP_SEARCH_DRAFT')
   await page.locator('.dock .xterm-helper-textarea').focus(); await page.keyboard.press('Control+r'); await expect(screen).toContainText('搜索输入历史')
@@ -53,7 +53,7 @@ test('Normal searches retained output with matches and no-results while preservi
   const screen = page.locator('.dock .xterm-screen')
   await expect(screen).toContainText('NORMAL_SEARCH_ROW_B')
   await input(page, 'printf UNSENT_SHELL_DRAFT')
-  await page.getByRole('button', { name: '搜索历史', exact: true }).click()
+  await page.getByRole('button', { name: '查找终端文本', exact: true }).click()
   const query = page.getByRole('textbox', { name: '搜索终端历史内容', exact: true })
   await query.fill('NORMAL_SEARCH_ROW_A'); await expect(page.locator('.terminal-find [role="status"]')).toContainText(/\d+\/\d+/)
   await query.press('Enter'); await query.press('Shift+Enter')
@@ -68,13 +68,13 @@ test('Normal searches retained output with matches and no-results while preservi
 
 test('search state stays local when switching modes and closing the last terminal', async ({ dawn }) => {
   const { page } = dawn; await open(page)
-  await page.getByRole('button', { name: '搜索历史', exact: true }).click()
+  await page.getByRole('button', { name: '查找终端文本', exact: true }).click()
   await page.getByRole('textbox', { name: '搜索终端历史内容', exact: true }).fill('OLD_SEARCH')
   await page.getByRole('button', { name: 'DAWN 模式', exact: true }).click()
   await expect(page.locator('.dock .xterm-screen')).toContainText('> DAWN'); await expect(page.locator('.terminal-find')).toHaveCount(0)
-  await page.getByRole('button', { name: '搜索历史', exact: true }).click(); await page.keyboard.type('agent-search')
+  await page.getByRole('button', { name: '查找终端文本', exact: true }).click(); await page.keyboard.type('agent-search')
   await page.getByRole('button', { name: '关闭终端 1', exact: true }).click(); await expect(page.locator('.dock')).toContainText('还没有终端')
-  await expect(page.getByRole('button', { name: '搜索历史', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '查找终端文本', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '返回会话', exact: true }).click(); await expect(page.locator('.main .composer-card')).toBeVisible()
   await page.getByRole('button', { name: '终端面板', exact: true }).click()
   await expect(page.locator('.dock .xterm-screen')).toBeVisible(); await expect(page.locator('.dock')).not.toContainText('OLD_SEARCH')

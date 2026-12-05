@@ -37,7 +37,7 @@ export function TerminalConversationActions({ client, terminalId, sessionId, onF
   return <span className="export-anchor terminal-conversation-actions">
     <span className="conv-actions" role="group" aria-label={t("终端会话操作")}>
       <span className="conv-action-tip-wrap">
-        <Button variant="secondary" size="icon" aria-label={t("搜索历史")} aria-describedby={findTip} aria-keyshortcuts="Meta+f Control+f" onClick={onFind}><搜索图标 /></Button>
+        <Button variant="secondary" size="icon" aria-label={t("查找终端文本")} aria-describedby={findTip} aria-keyshortcuts="Meta+f Control+f" onClick={onFind}><搜索图标 /></Button>
         <span id={findTip} role="tooltip" className="conv-action-tip">{t("搜索当前终端历史内容")}</span>
       </span>
       <span className="conv-action-tip-wrap">

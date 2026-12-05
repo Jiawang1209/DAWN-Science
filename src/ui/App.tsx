@@ -4504,6 +4504,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * `.get()` 就是新的；侧槽订在坞格 `挂着` 里（Task 6 审查 M1），由它渲染时带着值来调。
    */
   const askSelectionInSide = async (quote: SelectionQuote) => {
+    const navigation = quoteNavigation()
     const originSession = $activeSessionId.get(), originTerminal = $dockSessionId.get()
     const terminal = quote.source.terminalId ? 终端们.find(row => row.sessionId === quote.source.terminalId) : undefined
     const terminalProject = terminal?.projectId ? projects.find(row => row.projectId === terminal.projectId) : undefined
@@ -4515,11 +4516,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       id = await 另开到坞里(place, message => { reason = message })
       if (!id) throw Error(reason || t("无法打开侧边对话，请重试"))
     }
-    if ($activeSessionId.get() !== originSession || $dockSessionId.get() !== originTerminal || $侧边地方.get() !== place || $侧边会话id.get() !== id) throw Error(t("当前会话已变化，请重新选择文字"))
+    if (!navigation.current() || $activeSessionId.get() !== originSession || $dockSessionId.get() !== originTerminal || $侧边地方.get() !== place || $侧边会话id.get() !== id) throw Error(t("当前会话已变化，请重新选择文字"))
     addSelectionQuote(id, quote)
-    showWorkbench(); 打开坞里的对话()
+    navigation.commit(() => { showWorkbench(); 打开坞里的对话() })
     let attempts = 30
     const focus = () => {
+      if (!navigation.current() || $侧边会话id.get() !== id) return
       const input = document.querySelector<HTMLTextAreaElement>('aside.right-dock textarea.composer-field')
       if (input) input.focus()
       else if (--attempts > 0) requestAnimationFrame(focus)

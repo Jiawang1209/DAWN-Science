@@ -1,7 +1,8 @@
 import { SelectionActions } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
-import { formatSelectionQuotes, type SelectionQuote } from '../protocol/selection-quotes.js'
-import { $selectionQuotes, $selectionQuoteJump, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
+import { type SelectionQuote } from '../protocol/selection-quotes.js'
+import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
+import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
 import { KernelPlotImage } from './kernel-plot-image.js'
 import { isKernelPlotMediaType } from './kernel-plot-model.js'
@@ -4155,7 +4156,6 @@ export function ConversationView({
   const [待发文件, 设待发文件] = useState<排队的外部文件[]>([])
   const selectionQuotes = useStore($selectionQuotes)[session.sessionId] ?? []
   const quoteSourceJump = useStore($selectionQuoteJump)
-  const handledQuoteSource = useRef<number | undefined>(undefined)
   const failedDraft = useStore($failedDrafts)[session.sessionId]
   /** 点开看大图的那张（2026-08-25，学 Codex）；undefined = 没开 */
   const [看大图, 设看大图] = useState<待发的图 | undefined>(undefined)
@@ -4774,7 +4774,7 @@ export function ConversationView({
   }, [搜索跳到, 会话搜索目标, items, session.sessionId, on跳空, 可收过程])
   useEffect(() => {
     const quote = quoteSourceJump?.quote
-    if (handledQuoteSource.current === quoteSourceJump?.sequence) return
+    if (selectionQuoteSourceHandled(quoteSourceJump)) return
     if (!quote || quote.source.kind !== "conversation" || quote.source.sessionId !== session.sessionId || !quote.source.itemId) return
     const id = quote.source.itemId
     设搜索命中id(id)
@@ -4793,7 +4793,7 @@ export function ConversationView({
         if (--remaining > 0) { frame = requestAnimationFrame(locate); return }
         设发送出错(t("无法定位这段引用，原内容可能已不在当前记录中"))
       }
-      handledQuoteSource.current = quoteSourceJump?.sequence
+      acknowledgeSelectionQuoteSource(quoteSourceJump)
       贴底.current?.stopScroll()
     }
     frame = requestAnimationFrame(locate)
@@ -5304,7 +5304,7 @@ export function ConversationView({
           const 撤回显 = 送法
             ? undefined
             : onEcho?.(
-                formatSelectionQuotes(这次的引用, 剥掉粘贴标记(text)),
+                formatConversationSelectionQuotes(这次的引用, 剥掉粘贴标记(text)),
                 这次的图.flatMap((x) => (x.预览 ? [x.预览] : [])),
               )
           void (async () => {
@@ -5346,7 +5346,7 @@ export function ConversationView({
              * 「这一句是怎么发出去的」的断言都要跟着改，而它们关心的不是这个。
              */
             if (scriptEnvelope) 终文 += scriptEnvelope
-            终文 = formatSelectionQuotes(这次的引用, 终文)
+            终文 = formatConversationSelectionQuotes(这次的引用, 终文)
             return 这次的图.length > 0
               ? onSend(终文, 这次的图.map(报给协议), ...(送法 ? [送法] : []))
               : 送法

@@ -63,7 +63,15 @@ for(const home of [false,true])test(`${home?'homepage':'dock'} terminal selectio
   await selectTerminalRow(page,pane,'假模型已应答');await shot(page,home?'06-home-selection':'04-terminal-selection')
   await page.getByRole('button',{name:'添加到对话',exact:true}).click();await expect(pane.getByLabel('待发引用')).toContainText('假模型已应答');await expect(screen).toContainText('KEEP_TERMINAL_DRAFT')
   await pane.getByRole('button',{name:'查看引用来源 1',exact:true}).click();await expect(pane.getByRole('textbox',{name:'搜索终端历史内容'})).toHaveValue(/假模型已应答/)
-  await pane.getByRole('textbox',{name:'搜索终端历史内容'}).press('Escape');await input.focus();await page.keyboard.press('Enter')
+  await pane.getByRole('textbox',{name:'搜索终端历史内容'}).press('Escape')
+  if(!home){
+    await pane.getByRole('button',{name:'返回会话',exact:true}).click()
+    await expect(page.locator('main.main textarea.composer-field')).toBeVisible()
+    await page.getByRole('button',{name:'终端面板',exact:true}).click()
+    await expect(screen).toContainText('KEEP_TERMINAL_DRAFT')
+    await expect(pane.getByRole('textbox',{name:'搜索终端历史内容'})).toHaveCount(0)
+  }
+  await input.focus();await page.keyboard.press('Enter')
   await expect.poll(async()=>JSON.stringify(await transcript(page,target.sessionId))).toContain('引用（来源：终端输出片段）')
   const records=await transcript(page,target.sessionId);expect(records.filter((x:any)=>x.type==='turn'&&x.who==='user').at(-1).text).toContain('KEEP_TERMINAL_DRAFT')
   await expect(pane.getByLabel('待发引用')).toHaveCount(0)

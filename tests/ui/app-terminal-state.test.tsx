@@ -4,10 +4,14 @@ import { App } from '../../src/ui/App.js'
 import { createClient } from '../../src/ui/client.js'
 import { showHome, $appPage } from '../../src/ui/state/app-page.js'
 import { OPERATIONS, WORKBENCH_PROTOCOL_VERSION, type SessionSummary } from '../../src/protocol/index.js'
-import { $dockOpen, $dockSessionId, $dockChunks, $activeSessionId, $projects, $providers, $sessions, $tempSessions, $终端归属, $terminalAgentSessions, setActiveProjectId, setActiveSessionId, setDockOpen, setDockSessionId, setView } from '../../src/ui/state/index.js'
+import { $items, $dockOpen, $dockSessionId, $dockChunks, $activeSessionId, $projects, $providers, $sessions, $tempSessions, $终端归属, $terminalAgentSessions, setActiveProjectId, setActiveSessionId, setDockOpen, setDockSessionId, setView } from '../../src/ui/state/index.js'
+import {$selectionQuotes} from '../../src/ui/state/selection-quotes.js'
+import {$侧边会话id} from '../../src/ui/state/side-chat.js'
 
 // The state/navigation integration is under test; real PTYs and canvas are covered in Electron.
 vi.mock('../../src/ui/terminal.js', () => ({ TerminalPane: () => <div className="term-host" /> }))
+// Exercise App's async ownership, while selection capture itself is covered separately.
+vi.mock('../../src/ui/selection-actions.js',()=>({SelectionActions:({onSideAsk}:any)=>onSideAsk?<button onClick={()=>void onSideAsk({id:'00000000-0000-4000-8000-000000000001',text:'SELECT_THIS_REPLY',source:{kind:'conversation',sessionId:'s1',itemId:'quote-source',label:'会话文字片段'}}).catch(()=>{})}>试验侧边提问</button>:null}))
 const date = '2026-10-23T00:00:00Z'
 beforeEach(() => { setDockOpen(false); setDockSessionId(undefined); $终端归属.set(new Map()); $terminalAgentSessions.set(new Map()) })
 const session = (id: string, kind: 'native' | 'pty', projectId = 'p1'): SessionSummary => ({ sessionId: id, projectId, agentId: kind === 'pty' ? 'shell' : 'chat', kind, state: 'alive', title: id, pinned: false, sortOrder: 0, createdAt: date })
@@ -19,6 +23,7 @@ function harness() {
   const modeReplies: ((value: unknown) => void)[] = []
   const modeChangeReplies: (() => void)[] = []
   const selectionReplies: (() => void)[] = []
+  const sideCreations: (() => void)[] = []
   const tasks: { taskId: string; workspace: string; pinned: boolean; sortOrder: number; createdAt: string }[] = []
   let projectIds = ['p1', 'p2']
   let serial = 0, defer = false, deferSnapshots = false, holdMode = false, holdSelection = false, holdModeChange = false, rejectModeChange = false, rejectedSelection: string | undefined
@@ -47,6 +52,11 @@ function harness() {
         }
         entries.push(made); value = made; break
       }
+      case 'createTask': {
+        await new Promise<void>(resolve=>sideCreations.push(resolve))
+        const made=session('side-created','native');entries.push(made)
+        value={taskId:'side-task',sessionId:made.sessionId,workspace:'/work/p1',pinned:false,sortOrder:0,createdAt:date};break
+      }
       case 'subscribeSession': {
         const kind = entries.find(x => x.sessionId === req.sessionId)?.kind ?? 'native'
         const terminal = deferSnapshots && kind === 'pty' ? await new Promise<string>(resolve => snapshots.push(resolve)) : ''
@@ -70,7 +80,7 @@ function harness() {
     ;(OPERATIONS as any)[op]?.response.parse(value)
     return { ok: true, workbenchProtocolVersion: WORKBENCH_PROTOCOL_VERSION, data: value, warnings: [] }
   }
-  return { client: createClient(invoke, () => () => {}, async () => null), calls, pending, modes, snapshots, modeReplies, modeChangeReplies, selectionReplies,
+  return { client: createClient(invoke, () => () => {}, async () => null), calls, pending, modes, snapshots, modeReplies, modeChangeReplies, selectionReplies,sideCreations,
     holdNextModeChange() { holdModeChange = true },
     rejectModeChange() { rejectModeChange = true },
     rejectSelection(id: string) { rejectedSelection = id },
@@ -86,6 +96,16 @@ function harness() {
     async fail(index: number) { await act(async () => { pending[index]!.fail() }) },
   }
 }
+it('Side Ask does not reopen the workbench after Home supersedes pending creation',async()=>{
+  const h=harness();await mount(h,'s1')
+  await act(async()=>{setDockOpen(false);$items.set([{type:'turn',id:'quote-source',who:'agent',text:'SELECT_THIS_REPLY',final:true}])})
+  fireEvent.click(screen.getByRole('button',{name:'试验侧边提问'}))
+  await waitFor(()=>expect(h.sideCreations).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button',{name:'首页'}));expect($appPage.get()).toBe('home')
+  await act(async()=>{h.sideCreations[0]!()})
+  await waitFor(()=>expect($侧边会话id.get()).toBe('side-created'))
+  expect($appPage.get()).toBe('home');expect($selectionQuotes.get()['side-created']).toBeUndefined()
+})
 async function mount(h: ReturnType<typeof harness>, owner?: string) {
   render(<App client={h.client} />)
   await waitFor(() => expect($providers.get().agents).toHaveLength(2))

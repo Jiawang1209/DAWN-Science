@@ -1,7 +1,7 @@
 import { locateTerminalQuote } from './terminal-quote-source.js'
 import { installTerminalTextSelection } from './terminal-text-selection.js'
 import type { TextSelection } from './selection-actions.js'
-import { $selectionQuoteJump } from './state/selection-quotes.js'
+import { $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource } from './state/selection-quotes.js'
 import { TerminalFindBar } from './terminal-find.js'
 /**
  * 终端窗格（Task 2.20）。
@@ -82,7 +82,6 @@ export function TerminalPane({
   const search = useRef<import('@xterm/addon-search').SearchAddon | undefined>(undefined)
   const searchRef = useRef(searchRequest); searchRef.current = searchRequest
   const handledSearch = useRef(0)
-  const handledQuoteSource = useRef<number | undefined>(undefined)
   const findState = useRef({ open: findOpen, text: findText }); findState.current = { open: findOpen, text: findText }
   const imageRef = useRef({ readImage, onOpenImage }); imageRef.current = { readImage, onOpenImage }
   const contextRef = useRef(onContextAnchor); contextRef.current = onContextAnchor
@@ -281,14 +280,14 @@ export function TerminalPane({
   }
   function applyQuoteSource() {
     const quote = quoteJumpRef.current?.quote
-    if (handledQuoteSource.current === quoteJumpRef.current?.sequence) return
+    if (selectionQuoteSourceHandled(quoteJumpRef.current)) return
     if (!term.current || !quote || quote.source.kind !== "terminal" || quote.source.terminalId !== selectionRef.current.source?.terminalId) return
     const text = quote.text.split(/\r?\n/).find(line => line.trim()) ?? quote.text
     setFindText(text); setFindOpen(true)
     navigatingQuote.current = true
     const found = find(text, 1, true)
     const anchored = locateTerminalQuote(term.current, quote.source.itemId, text)
-    if (anchored || found) handledQuoteSource.current = quoteJumpRef.current?.sequence
+    if (anchored || found) acknowledgeSelectionQuoteSource(quoteJumpRef.current)
     setSourceNotice(anchored ? '' : t("原位置已变化，正在查找引用文字"))
     requestAnimationFrame(() => { navigatingQuote.current = false })
   }

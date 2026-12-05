@@ -1,5 +1,7 @@
 # 选中文字引用、侧边提问与输入框边框验证
 
+> 本文记录分支开发阶段。后续用户授权的合并前复查、修复及 main 复查见 [main 验证记录](2026-12-05-selection-chat-actions-main-verification.md)。
+
 日期：2026-12-05。基线 main `103e615e`；开发分支 `codex/selection-chat-actions`。用户已确认交互并要求会话和终端一起实现，完成后启动开发版；本轮没有合并 main 或推送授权。
 
 ## 实际行为

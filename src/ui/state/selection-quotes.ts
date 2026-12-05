@@ -2,7 +2,12 @@ import {atom} from 'nanostores'
 import {SelectionQuoteSchema,type SelectionQuote} from '../../protocol/selection-quotes.js'
 import {t} from '../i18n/index.js'
 export const $selectionQuotes=atom<Readonly<Record<string,readonly SelectionQuote[]>>>({})
-export const $selectionQuoteJump=atom<{quote:SelectionQuote;sequence:number}|undefined>(undefined)
+type SelectionQuoteJump={quote:SelectionQuote;sequence:number}
+export const $selectionQuoteJump=atom<SelectionQuoteJump|undefined>(undefined)
+let handledSources=new WeakSet<SelectionQuoteJump>()
+export function selectionQuoteSourceHandled(jump:SelectionQuoteJump|undefined){return !!jump&&handledSources.has(jump)}
+/** Acknowledge without changing the atom, so an in-flight App route keeps ownership. */
+export function acknowledgeSelectionQuoteSource(jump:SelectionQuoteJump|undefined){if(jump)handledSources.add(jump)}
 const reserved=new Map<string,SelectionQuote[]>()
 const same=(a:SelectionQuote,b:SelectionQuote)=>a.text===b.text&&JSON.stringify(a.source)===JSON.stringify(b.source)
 export function addSelectionQuote(sessionId:string,quote:SelectionQuote){
@@ -29,4 +34,4 @@ export function restoreSelectionQuotes(sessionId:string,quotes:readonly Selectio
   $selectionQuotes.set({...$selectionQuotes.get(),[sessionId]:merged})
 }
 export function requestSelectionQuoteSource(quote:SelectionQuote){$selectionQuoteJump.set({quote,sequence:Date.now()+Math.random()})}
-export function resetSelectionQuotes(){$selectionQuotes.set({});$selectionQuoteJump.set(undefined);reserved.clear()}
+export function resetSelectionQuotes(){$selectionQuotes.set({});$selectionQuoteJump.set(undefined);handledSources=new WeakSet();reserved.clear()}

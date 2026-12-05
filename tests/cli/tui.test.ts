@@ -35,6 +35,11 @@ it('clicks tool group and individual detail headers without sending or changing 
   await click('已执行 2 步')
   await click('echo one')
   expect(f.text()).toContain('DETAIL_one'); expect(f.text()).not.toContain('DETAIL_two')
+  const lines=f.text().split('\n'),groupLine=lines.find(x=>x.includes('已执行 2 步'))!,stepLine=lines.find(x=>x.includes('运行命令')&&x.includes('⌄'))!,resultLine=lines.find(x=>x.includes('DETAIL_one'))!
+  const indent=(line:string)=>line.length-line.trimStart().length
+  expect(indent(stepLine)).toBeGreaterThan(indent(groupLine))
+  expect(indent(resultLine)).toBeGreaterThan(indent(stepLine))
+  expect(f.text().match(/echo one/g)).toHaveLength(1)
   f.ui.toolStart({toolCallId:'three',toolName:'bash',input:{command:'echo three'}}); await f.flush()
   expect(f.text()).toContain('DETAIL_one')
   await click('正在执行')

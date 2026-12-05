@@ -46,3 +46,19 @@
 完整执行日志保存在工作区旁的 `/Users/liuyue/.codex/worktrees/dawn-thinking-process-20261205/`：`regression-final.log`、`typecheck-final.log`、`build-final.log`、`e2e-final.log`、`e2e-appearance-final.log`；首轮失败现场说明见 `e2e-first.log`。不更新既有逐像素视觉基线。
 
 main checkout 保持原状；未推送、未合并、未替换安装的应用，未使用正式应用数据库或凭证。
+
+## P1 · 会话思考与执行步骤对齐
+
+用户截图指出思考行沿用了答案的头像缩进。新增真实窗口几何断言先复现 29px 错位；修复后状态图标列与标题列分别共用左边界，误差小于 1 CSS px。宽窗口、700px 窄窗口、思考中及最终答复状态均验证。正文与头像本身的缩进保持原样。
+
+截图：[会话对齐](../../artifacts/thinking-process/01-conversation-thinking.png)、[窄窗口对齐](../../artifacts/thinking-process/10-conversation-aligned-narrow.png)。
+
+## P2 · 终端明细折叠与层级
+
+步骤组默认只显示汇总行，收起时隐藏命令及输出。展开后子步骤比汇总多缩进一层，参数与结果再缩进一层。已展开的命令不再同时在标题和明细里重复参数；仍可逐组与逐条切换。单独工具、失败信息、Tab、草稿及坐标点击行为保留。
+
+CLI 回归先复现“子步骤与汇总同为 2 格缩进”，修复后断言三级缩进及命令参数只出现一次。实际坞终端与首页终端均点击验证。
+
+截图：[默认收起](../../artifacts/thinking-process/09-terminal-collapsed.png)、[层级展开](../../artifacts/thinking-process/05-terminal-expanded.png)。
+
+本次复验：相关 5 个 Vitest 文件 167 项通过，沿用前述 1 条已确认的基线跳过；类型检查、完整构建及最终 UI 构建通过；3 个 Electron 场景通过。记录为工作区旁 `p1-red.log`、`p2-red.log`、`p1p2-tests-final.log`、`p1p2-typecheck-final.log`、`p1p2-build.log`、`p1p2-ui-build-final.log` 和 `p1p2-e2e-final.log`。未重跑无关的全量回归。

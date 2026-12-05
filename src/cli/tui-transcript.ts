@@ -183,20 +183,22 @@ export class CliTranscript implements Component {
         case 'tool': {
           const end = node.end, status = !end ? '◌' : end.isError ? '× 失败' : '✓'
           const id=`tool:${node.start.toolCallId}`, open=this.opened.get(id)??(this.expanded||Boolean(end?.isError))
+          const inGroup=this.nodes[index-1]?.kind==='tool'||this.nodes[index+1]?.kind==='tool'
+          const stepIndent=inGroup?'    ':'  ',detailIndent=stepIndent+'  '
           const name = ({ bash: '运行命令', read: '读取文件', write: '写入文件', edit: '编辑文件', grep: '搜索内容', find: '查找文件', ls: '查看目录', run_code: '运行代码' } as Record<string, string>)[node.start.toolName] ?? plain(node.start.toolName)
           const detail = toolDetail(node.start.input)
-          const summary = (end?.isError ? paint('31', status) : dim(status)) + ' ' + name + (detail ? dim(' · ' + detail.split('\n')[0]!.slice(0, 140)) : '') + dim(open?' ⌄':' ›')
+          const summary = (end?.isError ? paint('31', status) : dim(status)) + ' ' + name + (detail && !open ? dim(' · ' + detail.split('\n')[0]!.slice(0, 140)) : '') + dim(open?' ⌄':' ›')
           const row=lines.length
-          if (!open) lines.push('  ' + truncateToWidth(summary, Math.max(1, width - 2), '…'))
-          else lines.push(...wrap(summary))
+          if (!open) lines.push(stepIndent + truncateToWidth(summary, Math.max(1, width - stepIndent.length), '…'))
+          else lines.push(...wrap(summary,stepIndent))
           this.headers.push({id,row,height:lines.length-row,open})
-          if (detail && open) lines.push(...wrap(dim(detail), '    '))
+          if (detail && open) lines.push(...wrap(dim(detail), detailIndent))
           if (end && open) {
             const output = plain(end.text).trim().split('\n'), take = 120
-            if (end.text.trim()) lines.push(...wrap(output.slice(0, take).join('\n'), '    '))
-            if (output.length > take) lines.push(...wrap(dim(`其余 ${output.length - take} 行已省略 · Tab ${this.expanded ? '收起' : '展开'}工具详情`), '    '))
+            if (end.text.trim()) lines.push(...wrap(output.slice(0, take).join('\n'), detailIndent))
+            if (output.length > take) lines.push(...wrap(dim(`其余 ${output.length - take} 行已省略 · Tab ${this.expanded ? '收起' : '展开'}工具详情`), detailIndent))
           }
-          if (end?.truncated) lines.push(...wrap(dim('工具输出已截断' + (end.fullOutputPath ? ' · 完整输出：' + plain(end.fullOutputPath) : ' · 返回会话查看过程')), '    '))
+          if (end?.truncated) lines.push(...wrap(dim('工具输出已截断' + (end.fullOutputPath ? ' · 完整输出：' + plain(end.fullOutputPath) : ' · 返回会话查看过程')), detailIndent))
           lines.push(''); break
         }
         case 'image': {

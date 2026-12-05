@@ -17,6 +17,14 @@ async function animated(icon:Locator){
   expect(await icon.locator('.brain-circuit-brain').evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
   expect(await icon.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBeGreaterThan(0)
 }
+async function alignedProcess(page:Page){
+  const group=page.locator('.tool-group-head').last(),thought=page.locator('.thought-head').last()
+  const check=await group.locator('.tool-name').boundingBox(),brain=await thought.locator('.brain-circuit-icon').boundingBox()
+  const steps=await group.locator('.tool-group-say').boundingBox(),title=await thought.locator('.thought-label').boundingBox()
+  expect(check&&brain&&steps&&title).toBeTruthy()
+  expect(Math.abs(check!.x-brain!.x),'P1: process icons must share a left edge').toBeLessThan(1)
+  expect(Math.abs(steps!.x-title!.x),'P1: process titles must share a left edge').toBeLessThan(1)
+}
 async function terminalClick(page:Page,label:string){
   const row=page.locator('.dock .xterm-rows>div').filter({hasText:label}).first()
   await expect(row).toBeVisible()
@@ -34,6 +42,7 @@ test.describe('shared thought icon and execution details',()=>{
     const icon=page.locator('.thought .brain-circuit-icon').last()
     await animated(icon);await expect(page.locator('.waiting')).toHaveCount(0)
     await expect(page.locator('.tool-group').last()).toHaveAttribute('data-running','false')
+    await alignedProcess(page)
     await screenshot(page,'01-conversation-thinking')
     await expect(icon).toHaveAttribute('data-active','false')
     expect(await icon.evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
@@ -46,8 +55,12 @@ test.describe('shared thought icon and execution details',()=>{
     await expect(group.locator('.tool-body').first()).toContainText('PROCESS_DETAIL_OK')
     await screenshot(page,'02-conversation-expanded')
     await head.click();await expect(group.locator('.tool')).toHaveCount(0)
+    await alignedProcess(page)
     await darkTheme(page)
     await screenshot(page,'03-conversation-dark')
+    await page.setViewportSize({width:700,height:800})
+    await alignedProcess(page)
+    await screenshot(page,'10-conversation-aligned-narrow')
   })
 
   test('terminal: local SVG follows true thinking and mouse toggles group and tool without touching draft',async({dawn})=>{
@@ -64,6 +77,9 @@ test.describe('shared thought icon and execution details',()=>{
     expect(await icon.evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
     await area.focus();await page.keyboard.type('KEEP_DRAFT')
     await expect(screen).toContainText('已执行 2 步 · Shell')
+    await expect(screen).not.toContainText('运行命令')
+    await expect(screen).not.toContainText('PROCESS_DETAIL_OK')
+    await screenshot(page,'09-terminal-collapsed')
     await terminalClick(page,'已执行 2 步 · Shell')
     await terminalClick(page,'运行命令')
     await expect(screen).toContainText('PROCESS_DETAIL_OK')

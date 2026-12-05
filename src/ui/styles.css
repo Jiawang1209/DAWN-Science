@@ -1281,12 +1281,13 @@ pre {
 }
 .tool-group-head {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: var(--dawn-space-2);
   width: 100%;
   text-align: left;
   font-size: var(--dawn-fs-meta);
 }
+.tool-group-head .tool-name { flex: 0 0 22px; text-align: center; }
 .tool-group-head .caret { flex: 0 0 auto; width: 0.8em; color: var(--dawn-text-3); }
 .tool-group-head .thinking { margin-left: var(--dawn-space-2); }
 .tool-group-say { flex: 0 1 auto; min-width: 0; color: var(--dawn-text-2); }
@@ -8580,6 +8581,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .composer-footer .ws-chip svg,
 .composer-footer .dock-toggle svg { width: 18px; height: 18px; }
 .turn.agent .turn-body { padding-left: calc(var(--dawn-chat-size) * 2 + var(--dawn-space-2)); }
+/* Process rows share the tool card's inset, rather than the answer avatar's indent. */
+.turn.agent .thought { margin-left: calc(-1 * (var(--dawn-chat-size) * 2 + var(--dawn-space-2))); padding-left: calc(var(--dawn-space-3) + 1px); }
 .right-dock .dock-head { padding: var(--dawn-space-2) var(--dawn-space-3); }
 .right-dock .dock-tab-btn, .dock-switch-trigger { min-height: var(--dawn-space-10); padding-inline: var(--dawn-space-3); font-size: var(--dawn-fs-sub); }
 .dock-switch-trigger[aria-expanded="true"] { color: var(--dawn-accent); font-weight: var(--dawn-weight-semibold); }
@@ -8589,6 +8592,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .artifacts-compact { margin-top: var(--dawn-space-3); }
 @container (max-width: 520px) {
   .turn.agent .turn-body { padding-left: 0; }
+  .turn.agent .thought { margin-left: 0; }
   .composer-controls .model-trigger,
   .composer-controls .config-pill .sess-config-trigger { padding-inline: var(--dawn-space-2); }
 }

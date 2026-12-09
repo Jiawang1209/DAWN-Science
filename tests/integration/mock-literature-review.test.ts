@@ -28,7 +28,8 @@ it('工具失败停止，不把已读部分写成完成', () => {
 it('只从实际返回页提取短摘；缺失 n 不补，扫描件保留为不可提取', () => {
   const sources = ['--- Page 1 ---\nTitle: Alpha\n--- Page 2 ---\nBiological replicates: 17 per group.\nOutcome: Increased.', '--- Page 1 ---\nTitle: Beta\n--- Page 2 ---\nOutcome: Decreased.', '--- Page 1 ---\n(empty)']
   const messages: object[] = [user]
-  sources.forEach((content, i) => {
+  sources.forEach((source, i) => {
+    const content=source+`\n[PDF p.1](#dawn-pdf=source-test)${i===2?' (no extractable text; scanned or empty page)':''}`
     messages.push({role: 'assistant', tool_calls: [{id: `r${i}`, function: {name: 'pdf_read', arguments: JSON.stringify({file_path: `papers/study-${['a','b','scan'][i]}.pdf`})}}]}, {role: 'tool', tool_call_id: `r${i}`, content})
   })
   const next = reviewMockTool({messages, tools})
@@ -38,4 +39,5 @@ it('只从实际返回页提取短摘；缺失 n 不补，扫描件保留为不�
   expect(next.args.content).toContain('未提供')
   expect(next.args.content).toContain('文本不可提取')
   expect(next.args.content).not.toContain('8 per group.')
+  expect(next.args.content).not.toContain('#dawn-pdf=')
 })

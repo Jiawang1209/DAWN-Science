@@ -1,3 +1,8 @@
+import {pdfRangeOperations} from './pdf-range.js'
+import {advancedLibraryOperations} from './literature-library.js'
+import {pdfOcrOperations} from './pdf-ocr.js'
+import {pdfResearchOperations} from './pdf-research.js'
+import {pdfReadingOperations} from './pdf-reading.js'
 import { TerminalQuotesSchema, TerminalQuoteUpdateSchema } from './selection-quotes.js'
 import { fileBrowserOperations } from './file-browser.js'
 import { validProjectFolderName } from './project-name.js'
@@ -3001,6 +3006,11 @@ export const OPERATIONS = {
    * 三态：文本 / 图片 / 其它。**「其它」必须说清是什么、多大**——
    * 一片空白会被读成「这个文件是空的」。
    */
+  ...pdfReadingOperations,
+  ...pdfOcrOperations,
+  ...pdfResearchOperations,
+  ...pdfRangeOperations,
+  ...advancedLibraryOperations,
   readFile: {
     request: z
       .object({

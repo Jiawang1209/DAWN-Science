@@ -21,6 +21,8 @@ import { join, resolve } from "node:path"
 import {scienceBatchScenario} from '../scripts/mock-science-batch.mjs'
 // @ts-expect-error shared isolated pipeline fixture
 import {sciencePipelineScenario} from '../scripts/mock-science-pipeline.mjs'
+// @ts-expect-error shared isolated PDF source fixture
+import {pdfReadingScenario} from '../scripts/mock-pdf-reading.mjs'
 // @ts-expect-error -- .mjs 脚本无类型声明；它同时服务于 npm run dev:mock
 import { startMockInferenceServer, mockModelsJson, CANNED_REPLY } from "../scripts/mock-inference-server.mjs"
 import { startFakeIlinkServer, type FakeIlinkServer } from "../scripts/fake-ilink-server.mjs"
@@ -356,6 +358,7 @@ export interface MockToolCallSpec {
 }
 
 export interface DawnOptions {
+  pdfReadingSources?:boolean
   scienceBatch?:boolean|'numeric-error'|'basic-error'|'incremental'|'parallel'
   sciencePipeline?: 'pass'|'revise'|'blocked'|'interrupt'|'observation'
 
@@ -652,6 +655,7 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
       toolCall: toolCallHook(dawnOptions.toolCall),
       ...(dawnOptions.scienceBatch?{scenario:scienceBatchScenario(typeof dawnOptions.scienceBatch==='string'?dawnOptions.scienceBatch:'pass')}:{}),
       ...(dawnOptions.sciencePipeline ? {scenario:sciencePipelineScenario(dawnOptions.sciencePipeline)} : {}),
+      ...(dawnOptions.pdfReadingSources ? {scenario:pdfReadingScenario()} : {}),
       ...(dawnOptions.reply !== undefined ? { reply: dawnOptions.reply } : {}),
       ...(dawnOptions.thinking ? { thinking: dawnOptions.thinking } : {}),
       ...(dawnOptions.thinkingBeforeTools ? { thinkingBeforeTools: true } : {}),

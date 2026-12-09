@@ -1,3 +1,4 @@
+import {PdfRangeSchema} from './pdf-range.js'
 import { z } from "zod"
 
 export const FileContentSchema = z.discriminatedUnion("kind", [
@@ -49,6 +50,7 @@ export const FileContentSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("pdf"),
+      range: PdfRangeSchema.optional(),
       mediaType: z.literal("application/pdf"),
       /** 字节。**经守卫过的后端取回，不给渲染进程 `file://`** */
       base64: z.string(),

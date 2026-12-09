@@ -1,5 +1,12 @@
 # 开发历史
 
+### 2026-12-07 — 文献阅读五项升级（独立分支）
+
+- **What**：保留 Electron/React，加入文字问题卡、PDF.js 同版 worker 版面/章节解析、图表截图主/侧草稿、macOS Vision OCR 及显式视觉服务、按字节与数量限制缓存。图像来源回跳矩形，OCR 来源明确识别身份；原 PDF 不改写。
+- **Validation**：新流程真实 Electron 与系统 OCR 已运行，最终完整回归正在冻结源码后核对；指标、首轮失败和平台限制见[验收记录](reviews/2026-12-07-literature-reading-upgrade.md)。
+- **State**：`codex/pdf-reading-20261207` 待用户验收；未提交/合并/推送/发布，不替换正式 App。
+
+
 本文件是本项目**唯一**的开发历史记录，最新的在最上面。
 
 ---
@@ -7,6 +14,27 @@
 ## 记录规范
 
 **每完成一次开发变更（feat / fix / refactor / docs / data / perf / chore），都要在下方变更日志的最顶部追加一条。**
+
+### 2026-12-07 — 模型 PDF 读取来源与历史回答回跳
+
+- **Type**: feat / fix
+- **Change**: 本机 `pdf_read` 为实际返回页附版本绑定来源，模型保留链接即可回到坞内共用阅读器。正文与 hash 共用一次字节快照；可信工作区来自宿主，不接受模型伪造身份；空页不编造原句、远端不冒充本机。补超大单页目标预算提示，文献调研夹具区分导航元数据与科学字段。
+- **Verification**: 工具/版本/读取中替换/参数/空页/页段与文献流程定向 23 项通过，类型/完整构建通过；前批 12 项相关桌面通过，重启测试旧 CSS 选择器纠正后最终来源/文献 5/5 通过，已验证跨行原句、真重启和替换拒绝。完整 Node/UI 7831 通过/10 跳过，见[本轮验收](reviews/2026-12-07-pdf-tool-sources.md)。确定性 localhost 模型只验软件链路，不证明真实模型的科学判断质量。
+- **Scope**: 继续 `codex/pdf-reading-20261207`，待用户验收，未提交/合并/推送/发布。未修改正式 App、原论文或 main。
+
+### 2026-12-07 — PDF 解码、关闭回收与版本重开
+
+- **Type**: perf / fix
+- **Change**: 坞内文件和产物继续共用新版 PDF 阅读器；二进制 API/分块兼容解码替代整文件字符数组，卸载归零画布，关闭清空源内容并拒绝迟到读取；重开读取新版本，补 worker 初始化失败与异常销毁收尾。
+- **Verification**: 新增旧缓存重开/未释放画布/worker 失败反例，定向 124 项与边界 8 项、完整 Node/UI 7824 通过/10 跳过、类型/构建、11 项相关 Electron 及最终 2 项复验通过。相同规格 20 MiB 夹具 3 次开关从 1094—1270ms 降到 140—173ms；正常关闭后 renderer 约 276MiB，GC 后总诊断占用未明显降低，不宣称全部内存已回收。见[本轮记录](reviews/2026-12-07-pdf-reading-memory.md)。
+- **Scope**: 继续 codex/pdf-reading-20261207 原独立 worktree，未提交/合并/推送/发布；main 与正式 App 未替换，所有测试配置和项目隔离。
+
+### 2026-12-07 — PDF 阅读、标注与来源定位（分支待验收）
+
+- **Type**: feat / perf
+- **Change**: 保留 Electron / React / PDF.js，在原预览内增加文字选择、高亮/划线与笔记、版本隔离的阅读记录、草稿引用与原句回跳、分页查找和有界连续阅读；展开为可拖动的阅读/对话分栏，独立页面避免随对话或标注重新绘制。
+- **Verification**: 原 PDF 哈希保持；临时配置/数据库的真实 Electron 验证与性能记录、完整 Node/UI 回归结果及限制见[验收记录](reviews/2026-12-07-pdf-reading.md)。实测覆盖 300 页、千份 PDF 的文件名检索、20 MiB 级输入、流式回复并行和暗色窄窗口；不宣称 Rust/GPUI 性能等同。
+- **Scope**: `codex/pdf-reading-20261207` 独立 worktree；保留为未提交改动，未合并/推送/发布，未替换正式 App 或正式配置。使用说明见 [PDF 阅读](PDF_READING.md)。
 
 ### 2026-11-25 — 对话、坞与主要页面审查及设计草案
 
@@ -16441,3 +16469,33 @@
 本轮明确授权审查修复后本地提交快进main。修复Team任务身份、旧结果误算当前结算、原生modal的快捷键/IME、详情关闭焦点及空态/team引导；保留旧Team/子对话入口和全部原语义断言。最终6386 Node/UI、50内核、53桌面通过，62次正常退出，独立审查无剩余P1/P2。历史PTY清理/偶发Electron关闭超时继续跟踪。详见[复审与集成记录](reviews/2026-11-07-collaboration-merge-review.md)。
 
 本轮集成结果：2885470a已快进main，随后main类型/构建、191定向与1个真实桌面场景通过；57源/测试无漂移，正式三文件指纹不变。仅验收资料另行提交，不推送发布，保留分支/工作区和历史超时跟踪。
+
+### 2026-12-07 — PDF conversation-first layout correction
+
+Selection and figure crops now enter the existing main conversation composer directly. Reading controls use one compact row and an options menu; the embedded PDF question editor is removed. Validation: typecheck/build, 135 targeted, 22 Electron, and 7910 full tests passed (11 skipped); source hashes unchanged. See [current review](reviews/2026-12-07-pdf-conversation-first.md). Local branch only; no merge or installed-app replacement.
+
+### 2026-12-08 — PDF actions beside the selected passage
+
+Ask, translate and extract-key-points actions now live in the PDF selection toolbar. They carry the passage and optional question into the existing main conversation draft, preserving user text and requiring an explicit send. Removed duplicate composer actions; compact annotation icons keep the selection toolbar on one row in the verified wide/light and 980px/dark layouts. Typecheck/build, 153 targeted tests and 10 Electron scenarios passed. See [review](reviews/2026-12-08-pdf-context-actions.md). Local development branch only.
+
+### 2026-12-08 — Literature reading gaps identified from WispStudy
+
+Added embedded bookmark hierarchy and anchors, virtual page previews, caption/numbered-reference navigation, source scrolling and reading history, resumable cached bilingual passage reading, standard annotation PDF/Markdown/JSON exports, and a scoped project reading library with persistent FTS5 search. The existing AI conversation can search collected papers with `literature_search_local` and cite verified current file versions. Magnified pages retain a fast base raster and at most two bounded sharp patches. Protocol 8.63.
+
+Typecheck/build, 445 targeted tests, 249 protocol tests, 28 Electron scenarios and 7932 full tests passed (11 skipped). 790 frozen source/config files unchanged; all 30 observed Electron exits were 0. Temporary verification roots removed. Scroll p95 was 18.5 ms against the still-open 16.7 ms target; no GPUI parity claim. Layout-preserving translation, automatic figure collections and mature bibliographic import/cross-library management remain separate gaps. See [gap and evidence review](reviews/2026-12-08-wisp-reading-gap.md). No commit, merge, push or installed-app replacement.
+
+
+### 2026-12-08 — Advanced literature libraries and page translation
+
+Added raster/vector figure extraction and persistent figure collections with source crops, editable captions/tags/notes and main-conversation image drafts. Added layout-preserving translated pages with original comparison, measured text fitting, explicit overflow and bilingual Word export. Bibliography imports support BibTeX, RIS and CSL/Zotero JSON, plus a read-only Zotero SQLite preview and optional attachment copies. Independent libraries provide structured metadata editing, copy/move, full-text and metadata search, immutable cross-project source materialization and independent reading snapshots. Local AI search includes verifiable current-project library text and excludes metadata-only citations. Protocol 8.64.
+
+Continuous scrolling now commits only on visible-window/current-page changes. On the identical 300-page input, reader commits fell from 96 to 19; final scroll p95 was 9.0 ms against an idle 9.1 ms baseline. Gallery saves reuse collected snapshots, thumbnails load on demand, and library/figure pages mount at most 50/30 items. No GPUI parity, low-end, cold-cache or cross-platform claim; built-in preview still has a 25 MiB limit.
+
+Typecheck/build, 713 targeted tests, 7953 full tests (11 skipped) and 32 Electron scenarios passed. All 34 observed native exits were 0; 1949 frozen files were unchanged. Temporary roots were removed, including a cleanup retry after an intentionally interrupted review run. See [acceptance and limits](reviews/2026-12-08-advanced-literature.md). Local development branch only; no commit, merge, push or installed-app replacement.
+
+
+### 2026-12-08 — Large PDF range loading and database pagination
+
+Local PDFs above 1 MiB now use guarded PDF.js range transport instead of a full base64 payload, removing the local 25 MiB preview gate. Host fingerprinting streams through 256 KiB; RPC reads are capped at 1 MiB and renderer range assembly is bounded, with automatic prefetch disabled. Closing revokes capabilities and workers; file replacement fails version checks. Library rows are paged in SQLite and gallery metadata omits long note bodies. Protocol 8.65.
+
+Verified ~84 MB attachment and ~38 MB raster PDFs, 5000 synthetic SQLite bibliography records, 716 targeted checks, 7956 full tests (11 skipped) and 32 Electron cases. Final frozen source is unchanged and all 34 native exits were 0. Temporary roots were removed; installed data was not used. Backend analysis, remote preview and PDF.js/image-decoding budgets remain independent. See [range loading acceptance](reviews/2026-12-08-large-pdf.md).

@@ -1,4 +1,5 @@
 import { createArtifactOperations } from '../../src/artifacts/operations.js'
+import {pdfResearchBackend} from '../helpers/pdf-research-backend.js'
 import { describe, expect, it } from "vitest"
 import { IPC_CHANNEL, createIpcHandler } from "../../src/electron/ipc.js"
 import { WorkbenchServer, type WorkbenchBackend } from "../../src/workbench/server.js"
@@ -12,6 +13,11 @@ function backend(): WorkbenchBackend {
     totalRunCount: 0, totalSessionCount: 0, unresolvedProblemCount: 0,
   }
   return {
+    recognisePdfPage: async()=>({engine:'system',lines:[]}),
+    cancelPdfOcr: async()=>({}),
+    ...pdfResearchBackend,
+    getPdfReading: async () => ({revision:0,page:1,zoom:1,annotations:[]}),
+    putPdfReading: async ({revision,content}) => ({...content,revision:revision+1}),
     createProject: async () => project,
     updateProject: async () => project,
     getRunOverview:async({sessionId})=>({ownerSessionId:sessionId,source:"disk",runs:[]}),

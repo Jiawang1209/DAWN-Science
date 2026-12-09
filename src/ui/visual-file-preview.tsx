@@ -1,9 +1,9 @@
+import {PdfFilePreview} from './pdf-file-preview.js'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from './primitives.js'
 import { PreviewCloseButton } from './preview-close-button.js'
-import { PdfCanvas } from './pdf-canvas.js'
-import { PDF文件图标, 图片文件图标, 返回图标, 下载图标, 关闭图标, 放大预览图标, 外部打开图标, 文件夹描边图标 } from './icons.js'
+import { 图片文件图标, 返回图标, 下载图标, 关闭图标, 放大预览图标, 外部打开图标, 文件夹描边图标 } from './icons.js'
 import { t, tf } from './i18n/index.js'
 import type { FileContent } from './files.js'
 
@@ -35,13 +35,12 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
     return () => document.removeEventListener('pointerdown', outside)
   }, [menu])
   const close = () => { dialog.current?.close(); setExpanded(false); trigger.current?.focus() }
-  const image = (large = false) => content.kind === 'pdf'
-    ? <PdfCanvas base64={content.base64} path={path} expanded={large} fitContainer={fitContainer && !large} />
-    : <div className="visual-preview-stage"><img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} /></div>
+  const image = () => <div className="visual-preview-stage"><img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} /></div>
+  if (content.kind === 'pdf') return <PdfFilePreview path={path} base64={content.base64} range={content.range} onOpenExternally={onOpenExternally} onClosePreview={onClosePreview} onDownload={onDownload} onLocate={onLocate} onDelete={onDelete} navigation={navigation} 进废纸篓={进废纸篓}/>
   return <div className="preview visual-preview">
     <header className="preview-head visual-preview-head">
       {navigation ? <Button variant="ghost" size="icon" aria-label={t("回到清单")} onClick={navigation.onBack}><返回图标 /></Button> : null}
-      <span className="visual-file-icon">{content.kind === 'pdf' ? <PDF文件图标 /> : <图片文件图标 />}</span>
+      <span className="visual-file-icon"><图片文件图标 /></span>
       <span className="name">{name}</span>
       <div className="visual-preview-actions">
         {onLocate ? <Button variant="ghost" size="icon" aria-label={t("打开所在目录")} onClick={onLocate}><文件夹描边图标 /></Button> : null}
@@ -62,7 +61,7 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
     {image()}
     {expanded ? createPortal(<dialog ref={dialog} className="visual-preview-dialog" aria-label={name} onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === e.currentTarget) close() }}>
       <header><span>{name}</span><Button variant="ghost" size="icon" aria-label={t("关闭预览")} onClick={close}><关闭图标 /></Button></header>
-      {image(true)}
+      {image()}
     </dialog>, document.body) : null}
   </div>
 }

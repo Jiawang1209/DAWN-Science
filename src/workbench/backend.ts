@@ -1,3 +1,7 @@
+import {PdfRangeService} from '../files/pdf-range.js'
+import {PdfOcrService} from '../files/image-ocr.js'
+import {PdfResearchService} from '../files/pdf-research-service.js'
+import {PdfReadingStore,PdfReadingConflict} from '../files/pdf-reading.js'
 import { CodeDocumentConflict, readLocalCodeDocument, saveLocalCodeDocument } from '../files/code-document.js'
 import { readRemoteCodeDocument, saveRemoteCodeDocument } from '../remote/code-document.js'
 import { browseLocalDirectory, readLocalBrowserFile, resolveLocalBrowserFile, searchLocalBrowserFiles } from '../files/browser.js'
@@ -195,6 +199,7 @@ export interface CredentialsPort {
 }
 
 export interface WorkbenchBackendOptions {
+  pdfTranslationModel?: (sessionId:string)=>{provider:string;model:string}|undefined
   skillDiscovery?: Pick<SkillDiscoveryService, "search" | "inspect" | "preview" | "readFile" | "discard" | "install" | "origin">
   terminals?: import('../terminal/control.js').TerminalControl
   terminalOwnerAllowed?: (sessionId: string) => boolean
@@ -634,6 +639,17 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
   }
   const subscribing = new Map<string, Promise<import("../protocol/index.js").SessionSnapshot>>()
   const { skills, mcp, projects, projectStore, runs, sessions, credentials, registry, events, invalidateCredentials, runRecorder, models, cliHome, settings, openPath, environments, configPath, onProvidersChanged, scratchRoot, remote, tasks, onEnvironmentFrozen, 记一次上传, 记一次删除, 记一次回退, 记一次技能, 记一次会话, trashItem, schedules: 定时库, scheduleConfig: 定时设置, 设会话权限, 定时结束了, subagents: 子agent位置, isForeground, askOnce, probeKey, memory, keyCheckTimeoutMs = 8_000 } = opts
+  const pdfOcrJobs=new Map<string,AbortController>()
+  const pdfOcrPending=new Set<Promise<unknown>>()
+  const pdfOcr=new PdfOcrService(opts.configPath?拼路径(dirname(opts.configPath),'pdf-ocr'):undefined,()=>{const state=视觉状态();return state.ready?{baseUrl:state.baseUrl!,model:state.model!,apiKey:credentials.get('vision:apiKey')!}:undefined})
+  opts.注册退出等待?.(()=>pdfOcrPending.size>0)
+  opts.注册收摊?.(async()=>{for(const controller of pdfOcrJobs.values())controller.abort(Error('Workbench closed'));await Promise.allSettled(pdfOcrPending);pdfOcrJobs.clear()})
+  const pdfReading = opts.configPath ? new PdfReadingStore(拼路径(dirname(opts.configPath), 'pdf-reading')) : undefined
+  const pdfResearch=opts.configPath&&pdfReading?new PdfResearchService(拼路径(dirname(opts.configPath),'pdf-research.sqlite'),id=>sessions.get(id),id=>{const model=opts.pdfTranslationModel?.(id);return model?{...model,identity:createHash('sha256').update(JSON.stringify([model.provider,model.model,registry.providers?.[model.provider]])).digest('hex')}:undefined},async(id,request)=>{if(!askOnce)throw Error('本次运行没有内置模型');return askOnce({sessionId:id},request)},pdfReading):undefined
+  const research=async<T>(run:(service:PdfResearchService)=>Promise<T>|T):Promise<T>=>{try{if(!pdfResearch)throw Error('本次运行没有装配阅读资料存储');return await run(pdfResearch)}catch(error){throw new UserFacingError(error instanceof Error?error.message:String(error))}}
+  const pdfRanges=new PdfRangeService();opts.注册退出等待?.(()=>pdfRanges.busy);opts.注册收摊?.(()=>pdfRanges.close())
+  if(pdfResearch){opts.注册退出等待?.(()=>pdfResearch.busy);opts.注册收摊?.(()=>pdfResearch.close())}
+  if (pdfReading) { opts.注册退出等待?.(() => pdfReading.busy); opts.注册收摊?.(() => pdfReading.drain()) }
   const localToolProbeOwner = new AbortController()
   const activeLocalToolProbes = new Set<ReturnType<typeof probeLocalTools>>()
   opts.注册退出等待?.(() => activeLocalToolProbes.size > 0)
@@ -5342,7 +5358,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     readBrowserFile: async ({ projectId, sessionId, connectionId, path }) => {
-      if (!connectionId) return readLocalBrowserFile(browserWorkspace({ projectId, sessionId }), path)
+      if (!connectionId) {const workspace=browserWorkspace({projectId,sessionId});return pdfRanges.preview(workspace,path,true)}
       const executor = 连着的(connectionId)
       const canonical = await executor.realpath(path)
       if ((await executor.lstat(canonical)).kind !== 'file') throw new UserFacingError(`${path} 不是普通文件`)
@@ -5416,6 +5432,46 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     /** 读一个文件供预览。**只读**，且路径守卫在 `files/access.ts` 里 */
+    recognisePdfPage: async ({jobId,document,page,image,engine}) => {
+      if(pdfOcrJobs.has(jobId)||pdfOcrJobs.size>=8)throw fault("invalid_request","OCR 任务重复或过多，请稍后重试")
+      const controller=new AbortController();pdfOcrJobs.set(jobId,controller)
+      const task=pdfOcr.recognise(document,page,image,engine,controller.signal);pdfOcrPending.add(task)
+      try{return await task}catch(error){throw fault原样("invalid_request",error instanceof Error?error.message:String(error))}finally{pdfOcrJobs.delete(jobId);pdfOcrPending.delete(task)}
+    },
+    cancelPdfOcr: async ({jobId}) => {pdfOcrJobs.get(jobId)?.abort(Error('PDF OCR cancelled'));return {}},
+    getLiteratureLibrary:request=>research(service=>service.advanced.get(request)),
+    editLiteratureLibrary:request=>research(service=>service.advanced.editLibrary(request)),
+    addLiteraturePdf:request=>research(service=>service.advanced.add(request)),
+    previewLiteratureImport:request=>research(service=>service.advanced.preview(request)),
+    commitLiteratureImport:request=>research(service=>service.advanced.commit(request)),
+    editLiteraturePaper:request=>research(service=>service.advanced.editPaper(request)),
+    transferLiteraturePapers:request=>research(service=>service.advanced.transfer(request)),
+    openLiteraturePaper:request=>research(service=>service.advanced.open(request)),
+    searchLiteratureLibraries:request=>research(service=>service.advanced.search(request)),
+    saveLiteratureFigure:request=>research(service=>service.advanced.saveFigure(request)),
+    editLiteratureFigure:request=>research(service=>service.advanced.editFigure(request)),
+    readLiteratureFigure:request=>research(service=>service.advanced.readFigure(request)),
+    getPdfTranslations:request=>research(service=>service.translations(request.sessionId,request.document)),
+    translatePdfPassage:request=>research(service=>service.translate(request.sessionId,request.jobId,request.document,request.passage)),
+    cancelPdfResearch:request=>research(service=>{service.cancel(request.sessionId,request.jobId);return{}}),
+    collectPdfLibrary:request=>research(service=>service.collect(request.sessionId,request.jobId,request.document)),
+    listPdfLibrary:request=>research(service=>({entries:service.store.list(service.scope(request.sessionId))})),
+    updatePdfLibrary:request=>research(service=>service.store.update(service.scope(request.sessionId),request.id,{title:request.title,tags:request.tags,status:request.status})),
+    removePdfLibrary:request=>research(service=>{service.store.remove(service.scope(request.sessionId),request.id);return{}}),
+    searchPdfLibrary:request=>research(service=>service.search(request.sessionId,request.query,request.limit)),
+    exportPdfReading:request=>research(service=>service.exportReading(request.sessionId,request.document)),
+    exportPdfTranslation:request=>research(service=>service.exportTranslation(request.sessionId,request.document,request.format)),
+    getPdfReading: async ({document}) => {
+      if (!pdfReading) throw fault("internal_error", "本次运行没有装配 PDF 阅读存储")
+      return pdfReading.read(document)
+    },
+    putPdfReading: async ({document, revision, content}) => {
+      if (!pdfReading) throw fault("internal_error", "本次运行没有装配 PDF 阅读存储")
+      try{return await pdfReading.write(document, revision, content)}
+      catch(error){if(error instanceof PdfReadingConflict)throw fault("conflict", "阅读记录已被其他窗口更新，请重新载入后再保存");throw error}
+    },
+    readPdfRange:async({token,begin,end})=>{try{return await pdfRanges.read(token,begin,end)}catch(error){throw new UserFacingError(error instanceof Error?error.message:String(error))}},
+    closePdfRange:async({token})=>pdfRanges.release(token),
     readFile: async ({ projectId, connectionId, sessionId, path }) => {
       if (connectionId) return 远端读文件(connectionId, path)
       if (sessionId) {
@@ -5423,11 +5479,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         const 会话 = sessions.get(sessionId)
         if (!会话) throw fault("not_found", "没有这段会话：{0}", sessionId)
         if (会话.connectionId) throw fault("invalid_request", "远端会话请按 connectionId 读（路径是那台机器上的绝对路径）")
-        return readWorkspaceFile(会话.workspace, path)
+        return pdfRanges.preview(会话.workspace, path)
       }
       const p = projectStore.get(projectId!)
       if (!p) throw fault("not_found", "没有这个项目：{0}", String(projectId))
-      return readWorkspaceFile(p.workspace, path)
+      return pdfRanges.preview(p.workspace, path)
     },
 
     openExternally: async ({ projectId, path }) => {

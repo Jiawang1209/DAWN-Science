@@ -1,3 +1,5 @@
+import './build-pdf-ocr.mjs'
+import './build-pdf-analysis.mjs'
 /**
  * 打包 Electron 的主进程与 preload（Task 2.9）。
  *

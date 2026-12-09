@@ -76,7 +76,7 @@ export type FileContent =
    * （blob + `<embed>`，交给 Chromium 自带的阅读器），
    * 混进 `image` 会让界面拿 `<img>` 去画一个 PDF——那是一个空框。
    */
-  | { kind: "pdf"; mediaType: string; base64: string; bytes: number }
+  | { kind: "pdf"; mediaType: string; base64: string; bytes: number; range?: import("../protocol/pdf-range.js").PdfRange }
   /** 认不出或太大。**说清是什么、多大**，而不是给一片空白 */
   | {
       kind: "table"

@@ -211,6 +211,7 @@ export type ToolGate = (
 ) => import("../policy/permissions.js").门的决定
 
 export interface NativeRuntimeOptions {
+  pdfLibraryPath?: string
   /** Current app-scoped executable choices, applied per local bash/child launch. */
   localToolEnvironment?: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv
   /** Trusted host-owned planning contracts; never sourced from model JSON or other sessions. */
@@ -1687,6 +1688,7 @@ export class NativeRuntime implements AgentRuntime {
     const 门于插件 = this.插件门包装(spec)
     const 文献客户端 = this.opts.literatureClient?.()
     const 文献工具组 = (this.opts.literatureEnable ? literatureTools(spec.workspace, this.opts.literatureEnable(), {
+      localLibraryPath:this.opts.pdfLibraryPath,
       ...(文献客户端 ? {client: 文献客户端} : {}), remote: Boolean(spec.remote),
     }) : []).map(门于插件)
     const crossrefClient = this.opts.crossrefClient?.()
@@ -1705,7 +1707,7 @@ export class NativeRuntime implements AgentRuntime {
     const uniprot工具组 = (this.opts.uniprotEnable ? uniprotTools(spec.workspace, this.opts.uniprotEnable(), {
       ...(uniprotClient ? {client:uniprotClient} : {}), remote:Boolean(spec.remote),
     }) : []).map(门于插件)
-    const office工具组 = (this.opts.officeEnable ? officeTools(spec.workspace, this.opts.officeEnable()) : []).map(门于插件)
+    const office工具组 = (this.opts.officeEnable ? officeTools(spec.workspace, this.opts.officeEnable(), {remote:Boolean(spec.remote)}) : []).map(门于插件)
     const browser工具组 = (this.opts.browserEnable ? browserTools(spec.workspace, this.opts.browserEnable(), spec.sessionId) : []).map(门于插件)
     const memory工具组 =
       this.opts.memoryEnable && this.opts.memoryDeps

@@ -571,6 +571,8 @@ describe("设计契约 · 几何只从令牌来", () => {
         /font-size:/.test(l) &&
         !/--dawn-(fs-(display|title|sub|meta|badge|label)|ui-size|chat-size|code-size)/.test(l) &&
         !/font-size:\s*[0-9.]+em\b/.test(l) &&
+        // PDF.js text glyph sizes are document coordinates, not UI font choices (DESIGN.md).
+        !/^\.pdf-text-layer (?:\{|> :not\(\.markedContent\))/.test(l) &&
         !/\.sidebar \.row \{/.test(l) &&
         !/font-size:\s*0\.(6|68|72|95)rem/.test(l) && // 单字母记号与图标尺寸，不是文字
         !/\.usage-month/.test(l) && // 图表刻度

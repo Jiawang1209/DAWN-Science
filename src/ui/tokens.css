@@ -45,6 +45,9 @@
  */
 
 :root {
+  --dawn-pdf-chat-width: 100vw;
+  --dawn-pdf-paper: #ffffff;
+  --dawn-pdf-ink: #000000;
 
   color-scheme: light;
 
@@ -866,3 +869,6 @@
     --theme-surface-overlay: var(--theme-surface-elevated);
   }
 }
+
+/* Page-local stacking is isolated by .pdf-page. */
+:root { --z-pdf-text: 0; --z-pdf-glyph: 1; --z-pdf-crop: 2; }

@@ -1,3 +1,5 @@
+import {parsePdfReference} from './pdf-reading-model.js'
+import {requestPdfJump} from './pdf-reading-context.js'
 /**
  * agent 发言的 markdown 渲染。
  *
@@ -146,6 +148,8 @@ function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileConte
      * 各写一份的话，一条链接会在「界面说能开」与「主进程说不能」之间打架。
      */
     a: ({ href, children }) => {
+      const pdf = parsePdfReference(href)
+      if (pdf) return <a href={href} onClick={event => { event.preventDefault(); requestPdfJump(pdf) }}>{children}</a>
       const path = file ? markdownFilePath(href) : undefined
       if (path && file) return <a href="#" onClick={e => { e.preventDefault(); file.onOpenFile(path) }}>{children}</a>
       return (

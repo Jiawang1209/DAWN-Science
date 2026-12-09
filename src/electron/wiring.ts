@@ -734,6 +734,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   const terminalControl = new TerminalControl()
   const remoteTerminals = new RemoteTerminalRuntime({ terminalControl, environment: async spec => { if (!cliHost) throw new Error("本次运行没有装配桌面 DAWN CLI，不能启动远端呈现"); return cliHost.environment(spec.sessionId) }, onExit: id => cliHost?.forgetTerminal(id) })
   const nativeRuntime = new NativeRuntime({
+    pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
     localToolEnvironment,
     artifactCapture,
     terminals: terminalControl,
@@ -1472,6 +1473,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     projects, projectStore, runs: runStore, sessions, credentials: opts.credentials, registry, events,
     settings: settingsStore,
     configPath: opts.configPath,
+    pdfTranslationModel: id=>nativeRuntime.currentModel(id),
     /**
      * 临时会话的目录根。**默认 `~/DAWN/scratch`**——
      * ASCII、不带空格：agent 会自己写 shell 命令去操作这个目录，

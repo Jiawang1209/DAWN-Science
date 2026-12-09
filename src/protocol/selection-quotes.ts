@@ -1,18 +1,20 @@
+import {PdfLocationSchema,pdfReferenceUrl} from './pdf-reading.js'
 import { z } from 'zod'
 
 /** Selected context is plain text; render source labels as text, never HTML. */
 export const SelectionQuoteSchema = z.object({
   id: z.uuid(), text: z.string().min(1).max(20000),
   source: z.object({
-    kind: z.enum(['conversation', 'terminal']), label: z.string().min(1).max(200),
+    kind: z.enum(['conversation', 'terminal', 'pdf']), label: z.string().min(1).max(200),
+    pdf: PdfLocationSchema.optional(),
     sessionId: z.string().min(1).optional(), itemId: z.string().min(1).optional(), terminalId: z.string().min(1).optional(),
-  }).strict(),
+  }).strict().refine(source => source.kind === 'pdf' ? !!source.pdf : !source.pdf),
 }).strict()
 export type SelectionQuote = z.infer<typeof SelectionQuoteSchema>
 
 export function formatSelectionQuotes(quotes: readonly SelectionQuote[], instruction: string): string {
   if (!quotes.length) return instruction
-  return quotes.map(q => `引用（来源：${q.source.label}）：\n${q.text.split(/\r\n|\n|\r/).map(line => `> ${line}`).join('\n')}`).join('\n\n') + '\n\n' + instruction
+  return quotes.map(q => `引用（来源：${q.source.label}）：\n${(q.source.pdf?.textOrigin==='ocr'?'[OCR recognition; verify against the page image]\n'+q.text:q.text).split(/\r\n|\n|\r/).map(line => `> ${line}`).join('\n')}${q.source.pdf ? '\n[PDF p.' + q.source.pdf.page + '](' + pdfReferenceUrl(q.source.pdf.region?q.source.pdf:{...q.source.pdf,quote:q.text}) + ')' : ''}`).join('\n\n') + '\n\n' + instruction
 }
 
 export const TerminalQuotesSchema = z.object({

@@ -1,7 +1,9 @@
 // pdf_create / pdf_read tools, ported from the Tianshu office-pdf plugin
 // (Apache-2.0 licensed upstream) to the DeepSeek Harness cordis tool model.
 
-import { writeFileSync, renameSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { writeFileSync, renameSync, readFileSync, realpathSync, existsSync, mkdirSync } from 'node:fs'
+import {createHash} from 'node:crypto'
+import {pdfReferenceUrl} from '../../protocol/pdf-reading.js'
 import { basename, dirname } from 'node:path'
 import PDFDocument from 'pdfkit'
 import { containsCjk, resolveCjkFont } from './fonts.js'
@@ -257,48 +259,9 @@ function drawTable(doc: PDFKit.PDFDocument, block: PdfBlock, applyBody: () => vo
 
 // ── pdf_read ────────────────────────────────────────────────────
 
-interface PdfPageText {
-  page: number
-  text: string
-}
-
 const PDF_READ_CHAR_CAP = 8000
-
-async function extractPdfPages(filePath: string): Promise<PdfPageText[]> {
-  // pdf-parse 锁 1.1.1（函数 API；v2 换成了 class）。**导内层实现**：它的 index.js 在 ESM 下会误入 debug 分支去读自带的测试 PDF（`!module.parent`），社区标准绕法。interop 兜双层 default（移植时踩的）
-  const pdfParseMod = await import('pdf-parse/lib/pdf-parse.js') as unknown as Record<string, unknown>
-  const pdfParse = ((pdfParseMod.default as Record<string, unknown> | undefined)?.default ?? pdfParseMod.default ?? pdfParseMod) as (
-    buffer: Uint8Array,
-    options?: {
-      pagerender?: (pageData: { getTextContent(): Promise<{ items: Array<{ str: string; transform: number[] }> }> }) => Promise<string>
-    },
-  ) => Promise<{ numpages: number; text: string }>
-  // The bundled older PDF.js assumes typed-array copy/slice semantics.
-  // Node Buffer views can fail on valid documents; pass an owned plain array.
-  const buffer = new Uint8Array(readFileSync(filePath))
-  // pdf-parse's bundled pdf.js flakes with 'bad XRef entry' on the first
-  // parse(s) after an idle period — retry with a short backoff.
-  const pages: PdfPageText[] = []
-  let lastErr: unknown
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      await pdfParse(buffer, {
-        pagerender: async (pageData) => {
-          const t = await pageData.getTextContent()
-          const text = t.items.map(i => i.str).join(' ').trim()
-          pages.push({ page: pages.length + 1, text })
-          return text
-        },
-      })
-      return pages
-    } catch (err) {
-      pages.length = 0
-      lastErr = err
-      if (attempt < 2) await new Promise(r => setTimeout(r, 75 * (attempt + 1)))
-    }
-  }
-  throw lastErr
-}
+import {inspectPdfFile,assertPdfFile} from '../../files/pdf-file-source.js'
+import {analysePdf} from '../../files/pdf-analysis.js'
 
 // ── registration ─────────────────────────────────────────────────
 
@@ -336,37 +299,46 @@ export const pdf工具: Office工具定义[] = [
   },
   {
     name: 'pdf_read',
-    description: 'Extract text from a PDF file for reading into context. Each page is emitted under a "--- Page N ---" marker. Use start_page/end_page to read a specific range; large documents are truncated at 8000 characters with a continuation hint.',
+    description: 'Extract text from a PDF file for reading into context. Text follows inferred paragraphs and reading order; headings are inferred from layout, not verified document semantics. Each page is emitted under a "--- Page N ---" marker. Local workspace reads include version-bound Markdown PDF source links; preserve the supplied link when citing that page, without changing its destination. Use start_page/end_page to read a specific range; an 8000-character target applies at page boundaries with a continuation hint (one oversized page is returned whole and reported). Source text matching does not verify scientific conclusions.',
     parameters: {
       file_path: { type: 'string', required: true, description: 'Path to the .pdf file to read' },
       start_page: { type: 'integer', description: 'First page to read (1-based, default 1)' },
       end_page: { type: 'integer', description: 'Last page to read (1-based, default last page)' },
     },
-    execute: async (args) => {
+    execute: async (args, context) => {
       const fp = args.file_path
       if (!fp) throw new Error('file_path is required')
       if (!existsSync(fp)) throw new Error(`file not found: ${fp}`)
 
       try {
-        const pages = await extractPdfPages(fp)
+        // Hash and extraction share exactly one immutable read. A replacement
+        // during parsing therefore cannot relabel old text as a newer PDF.
+        const path = realpathSync(fp)
+        const source=await inspectPdfFile(path,undefined,context?.signal),fingerprint=source.fingerprint
+        const analysis = await analysePdf(source,{...(context?.signal?{signal:context.signal}:{}),start:args.start_page??1,...(args.end_page!==undefined?{end:args.end_page}:{})})
+        const pages=analysis.pages
         if (pages.length === 0) {
           return { content: 'PDF appears to contain no extractable text (scanned image?).' }
         }
         const start = Math.max(1, args.start_page ?? 1)
-        const end = Math.min(pages.length, args.end_page ?? pages.length)
+        const end = Math.min(analysis.numPages, args.end_page ?? analysis.numPages)
         if (start > end) {
-          throw new Error(`invalid page range: start_page ${start} > end_page ${end} (total ${pages.length} pages)`)
+          throw new Error(`invalid page range: start_page ${start} > end_page ${end} (total ${analysis.numPages} pages)`)
         }
 
         // Page markers + per-page text, truncated at the page boundary.
         const blocks: string[] = []
         let chars = 0
-        for (let i = start - 1; i < end; i++) {
-          const p = pages[i]
+        for (const p of pages) {
           if (!p) continue
-          const block = p.text.length > 0
+          let block = p.text.length > 0
             ? `--- Page ${p.page} ---\n${p.text}`
             : `--- Page ${p.page} ---\n(empty)`
+          if(context?.pdfReferences){
+            const quote=Array.from(p.text.slice(0,400)).slice(0,200).join('').trimEnd()
+            await assertPdfFile(source);const link=pdfReferenceUrl({scope:`local:${context.workspace}`,path,fingerprint,page:p.page,...(quote?{quote}:{})})
+            block+=`\n[PDF p.${p.page}](${link})${quote?'':' (no extractable text; scanned or empty page)'}`
+          }
           if (chars + block.length > PDF_READ_CHAR_CAP && blocks.length > 0) break
           blocks.push(block)
           chars += block.length + 1
@@ -374,8 +346,9 @@ export const pdf工具: Office工具定义[] = [
 
         const shownEnd = start + blocks.length - 1
         const hints: string[] = []
-        if (shownEnd < end) hints.push(`Showing pages ${start}-${shownEnd} of ${pages.length}. Continue with start_page: ${shownEnd + 1}.`)
-        else if (end < pages.length) hints.push(`Showing pages ${start}-${end} of ${pages.length}. Continue with start_page: ${end + 1}.`)
+        if(chars>PDF_READ_CHAR_CAP)hints.push(`Page ${start} exceeds the ${PDF_READ_CHAR_CAP}-character target; returned whole to preserve its text and source.`)
+        if (shownEnd < end) hints.push(`Showing pages ${start}-${shownEnd} of ${analysis.numPages}. Continue with start_page: ${shownEnd + 1}.`)
+        else if (end < analysis.numPages) hints.push(`Showing pages ${start}-${end} of ${analysis.numPages}. Continue with start_page: ${end + 1}.`)
         if (hints.length > 0) blocks.push(hints.join('\n'))
         return { content: blocks.join('\n\n') }
       } catch (err) {

@@ -14,7 +14,7 @@ it('科研文献默认开启，明确关闭和已有插件状态保留',()=>{
   expect(pluginEnabled('literature','0')).toBe(true)
   expect(pluginEnabled('literature','1')).toBe(false)
   for(const id of ['office','browser','memory'])expect(pluginEnabled(id,undefined)).toBe(true)
-  expect(插件册.find(p=>p.id==='literature')!.族们().flatMap(f=>f.tools).map(t=>t.name)).toEqual(['openalex_search','openalex_lookup_doi','literature_save'])
+  expect(插件册.find(p=>p.id==='literature')!.族们().flatMap(f=>f.tools).map(t=>t.name)).toEqual(['openalex_search','openalex_lookup_doi','literature_search_local','literature_save'])
 })
 it('真实 NativeRuntime 装配接通，保存经过原写权限门',async()=>{
   const ws=mkdtempSync(join(tmpdir(),'dawn-literature-runtime-'));dirs.push(ws)

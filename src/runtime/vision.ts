@@ -48,6 +48,7 @@ export async function 描述图片(
   images: readonly ImageAttachment[],
   提问: string = 转述提问,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<string> {
   const url = `${端点.baseUrl.replace(/\/+$/, "")}/chat/completions`
   const body = {
@@ -79,7 +80,7 @@ export async function 描述图片(
         authorization: `Bearer ${端点.apiKey}`,
       },
       body: JSON.stringify(body),
-      signal: 控.signal,
+      signal: signal ? AbortSignal.any([控.signal, signal]) : 控.signal,
     })
     if (!res.ok) {
       const 原话 = await res.text().catch(() => "")
@@ -107,6 +108,7 @@ export async function 描述图片(
     }
     return 文字
   } catch (err) {
+    if (signal?.aborted) throw signal.reason
     if (控.signal.aborted) {
       throw new 视觉失败(`视觉端点 ${超时毫秒 / 1000}s 没回话：${url}`)
     }

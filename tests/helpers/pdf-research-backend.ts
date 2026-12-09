@@ -1,0 +1,8 @@
+import type {WorkbenchBackend} from '../../src/workbench/server.js'
+/** Unused operations fail explicitly in IPC/server fixtures rather than inventing a successful export. */
+const unavailable=async():Promise<never>=>{throw Error('Reading research is unavailable in this fixture')}
+export const pdfResearchBackend:Pick<WorkbenchBackend,'readPdfRange'|'closePdfRange'|'getPdfTranslations'|'translatePdfPassage'|'cancelPdfResearch'|'collectPdfLibrary'|'listPdfLibrary'|'updatePdfLibrary'|'removePdfLibrary'|'searchPdfLibrary'|'exportPdfReading'|'exportPdfTranslation'|'getLiteratureLibrary'|'editLiteratureLibrary'|'addLiteraturePdf'|'previewLiteratureImport'|'commitLiteratureImport'|'editLiteraturePaper'|'transferLiteraturePapers'|'openLiteraturePaper'|'searchLiteratureLibraries'|'saveLiteratureFigure'|'editLiteratureFigure'|'readLiteratureFigure'>={
+ getLiteratureLibrary:unavailable, editLiteratureLibrary:unavailable, addLiteraturePdf:unavailable, previewLiteratureImport:unavailable, commitLiteratureImport:unavailable, editLiteraturePaper:unavailable, transferLiteraturePapers:unavailable, openLiteraturePaper:unavailable, searchLiteratureLibraries:unavailable, saveLiteratureFigure:unavailable, editLiteratureFigure:unavailable, readLiteratureFigure:unavailable,
+ readPdfRange:unavailable,closePdfRange:async()=>({}),
+ getPdfTranslations:async()=>({records:[]}),translatePdfPassage:unavailable,cancelPdfResearch:async()=>({}),collectPdfLibrary:unavailable,listPdfLibrary:async()=>({entries:[]}),updatePdfLibrary:unavailable,removePdfLibrary:unavailable,searchPdfLibrary:async()=>({hits:[]}),exportPdfReading:unavailable,exportPdfTranslation:unavailable,
+}

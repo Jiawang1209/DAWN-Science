@@ -48,12 +48,12 @@ test.describe('参考图：图表预览', () => {
       for (let n = 0; n < a.length; n += 4) if (a[n+2]! > a[n]! + 50 && a[n+2]! > a[n+1]! + 30) blue++
       return blue
     })).toBeGreaterThan(500)
-    const expand = preview.getByRole('button', { name: '放大预览', exact: true })
+    const expand = preview.getByRole('button', { name: '展开 PDF 阅读', exact: true })
     await expand.click()
-    const dialog = page.getByRole('dialog', { name: 'fitting.pdf', exact: true })
-    await expect(dialog.locator('canvas')).toHaveAttribute('data-rendered', 'true')
+    const expanded = page.locator('.pdf-reading-expanded')
+    await expect(expanded.locator('canvas')).toHaveAttribute('data-rendered', 'true')
     await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
+    await expect(expanded).toHaveCount(0)
     await expect(expand).toBeFocused()
     await page.screenshot({ path: 'tmp/ui-refresh-verification/after/pdf-card-1440.png', animations: 'disabled', caret: 'hide' })
     await page.setViewportSize({ width: 1080, height: 808 })

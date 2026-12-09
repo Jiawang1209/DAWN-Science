@@ -27,7 +27,8 @@ function material(results) {
   const overview = [['文献 ID', '原文件', '题名', '材料状态', '已读范围', '设计', '生物重复', '技术重复', '方法', '主要结果', '局限']]
   const fields = ['Title', 'Design', 'Biological replicates', 'Technical repeats', 'Method', 'Outcome', 'Limitations']
   inputs.forEach((path, i) => {
-    const source = results.find(r => r.name === 'pdf_read' && r.args.file_path === path)?.content ?? ''
+    // Generated navigation metadata is not an author-supplied scientific field.
+    const source = (results.find(r => r.name === 'pdf_read' && r.args.file_path === path)?.content ?? '').replace(/^\[PDF p\.\d+\]\(#dawn-pdf=[^\r\n]*$/gm,'')
     const pages = [...source.matchAll(/--- Page (\d+) ---\s*([\s\S]*?)(?=--- Page \d+ ---|$)/g)]
     const readable = pages.some(p => p[2].trim() && p[2].trim() !== '(empty)')
     const values = fields.map((field, j) => {

@@ -1,6 +1,7 @@
 import {atom} from 'nanostores'
 import {SelectionQuoteSchema,type SelectionQuote} from '../../protocol/selection-quotes.js'
 import {t} from '../i18n/index.js'
+import {draftOf,setDraft,退回输入框,$退回的图} from './view.js'
 export const $selectionQuotes=atom<Readonly<Record<string,readonly SelectionQuote[]>>>({})
 type SelectionQuoteJump={quote:SelectionQuote;sequence:number}
 export const $selectionQuoteJump=atom<SelectionQuoteJump|undefined>(undefined)
@@ -16,6 +17,17 @@ export function addSelectionQuote(sessionId:string,quote:SelectionQuote){
   if([...current,...sending].some(x=>same(x,value)))return
   if(current.length+sending.length>=5)throw Error(t("最多保留 5 条引用，请先移除或发送"))
   $selectionQuotes.set({...$selectionQuotes.get(),[sessionId]:[...current,value]})
+}
+/** Validate and reserve the source before appending, so a full quote list
+ * cannot leave a question without its source or overwrite an existing draft. */
+export function stageSelectionQuestion(sessionId:string,quote:SelectionQuote,question?:string,image?:{data:string;mimeType:string}){
+  if(question&&question.length>10000)throw Error(t("请将选段问题限制在 10000 字符以内"))
+  if(image&&(!/^[A-Za-z0-9+/]+=*$/.test(image.data)||image.data.length>6_000_000||image.mimeType!=='image/png'))throw Error(t("截图超出限制，请缩小区域"))
+  if(image&&($退回的图.get()[sessionId]?.length??0)>=5)throw Error(t("图片草稿已满，请先发送或移除图片"))
+  const text=question?.trim()
+  addSelectionQuote(sessionId,quote)
+  if(image)退回输入框(sessionId,[{text:"",images:[{from:"bytes",...image}]}])
+  if(text){const previous=draftOf(sessionId);setDraft(sessionId,previous?`${previous}\n\n${text}`:text)}
 }
 export function removeSelectionQuote(sessionId:string,id:string){$selectionQuotes.set({...$selectionQuotes.get(),[sessionId]:($selectionQuotes.get()[sessionId]??[]).filter(q=>q.id!==id)})}
 export function takeSelectionQuotes(sessionId:string){

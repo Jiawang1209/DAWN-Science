@@ -1,4 +1,5 @@
 import { createArtifactOperations } from '../../src/artifacts/operations.js'
+import {pdfResearchBackend} from '../helpers/pdf-research-backend.js'
 import { describe, expect, it } from "vitest"
 import { WorkbenchServer, fault, fault原样, type WorkbenchBackend } from "../../src/workbench/server.js"
 import { WORKBENCH_PROTOCOL_VERSION } from "../../src/protocol/index.js"
@@ -52,6 +53,11 @@ const 更新桩 = { 状态: { 阶段: "idle" as const, 当前: "0.0.2" }, 自动
 
 function backend(over: Partial<WorkbenchBackend> = {}): WorkbenchBackend {
   return {
+    recognisePdfPage: async()=>({engine:'system',lines:[]}),
+    cancelPdfOcr: async()=>({}),
+    ...pdfResearchBackend,
+    getPdfReading: async () => ({revision:0,page:1,zoom:1,annotations:[]}),
+    putPdfReading: async ({revision,content}) => ({...content,revision:revision+1}),
     createProject: async () => project,
     updateProject: async () => project,
     readCodeDocument: async () => ({ path: '/w/code.py', text: '', version: '0'.repeat(64) }),

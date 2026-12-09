@@ -1,0 +1,2 @@
+/** Conservative identification of isolated equations; prose with scientific values remains translatable. */
+export function isPdfFormula(text:string){const value=text.trim();if(!value||value.length>600)return false;const operators=value.match(/[=∑∫√≤≥±×÷∂∇∞≈∝∈∏^_]/g)??[],words=value.match(/[A-Za-z]{3,}/g)??[];return operators.length>0&&words.filter(word=>!['sin','cos','tan','log','exp','lim','max','min','arg','det'].includes(word.toLowerCase())).length<=1&&/[A-Za-z\u0370-\u03ff\d]/.test(value)}

@@ -590,7 +590,7 @@ export function FilePreviewContent({path,content,onOpenExternally,readFile,onOpe
   onOpenFile?: ((path: string) => void) | undefined
 }) {
   if(content.kind === "image") return <div className="visual-preview-stage"><img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}",path)} /></div>
-  if(content.kind === "pdf") return <PdfCanvas path={path} base64={content.base64}/>
+  if(content.kind === "pdf") return <PdfCanvas path={path} base64={content.base64} range={content.range}/>
   return <>
       {content.kind === "table" ? (
         <数据表 t={content.table} />

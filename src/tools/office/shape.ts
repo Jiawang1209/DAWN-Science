@@ -28,5 +28,5 @@ export interface Office工具定义 {
   name: string
   description: string
   parameters: Record<string, 参数格>
-  execute: (args: 工具入参) => Promise<{ content: string }>
+  execute: (args: 工具入参, context?: {workspace:string;pdfReferences:boolean;signal?:AbortSignal}) => Promise<{ content: string }>
 }

@@ -4,12 +4,14 @@ import { OpenAlexClient } from './client.js'
 import { CrossrefClient } from './crossref.js'
 import { LiteratureError, type LiteratureClient, type LiteratureReport } from './model.js'
 import { saveReferences, type ObservedReference } from './save.js'
+import {LOCAL_READING_TOOL,readingLibraryTools} from './local.js'
 
 export interface LiteratureFlags { off: boolean; read: boolean; save: boolean }
 export const LITERATURE_FAMILIES = [
   {key:'read',name:'文献检索与核验',tools:[
     {name:'openalex_search',description:'查询 OpenAlex 文献索引，可按关键词和年份检索；返回实际元数据、来源链接与查询时间，不代表已阅读全文。'},
     {name:'openalex_lookup_doi',description:'按 DOI 精确核对 OpenAlex 索引元数据；未查到不能认定论文不存在。'},
+    LOCAL_READING_TOOL,
   ]},
   {key:'save',name:'保存文献清单',tools:[{name:'literature_save',description:'仅保存本会话实际查到且选定的记录，生成 references.json 与文献清单.md；不接受模型编造的引用字段。'}]},
 ] as const
@@ -21,10 +23,10 @@ export const CROSSREF_FAMILIES = [
   {key:'save',name:'保存文献清单',tools:[{name:'crossref_save',description:'仅保存本会话实际从 Crossref 查到且选定的 recordId，生成 references.json 与文献清单.md；不接受自行编写的引用字段。'}]},
 ] as const
 const output=(value:unknown,isError=false)=>({content:[{type:'text' as const,text:JSON.stringify(value)}],...(isError?{isError:true}:{}),details:undefined})
-type ToolOptions = {client?:LiteratureClient;remote?:boolean}
+type ToolOptions = {client?:LiteratureClient;remote?:boolean;localLibraryPath?:string|undefined}
 
 export function literatureTools(workspace:string,flags:LiteratureFlags,options:ToolOptions={}) {
-  return createTools(workspace,flags,options.client??new OpenAlexClient(),LITERATURE_FAMILIES,options.remote)
+  return [...createTools(workspace,flags,options.client??new OpenAlexClient(),LITERATURE_FAMILIES,options.remote),...(!flags.off&&flags.read&&!options.remote&&options.localLibraryPath?readingLibraryTools(workspace,options.localLibraryPath):[])]
 }
 export function crossrefTools(workspace:string,flags:LiteratureFlags,options:ToolOptions={}) {
   return createTools(workspace,flags,options.client??new CrossrefClient(),CROSSREF_FAMILIES,options.remote)

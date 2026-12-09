@@ -617,7 +617,10 @@
 /** 8.58: explicit thought activity for the shared conversation/terminal process presentation. */
 /** 8.59: per-reply model identity and ordered thinking fragments. */
 /** 8.60: selected conversation/terminal text context and scoped terminal pending quotes. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.60"
+/** 8.61: version-bound PDF reading records and PDF selection sources. */
+/** 8.62: PDF region sources and explicit, cancellable page OCR. */
+/** 8.66: independent literature libraries, bibliography/Zotero preview imports, source snapshots, figure collections and bilingual Word export. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.66"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

@@ -101,13 +101,13 @@ const text = (s: string, isError = false): ToolResult => ({
 })
 
 /** 把一个插件定义包成 pi 的工具（与 `createRunCodeTool` 同一副形状）。browser 插件也用它（没列进 `路径参数` 的名字不做路径解析） */
-export function 包成pi工具(定义: Office工具定义, workspace: string) {
+export function 包成pi工具(定义: Office工具定义, workspace: string, options:{remote?:boolean}={}) {
   return {
     name: 定义.name,
     label: 定义.name,
     description: 定义.description,
     parameters: 转JSONSchema(定义.parameters),
-    async execute(_toolCallId: string, params: Record<string, unknown>): Promise<ToolResult> {
+    async execute(_toolCallId: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> {
       const 参 = { ...params }
       for (const k of 路径参数[定义.name] ?? []) {
         const v = 参[k]
@@ -129,7 +129,7 @@ export function 包成pi工具(定义: Office工具定义, workspace: string) {
         })
       }
       try {
-        const r = await 定义.execute(参)
+        const r = await 定义.execute(参, {workspace,pdfReferences:!options.remote,...(signal?{signal}:{})})
         return text(r.content)
       } catch (e) {
         // 上游用 throw 表达用户可读的失败（文件不存在、sheet 名不对……）——如实转成出错文本，不吞
@@ -140,12 +140,12 @@ export function 包成pi工具(定义: Office工具定义, workspace: string) {
 }
 
 /** 按开关取这一段会话要装的 office 工具（pi `customTools` 的一组） */
-export function officeTools(workspace: string, 开: Office开关): unknown[] {
+export function officeTools(workspace: string, 开: Office开关, options:{remote?:boolean}={}): unknown[] {
   if (开.off) return []
   const 出: unknown[] = []
   for (const { 族, 工具 } of OFFICE族) {
     if (!开[族]) continue
-    for (const d of 工具) 出.push(包成pi工具(d, workspace))
+    for (const d of 工具) 出.push(包成pi工具(d, workspace, options))
   }
   return 出
 }

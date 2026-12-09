@@ -1,6 +1,8 @@
+import {focusQuotedComposer} from './focus-quoted-composer.js'
+import {PdfReadingProvider,requestPdfJump} from './pdf-reading-context.js'
 import { selectionNavigation } from './selection-navigation.js'
 import type { SelectionQuote } from '../protocol/selection-quotes.js'
-import { $selectionQuoteJump, addSelectionQuote } from './state/selection-quotes.js'
+import { $selectionQuoteJump, addSelectionQuote, stageSelectionQuestion } from './state/selection-quotes.js'
 import { resolveWorkbenchLayout, readWorkbenchProportions, saveWorkbenchProportions } from './workbench-layout.js'
 import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
@@ -3949,6 +3951,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   })
   const browserProjectPath = browserNavigation.directory?.projectPath ?? 文件所在?.cwd ?? 当前工作区路径 ?? currentWorkspace ?? ""
   const ownerWorkspacePath = 当前工作区路径 ?? currentWorkspace ?? ""
+  const pdfReadingScope = `${文件所在?.connectionId ?? 'local'}:${ownerWorkspacePath}`
+  const pdfReadingScopeRef = useRef(pdfReadingScope)
+  pdfReadingScopeRef.current = pdfReadingScope
   const 行路径 = useCallback((path: string) => {
     const absolute = absoluteFilePath(path, browserProjectPath)
     return { 相对: relativeFilePath(browserProjectPath, absolute) ?? absolute, 绝对: absolute }
@@ -3999,7 +4004,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     <CodeEditingContext.Provider value={codeEditing}>
       <FilesView
         previewOpen={filePreviewOpen}
-        onClosePreview={() => setFilePreviewOpen(false)}
+        onClosePreview={() => {
+          setFilePreviewOpen(false)
+          if (fileContent?.kind === "pdf") {
+            // A closed PDF must release its source bytes and read the current
+            // file on reopen, including when navigating from an old citation.
+            ++读票.current
+            setFileContent(undefined)
+          }
+        }}
         key={`${文件面板身份}#${铺开 ? "宽" : "窄"}`}
         铺开={铺开}
         {...(rightDockWidth > workbenchLayout.dockDefault
@@ -4503,7 +4516,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * `槽.$待答权限` / `槽.$会话开关` 的当下值由**订着它们的那一处**交进来（`现`）：主槽 App 自己订着，缺省
    * `.get()` 就是新的；侧槽订在坞格 `挂着` 里（Task 6 审查 M1），由它渲染时带着值来调。
    */
-  const askSelectionInSide = async (quote: SelectionQuote) => {
+  const askSelectionInSide = async (quote: SelectionQuote, question?: string, image?: {data:string;mimeType:string}, current?:()=>boolean) => {
+    if (quote.source.pdf && quote.source.pdf.scope !== pdfReadingScopeRef.current) throw Error(t("PDF 引用不属于当前工作区，请切回来源工作区"))
     const navigation = quoteNavigation()
     const originSession = $activeSessionId.get(), originTerminal = $dockSessionId.get()
     const terminal = quote.source.terminalId ? 终端们.find(row => row.sessionId === quote.source.terminalId) : undefined
@@ -4517,18 +4531,25 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       if (!id) throw Error(reason || t("无法打开侧边对话，请重试"))
     }
     if (!navigation.current() || $activeSessionId.get() !== originSession || $dockSessionId.get() !== originTerminal || $侧边地方.get() !== place || $侧边会话id.get() !== id) throw Error(t("当前会话已变化，请重新选择文字"))
-    addSelectionQuote(id, quote)
+    if (quote.source.pdf && quote.source.pdf.scope !== pdfReadingScopeRef.current) throw Error(t("PDF 引用不属于当前工作区，请切回来源工作区"))
+    if(current&&!current())throw Error(t("当前会话已变化，请重新选择文字"))
+    stageSelectionQuestion(id, quote, question, image)
     navigation.commit(() => { showWorkbench(); 打开坞里的对话() })
-    let attempts = 30
-    const focus = () => {
-      if (!navigation.current() || $侧边会话id.get() !== id) return
-      const input = document.querySelector<HTMLTextAreaElement>('aside.right-dock textarea.composer-field')
-      if (input) input.focus()
-      else if (--attempts > 0) requestAnimationFrame(focus)
-    }
-    requestAnimationFrame(focus)
+    focusQuotedComposer('aside.right-dock textarea.composer-field',id,()=>navigation.current()&&$侧边会话id.get()===id)
   }
   const quoteNavigation = () => selectionNavigation(() => [$activeSessionId.get(), $activeProjectId.get(), $dockSessionId.get(), $dockOpen.get(), $view.get(), appPageRevision()])
+  const askPdfInMain = async (quote: SelectionQuote, question?: string, image?: {data:string;mimeType:string}, current?:()=>boolean) => {
+    const target = quote.source.sessionId
+    if (!target || $activeSessionId.get() !== target) throw Error(t("当前会话已变化，请重新选择文字"))
+    if (quote.source.pdf?.scope !== pdfReadingScopeRef.current) throw Error(t("PDF 引用不属于当前工作区，请切回来源工作区"))
+    const navigation = quoteNavigation()
+    if(current&&!current())throw Error(t("当前会话已变化，请重新选择文字"))
+    stageSelectionQuestion(target, quote, question, image)
+    // The PDF source explicitly belongs to this main conversation. Only change
+    // its presentation; leave the terminal process and other drafts intact.
+    navigation.commit(() => { showWorkbench(); setView('conversation'); setDockOpen(false) })
+    focusQuotedComposer('main.main textarea.composer-field',target,()=>navigation.current()&&$activeSessionId.get()===target)
+  }
   const addNormalTerminalQuote = async (quote: SelectionQuote, target: string) => {
     const navigation = quoteNavigation()
     const state = await client.get<TerminalAgentState>('getTerminalAgentMode', {terminalId:quote.source.terminalId!})
@@ -4549,7 +4570,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       切到: (id, project) => { navigation.commit(() => route.切到(id, project)) },
       说没了: () => { if (navigation.current()) route.说没了() },
     }
-    if (source.kind === "terminal" && source.terminalId) {
+    if (source.kind === "pdf" && source.pdf) {
+      requestPdfJump(source.pdf)
+    } else if (source.kind === "terminal" && source.terminalId) {
       void (async () => {
         const id = source.terminalId!
         const state = await client.get<import('../protocol/terminal.js').TerminalControlState>('getTerminalControl', {terminalId:id})
@@ -5460,8 +5483,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       />
     )
   })() : null
-  return (<>
-    {appPage === 'home' ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
+  return (<PdfReadingProvider client={client} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
+    {appPage === 'home'  ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
         workspaceMode={dockOpen ? 'terminal' : 'conversation'}
         onEnterMode={mode => {
@@ -6806,5 +6829,5 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               }}
             />
     ) : null}
-  </>)
+  </></PdfReadingProvider>)
 }

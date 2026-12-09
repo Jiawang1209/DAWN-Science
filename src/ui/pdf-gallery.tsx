@@ -47,14 +47,14 @@ export function PdfGallery({doc,document,onClose,isVisible,initialRegion}:{doc:P
  useEffect(()=>setCount(old=>Math.min(old,Math.max(30,Math.ceil(matches.length/30)*30))),[matches.length])
  return <aside className="pdf-library-panel pdf-gallery" aria-label={t("自动文献图库")}><div className="pdf-panel-actions"><strong>{t("自动文献图库")}</strong><Button variant="ghost" size="icon" aria-label={t("收起文献图库")} onClick={onClose}>×</Button></div>
   <p className="hint">{t("识别 PDF 位图与图注附近的矢量绘图，保存截图、图注和原页坐标；候选结果需要核对")}</p>
-  
+
    <select className="control" aria-label={t("图库所属文献库")} value={libraryId} disabled={busy} onChange={event=>setLibraryId(event.currentTarget.value)}><option value="">{t("使用新阅读馆藏")}</option>{libraries.map(lib=><option key={lib.id} value={lib.id}>{lib.name}</option>)}</select>
   {pending?<section><img className="pdf-gallery-pending" src={pending.image} alt={t("待入库框选区域")}/>
    <textarea className="control" aria-label={t("框选区域图注")} maxLength={6000} value={caption} onChange={event=>setCaption(event.currentTarget.value)}/>
    <Button size="sm" variant="primary" disabled={busy||!context?.sessionId} onClick={()=>{if(!context?.sessionId)return;setBusy(true);setError('');void(async()=>{const target=libraryId||(await researchRequest(context.client,'editLiteratureLibrary',{sessionId:context.sessionId!,action:'create',name:t("阅读馆藏")})).id;await researchRequest(context.client,'addLiteraturePdf',{sessionId:context.sessionId!,libraryId:target,document,jobId:crypto.randomUUID()});await researchRequest(context.client,'saveLiteratureFigure',{sessionId:context.sessionId!,libraryId:target,document,page:pending.page,rect:pending.rect,image:pending.image.split(',')[1]!,label:t("框选区域"),caption});if(alive.current){setPending(undefined);await refresh(target)}})().catch(reason=>{if(alive.current)setError(String(reason instanceof Error?reason.message:reason))}).finally(()=>{if(alive.current)setBusy(false)})}}>{t("将框选图存入所选库")}</Button>
   </section>:null}
   <div className="pdf-panel-actions">{busy?<Button variant="outline" size="sm" onClick={stop}>{t("结束自动提图")}</Button>:<Button variant="primary" size="sm" disabled={!context?.sessionId} onClick={()=>void scan()}>{t("从当前 PDF 生成图库")}</Button>}</div>
-  
+
    <input className="control" aria-label={t("筛选图注标签或笔记")} value={filter} onChange={event=>{setFilter(event.currentTarget.value);setCount(30)}}/>
   <p className="hint" role="status">{progress||tf("图库共 {0} 张",matches.length)}</p>{error?<p className="caveat" role="alert">{error}</p>:null}
   {matches.slice(Math.max(0,count-30),count).map(figure=><FigureCard key={figure.id+JSON.stringify([figure.label,figure.caption,figure.tags,figure.note])} figure={figure} onOpen={()=>operate(figure,false)} onAsk={()=>operate(figure,true)} onUpdate={async(value,remove)=>{if(!context?.sessionId)return;await researchRequest(context.client,'editLiteratureFigure',{sessionId:context.sessionId,id:value.id,action:remove?'remove':'update',label:value.label,caption:value.caption,tags:value.tags.filter(Boolean),note:value.note});await refresh()}}/>)}

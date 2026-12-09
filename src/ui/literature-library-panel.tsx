@@ -13,7 +13,7 @@ function MetadataEditor({paper,onSave}:{paper:LibraryPaper;onSave:(value:Bibliog
  const fields=[['title',t("题录标题")],['authors',t("作者（每行一位）")],['year',t("发表年份")],['journal',t("期刊或会议")],['doi','DOI'],['pmid','PMID'],['volume',t("卷号")],['issue',t("期号")],['pages',t("页码范围")],['url',t("文献网址")],['tags',t("标签（逗号分隔）")],['abstract',t("文献摘要")],['notes',t("题录笔记")]] as const
  return <details className="literature-metadata" onToggle={event=>setExpanded(event.currentTarget.open)}><summary>{paper.title} · {paper.year??''}</summary><p className="hint">{paper.authors.join('; ')} · {paper.journal??''}</p>
   {expanded?<> {fields.map(([key,label])=><label key={key}>{label}
-   
+
    <textarea className="control" rows={key==='abstract'||key==='notes'?3:1} aria-label={label} value={key==='authors'?value.authors.join('\n'):key==='tags'?value.tags.join(', '):value[key]??''} onChange={event=>{const text=event.currentTarget.value;setValue(old=>({...old,[key]:key==='authors'?text.split('\n'):key==='tags'?text.split(/[,，]/).map(v=>v.trim()):key==='year'?(text?Number(text):undefined):text}))}}/>
   </label>)}
   <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setBusy(true);setError('');void onSave({...value,authors:value.authors.map(author=>author.trim()).filter(Boolean),tags:value.tags.filter(Boolean)}).catch(reason=>setError(String(reason instanceof Error?reason.message:reason))).finally(()=>setBusy(false))}}>{t("更新完整题录")}</Button>{error?<p role="alert">{error}</p>:null}</>:null}
@@ -35,10 +35,10 @@ export function LiteratureLibraryPanel({document,onClose}:{document:PdfDocumentR
  return <aside className="pdf-library-panel literature-library-manager" aria-label={t("多库文献管理")}>
   <div className="pdf-panel-actions"><strong>{t("多库文献管理")}</strong><Button size="icon" variant="ghost" aria-label={t("收起资料管理面板")} onClick={onClose}>×</Button></div>
   <p className="hint">{t("文献库独立保存在 DAWN；库间复制保留独立笔记，移动保留条目身份")}</p>
-  
+
    <select className="control" aria-label={t("当前文献库")} value={libraryId} onChange={event=>{setLibraryId(event.currentTarget.value);setHits([])}}><option value="">{t("选择文献库")}</option>{libraries.map(lib=><option key={lib.id} value={lib.id}>{lib.name} · {lib.scope===document.scope?t("当前项目"):t("其他项目")}</option>)}</select>
   <div className="pdf-panel-actions">
-   
+
    <input className="control" aria-label={t("文献库名称")} maxLength={100} value={name} onChange={event=>setName(event.currentTarget.value)}/>
    <Button size="sm" variant="outline" disabled={busy||!name.trim()} onClick={()=>void run(async()=>{const lib=await researchRequest(context!.client,'editLiteratureLibrary',{sessionId:sid,action:'create',name});setLibraryId(lib.id);setName('');await refresh(lib.id)})}>{t("建立文献库")}</Button>
    <Button size="sm" variant="ghost" disabled={busy||!name.trim()||!libraryId} onClick={()=>void run(async()=>{await researchRequest(context!.client,'editLiteratureLibrary',{sessionId:sid,action:'rename',libraryId,name});await refresh()})}>{t("重命名所选库")}</Button>
@@ -57,7 +57,7 @@ export function LiteratureLibraryPanel({document,onClose}:{document:PdfDocumentR
    <div className="pdf-panel-actions"><Button size="sm" variant="primary" disabled={busy||!keys.length} onClick={()=>void run(async()=>{const result=await researchRequest(context!.client,'commitLiteratureImport',{sessionId:sid,jobId:activeJob.current!,token:preview.token,libraryId,keys,attachments});setNotice(tf("新增 {0} 条，合并 {1} 条",result.added,result.merged));setPreview(undefined);await refresh();if(result.issues.length)setError(result.issues.join('\n'))})}>{t("确认所选题录入库")}</Button><Button size="sm" variant="ghost" onClick={()=>setPreview(undefined)}>{t("放弃本次导入预览")}</Button></div>
   </section>:null}
   <form className="pdf-panel-actions" onSubmit={event=>{event.preventDefault();void run(async()=>{const result=await researchRequest(context!.client,'searchLiteratureLibraries',{sessionId:sid,libraryIds:all?libraries.map(lib=>lib.id):[libraryId],query});if(alive.current)setHits(result.hits)})}}>
-   
+
    <input className="control" aria-label={t("馆藏全文检索词")} maxLength={300} value={query} onChange={event=>setQuery(event.currentTarget.value)}/>
    <label>
    <input className="control" type="checkbox" checked={all} onChange={event=>setAll(event.currentTarget.checked)}/>{t("跨全部文献库")}</label>

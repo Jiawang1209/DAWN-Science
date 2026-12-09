@@ -1,6 +1,6 @@
 {
   "name": "dawn-science",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "dist/electron/main.js",
   "homepage": "https://github.com/Jiawang1209/DAWN-Science",
   "private": true,

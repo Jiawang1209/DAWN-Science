@@ -30,4 +30,4 @@
 - [x] Run `npx playwright test e2e/unified-response-process.spec.ts` with disposable fixture roots. Inspect screenshots, including dark/narrow layout.
 - [x] Run UI regression tests plus relevant CLI/transcript/state tests; investigate any changes in existing expectation contracts.
 - [x] Record commands, outcomes, screenshots and remaining platform limitations in `docs/reviews/2026-12-09-compact-response-process-verification.md`.
-- [ ] Review diff, commit feature branch, confirm clean local main, then `git merge --ff-only codex/process-folding-20261209`. Recheck branch, clean status, commit identity and targeted tests from main.
+- [x] Review diff, commit feature branch, confirm clean local main, then `git merge --ff-only codex/process-folding-20261209`. Recheck branch, clean status, commit identity and targeted tests from main.

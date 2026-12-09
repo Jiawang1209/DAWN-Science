@@ -39,4 +39,11 @@ Every Electron scenario used the existing fixture's disposable config, database,
 
 Feature branch: `codex/process-folding-20261209`; base: `4497cbd3cde1ac94513e6149cad1c4389e65ebe3`.
 
-Branch verification passed. Local main integration and post-merge results are recorded after the merge.
+Feature commit `bfb6571a` was fast-forwarded into local `main`. The primary checkout remains on `main`.
+
+Post-merge checks from `/Users/liuyue/Desktop/Github_repos/dawn-science`:
+
+- `npm run typecheck` — passed (`main-typecheck.log`).
+- `npm run build` — passed (`main-build.log`).
+- `npx vitest run tests/ui/response-process.test.tsx tests/ui/work-steps.test.ts tests/ui/turn-process-view.test.tsx tests/ui/i18n.test.ts tests/cli/response-process.test.ts tests/cli/tui.test.ts` — **6 files / 77 tests passed** (`main-targeted.log`).
+- Main was clean after the source merge and checks. This final record update changes documentation only. No remote push or installed-app replacement was performed.

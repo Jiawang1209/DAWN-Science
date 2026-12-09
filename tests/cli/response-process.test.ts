@@ -1,5 +1,26 @@
 import { expect, it } from 'vitest'
 import { CliTranscript } from '../../src/cli/tui-transcript.js'
+it('animates the desktop brain during execution even with the process closed, then stops at tool end',()=>{
+  const transcript=new CliTranscript(false,true,{provider:'deepseek',model:'deepseek-flash'})
+  transcript.user('检查');transcript.toolStart({toolCallId:'running',toolName:'bash',input:{command:'pwd'}})
+  expect(transcript.render(100).join('\n')).not.toContain('运行命令')
+  expect(transcript.thoughts.at(-1)?.active).toBe(true)
+  transcript.toolEnd({toolCallId:'running',toolName:'bash',text:'done',truncated:false,isError:false})
+  transcript.render(100)
+  expect(transcript.thoughts.at(-1)?.active).toBe(false)
+})
+it('stops terminal activity on host idle even if a tool result is missing, without stopping at intermediate flushes',()=>{
+  const transcript=new CliTranscript(false,true,{provider:'deepseek',model:'deepseek-flash'})
+  transcript.user('检查');transcript.toolStart({toolCallId:'missing',toolName:'bash',input:{command:'pwd'}})
+  transcript.finish();transcript.render(100)
+  expect(transcript.thoughts.at(-1)?.active).toBe(true)
+  transcript.endActivity()
+  expect(transcript.render(100).join('\n')).not.toContain('正在执行')
+  expect(transcript.thoughts.at(-1)?.active).toBe(false)
+  // Later activity must not revive an older unfinished receipt.
+  transcript.user('下一轮');transcript.thinking('重新检查');transcript.render(100)
+  expect(transcript.thoughts.map(x=>x.active)).toEqual([false,true])
+})
 it('places a model snapshot before one collapsible ordered process, with answers outside',()=>{
   const transcript=new CliTranscript(false,true,{provider:'deepseek',model:'deepseek-flash'})
   transcript.user('检查')

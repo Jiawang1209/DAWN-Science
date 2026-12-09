@@ -14,7 +14,7 @@ type Node = Identity | { kind: 'user' | 'notice'; text: string } | { kind: 'assi
   | { kind: 'thought'; id: string; text: string; active: boolean }
   | { kind: 'plan'; plan: CliPlan; markdown: Markdown }
   | { kind: 'question'; record: QuestionRecord; index: number; answers: QuestionAnswer['answers'] }
-  | { kind: 'tool'; start: ToolStart; end?: ToolEnd } | { kind: 'image'; image: Picture }
+  | { kind: 'tool'; start: ToolStart; end?: ToolEnd; settled?: boolean } | { kind: 'image'; image: Picture }
 
 /** Only renderer-owned SGR styles survive; models cannot issue terminal commands. */
 const styled = (text: string) => text.split(/(\x1b\[[0-9;]*m)/).map(p => /^\x1b\[[0-9;]*m$/.test(p) ? p : plain(p)).join('')
@@ -63,6 +63,11 @@ export class CliTranscript implements Component {
   }
   stopThinking() { if (this.thought) this.thought.active = false; this.thought = undefined }
   finish() { this.current = undefined; this.stopThinking() }
+  /** Actual host idle, unlike finish() which also flushes between live tool events. */
+  endActivity() {
+    this.finish()
+    for(const node of this.nodes)if(node.kind==='tool'&&!node.end)node.settled=true
+  }
   thinking(delta: string) {
     if (!delta) return
     this.identify()
@@ -147,19 +152,19 @@ export class CliTranscript implements Component {
           let end=index+1;while(end<ordered.length&&ordered[end]?.kind!=='identity'&&ordered[end]?.kind!=='user')end++
           const content=ordered.slice(index+1,end), tools=content.filter((n):n is Extract<Node,{kind:'tool'}>=>n.kind==='tool')
           const thoughts=content.filter((n):n is Extract<Node,{kind:'thought'}>=>n.kind==='thought')
-          const active=thoughts.some(n=>n.active),running=tools.some(n=>!n.end),failed=tools.filter(n=>n.end?.isError).length
+          const active=thoughts.some(n=>n.active),running=tools.some(n=>!n.end&&!n.settled),failed=tools.filter(n=>n.end?.isError).length
           const id=`process:${node.id}`
           processOpen=this.opened.get(id)??(this.expanded||failed>0)
           if(tools.length||thoughts.length){
             const summary=active?'正在思考':running?'正在执行':'思考过程'
-            const currentTool=tools.findLast(n=>!n.end)
+            const currentTool=tools.findLast(n=>!n.end&&!n.settled)
             const peek=currentTool?toolDetail(currentTool.start.input).split('\n')[0]!.slice(0,140):''
             const count=tools.length?(running?` · 第 ${tools.length} 步 · ${peek||currentTool?.start.toolName}`:` · 已执行 ${tools.length} 步 · ${tools.every(n=>n.start.toolName==='bash')?'Shell':'工具'}`):''
             const failedText=failed?paint('31',` · ${failed} 步失败`):''
             const headRow=lines.length
             lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} ${summary} ${processOpen?'⌄':'›'}${count}${failedText}`)))
             this.headers.push({id,row:headRow,height:lines.length-headRow,open:processOpen})
-            this.thoughts.push({id,row:headRow,col:2,active})
+            this.thoughts.push({id,row:headRow,col:2,active:active||running})
           }
           lines.push('');break
         }
@@ -210,7 +215,7 @@ export class CliTranscript implements Component {
           lines.push(''); break
         }
         case 'tool': {
-          const end = node.end, status = !end ? '◌' : end.isError ? '× 失败' : '✓'
+          const end = node.end, status = !end ? node.settled ? '■ 未收到结果' : '◌' : end.isError ? '× 失败' : '✓'
           const id=`tool:${node.start.toolCallId}`, open=this.opened.get(id)??(this.expanded||Boolean(end?.isError))
           const stepIndent='      ',detailIndent=stepIndent+'  '
           const name = ({ bash: '运行命令', read: '读取文件', write: '写入文件', edit: '编辑文件', grep: '搜索内容', find: '查找文件', ls: '查看目录', run_code: '运行代码' } as Record<string, string>)[node.start.toolName] ?? plain(node.start.toolName)

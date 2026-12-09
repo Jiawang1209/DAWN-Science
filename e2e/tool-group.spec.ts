@@ -33,7 +33,7 @@ test.describe("连续三条命令", () => {
     const 组 = page.locator(".response-process")
     await expect(组).toHaveCount(1, { timeout: 60_000 })
     const 头 = 组.locator(".response-process-head")
-    await expect(头).toContainText("已执行 3 步", { timeout: 60_000 })
+    await expect(头).toContainText("3 次工具调用", { timeout: 60_000 })
     if(await 头.getAttribute("aria-expanded")==="true")await 头.click()
     await expect(头).toHaveAttribute("aria-expanded", "false")
 

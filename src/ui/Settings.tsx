@@ -335,7 +335,7 @@ export function AppearancePanel() {
       <Row name={t("设置页背景色")} desc={t("设置内容区域的底色。")}>
         <AppearanceColorControl kind="settings" value={settingsColor ?? DEFAULT_CONTENT_BACKGROUND} onChange={settingsBackground.set} selected={settingsColor !== null} onReset={() => settingsBackground.set(null)} />
       </Row>
-      <Row name={t("工作步骤展示")} desc={workStepMode === "simple" ? t("简洁：已完成过程收起") : t("标准：已完成过程展开")}>
+      <Row name={t("工作步骤展示")} desc={workStepMode === "simple" ? t("简洁：过程默认收起，按需展开") : t("标准：过程默认展开")}>
         <div className="theme-choices" role="radiogroup" aria-label={t("工作步骤展示")}>
           {(["simple", "standard"] as const).map((mode) => (
             <Button

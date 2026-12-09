@@ -20,7 +20,7 @@ it('omits default-inheritance wording from the desktop footer and keeps tokens o
   expect(f.text()).toContain('完全访问权限')
   expect(f.text()).not.toContain('（跟随默认）')
 })
-it('renders real thought deltas and stops the desktop circuit on output, tools and idle', async () => {
+it('animates the desktop circuit for thoughts and tools, then stops on output or host idle', async () => {
   const f = fixture(100, 38, true)
   f.ui.thinking('检查目录与参数'); await f.flush()
   const frame = () => JSON.parse([...f.bytes().matchAll(/\x1b\]777;dawn-thinking;([^\x07]+)\x07/g)].at(-1)![1]!)
@@ -28,7 +28,7 @@ it('renders real thought deltas and stops the desktop circuit on output, tools a
   f.ui.reply('开始检查'); await f.flush()
   expect(frame().every((x: any) => !x.active)).toBe(true)
   f.ui.thinking('复核结果'); f.ui.toolStart({toolCallId:'thought-tool',toolName:'bash',input:{command:'pwd'}}); await f.flush()
-  expect(frame().every((x: any) => !x.active)).toBe(true)
+  expect(frame().some((x: any) => x.active)).toBe(true)
   f.ui.thinking('最后确认'); f.ui.setState({busy:false}); await f.flush()
   expect(frame().every((x: any) => !x.active)).toBe(true)
   expect(f.bytes()).not.toMatch(/[🧠🤖]/u)

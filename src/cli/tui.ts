@@ -231,6 +231,7 @@ export class CliTui {
   setState(state: State) {
     const waiting = state.permission && !this.state.permission || state.question && !this.state.question
     this.state = state
+    if(!state.busy)this.transcript.endActivity()
     if(!state.busy||state.permission||state.question)this.transcript.stopThinking()
     if (waiting) this.scroll.scrollToEnd()
     this.tui.requestRender()

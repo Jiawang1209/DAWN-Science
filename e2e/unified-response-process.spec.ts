@@ -2,12 +2,12 @@ import { mkdirSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 import { test,expect,开一段临时会话,在项目里开会话,等进了对话 } from './fixtures.js'
 import type { Page,Locator } from '@playwright/test'
-const evidence='artifacts/unified-response-process'
+const evidence=process.env.DAWN_PROCESS_EVIDENCE??'artifacts/compact-response-process'
 async function shot(page:Page,name:string){mkdirSync(evidence,{recursive:true});await page.screenshot({path:`${evidence}/${name}.png`})}
 async function dark(page:Page){await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'展开',exact:true}).click();await page.getByRole('radio',{name:'暗色',exact:true}).click();await page.getByRole('button',{name:'返回',exact:true}).click();await expect(page.locator('html.dawn-dark')).toHaveCount(1)}
 async function clickRow(page:Page,pane:Locator,label:string){const row=pane.locator('.xterm-rows>div').filter({hasText:label}).first();await expect(row).toBeVisible();const box=await row.boundingBox();if(!box)throw Error('missing row');await page.mouse.click(box.x+65,box.y+box.height/2)}
 test.describe('unified response identity and process',()=>{
-  test.use({dawnOptions:{thinking:'准备检查并核对执行结果。',thinkingBeforeTools:true,thinkingHoldMs:1800,toolCall:{toolName:'bash',args:{command:'printf UNIFIED_DETAIL_OK'},repeat:2}}})
+  test.use({dawnOptions:{thinking:'准备检查并核对执行结果。',thinkingBeforeTools:true,thinkingHoldMs:1800,toolCall:{toolName:'bash',args:{command:'sleep 4; printf UNIFIED_DETAIL_OK'},repeat:2}}})
   test('conversation keeps the logo first and preserves ordered thinking/tool fragments inside one fold',async({dawn})=>{
     const {page}=dawn;await 开一段临时会话(page)
     await page.getByPlaceholder(/输入问题/).fill('检查目录和环境');await page.getByRole('button',{name:'发送',exact:true}).click()
@@ -27,8 +27,19 @@ test.describe('unified response identity and process',()=>{
     expect(await process.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBeGreaterThan(0)
     expect((await identity.boundingBox())!.y).toBeLessThan((await process.boundingBox())!.y)
     await expect(page.locator('.waiting')).toHaveCount(0)
-    if(await process.locator('.response-process-head').getAttribute('aria-expanded')==='false')await process.locator('.response-process-head').click()
-    await shot(page,'01-conversation-thinking')
+    await expect(process.locator('.response-process-head')).toHaveAttribute('aria-expanded','false')
+    await shot(page,'01-conversation-thinking-closed')
+    await expect(process.locator('.response-process-title')).toContainText('正在执行')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
+    expect(await process.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBeGreaterThan(0)
+    await expect(process.locator('.response-process-head')).not.toContainText('UNIFIED_DETAIL_OK')
+    await expect(process.locator('.response-process-status')).toContainText('次工具调用')
+    await shot(page,'02-conversation-executing-closed')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await process.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    await process.locator('.response-process-head').focus();await page.keyboard.press('Enter')
+    await expect(process.locator('.response-process-head')).toHaveAttribute('aria-expanded','true')
     await expect(page.getByText('假模型已应答：DAWN 的整条链路是通的。',{exact:true})).toBeVisible()
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
     expect(await process.locator('.brain-circuit-icon').evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
@@ -63,6 +74,9 @@ test.describe('unified response identity and process',()=>{
     expect((await logo.boundingBox())!.y).toBeLessThan((await brain.boundingBox())!.y)
     expect((await brain.boundingBox())!.y-(await logo.boundingBox())!.y,'blank line separates identity and process').toBeGreaterThanOrEqual((await logo.boundingBox())!.height*1.8)
     await shot(page,home?'06-home-thinking':'04-terminal-thinking')
+    await expect(screen).toContainText('正在执行')
+    await expect(brain).toHaveAttribute('data-active','true')
+    expect(await brain.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBeGreaterThan(0)
     await expect(screen).toContainText('假模型已应答');await expect(brain).toHaveAttribute('data-active','false')
     await expect(screen).not.toContainText('运行命令')
     await input.focus();await page.keyboard.type('KEEP_UNIFIED_DRAFT')
@@ -74,5 +88,52 @@ test.describe('unified response identity and process',()=>{
     await expect(screen).toContainText('KEEP_UNIFIED_DRAFT')
     if(!home){await dark(page);await page.setViewportSize({width:900,height:750});await expect(logo).toBeVisible();await shot(page,'08-terminal-dark-narrow')}
     await pane.getByRole('button',{name:'Normal 模式',exact:true}).click();await expect(pane.locator('.terminal-model-anchor')).toHaveCount(0);await expect(pane.locator('.terminal-thinking-anchor')).toHaveCount(0)
+  })
+})
+
+test.describe('compact process lifecycle',()=>{
+  test.use({dawnOptions:{toolCall:{toolName:'bash',args:{command:'sleep 3; printf COMPACT_DONE'}}}})
+  test('an untouched process stays closed on completion',async({dawn})=>{
+    const {page}=dawn;await 开一段临时会话(page)
+    await page.getByPlaceholder(/输入问题/).fill('检查执行进度');await page.getByRole('button',{name:'发送',exact:true}).click()
+    const process=page.locator('.response-process').last(),head=process.locator('.response-process-head')
+    await expect(head).toHaveAttribute('aria-expanded','false')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
+    await expect(head).toContainText('工具用时')
+    await expect(page.getByText('假模型已应答：DAWN 的整条链路是通的。',{exact:true})).toBeVisible()
+    await expect(head).toContainText('已完成')
+    await expect(head).toHaveAttribute('aria-expanded','false')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
+    await shot(page,'09-completed-closed')
+  })
+})
+
+test.describe('compact failure summary',()=>{
+  test.use({dawnOptions:{toolCall:{toolName:'bash',args:{command:'sleep 2; printf COMPACT_ERROR >&2; exit 1'}}}})
+  test('keeps failures visible while details remain closed',async({dawn})=>{
+    const {page}=dawn;await 开一段临时会话(page)
+    await page.getByPlaceholder(/输入问题/).fill('检查失败提示');await page.getByRole('button',{name:'发送',exact:true}).click()
+    const process=page.locator('.response-process').last(),head=process.locator('.response-process-head')
+    await expect(head.locator('.response-process-failed')).toContainText('1 条失败')
+    await expect(head).toHaveAttribute('aria-expanded','false')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
+    await shot(page,'10-failed-closed')
+    await head.click();await process.locator('.tool-head').click();await expect(process).toContainText('COMPACT_ERROR')
+  })
+})
+
+test.describe('compact interrupted summary',()=>{
+  test.use({dawnOptions:{toolCall:{toolName:'bash',args:{command:'sleep 30'}}}})
+  test('stops animation and distinguishes cancellation from tool failure',async({dawn})=>{
+    const {page}=dawn;await 开一段临时会话(page)
+    await page.getByPlaceholder(/输入问题/).fill('检查停止状态');await page.getByRole('button',{name:'发送',exact:true}).click()
+    const process=page.locator('.response-process').last()
+    await expect(process.locator('.response-process-title')).toContainText('正在执行')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
+    await page.locator('main.main').getByRole('button',{name:'停止',exact:true}).click()
+    await expect(process.locator('.response-process-title')).toHaveText('已停止')
+    await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
+    await expect(process.locator('.response-process-failed')).toHaveCount(0)
+    await shot(page,'11-stopped-closed')
   })
 })

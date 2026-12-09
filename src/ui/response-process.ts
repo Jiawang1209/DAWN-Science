@@ -35,9 +35,22 @@ export function responseProcesses(items:readonly TranscriptItem[]):ResponseProce
     result.push({turnId:key,beforeIndex,itemIds:tools.map(t=>t.id),thinkingTurnIds:turns.filter(t=>t.thinking).map(t=>t.id),agentTurnIds:turns.map(t=>t.id),
       entries:pending.sort((a,b)=>a.position-b.position||a.order-b.order).map(x=>x.entry),provider:turns[0]?.by,model:turns[0]?.model,
       complete:end<items.length||Boolean(last?.final&&!last.thinkingActive&&!tools.some(t=>t.status==='running')),
-      steps:tools.length,failed:tools.filter(t=>t.status==='error'||t.interrupted).length})
+      steps:tools.length,failed:tools.filter(t=>t.status==='error'&&!t.interrupted).length})
   }
   for(let i=0;i<items.length;i++){const item=items[i]!;if(item.type==='turn'&&item.who==='user'){collect(i);start=i+1;key=item.id}}
   collect(items.length)
   return result
+}
+
+/** Sum only known tool intervals. Missing terminal timestamps must not keep ticking. */
+export function processToolDuration(process:ResponseProcess,now:number):number|undefined{
+  const tools=process.entries.filter(x=>x.kind==='tool').map(x=>x.item)
+  if(!tools.length)return undefined
+  let total=0
+  for(const tool of tools){
+    const end=tool.status==='running'?now:tool.endedAt
+    if(tool.startedAt===undefined||end===undefined||end<tool.startedAt)return undefined
+    total+=end-tool.startedAt
+  }
+  return total
 }

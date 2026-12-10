@@ -41,4 +41,12 @@ v21 为增量迁移：在原有迁移事务内创建凭据表，并从仍存在�
 
 ## 本地集成
 
-待验证后记录提交、fast-forward 合并及 main 上的复验。
+修复提交 `1e966a34` 已从 `262c9081` fast-forward 合并到本地 main。主工作区为 `/Users/liuyue/Desktop/Github_repos/dawn-science`，合并前确认 main 干净且未偏移。合并后从该目录复验：
+
+- `npm run typecheck`：通过（`main-typecheck.log`）。
+- `npm run build`：通过（`main-build.log`）。
+- 针对性 Vitest：11 个文件 / 220 项通过（`main-focused.log`）。
+- 本轮新增 Electron 回归：2 项通过（`main-electron.log`，7.2 s），实际重启去重和大表格审阅 IPC 再次通过。
+- main 与修复分支的 `src`、`tests`、`e2e` 完全一致；后续记录提交只更新本文。最终主工作区在 main 且干净。
+
+所有运行器记录的临时状态根目录已核验删除；`evidence-summary.json` 保存结果与日志 SHA-256。源码 worktree、回归测试及简明日志/进程退出诊断保留供审阅。没有远端推送、发布、正式 App 替换或正式数据修改。

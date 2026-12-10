@@ -15,9 +15,12 @@
  * （批次目录名含 UUID 不会撞车，写完才返回，途中抛错就整目录删掉——同样到不了「半截可见」）。
  */
 import { createHash, randomUUID } from "node:crypto"
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { copyFileSync } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
+
+import { 安全文件名 } from './attachment-names.js'
+export { 安全文件名 } from './attachment-names.js'
 
 export const 附件根名 = ".dawn/attachments"
 const MARKER = ".dawn-attachments.json"
@@ -50,22 +53,15 @@ export function 会话目录名(sessionId: string): string {
   return `${slug}-${digest}`
 }
 
-/** 文件名消毒（学它的 `safeSegment`）：控制字符、Windows 禁字、`..`、空名，全换掉 */
-export function 安全文件名(名: string): string {
-  // **空白也换**：存下来的名字要能进 `@` 令牌（识别到空白就断，见 mentions.ts）
-  let n = 名.normalize("NFC").replace(/[/\\<>:"|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_")
-  if (n === "" || n === "." || n === "..") n = "_"
-  return n
-}
-
 function 撞名让位(目录: string, 名: string, 占了: Set<string>): string {
   let 候 = 名
   let i = 1
-  while (占了.has(候)) {
+  // Use a portable case-insensitive key, plus the destination filesystem's own equivalence.
+  while (占了.has(候.toLowerCase()) || existsSync(join(目录, 候))) {
     const 尾 = extname(名)
     候 = `${basename(名, 尾)}~${i++}${尾}`
   }
-  占了.add(候)
+  占了.add(候.toLowerCase())
   return 候
 }
 
@@ -106,7 +102,7 @@ export function 存附件(工作区: string, sessionId: string, 文件们: reado
       const 目标 = join(批次目录, 名)
       必须在里面(批次目录, 目标)
       if (f.字节) writeFileSync(目标, f.字节, { flag: "wx" })
-      else if (f.源路径) copyFileSync(f.源路径, 目标)
+      else if (f.源路径) copyFileSync(f.源路径, 目标, constants.COPYFILE_EXCL)
       else throw new Error(`「${f.名}」既没有路径也没有字节`)
       const 大小 = statSync(目标).size
       总字节 += 大小

@@ -1,15 +1,48 @@
 /**
  * 外部文件附件（2026-08-25，学自 dsh-paste-input）：发送才落盘、owner marker、消毒与越界。
  */
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, afterEach } from "vitest"
 import { 存附件, 附件用量of, 清附件, 安全文件名, 会话目录名, 附件根名 } from "../../src/files/attachments.js"
 
-const 建工作区 = () => mkdtempSync(join(tmpdir(), "dawn-attach-"))
+import { 展开引用 } from "../../src/files/mentions.js"
+
+const roots: string[] = []
+const 建工作区 = () => { const root = mkdtempSync(join(tmpdir(), "dawn-attach-")); roots.push(root); return root }
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
 describe("外部文件附件", () => {
+  it.each(["bytes", "copy"])("大小写不同的同名 %s 附件保留各自内容，不覆盖", mode => {
+    const ws = 建工作区()
+    const sources = [join(ws, "source1"), join(ws, "source2")]
+    sources.forEach((path, i) => writeFileSync(path, `content-${i}`))
+    const r = 存附件(ws, "case-test", ["DATA.csv", "data.csv"].map((名, i) => ({ 名,
+      ...(mode === "copy" ? { 源路径: sources[i]! } : { 字节: new TextEncoder().encode(`content-${i}`) }) })))
+    expect(r.相对路径们.map(path => readFileSync(join(ws, path), "utf8"))).toEqual(["content-0", "content-1"])
+    const marker = JSON.parse(readFileSync(join(r.批次目录, ".dawn-attachments.json"), "utf8"))
+    expect(marker.files.map((file: { 原名: string }) => file.原名)).toEqual(["DATA.csv", "data.csv"])
+  })
+
+  it("marker 的大小写变体也让位，不能使整批发送失败", () => {
+    const ws = 建工作区()
+    const r = 存附件(ws, "marker-test", [{ 名: ".DAWN-ATTACHMENTS.JSON", 字节: new TextEncoder().encode("user content") }])
+    expect(readFileSync(join(ws, r.相对路径们[0]!), "utf8")).toBe("user content")
+    expect(附件用量of(ws, "marker-test")).toMatchObject({ 批次: 1, 文件: 1 })
+  })
+
+  it.each(["data@v2.csv", "数据（复核）.csv", "数据，版本.csv", "note.txt,", "data\u2060.csv"])("文件名 %s 落盘后能完整展开为真实引用", async 名 => {
+    const ws = 建工作区()
+    const r = 存附件(ws, "reference-test", [{ 名, 字节: new TextEncoder().encode("content") }])
+    const expanded = await 展开引用(`查看 @${r.相对路径们[0]}`, async path => {
+      const full = join(ws, path)
+      return existsSync(full) && statSync(full).isFile() ? "file" : undefined
+    })
+    expect(expanded.refs).toEqual([{ path: r.相对路径们[0], kind: "file" }])
+    expect(readFileSync(join(ws, expanded.refs[0]!.path), "utf8")).toBe("content")
+  })
+
   it("字节与源路径两条路都落进批次目录，返回能进 @ 令牌的相对路径", () => {
     const ws = 建工作区()
     const 源 = join(ws, "外面.txt")
@@ -52,6 +85,19 @@ describe("外部文件附件", () => {
     ).toThrow(/既没有路径也没有字节/)
     const 会话目录 = join(ws, 附件根名, 会话目录名("s1"))
     expect(!existsSync(会话目录) || 附件用量of(ws, "s1").批次 === 0).toBe(true)
+  })
+
+  it("实际复制在第一份写入后失败时，整批回滚且源文件保留", () => {
+    const ws = 建工作区()
+    const sourceDirectory = join(ws, "source-directory")
+    mkdirSync(sourceDirectory)
+    expect(() => 存附件(ws, "copy-failure", [
+      { 名: "first.txt", 字节: new TextEncoder().encode("first") },
+      { 名: "second.txt", 源路径: sourceDirectory },
+    ])).toThrow()
+    expect(附件用量of(ws, "copy-failure")).toEqual({ 批次: 0, 文件: 0, 字节: 0 })
+    expect(readdirSync(join(ws, 附件根名, 会话目录名("copy-failure")))).toEqual([])
+    expect(statSync(sourceDirectory).isDirectory()).toBe(true)
   })
 
   it("用量与清理只认自家 marker；别人的目录不算数、活过清理", () => {

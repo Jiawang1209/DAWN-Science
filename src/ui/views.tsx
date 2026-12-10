@@ -1,3 +1,4 @@
+import { 安全文件名 as 可令牌名 } from '../files/attachment-names.js'
 import { SelectionActions } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
 import { type SelectionQuote } from '../protocol/selection-quotes.js'
@@ -971,11 +972,8 @@ function 补预览(批: readonly 待发的图[], 设: (f: (前: 待发的图[]) 
 /** 排队中的外部文件（2026-08-25，学自 dsh-paste-input）：源路径与字节二选一，发送才落盘 */
 export type 排队的外部文件 = ComposerFileAttachment
 
-/** 与 files/attachments.ts 的 `安全文件名` 同一套规则（客户端不 import node 模块，抄规则不抄实现） */
-export function 可令牌名(名: string): string {
-  const n = 名.normalize("NFC").replace(/[/\\<>:"|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_")
-  return n === "" || n === "." || n === ".." ? "_" : n
-}
+/** The composer and disk storage share the same reference-safe naming contract. */
+export { 可令牌名 }
 
 /**
  * 输入框镜像层：保留既有引用灰底，并给Markdown原始标记和围栏脚本着色。

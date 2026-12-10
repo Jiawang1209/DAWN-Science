@@ -63,22 +63,29 @@ export async function 搜文件名(readdir: 读目录, 根: string, query: strin
   const 根前缀 = 根 === "" ? "" : `${根.replace(/\/+$/, "")}/`
   const 相对 = (p: string) => (根前缀 && p.startsWith(根前缀) ? p.slice(根前缀.length) : p)
 
-  const 队列: string[] = [根]
-  while (队列.length) {
-    if (opts.signal?.aborted) break
+  const 应停 = () => {
+    if (opts.signal?.aborted) return true
     if (clock() - 起 > timeoutMs) {
       出.truncated = "time"
-      break
+      return true
     }
+    return false
+  }
+  const 队列: string[] = [根]
+  while (队列.length) {
+    if (应停()) break
     const dir = 队列.shift()!
     let 条: readonly 搜索条目[]
     try {
       条 = await readdir(dir)
     } catch {
+      if (应停()) break
       出.unreadable += 1
       continue
     }
+    if (应停()) break
     for (const e of 条) {
+      if (应停()) return 出
       出.visited += 1
       const 全 = 拼(dir, e.name)
       const 目标 = 按路径 ? 相对(全) : e.name

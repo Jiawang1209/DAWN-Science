@@ -1730,7 +1730,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             ),
           )
           活的.forEach((f, i) => {
-            首句 = 首句!.replace(`@${f.令牌}`, `@${存.相对路径们[i]!}`)
+            首句 = 首句!.replace(`@${f.令牌}`, () => `@${存.相对路径们[i]!}`)
           })
         }
         /**

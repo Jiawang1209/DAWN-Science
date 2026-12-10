@@ -1,6 +1,6 @@
 import { createServer, type Socket } from 'node:net'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdtemp, mkdir, writeFile, chmod, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, chmod, readFile, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname, delimiter } from 'node:path'
 import { DesktopQuotes } from './desktop-quotes.js'
@@ -42,6 +42,12 @@ export class DesktopCliHost {
   private initialize(): Promise<void> {
     return this.ready ??= (async () => {
       this.root = await mkdtemp(join(tmpdir(), 'dawn-cli-'))
+      // sockaddr_un is byte-limited. Keep every host private, even with a long TMPDIR.
+      // Use the conservative POSIX limit already used by the ACP gateway.
+      if (process.platform !== 'win32' && Buffer.byteLength(join(this.root, 's')) > 103) {
+        await rmdir(this.root)
+        this.root = await mkdtemp('/tmp/dawn-cli-')
+      }
       await chmod(this.root, 0o700)
       this.descriptor = { socket: process.platform === 'win32' ? '\\\\.\\pipe\\dawn-cli-' + randomBytes(12).toString('hex') : join(this.root, 's'), token: randomBytes(32).toString('hex'), version: 1 }
       await new Promise<void>((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.descriptor!.socket, () => { this.server.removeListener('error', reject); resolve() }) })

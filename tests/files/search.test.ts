@@ -20,6 +20,28 @@ const f = (name: string): 搜索条目 => ({ name, kind: "file" })
 const d = (name: string): 搜索条目 => ({ name, kind: "dir" })
 
 describe("搜文件名", () => {
+  it("最后一个目录读完时已超时，也必须报告截断且不继续收集结果", async () => {
+    let now = 0
+    const r = await 搜文件名(async () => { now = 100; return [f("late.csv")] }, "", "late", { timeoutMs: 50, clock: () => now })
+    expect(r).toMatchObject({ matches: [], visited: 0, truncated: "time" })
+  })
+
+  it("读目录期间取消后，不再接收迟到的匹配", async () => {
+    const controller = new AbortController()
+    const r = await 搜文件名(async () => { controller.abort(); return [f("late.csv")] }, "", "late", { signal: controller.signal })
+    expect(r).toMatchObject({ matches: [], visited: 0 })
+  })
+
+  it("一个大目录的遍历过程中也检查时间预算，保留先前找到的条目", async () => {
+    let now = 0
+    const entries = Array.from({ length: 20 }, (_, i) => ({ kind: "file" as const,
+      get name() { now += 10; return `hit-${i}.csv` } }))
+    const r = await 搜文件名(async () => entries, "", "hit", { timeoutMs: 25, clock: () => now })
+    expect(r.truncated).toBe("time")
+    expect(r.matches.length).toBeGreaterThan(0)
+    expect(r.visited).toBeLessThan(entries.length)
+  })
+
   it("按名字不分大小写地子串匹配，**浅的先出**，目录也算", async () => {
     const { readdir } = 假树({
       "": [d("src"), f("README.md"), d("docs")],

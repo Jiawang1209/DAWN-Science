@@ -1,4 +1,4 @@
-import {afterEach,expect,it} from 'vitest'
+import {afterEach,expect,it,vi} from 'vitest'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -98,9 +98,14 @@ it('projects settled resultEpoch so consumers can distinguish retained earlier r
 it('includes stable live observation and active task proof without read mutations',async()=>{
  const {service}=setup(),child=service.register('team',['t','m','1'],'m');let release!:()=>void
  const run=service.run(child.id,async()=>{await new Promise<void>(r=>release=r);return{ok:true,output:''}},undefined,{teamId:'t',taskId:'x',attemptId:'a',attempt:1})
- const a=liveRunOverview(service),b=liveRunOverview(service)
- expect(a.observation).toEqual(service.observation);expect(b).toEqual(a);expect(a.runs[0]?.taskAttempt?.attemptId).toBe('a')
- release();await run;await service.close()
+ const time=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(time)
+ try{
+  const a=liveRunOverview(service);clock.mockReturnValue(time+10);const b=liveRunOverview(service)
+  expect(a.observation).toEqual(service.observation)
+  expect(a.budget).toBeDefined()
+  expect(b).toEqual({...a,budget:{...a.budget,elapsedMs:a.budget!.elapsedMs+10}})
+  expect(a.runs[0]?.taskAttempt?.attemptId).toBe('a')
+ }finally{release();await run;await service.close();clock.mockRestore()}
 })
 it('reads owned current teams without legacy migration even when orchestration state is absent',async()=>{
  const {mkdirSync,readdirSync}=await import('node:fs'),{建团队,加成员}=await import('../../src/team/state.js')

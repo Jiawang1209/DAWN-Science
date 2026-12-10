@@ -6841,7 +6841,8 @@ function useElapsed(item: Extract<TranscriptItem, { type: "tool" }>): string | u
   const 在跑 = item.status === "running" && item.startedAt !== undefined
   const now = useTick(在跑)
   if (item.startedAt === undefined) return undefined
-  const 止 = item.status === "running" ? now : (item.endedAt ?? now)
+  const 止 = item.status === "running" ? now : item.endedAt
+  if (止 === undefined) return undefined
   const ms = 止 - item.startedAt
   if (ms < 1000) return undefined
   return formatDuration(ms)

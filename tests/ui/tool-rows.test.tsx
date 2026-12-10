@@ -233,6 +233,11 @@ describe("工具调用行 · 跑了多久", () => {
     expect(container.querySelector(".tool-elapsed")?.textContent).toBe("12 秒")
   })
 
+  it.each(["ok", "error"] as const)("%s 的历史调用缺少结束时刻时不编造耗时", (status) => {
+    const { container } = show([tool({ status, startedAt: Date.now() - 3600 * 秒 })])
+    expect(container.querySelector(".tool-elapsed")).toBeNull()
+  })
+
   it("**没有开始时刻就什么都不说** —— 拿「现在」冒充会说出「0 秒」", () => {
     const { container } = show([tool({ status: "running", result: undefined })])
     expect(container.querySelector(".tool-elapsed")).toBeNull()

@@ -6,10 +6,34 @@ import {createHash,randomUUID} from 'node:crypto'
 import {PDFDocument} from 'pdf-lib'
 import {PdfResearchService} from '../../src/files/pdf-research-service.js'
 import {PdfReadingStore} from '../../src/files/pdf-reading.js'
+import type {PdfAnnotation} from '../../src/protocol/pdf-reading.js'
 import JSZip from 'jszip'
 const roots:string[]=[],services:PdfResearchService[]=[]
 afterEach(async()=>{await Promise.all(services.splice(0).map(service=>service.close()));await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true})))})
-async function setup(){const root=await mkdtemp(join(tmpdir(),'dawn-library-'));roots.push(root);const first=join(root,'a'),second=join(root,'b');await mkdir(first);await mkdir(second);const owner={workspace:first},service=new PdfResearchService(join(root,'private','research.sqlite'),id=>id==='s'?owner:undefined,()=>undefined,async()=>{throw Error('No model')},new PdfReadingStore(join(root,'reading')));services.push(service);const pdf=await PDFDocument.create(),page=pdf.addPage([400,600]);page.drawText('Auxin roots',{x:40,y:500,size:16});const bytes=await pdf.save(),path=join(first,'paper.pdf');await writeFile(path,bytes);const document={scope:'local:'+first,path,fingerprint:createHash('sha256').update(bytes).digest('hex')};return{root,first,second,owner,service,api:service.advanced,bytes,document}}
+async function setup(){const root=await mkdtemp(join(tmpdir(),'dawn-library-'));roots.push(root);const first=join(root,'a'),second=join(root,'b');await mkdir(first);await mkdir(second);const owner={workspace:first},reading=new PdfReadingStore(join(root,'reading')),service=new PdfResearchService(join(root,'private','research.sqlite'),id=>id==='s'?owner:undefined,()=>undefined,async()=>{throw Error('No model')},reading);services.push(service);const pdf=await PDFDocument.create(),page=pdf.addPage([400,600]);page.drawText('Auxin roots',{x:40,y:500,size:16});const bytes=await pdf.save(),path=join(first,'paper.pdf');await writeFile(path,bytes);const document={scope:'local:'+first,path,fingerprint:createHash('sha256').update(bytes).digest('hex')};return{root,first,second,owner,service,api:service.advanced,reading,bytes,document}}
+
+const mark=(id:string):PdfAnnotation=>({id,page:1,kind:'highlight',quote:'Auxin roots',rects:[[.1,.1,.4,.2]],note:id,createdAt:1})
+it('applies merged annotations to previously opened PDFs without reviving a locally deleted mark after restart',async()=>{
+ const {api,reading,document,root,owner,service,second}=await setup(),from=api.editLibrary({sessionId:'s',action:'create',name:'From'}),to=api.editLibrary({sessionId:'s',action:'create',name:'To'})
+ await reading.write(document,0,{page:1,zoom:1,annotations:[mark('source')]})
+ const a=await api.add({sessionId:'s',libraryId:from.id,document,jobId:randomUUID()})
+ await reading.write(document,1,{page:1,zoom:1,annotations:[]})
+ const b=await api.add({sessionId:'s',libraryId:to.id,document,jobId:randomUUID()})
+ const cached=(await api.open({sessionId:'s',id:b.id})).document
+ await reading.write(cached,1,{page:1,zoom:2,annotations:[mark('local')]})
+ api.transfer({sessionId:'s',ids:[a.id],target:to.id,mode:'move'})
+ await api.open({sessionId:'s',id:b.id})
+ let value=await reading.read(cached)
+ expect(value.zoom).toBe(2);expect(value.annotations.map(a=>a.note).sort()).toEqual(['local','source'])
+ await reading.write(cached,value.revision,{page:value.page,zoom:value.zoom,annotations:[mark('local')]})
+ await service.close();services.splice(services.indexOf(service),1)
+ const reopened=new PdfResearchService(join(root,'private','research.sqlite'),id=>id==='s'?owner:undefined,()=>undefined,async()=>{throw Error('No model')},reading);services.push(reopened)
+ await reopened.advanced.open({sessionId:'s',id:b.id})
+ value=await reading.read(cached);expect(value.annotations.map(a=>a.note)).toEqual(['local'])
+ owner.workspace=second
+ const other=(await reopened.advanced.open({sessionId:'s',id:b.id})).document
+ expect((await reading.read(other)).annotations.map(a=>a.note)).toEqual(['source'])
+})
 it('opens immutable library snapshots in another project and scopes their quotes to that project',async()=>{
  const {api,owner,first,second,document,bytes}=await setup(),lib=api.editLibrary({sessionId:'s',action:'create',name:'A'}),paper=await api.add({sessionId:'s',libraryId:lib.id,document,jobId:randomUUID()});expect(api.search({sessionId:'s',libraryIds:[lib.id],query:'auxin'}).hits[0]?.paperId).toBe(paper.id)
  await writeFile(document.path,'changed original');owner.workspace=second;const opened=await api.open({sessionId:'s',id:paper.id});expect(opened.document.scope).toBe('local:'+second);expect(opened.document.path.startsWith(await import('node:fs/promises').then(fs=>fs.realpath(second)))).toBe(true);expect(await readFile(opened.document.path)).toEqual(Buffer.from(bytes));expect(await readFile(join(first,'paper.pdf'),'utf8')).toBe('changed original')

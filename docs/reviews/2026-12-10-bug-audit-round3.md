@@ -44,4 +44,12 @@
 
 ## 本地集成
 
-待最终验证通过后记录提交、fast-forward 合并及 main 复验。用户授权的集成仅限本地 main，不包含推送、发布或替换正式 App。
+修复提交 `e199a75b` 已从 `351fa410` fast-forward 合并到本地 main；合并前确认主工作区干净、HEAD 未偏移。合并后从 `/Users/liuyue/Desktop/Github_repos/dawn-science` 复验：
+
+- `npm run typecheck`：通过（`main-typecheck.log`）。
+- `npm run build`：通过（`main-build.log`）。
+- 本轮针对性合并组：**11 个文件 / 216 项通过**（`main-focused.log`，14.35 s）。
+- 附件与真实原生终端 Electron：**5 项通过**（`main-electron.log`，17.7 s）。
+- main 与修复分支的 `src`、`tests`、`e2e` 完全一致。最后的记录提交仅更新本文，并继续 fast-forward 集成；最终 main 与修复 worktree 均干净。
+
+所有运行器记录的临时配置/数据库/TMPDIR 根目录已逐项核验删除；CLI 私有短目录在回归中实际验证退出删除。`evidence-summary.json` 留存运行结果和日志 SHA-256。源码 worktree 与必要日志/失败截图/trace/退出诊断保留供审阅。没有推送、发布、替换正式 App 或修改正式 App 数据。

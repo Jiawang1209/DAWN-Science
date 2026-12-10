@@ -5,12 +5,17 @@
  * 这里验的是**旧的那一张表从哪儿来**：`git show HEAD:` 拿不到、拿错、
  * 或者悄悄拿成工作区里那一份，症状都是「摘要说没变」，而那是最坏的一种错。
  */
-import { describe, expect, it, beforeEach, afterEach } from "vitest"
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs"
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, readSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { 表格摘要, 表格比较行上限 } from "../../src/project/table-review.js"
+
+vi.mock("node:fs", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:fs")>()
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync), readSync: vi.fn(actual.readSync) }
+})
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
@@ -46,7 +51,7 @@ beforeEach(() => {
   git(repo, "add", ".")
   git(repo, "commit", "-q", "-m", "seed")
 })
-afterEach(() => rmSync(repo, { recursive: true, force: true }))
+afterEach(() => { rmSync(repo, { recursive: true, force: true }); vi.clearAllMocks() })
 
 describe("表格摘要", () => {
   it("**一列换了单位**：一句「乘了 1000」，而不是「每一行都变了」", async () => {
@@ -117,6 +122,29 @@ describe("表格摘要", () => {
     // **说清楚读了多少**，不是笼统一句「失败」（规格 7.5）
     if (r?.kind !== "skipped") throw new Error("应该是 skipped")
     expect(r.reason).toContain(String(表格比较行上限))
+  })
+
+  it.each(["csv", "txt"])("大 %s 的审阅按字节上界读取，不能整文件读入后再截断", async extension => {
+    const name = `bounded.${extension}`
+    提交(name, "a,b\n1,2\n")
+    改(name, "a,b\n" + "1,2\n".repeat(2_100_000)) // Just over the 8 MiB preview cap.
+    const target = realpathSync(join(repo, name))
+    vi.mocked(readFileSync).mockClear()
+    vi.mocked(readSync).mockClear()
+    expect(await 表格摘要(repo, name)).toMatchObject({ kind: "skipped" })
+    expect(vi.mocked(readFileSync).mock.calls.filter(([path]) => path === target)).toEqual([])
+    const calls: readonly (readonly unknown[])[] = vi.mocked(readSync).mock.calls
+    const lengths = calls.map(call => Number(call[3]))
+    expect(lengths.length).toBeGreaterThan(0)
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(8 * 1024 * 1024)
+  })
+
+  it("复用有界读取仍比较预览前 200 行之后的变化", async () => {
+    const before = "id,value\n" + Array.from({ length: 500 }, (_, i) => `${i},${i}\n`).join("")
+    提交("late.csv", before)
+    改("late.csv", before.replace("499,499\n", "499,999\n"))
+    expect(await 表格摘要(repo, "late.csv")).toMatchObject({ kind: "diff", cellsTotal: 1,
+      cells: [expect.objectContaining({ column: "value", from: "499", to: "999" })] })
   })
 
   it("上一版**不是一张表**时如实说，而不是沉默", async () => {

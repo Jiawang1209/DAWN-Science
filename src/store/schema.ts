@@ -13,7 +13,7 @@
  */
 import type Database from "better-sqlite3"
 
-export const SCHEMA_VERSION = 20
+export const SCHEMA_VERSION = 21
 
 function currentVersion(db: Database.Database): number {
   const has = db
@@ -805,6 +805,16 @@ function 迁移步骤(db: Database.Database): void {
   if (!hasColumn(db, 'schedule_runs', 'definition_snapshot')) {
     db.exec('ALTER TABLE schedule_runs ADD COLUMN definition_snapshot TEXT CHECK(definition_snapshot IS NULL OR json_valid(definition_snapshot))')
   }
+
+  // v21: display-history retention must never make an occurrence eligible again.
+  // Keep claims independent of receipts and definitions, and preserve legacy receipts.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schedule_occurrences (
+      occurrence_key TEXT PRIMARY KEY
+    );
+    INSERT OR IGNORE INTO schedule_occurrences (occurrence_key)
+      SELECT occurrence_key FROM schedule_runs;
+  `)
 
   db.prepare(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)`).run(
     String(SCHEMA_VERSION),

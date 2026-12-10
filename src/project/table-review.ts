@@ -26,9 +26,9 @@
  * 改成明说「太大，没比」。**编一个可能错的结论，比不给结论更坏**——
  * 这与「数不完就说『至少 N 个』」是同一条（规格 7.5）。
  */
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { resolveInWorkspace, 分类预览 } from "../files/access.js"
+import { resolveInWorkspace, readFileForPreview, 分类预览 } from "../files/access.js"
 import { 比两张表 } from "../files/table-diff.js"
 import { fileAtHead } from "./git-facts.js"
 
@@ -79,21 +79,12 @@ export async function 表格摘要(workspace: string, path: string): Promise<表
   const 全 = resolveInWorkspace(workspace, path)
   const st = statSync(全)
   if (st.isDirectory()) return undefined
-  const 字节 = st.size
 
   /**
    * **分类走同一份 `分类预览`**：本地、远端、审阅三处对同一个 `.csv`
    * 必须说同一句话。自己在这儿判一次扩展名，就是第二份分类。
    */
-  const 新 = 分类预览(
-    path,
-    字节,
-    (最多) => {
-      const buf = readFileSync(全)
-      return 最多 === undefined ? buf : buf.subarray(0, 最多)
-    },
-    表格比较行上限,
-  )
+  const 新 = readFileForPreview(workspace, path, 表格比较行上限)
   if (新.kind !== "table") return undefined
 
   const 旧正文 = await fileAtHead(workspace, path)

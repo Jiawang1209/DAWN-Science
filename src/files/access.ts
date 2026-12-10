@@ -204,11 +204,11 @@ export function mediaTypeOf(path: string): string {
  *
  * 分类交给 `分类预览`——**它与远端那条共用同一份**。
  */
-export function readFileForPreview(workspace: string, relative: string): FileContent {
+export function readFileForPreview(workspace: string, relative: string, tableRowsLimit?: number): FileContent {
   const file = resolveInWorkspace(workspace, relative)
   const st = statSync(file)
   if (st.isDirectory()) throw new UserFacingError(`${relative} 是目录，不是文件`)
-  return 分类预览(file, st.size, (最多) => (最多 === undefined ? readFileSync(file) : 部分读(file, 最多)))
+  return 分类预览(file, st.size, (最多) => (最多 === undefined ? readFileSync(file) : 部分读(file, 最多)), tableRowsLimit)
 }
 
 /**

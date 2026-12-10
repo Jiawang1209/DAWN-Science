@@ -1,4 +1,4 @@
-/** 定时任务的两张表（schema v15）。纯读写，不算时间 */
+/** 定时任务、展示历史与独立的到期去重凭据。纯读写，不算时间 */
 import type Database from "better-sqlite3"
 import type { 定义, 运行, 运行状态 } from "../schedule/domain.js"
 import type { 计划 } from "../schedule/recurrence.js"
@@ -62,15 +62,19 @@ export class ScheduleStore {
     return r ? 运行自行(r) : undefined
   }
   hasOccurrence(key: string): boolean {
-    return Boolean(this.db.prepare(`SELECT 1 FROM schedule_runs WHERE occurrence_key = ?`).get(key))
+    return Boolean(this.db.prepare(`SELECT 1 FROM schedule_occurrences WHERE occurrence_key = ?`).get(key))
   }
   putRun(r: 运行): void {
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO schedule_runs (id, schedule_id, revision, occurrence_key, trigger, scheduled_for, status, prompt, session_id, started_at, finished_at, summary, error_code, error_message, definition_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(r.id, r.scheduleId, r.revision, r.occurrenceKey, r.trigger, r.scheduledFor, r.status, r.prompt, r.sessionId ?? null, r.startedAt ?? null, r.finishedAt ?? null, r.summary ?? null, r.error?.code ?? null, r.error?.message ?? null, r.definitionSnapshot ? JSON.stringify(r.definitionSnapshot) : null)
+    // Claim and receipt are one atomic write. Pruning a receipt must not revoke its claim.
+    this.db.transaction(() => {
+      this.db.prepare(`INSERT OR IGNORE INTO schedule_occurrences (occurrence_key) VALUES (?)`).run(r.occurrenceKey)
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO schedule_runs (id, schedule_id, revision, occurrence_key, trigger, scheduled_for, status, prompt, session_id, started_at, finished_at, summary, error_code, error_message, definition_snapshot)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(r.id, r.scheduleId, r.revision, r.occurrenceKey, r.trigger, r.scheduledFor, r.status, r.prompt, r.sessionId ?? null, r.startedAt ?? null, r.finishedAt ?? null, r.summary ?? null, r.error?.code ?? null, r.error?.message ?? null, r.definitionSnapshot ? JSON.stringify(r.definitionSnapshot) : null)
+    })()
   }
   /** 还没到终态的（启动时要收拾） */
   unfinished(): 运行[] {

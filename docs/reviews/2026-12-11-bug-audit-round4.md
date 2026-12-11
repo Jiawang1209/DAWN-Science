@@ -27,4 +27,11 @@ Windows/Linux 实机、真实远端模型/SSH、安装升级、签名与发布�
 
 ## 集成
 
-待验证通过后记录 fast-forward 合并及 main 复验。
+修复提交 `f1d1bd05` 已从 `72948cd5` fast-forward 合并到本地 main。主工作区 `/Users/liuyue/Desktop/Github_repos/dawn-science` 合并后复验：
+
+- 类型检查与构建通过（`main-typecheck.log`、`main-build.log`）。
+- 针对性测试：4 个文件 / 26 项通过（`main-focused.log`）。
+- 真实 Electron：2 项通过（`main-electron.log`，5.2 s）。
+- main 的 src/tests/e2e 与受测分支一致；最后仅补充本文记录并 fast-forward 集成。最终 main 与修复 worktree 均干净。
+
+所有运行器记录的临时配置/数据库/TMPDIR 根目录已逐项核验删除；`evidence-summary.json` 保存结果与日志 SHA-256。保留源码 worktree、复现及验证日志。没有推送、发布、正式 App 替换或正式数据修改。

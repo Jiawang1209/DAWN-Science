@@ -1,3 +1,4 @@
+import { writeUniqueExport } from '../session/export-file.js'
 import {PdfRangeService} from '../files/pdf-range.js'
 import {PdfOcrService} from '../files/image-ocr.js'
 import {PdfResearchService} from '../files/pdf-research-service.js'
@@ -5747,9 +5748,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     exportSession: async ({ sessionId, dir }) => {
       const { rec, items, 目录 } = 备导出(sessionId, dir)
       const 名 = 导出文件名(rec.title ?? "新对话", rec.id)
-      const 路径 = join(目录, 名)
       const 文 = 转录成markdown({ title: rec.title ?? "新对话", agentId: rec.agentId, createdAt: rec.createdAt, workspace: rec.workspace }, items)
-      await writeFile(路径, 文, "utf8")
+      const 路径 = await writeUniqueExport(目录, 名, 文)
       return { path: 路径, turns: items.filter((x) => x.type === "turn" && x.who === "user").length }
     },
 
@@ -5759,8 +5759,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const cs = 转录里的cells(items)
       if (cs.length === 0) throw fault("invalid_request", "这段对话还没有 cell，没有东西可导")
       const 头 = { title: rec.title ?? "新对话", agentId: rec.agentId, createdAt: rec.createdAt, workspace: rec.workspace }
-      const 路径 = join(目录, 笔记本文件名(头.title, rec.id, format))
-      await writeFile(路径, format === "ipynb" ? cells成ipynb(头, cs) : cells成markdown(头, cs), "utf8")
+      const 路径 = await writeUniqueExport(目录, 笔记本文件名(头.title, rec.id, format), format === "ipynb" ? cells成ipynb(头, cs) : cells成markdown(头, cs))
       return { path: 路径, cells: cs.length }
     },
 

@@ -30,7 +30,7 @@ export function resolveWorkbenchLayout({ viewportWidth, sidebarWidth = SIDEBAR_D
   const dockMax = editing ? available : Math.min(1440, Math.max(RIGHT_DOCK_MAX, Math.floor(viewport / 2)), available)
   const dockMin = Math.min(RIGHT_DOCK_MIN, dockMax)
   return { sidebarWidth: sidebar, sidebarMin: SIDEBAR_MIN, sidebarMax, mainMin,
-    dockWidth: clamp(editing ? contentSpace * (validRatio(proportions.editor) ? proportions.editor : 0.6) : viewport * dockRatio, dockMin, dockMax), dockMin, dockMax,
+    dockWidth: clamp(editing ? contentSpace * (validRatio(proportions.editor) ? proportions.editor : 0.5) : viewport * dockRatio, dockMin, dockMax), dockMin, dockMax,
     dockDefault: clamp(viewport * RIGHT_DOCK_DEFAULT / referenceWidth, dockMin, dockMax),
     dockDefaultRatio: RIGHT_DOCK_DEFAULT / referenceWidth }
 }

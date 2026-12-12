@@ -1,3 +1,4 @@
+import { $plotAttachments, setPlotAttachment, splitPlot, withPlot } from '../../src/ui/plot-attachment.js'
 import { plotSignature } from '../../src/ui/plot-redraw.js'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -194,6 +195,22 @@ it('ties automatic redraw to one explicit, current execution and keeps questions
   expect(store.$editRequests.get()[0]?.redrawCellId).toBeUndefined()
   resultDraft(store, scope, plot, 'a', 'redraw')
   expect(store.$editRequests.get()[0]?.redrawCellId).toBe(plot.id)
+  const pending = withPlot('改颜色', { label: 'analysis.py', action: '调整并自动重绘', context: store.$editRequests.get()[0]!.prompt })
+  expect(store.prepareLinkedEdit(scope.key, pending)).toBe(pending)
   resultDraft(store, scope, { ...plot, outputs: cell.outputs }, 'b', 'redraw')
+  expect(() => store.prepareLinkedEdit(scope.key, pending)).toThrow(/附件已失效/)
   expect(store.$editRequests.get()[0]?.redrawCellId).toBeUndefined()
+})
+
+it('keeps plot attachments separate across conversations and preserves the exact code on send', () => {
+  const item = { label: '分析 1.R', action: '调整绘图代码', context: 'plot(x)\n<!-- dawn-script-edit:abc -->' }
+  setPlotAttachment('a', item)
+  setPlotAttachment('b', { ...item, label: 'B.R' })
+  const text = withPlot('改颜色', item)
+  expect(splitPlot(text)).toEqual({ instruction: '改颜色', label: item.label, context: item.context })
+  expect(splitPlot(text + ' extra')).toBeUndefined()
+  expect(splitPlot(withPlot('', item))?.instruction).toBe(item.action)
+  setPlotAttachment('a')
+  expect($plotAttachments.get()).toEqual({ b: { ...item, label: 'B.R' } })
+  setPlotAttachment('b')
 })

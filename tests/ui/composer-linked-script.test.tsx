@@ -1,3 +1,4 @@
+import { $plotAttachments, setPlotAttachment } from '../../src/ui/plot-attachment.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ConversationView } from '../../src/ui/views.js'
@@ -19,6 +20,17 @@ function setup(over: Partial<React.ComponentProps<typeof ConversationView>> = {}
   return { onSend, onEcho, prepareMessage, box, send }
 }
 describe('linked script at the composer submission boundary', () => {
+  it('restores a failed plot request without putting the script into the editable field', async () => {
+    const item = {label:'analysis.R',action:'调整绘图代码',context:'plot(x)\n<!-- dawn-script-edit:a -->'}
+    setPlotAttachment(session.sessionId, item)
+    const {send,box}=setup({prepareMessage:text=>text,onSend:async()=>{throw new Error('网络失败')}})
+    await send('改颜色')
+    expect(box.value).toBe('改颜色')
+    expect($plotAttachments.get()[session.sessionId]).toEqual(item)
+    fireEvent.click(screen.getByRole('button',{name:'移除绘图附件'}))
+    expect(box.value).toBe('改颜色')
+    expect($plotAttachments.get()[session.sessionId]).toBeUndefined()
+  })
   it('prepares once before echo and send and leaves the composer empty', async () => {
     const { send, onEcho, onSend, prepareMessage, box } = setup()
     await send('改成蓝色')

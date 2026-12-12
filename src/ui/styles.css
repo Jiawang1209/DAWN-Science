@@ -10494,3 +10494,37 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .science-output { position: relative; }
 .science-result-actions { position: absolute; inset-inline-end: 0; top: 0; display: flex; align-items: center; background: var(--dawn-surface-panel); border-radius: var(--dawn-radius-sm); }
 .science-output:not(:hover):not(:focus-within) .science-result-actions button { opacity: 0; pointer-events: none; width: 0; padding: 0; overflow: hidden; }
+
+/* Keep the plot, its source and the user's instruction visible together. */
+.session-context-menu:has(> .result-menu-items) { width: max-content; }
+.result-menu-items { display: grid; grid-template-columns: max-content; }
+.result-menu-items .btn { padding-inline: var(--dawn-space-3); }
+.plot-attachment {
+  display: flex; gap: var(--dawn-space-2); align-items: flex-start;
+  padding: var(--dawn-space-1) var(--dawn-space-2);
+  background: var(--dawn-surface-sidebar); border-radius: var(--dawn-radius-md);
+  margin-block: var(--dawn-space-2); font-size: var(--dawn-fs-sub);
+}
+.plot-attachment img { display: block; width: 44px; height: 32px; object-fit: contain; }
+.plot-attachment details { flex: 1; min-width: 0; }
+.plot-attachment summary { line-height: 32px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plot-attachment code { color: var(--dawn-accent); }
+.plot-attachment pre { margin: 0; max-height: 20vh; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.main .conversation .science-output .kernel-plot-trigger,
+.main .conversation .science-output .kout-img { width: 100%; }
+.main .conversation .science-output .kout-img { max-height: 50vh; object-fit: contain; }
+.main:has(+ .right-dock .code-editor-panel) .conversation > .composer,
+.main .conversation > .composer:has(.plot-attachment) { --dawn-composer-field-h: var(--dawn-composer-field-min-h); }
+.composer-footer .composer-controls .model-trigger { min-width: 0; overflow: hidden; }
+.composer-footer .composer-controls .model-name { min-width: 0; }
+.composer-footer .composer-controls .model-pill { min-width: 40px; }
+.composer-footer .composer-controls { min-width: min(100%, 10rem); }
+@container (max-width: 500px) {
+  .main .conversation > .composer { padding-inline: calc(var(--dawn-space-3) + var(--dawn-thread-scroll-gutter)); }
+  .composer-footer .perm-pill-label, .composer-footer .ctx-meter-value { display: none; }
+  .composer-footer .composer-controls, .composer-footer .composer-tools { gap: var(--dawn-space-1); }
+  .composer-footer .model-trigger .svc-mark { display: none; }
+}
+@container (max-width: 350px) {
+  .composer-footer .composer-controls { flex-basis: 100%; }
+}

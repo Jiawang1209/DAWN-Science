@@ -1,3 +1,4 @@
+import { $plotAttachments } from '../plot-attachment.js'
 import { resetSelectionQuotes } from './selection-quotes.js'
 import {clearCollaborationReturn} from './collaboration-return.js'
 import { showHome } from './app-page.js'
@@ -307,6 +308,7 @@ export function resetAllState(): void {
   $activeSessionId.set(undefined)
   $view.set("conversation")
   $drafts.set({})
+  $plotAttachments.set({})
   $failedDrafts.set({})
   $paletteOpen.set(false)
   $paletteQuery.set("")

@@ -172,7 +172,7 @@ function LinkedOutput({
           onClose={() => setMenu(undefined)}
           restoreFocus={() => root.current?.querySelector('button')?.focus()}
         >
-          <div className="code-context-items">
+          <div className="result-menu-items">
 
             <Button
               size="sm"

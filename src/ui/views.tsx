@@ -4,6 +4,7 @@ import { SelectionQuoteCards } from './selection-quote-cards.js'
 import { type SelectionQuote } from '../protocol/selection-quotes.js'
 import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
 import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
+import { $plotAttachments, setPlotAttachment, withPlot, splitPlot } from './plot-attachment.js'
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
 import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
@@ -4116,6 +4117,7 @@ export function ConversationView({
    * 会把 A 的半句话原样带到 B。作用域必须写在 key 里——见 state/view.ts。
    */
   const drafts = useStore($drafts)
+  const plotAttachment = useStore($plotAttachments)[session.sessionId]
   const draft = drafts[session.sessionId] ?? ""
 
   /**
@@ -4129,7 +4131,7 @@ export function ConversationView({
     () =>
       items
         .filter((x): x is Extract<TranscriptItem, { type: "turn" }> => x.type === "turn" && x.who === "user")
-        .map((x) => splitLinkedScriptPrompt(x.text)?.instruction ?? x.text)
+        .map((x) => splitPlot(x.text)?.instruction ?? splitLinkedScriptPrompt(x.text)?.instruction ?? x.text)
         .filter((t) => t.trim()),
     [items],
   )
@@ -4826,14 +4828,14 @@ export function ConversationView({
    * 框里有没有东西可发。**只有图也算**（协议 4.12）：
    * 「看看这张图」这种意图人常常懒得打字。
    */
-  const 有东西要发 = draft.trim().length > 0 || 待发图.length > 0 || selectionQuotes.length > 0
+  const 有东西要发 = !!plotAttachment || draft.trim().length > 0 || 待发图.length > 0 || selectionQuotes.length > 0
   const lastTurn = items.findLast(i => i.type === "turn")
   // 方案卡已有明确的下一步，等待用户决定时不额外请求下一句建议。
   const pendingPlan = useMemo(() => items.some(i => i.type === "plan" && i.status === "proposed"), [items])
   const suggestionTurnId = lastTurn?.type === "turn" && lastTurn.who === "agent" && lastTurn.final ? lastTurn.id : ""
   const nextPrompt = useNextPrompt(
     `${session.sessionId}:${suggestionTurnId}:${model?.provider ?? ""}:${model?.model ?? ""}`,
-    session.kind === "native" && !busy && !disabled && !pendingPlan && pendingQuestions.length === 0 && !待答权限 && draft === "" && 待发图.length === 0 && 待发文件.length === 0,
+    session.kind === "native" && !busy && !disabled && !pendingPlan && pendingQuestions.length === 0 && !待答权限 && !plotAttachment && draft === "" && 待发图.length === 0 && 待发文件.length === 0,
     onSuggestNextPrompt,
     suggestionTurnId,
   )
@@ -5243,12 +5245,16 @@ export function ConversationView({
            * 「看看这张图」这种意图，人常常懒得打字——
            * 拦下来的话表现是「按了发送什么都没发生」。
            */
-          if (!text && 待发图.length === 0 && 待发文件.length === 0 && selectionQuotes.length === 0) return
+          if (!plotAttachment && !text && 待发图.length === 0 && 待发文件.length === 0 && selectionQuotes.length === 0) return
           /**
            * **`/plan`（先出方案，2026-09-27，D4）**：界面拦下来切开关，**不把 `/plan` 送给模型**。
            * `/plan 问题` = 打开开关 + 发「问题」；只打 `/plan` = 只打开开关。
            * 这类会话没有先出方案（D7）→ 说原因、字留在框里，不悄悄按普通方式发出去。
            */
+          if (plotAttachment && (text.startsWith("/") || /<!-- dawn-(?:run|script-edit):/.test(text))) {
+            设发送出错(t("请先移除绘图附件，再发送命令或其他脚本请求"))
+            return
+          }
           const 原话 = text
           const 先开方案 = 是方案前缀(text)
           if (先开方案) {
@@ -5310,6 +5316,7 @@ export function ConversationView({
            * 而不是内部那个布尔值：内核会话的 `busy` 恒为真却从不显示「停止」，
            * 上一版只写 `busy` 当场误伤了它，两条内核 e2e 全红。
            */
+          if (plotAttachment) text = withPlot(text, plotAttachment)
           if (prepareMessage && !原话.startsWith("/")) {
             try { text = prepareMessage(text) }
             catch (error) {
@@ -5318,7 +5325,7 @@ export function ConversationView({
             }
           }
           // Resolve attachment tokens only in the instruction; source snapshots are immutable.
-          const preparedScript = splitLinkedScriptPrompt(text)
+          const preparedScript = splitPlot(text) ?? splitLinkedScriptPrompt(text)
           const scriptEnvelope = preparedScript ? text.slice(preparedScript.instruction.length) : undefined
           const 忙着 = busy && !!onAbort
           const 送法 = 忙着 ? (要调整 && canRedirect ? ("redirect" as const) : ("followUp" as const)) : undefined
@@ -5332,7 +5339,8 @@ export function ConversationView({
            * 而屏幕上什么都没有，那正是作者看见的「没有任何反应」。
            */
           const 这次的引用 = takeSelectionQuotes(session.sessionId)
-          const 这次的图 = 待发图
+          const 这次的图 = plotAttachment?.image ? [...待发图, plotAttachment.image] : 待发图
+          if (plotAttachment) setPlotAttachment(session.sessionId)
           const 这次的文件 = 待发文件
           设待发图([])
           设待发文件([])
@@ -5408,7 +5416,10 @@ export function ConversationView({
             撤回显?.()
             设发送出错(e instanceof Error ? e.message : String(e))
             // **原样还回去**：人不该为一次失败重打一遍、重挑一遍（`/plan` 那句连前缀一起还）
-            restoreFailedDraft(session.sessionId, 原话, 这次的图, 这次的文件)
+            if (plotAttachment && !$plotAttachments.get()[session.sessionId]) {
+              setPlotAttachment(session.sessionId, plotAttachment)
+              restoreFailedDraft(session.sessionId, 原话, 待发图, 这次的文件)
+            } else restoreFailedDraft(session.sessionId, 原话, 这次的图, 这次的文件)
           })
         }}
       >
@@ -5464,6 +5475,16 @@ export function ConversationView({
             * 而「附了图它却说没看见」正是这条路上最难查的那种错。
             * 每一张都能单独摘掉：挑错一张不该逼人把三张全清了重来。
             */}
+          {plotAttachment ? <div className="plot-attachment">
+            {plotAttachment.image ? <Button type="button" variant="ghost" size="inline" onClick={() => 设看大图(plotAttachment.image)}>
+              <img src={plotAttachment.image.预览} alt={t("当前图形")} />
+            </Button> : null}
+            <details key={plotAttachment.label}>
+              <summary>{plotAttachment.action} · <code>{plotAttachment.label}</code></summary>
+              <pre>{plotAttachment.context.replace(/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/, "").trim()}</pre>
+            </details>
+            <Button type="button" variant="ghost" size="icon" aria-label={t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><删除图标 /></Button>
+          </div> : null}
           {待发图.length > 0 ? (
             <ul className="attached">
               {待发图.map((图, i) => (
@@ -6255,7 +6276,7 @@ function TranscriptRowImpl({
   }
   if (item.type === "question") return <QuestionSummary record={item} expanded={搜索命中} />
   const mine = item.who === "user"
-  const linkedPrompt = mine ? splitLinkedScriptPrompt(item.text) : undefined
+  const linkedPrompt = mine ? splitPlot(item.text) ?? splitLinkedScriptPrompt(item.text) : undefined
 
   /**
    * **一个字都没说的发言，不画**（2026-08-12，作者截图标红的那一块）。

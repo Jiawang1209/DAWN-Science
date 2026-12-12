@@ -80,3 +80,8 @@ it('shares remaining width with chat and keeps editor resizing independent of th
   expect(layout(true, false).dockWidth).toBe(432)
   expect(layout(true, true, .95).dockWidth).toBe(1440 - 24 - 420)
 })
+
+it('splits the available space evenly by default without replacing a saved editor ratio', () => {
+  expect(resolveWorkbenchLayout({ viewportWidth: 1440, editing: true }).dockWidth).toBe(558)
+  expect(resolveWorkbenchLayout({ viewportWidth: 1440, editing: true, proportions: { editor: .6 } }).dockWidth).toBe(670)
+})

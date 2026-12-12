@@ -222,6 +222,11 @@ export function createCodeEditorStore(services: EditorServices) {
         return text
       }
       const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(scriptEditMarker(request.id)))
+      if (userText.includes('<!-- dawn-plot:')) {
+        const plot = attached[0]
+        if (attached.length !== 1 || plot?.source !== 'plot') throw new Error(t("绘图附件已失效，请移除后重新选择图形"))
+        checkEdit(plot.id, scopeKey)
+      }
       // A partially edited attachment must never fall through to the newly focused pane.
       if (attached.some(request => !userText.includes(canonical(request.prompt)))) throw new Error(t("脚本上下文已改动，请清空后重新带入选区"))
       if (attached.length > 1 || attached.some(request => {

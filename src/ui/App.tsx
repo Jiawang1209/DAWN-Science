@@ -14,6 +14,8 @@ import { setTempSessions, setProjects } from './state/catalog.js'
 import { 导航图标 } from './icons.js'
 import { LinkedScript, followEditorScript, openEditorFile } from "./linked-script.js"
 import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrangement-request.js'
+import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
+import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
@@ -3861,10 +3863,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       if(editorScopeRef.current?.key!==editorScope.key || resultOutputs.get(id)!==cell)return
       try {
         const draft=draftOf(sessionId)
-        if(/<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+        if($plotAttachments.get()[sessionId] || /<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
         const {image,text,documentId}=resultDraft(codeEditor,editorScope,cell,id,mode)
         if(documentId){codeEditor.activate(editorScope.key,documentId);showCodeEditor()}
-        退回输入框(sessionId,[{text,images:image?[image]:[]}])
+        if (cell.outputs.some(o => o.id === id && isKernelPlotOutput(o))) {
+          const run = codeEditor.$runs.get().find(r => r.cellId === cell.id && codeEditor.$documents.get()[r.id]?.scope.key === editorScope.key)
+          const label = run?.label.split(/[\\/]/).pop() || tf("执行 {0} 的绘图代码", cell.n)
+          const action = mode === 'explain' ? t("询问这张图") : mode === 'redraw' && documentId ? t("调整并自动重绘") : t("调整绘图代码")
+          setPlotAttachment(sessionId, { label, action, context: text,
+            ...(image ? {image:{...image, 名:t("当前图形"), 预览:`data:${image.mimeType};base64,${image.data}`}} : {}) })
+        } else 退回输入框(sessionId,[{text,images:[]}])
         focusQuotedComposer('main.main textarea.composer-field',sessionId,()=>$activeSessionId.get()===sessionId,draft.length)
       }catch(e){fail(e)}
     }

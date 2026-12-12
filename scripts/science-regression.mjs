@@ -54,7 +54,15 @@ step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter
   for (const file of report.testResults.filter(r => r.status === 'failed')) {
     console.error(file.name, file.assertionResults.filter(t => t.status === 'failed').map(t => t.title))
   }
-  if (!record.tests || (record.skipped && mode !== '--full')) throw Error('Missing focused unit coverage')
+  const skipped = report.testResults.flatMap(file => file.assertionResults
+    .filter(test => test.status === 'skipped' || test.status === 'pending')
+    .map(test => ({file:file.name.replaceAll('\\','/').split('/tests/').at(-1),title:test.title})))
+  record.skippedCases = skipped
+  // The real formatters are optional binaries. Keep this skip visible and gate all other focused cases.
+  const optional = skipped.filter(test => test.file === 'files/code-document.test.ts' &&
+    test.title === 'formats stdin with real Ruff and styler' && env.DAWN_TEST_FORMATTERS !== '1')
+  if (!record.tests || (mode !== '--full' && record.skipped !== optional.length))
+    throw Error('Missing focused unit coverage')
 })
 if (mode !== '--unit') {
   step('build',[process.env.npm_execpath,'run','build'])

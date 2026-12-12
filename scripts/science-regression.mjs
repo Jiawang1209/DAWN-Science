@@ -1,0 +1,72 @@
+// npm run test:science [-- --unit|--full]. Keep reports outside the user's profile.
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const mode = process.argv[2] ?? '--desktop'
+if (!['--unit', '--desktop', '--full'].includes(mode)) throw Error('Expected --unit, --desktop or --full')
+const root = mkdtempSync(join(tmpdir(), 'dawn-regression-'))
+console.log('Regression reports', root)
+const home = join(root, 'home')
+const kernels = join(home, 'Library/Jupyter/kernels')
+const env = { ...process.env, HOME: home, USERPROFILE: home, DAWN_CONFIG: join(root,'config.yaml'),
+  DAWN_DB: join(root,'db'), DAWN_SCRATCH_ROOT: join(root,'scratch'), DAWN_DOWNLOADS: join(root,'downloads'),
+  DAWN_JUPYTER_ROOTS: kernels, DAWN_E2E_PYTHON: resolve(process.env.DAWN_E2E_PYTHON || '.venv-kernel/bin/python'),
+  DAWN_E2E_R: resolve(process.env.DAWN_E2E_R || '/usr/local/bin/R') }
+mkdirSync(kernels, { recursive: true })
+if (mode !== '--unit') {
+  for (const [name, language, argv] of [
+    ['dawn-spike','python',[env.DAWN_E2E_PYTHON,'-m','ipykernel_launcher','-f','{connection_file}']],
+    ['ir','R',[env.DAWN_E2E_R,'--slave','-e','IRkernel::main()','--args','{connection_file}']],
+  ]) {
+    if (!existsSync(argv[0])) throw Error('Missing interpreter ' + argv[0])
+    mkdirSync(join(kernels,name))
+    writeFileSync(join(kernels,name,'kernel.json'), JSON.stringify({argv, language, display_name: name}))
+  }
+}
+const steps = []
+function step(name, args, validate) {
+  const start = Date.now()
+  const record = {name, passed:false}
+  steps.push(record)
+  try {
+    const child = spawnSync(process.execPath,args,{env,stdio:'inherit'})
+    if (child.status !== 0) throw child.error ?? Error(name + ' failed ' + (child.signal ?? child.status))
+    validate?.(record)
+    record.passed = true
+  } finally {
+    record.ms = Date.now() - start
+    writeFileSync(join(root,'steps.json'), JSON.stringify({mode, steps},null,2))
+  }
+}
+step('types',[process.env.npm_execpath,'run','typecheck'])
+const focused = ['tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
+  'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary']
+const unit = join(root,'unit.json')
+step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter=json','--outputFile='+unit,
+  ...(mode === '--full' ? [] : focused)], record => {
+  const report = JSON.parse(readFileSync(unit,'utf8'))
+  Object.assign(record,{tests: report.numPassedTests, skipped: report.numPendingTests})
+  if (!record.tests || (record.skipped && mode !== '--full')) throw Error('Missing focused unit coverage')
+})
+if (mode !== '--unit') {
+  step('build',[process.env.npm_execpath,'run','build'])
+  const checks = ['prepares independent','numerical warnings','only replays','generates, runs','executes just',
+    'inventory, paging','auto repair and navigation']
+  function desktop(name, files, grep, count) {
+    const result = join(root,name+'.json')
+    env.PLAYWRIGHT_JSON_OUTPUT_FILE = result
+    step(name,['node_modules/@playwright/test/cli.js','test','--workers=1','--trace=off','--reporter=list,json',
+      '--output='+join(root,name), ...files, ...(grep ? ['-g',grep] : [])], record => {
+      const { stats } = JSON.parse(readFileSync(result,'utf8'))
+      Object.assign(record,stats)
+      if (stats.skipped || stats.flaky || stats.unexpected || stats.expected < count) throw Error(name+' incomplete')
+    })
+  }
+  desktop('status',['e2e/app-statusbar.spec.ts','e2e/turn-usage.spec.ts'],'',4)
+  desktop('workflow',['e2e/code-studio.spec.ts'],checks.join('|'),checks.length*2)
+  env.DAWN_STABILITY_MINUTES ||= '0'
+  desktop('stability',['-c','playwright.perf.config.ts','e2e/workbench-stability.perf.ts'],'',1)
+}
+console.log(steps)

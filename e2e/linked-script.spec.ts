@@ -11,6 +11,29 @@ async function source(editor: Locator) {
 
 test.describe('continuous script association', () => {
   test.use({ dawnOptions: { reply: '```python\n' + revised + '\n```' } })
+  test('edits an active linked draft directly and leaves examples in chat alone', async ({ dawn }) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    const chat = page.locator('.conversation .composer textarea')
+    const send = async (text: string) => {
+      await chat.fill(text)
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+    }
+    await send('创建脚本')
+    await page.getByRole('button', { name: '在旁边编辑', exact: true }).click()
+    const pane = page.locator('.code-editor-panel')
+    const editor = pane.getByRole('textbox', { name: '脚本代码编辑器', exact: true })
+    await editor.fill(original)
+    await send('直接修改输出，加一')
+    await expect.poll(() => source(editor)).toBe(revised)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await pane.locator('.code-editor-footer').getByText('撤销').click()
+    await expect.poll(() => source(editor)).toBe(original)
+    await send('解释这段代码，给我一个示例')
+    await expect(page.getByRole('button', { name: '查看差异', exact: true })).toHaveCount(1)
+    expect(await source(editor)).toBe(original)
+  })
+
   test('links once, reuses latest unsaved draft, reviews twice, detaches without changing disk', async ({ dawn }) => {
     const { page } = dawn
     await 在项目里开会话(page)

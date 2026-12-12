@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { 剥掉粘贴标记, 展开引用 } from '../../src/files/mentions.js'
 import type { TranscriptItem } from '../../src/protocol/index.js'
 import type { CodeDocument } from '../../src/ui/state/code-editor.js'
-import { reviewedRange, createScriptInsertRequest, createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
+import { directReply, needsReview, reviewedRange, createScriptInsertRequest, createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
 
 function document(text = 'x <- 1\nprint(x)\n', selected = 'print(x)'): CodeDocument {
   const from = text.replace(/\r\n/g, '\n').indexOf(selected.replace(/\r\n/g, '\n'))
@@ -276,5 +276,23 @@ describe('reviewed execution ranges', () => {
       expect(reviewedRange('a\nb\nc', after, 2, 'b')).toBeUndefined()
     expect(reviewedRange('a\nb', 'a\nfix', undefined, 'b')).toBeUndefined()
     expect(reviewedRange('a\nb', 'a\nfix', 2, 'other')).toBeUndefined()
+  })
+})
+
+describe('direct draft updates', () => {
+  const prompt = (text: string) => createLinkedScriptEditRequest(document(), 'analysis.R', text, 'direct')
+  const response = '```R\nx <- 1\nprint(x + 1)\n```'
+  it('requires explicit edit intent and one matching code block', () => {
+    const request = prompt('直接修改输出，加一')
+    expect(directReply(request, response)?.after).toBe('x <- 1\nprint(x + 1)\n')
+    for (const text of ['解释这个错误', '直接修改会怎样？', '请直接修改的示例', '不要改代码'])
+      expect(directReply(prompt(text), response)).toBeUndefined()
+    for (const text of [response + '\n' + response, response.replace('```R', '```python'), response.slice(0, -3)])
+      expect(directReply(request, text)).toBeUndefined()
+    expect(directReply(createScriptEditRequest(document(), 'analysis.R'), response)).toBeUndefined()
+  })
+  it('keeps destructive rewrites in review', () => {
+    expect(needsReview(scriptEditDiff('a\nb\nc\nd\ne', 'a\nnew'))).toBe(true)
+    expect(needsReview(scriptEditDiff('a\nb', 'a\nnew'))).toBe(false)
   })
 })

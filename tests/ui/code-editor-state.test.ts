@@ -23,6 +23,39 @@ describe('conversation code document lifecycle', () => {
     expect(api.save).not.toHaveBeenCalled(); expect(api.run).not.toHaveBeenCalled()
   })
 
+  it('never directs a late insertion to a different or modified draft', () => {
+    const api = services(), store = createCodeEditorStore(api)
+    const id = store.openSource(scope, 'first', 'x = 1', 'python')
+    const request = store.prepareEdit(id, 'a.py', 'insert')
+    const commit = vi.fn()
+    const apply = () => store.applyReply(request.id, scope.key, '```python\nprint(x)\n```', commit)
+    store.openSource(scope, 'second', 'x = 1', 'python')
+    expect(apply).toThrow()
+    store.activate(scope.key, id)
+    store.edit(id, 'x = 2')
+    expect(apply).toThrow()
+    expect(commit).not.toHaveBeenCalled()
+    expect(store.current(scope.key)?.text).toBe('x = 2')
+  })
+
+  it('consumes a direct edit once and leaves execution and disk alone', async () => {
+    const api = services(), store = createCodeEditorStore(api)
+    const id = await store.openFile(scope, 'a.py')
+    store.linkScript(id, 'a.py')
+    store.prepareLinkedEdit(scope.key, '直接修改 x 为 2')
+    const request = store.$editRequests.get()[0]!
+    const commit = vi.fn((text: string) => store.edit(id, text))
+    const apply = () => store.applyReply(request.id, scope.key, '```python\nx = 2\n```', commit)
+    apply()
+    expect(store.current(scope.key)).toMatchObject({ text: 'x = 2\n', savedText: 'x = 1\n' })
+    expect(store.$editPreview.get()).toBeUndefined()
+    expect(store.$appliedEdits.get()).toContain(request)
+    expect(apply).toThrow()
+    expect(commit).toHaveBeenCalledOnce()
+    expect(api.run).not.toHaveBeenCalled()
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
   it('applies a reviewed reply to the original document and preserves its disk identity and save baseline', async () => {
     const api = services(), store = createCodeEditorStore(api)
     const id = await store.openFile(scope, 'a.py')

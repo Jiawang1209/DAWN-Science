@@ -6294,7 +6294,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           >
             {rightDockTenant === "code" ? (
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
-              <CodeEditorPanel onVerify={prepareAnalysisDelivery} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+              <CodeEditorPanel stream={主槽.$items} onVerify={prepareAnalysisDelivery} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {

@@ -242,7 +242,7 @@ test.describe('real R original-script execution', () => {
 test.describe('generate code at a specific line', () => {
   test.use({ dawnOptions: { reply: '```python\nprint(shared_value + 2)\n```' } })
 
-  test('inserts only after review, preserves surrounding lines and supports undo, find and replace', async ({ dawn }, info) => {
+  test('inserts directly, preserves surrounding lines and supports undo, find and replace', async ({ dawn }, info) => {
     const { page, pane, editor, chat } = await openInitial(dawn, '生成一段 Python 代码')
     const original = 'shared_value = 41\n' + Array.from({ length: 40 }, (_, i) => '# keep ' + i).join('\n')
     await editor.fill(original)
@@ -266,17 +266,16 @@ test.describe('generate code at a specific line', () => {
     expect(context).toContain(original)
     expect(dawn.requests.length).toBe(count)
     await page.getByRole('button', { name: '发送', exact: true }).click()
-    await page.getByRole('button', { name: '查看差异', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: '审阅脚本修改' })
-    await expect(dialog).toContainText('仅插入新代码，起始位置 L2')
-    await expect(dialog.getByRole('radio')).toHaveCount(0)
+    await expect(pane.locator('.code-ai-line')).toContainText('print(shared_value + 2)')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('insert.png') })
+    await pane.getByText('AI 变更').click()
+    const dialog = page.getByRole('dialog', { name: 'AI 变更' })
     await expect(dialog.locator('[data-kind="del"]')).toHaveCount(0)
     await expect(dialog.locator('[data-kind="context"]')).toHaveCount(4)
-    await page.screenshot({ path: info.outputPath('insert.png') })
     await dialog.getByRole('button', { name: '显示完整代码' }).click()
     await expect(dialog.locator('[data-kind="context"]')).toHaveCount(41)
-    expect(await source(editor)).toBe(original)
-    await dialog.getByRole('button', { name: '应用到原脚本', exact: true }).click()
+    await dialog.getByRole('button', { name: '收起差异预览' }).click()
     const applied = original.replace('41\n', '41\nprint(shared_value + 2)\n')
     await expect.poll(() => source(editor)).toBe(applied)
     await expect(pane.locator('.code-editor-footer')).toContainText('L2')

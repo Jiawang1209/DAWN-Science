@@ -13,7 +13,8 @@ import { 关闭图标 } from './icons.js'
 import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
 import { RevisionReview } from './code-editor-diff.js'
-import { reviewedRange, type ReviewRun, scriptEditDiff } from './code-editor-ai.js'
+import type { DirectChange } from './code-direct-edit.js'
+import { needsReview, reviewedRange, type ReviewRun, scriptEditDiff } from './code-editor-ai.js'
 import { projectRevisions, scriptName, unfence, type PreparedRevision, type Revision } from './code-revisions.js'
 import { nearNames, executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
@@ -24,7 +25,8 @@ type Preview = { target?: ReviewRun | undefined; range?: {from:number;to:number}
 
 export type StudioActions = { review:(text:string,title:string)=>void; jump:(line:number)=>void; open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
 
-export function StudioTools({ cells, verify, navigate, actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+export function StudioTools({ commit, cells, verify, navigate, actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+  commit: (change: DirectChange) => void
   cells:readonly Cell[]
   verify:((paths:string[])=>void)|undefined
   navigate:(id:string,line:number)=>void
@@ -234,12 +236,21 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
         },id)
         if (ticket !== token.current) return
         if (view.state.doc !== state.doc) throw new Error(t("文件内容或状态已变，请重新生成建议"))
+        const fence = raw.trim().match(/^```([^\n]*)\n/)
+        const ambiguous = raw.includes('```') && (!fence || !raw.trim().endsWith('```') ||
+          unfence(raw).includes('```') || (fence[1]!.trim() && fence[1]!.trim().toLowerCase() !== doc.language.toLowerCase()))
         let fragment = unfence(raw).replace(/\r\n/g, '\n')
         if (!fragment.trim()) throw new Error(t("没有可插入的代码"))
         const trailing = state.sliceDoc(from, to).endsWith('\n')
         if (trailing && !fragment.endsWith('\n')) fragment += '\n'
         if (!trailing && fragment.endsWith('\n')) fragment = fragment.slice(0, -1)
         const replacement = fragment.replace(/\n/g, state.lineBreak)
+        const finish = (change: DirectChange) => {
+          commit(change)
+          setInstruction('')
+          setTool(undefined)
+          view.focus()
+        }
         // A large unchanged prefix must not exhaust the whole-file diff budget.
         if (!repair && (state.doc.lines > 9000 || state.doc.length > 250000)) {
           const before = state.sliceDoc(from, to)
@@ -247,6 +258,7 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
           const label = (doc.path ?? scriptName(doc, docs.indexOf(doc))) + ' · L' +
             state.doc.lineAt(from).number + '–' + state.doc.lineAt(Math.max(from,to-1)).number
           const lines = scriptEditDiff(before, replacement)
+          if (!ambiguous && !needsReview(lines)) return finish({ after: replacement, range: {from, to}, lines })
           setPreview({ sources: [doc], range: {from, to}, title: t("审阅编辑建议"),
             changes: [{id:doc.id, label, before, after:replacement, lines}] })
         } else {
@@ -258,7 +270,11 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
             else if (last?.selection) target = reviewedRange(doc.text, after, last.from, last.code)
             else if (last) target = 'all'
           }
-          review(after, t("审阅编辑建议"), target)
+          if (after === doc.text) throw new Error(t("代码没有变化"))
+          const lines = scriptEditDiff(doc.text, after)
+          if (!ambiguous && !needsReview(lines) && !(repair && last?.selection && !target)) return finish({ after, lines, target })
+          setPreview({ target, title: t("审阅编辑建议"), sources: [doc],
+            changes: [{ lines, id: doc.id, before: doc.text, after, label: doc.path ?? scriptName(doc, docs.indexOf(doc)) }] })
         }
       }
     } catch (error) { if (ticket === token.current) fail(error) }
@@ -379,7 +395,7 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
         }} aria-label={t("代码要求")} placeholder={tool === 'repair' ? t("补充要求（可选），回车请求修复") : t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
         <Button size="sm" variant="primary" onClick={() => void generate()} disabled={busy || doc.running || doc.saving ||
           (tool !== 'repair' && !instruction.trim()) || (tool === 'selection' && !selected) || (tool === 'project' && !sources.length)}>
-          {busy ? t("正在生成建议…") : t("请求代码建议")}
+          {busy ? t("正在生成建议…") : tool === 'repair' ? t("直接修复") : tool === 'selection' ? t("直接改写") : t("请求代码建议")}
         </Button>
         {busy?<Button size="sm" onClick={stop}>{t("终止建议")}</Button>:null}
       </div>

@@ -39,7 +39,7 @@ export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'edit
   const label = pending?.label ?? doc?.path ?? link.label
   const end = <Button variant="ghost" size="sm" onClick={() => { store.unlinkScript(scopeKey); setError(undefined); onEnd?.() }}>{t("结束脚本联动")}</Button>
   if (placement === 'menu') return end
-  return <div className={`linked-script linked-script--${placement}`} aria-label={t("会话关联脚本")} aria-description={t("发送时附上最新草稿 · 修改先审阅")}>
+  return <div className={`linked-script linked-script--${placement}`} aria-label={t("会话关联脚本")} aria-description={t("发送时附上最新草稿 · 直接修改可撤销")}>
     {placement === 'editor' ? <span>{t("正在修改")}</span> : null}
     <Button className="linked-script-file" variant="ghost" size="inline" aria-label={tf("打开关联脚本：{0}", label)} data-tooltip={tf("打开关联脚本：{0}", label)} onClick={() => {
       try { if (pending) store.activate(scopeKey, pending.documentId); else store.openLinkedScript(scopeKey); setError(undefined); onOpen() }

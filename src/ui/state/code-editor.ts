@@ -3,7 +3,7 @@ import { acceptBlocks, type Revision } from '../code-revisions.js'
 import { atom } from 'nanostores'
 import { t } from '../i18n/index.js'
 import { isAbsoluteFilePath } from '../file-navigation.js'
-import { scriptEditMarker, createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
+import { directReply, type ScriptDiffLine, scriptEditMarker, createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
 
 export type CodeOwner = { projectId?: string; sessionId?: string; connectionId?: string }
 export interface EditorScope {
@@ -95,6 +95,10 @@ export function createCodeEditorStore(services: EditorServices) {
     if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后应用修改"))
     if (doc.text !== request.baseline) throw new Error(request.source === 'linked' ? t("原脚本草稿已改变，请在对话中重新提出修改要求，避免覆盖后续修改") : t("原脚本草稿已改变，请重新带入对话，避免覆盖后续修改"))
     return { request, doc }
+  }
+  function recordApplied(request: ScriptEditRequest) {
+    $appliedEdits.set([...$appliedEdits.get().slice(-31), request])
+    $editRequests.set($editRequests.get().filter(r => r.id !== request.id))
   }
   const linkedScript = (scopeKey: string) => {
     const binding = $linkedScripts.get()[scopeKey]
@@ -245,6 +249,15 @@ export function createCodeEditorStore(services: EditorServices) {
       $editPreview.set(undefined)
       return request
     },
+    applyReply(requestId: string, scopeKey: string, text: string, commit: (after: string, lines: ScriptDiffLine[]) => void) {
+      if ($editPreview.get()) return
+      const { request, doc } = checkEdit(requestId, scopeKey)
+      if (doc.language !== request.language || (request.source === 'linked' && linkedScript(scopeKey)?.document.id !== doc.id)) return
+      const result = directReply(request, text)
+      if (!result) return
+      commit(result.after, result.lines)
+      if (get(doc.id).text === result.after) recordApplied(request)
+    },
     reviewEdit(requestId: string, scopeKey: string, code: string, language: string) {
       const { request, doc } = editRequest(requestId, scopeKey)
       if (!['', 'text', 'plain', 'plaintext'].includes(language.toLowerCase()) && codeLanguage(language) !== request.language) throw new Error(t("AI 回复的代码语言与原脚本不一致"))
@@ -271,8 +284,7 @@ export function createCodeEditorStore(services: EditorServices) {
       checkpoint(doc.id)
       commit(doc.text, after)
       if (get(doc.id).text !== after) throw new Error(t("编辑器未应用修改，已保留原请求"))
-      $appliedEdits.set([...$appliedEdits.get().slice(-31), request])
-      $editRequests.set($editRequests.get().filter(r => r.id !== requestId))
+      recordApplied(request)
       $editPreview.set(undefined)
     },
     current(scope: string) { const id = $active.get()[scope]; return id ? $documents.get()[id] : undefined },

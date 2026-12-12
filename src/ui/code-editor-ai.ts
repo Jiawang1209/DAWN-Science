@@ -100,7 +100,7 @@ export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, 
   const context = [
     tf("当前对话关联的脚本：{0}。以下是本次发送时的完整草稿（包含未保存修改），请以此为准，不要使用历史回复中的旧版本。", JSON.stringify(label)),
     fenced(doc.text, language, fence),
-    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码；脚本修改由我查看差异后手动应用到原脚本。"),
+    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。"),
     scriptEditMarker(id),
   ].join('\n\n')
   const prompt = `${instruction}\n\n${start}${encodeURIComponent(label)} -->\n\n${context}\n\n${end}`
@@ -150,7 +150,7 @@ export function createScriptEditRequest(doc: CodeDocument, label: string, id: st
     fenced(doc.text, language, fence),
     t("讨论的选区："),
     fenced(selection.text, language, fence),
-    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码；脚本修改由我查看差异后手动应用到原脚本。"),
+    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。"),
     scriptEditMarker(id),
   ].join('\n\n')
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, prompt }
@@ -259,4 +259,30 @@ export function scriptEditDiff(before: string, after: string): ScriptDiffLine[] 
     }
   }
   return result
+}
+
+// Keep destructive rewrites reviewable even when the model returns a short fragment.
+export function needsReview(lines: ScriptDiffLine[]) {
+  const removed = lines.filter(line => line.kind === 'del').length
+  const retained = lines.filter(line => line.kind === 'context').length
+  return removed >= 20 || (removed >= 4 && removed >= retained) || (removed >= 2 && !retained)
+}
+
+export function directReply(request: ScriptEditRequest, text: string) {
+  // Selection questions can include examples. Only insertion and explicit linked edits opt in.
+  if (request.source === 'linked') {
+    const instruction = splitLinkedScriptPrompt(request.prompt)?.instruction.trim() ?? ''
+    if (!/^(?:请)?直接(?:修改|改写|修复|替换|新增|添加|删除|重构)|^(?:please )?directly (?:edit|fix|replace|update|refactor)\b/i.test(instruction)
+        || /[?？]|不要|别改|仅解释|只解释|示例|能否|如何|怎么|do not|don't|explain|example/i.test(instruction)) return
+  } else if (request.source !== 'insert') return
+  const match = /^```(python3?|py|r)[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text.trim())
+  if (!match || !match[2]!.trim() || match[2]!.includes('```')) return
+  if ((/^r$/i.test(match[1]!) ? 'R' : 'python') !== request.language) return
+  const baseline = request.baseline.replace(/\r\n/g, '\n').trim()
+  if (request.source === 'insert' && baseline && match[2]!.replace(/\r\n/g, '\n').trim() === baseline) return
+  const code = request.source === 'linked' && request.baseline.endsWith('\n') ? match[2]! + '\n' : match[2]!
+  const after = scriptEditResult(request, code, 'document')
+  if (after === request.baseline) return
+  const lines = scriptEditDiff(request.baseline, after)
+  if (!needsReview(lines)) return { after, lines }
 }

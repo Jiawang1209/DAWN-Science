@@ -8,7 +8,7 @@ import { t, tf } from './i18n/index.js'
 
 /** Keep three lines around each change. Hidden rows are never removed from the candidate. */
 function DiffLines({ lines, omitted, update }: {
-  lines: ScriptDiffLine[]; omitted: number[]; update: (next: number[]) => void
+  lines: ScriptDiffLine[]; omitted: number[]; update?: (next: number[]) => void
 }) {
   const [full, setFull] = useState(false)
   const [current, setCurrent] = useState(0)
@@ -52,7 +52,7 @@ function DiffLines({ lines, omitted, update }: {
         <span aria-live="polite">{current + 1} / {blocks.length}</span>
         <Button size="sm" variant="ghost" disabled={current + 1 === blocks.length} onClick={() => setCurrent(current + 1)}>{t("后一处变更")}</Button>
       </> : null}
-      {blocks.length > 1 ? <label>
+      {update && blocks.length > 1 ? <label>
         <input type="checkbox" checked={!omitted.includes(blocks[current]!)}
           onChange={event => update(event.target.checked ? omitted.filter(i => i !== blocks[current]) : [...omitted, blocks[current]!])} />
         {tf("采用此处（已选 {0}/{1}）", blocks.length - omitted.length, blocks.length)}
@@ -200,5 +200,20 @@ export function RevisionReview({ changes: files, title, close, apply, target }: 
       {run ? <Button size="sm" onClick={() => accept(run)}>{runLabel(run)}</Button> : null}
       <Button size="sm" variant="primary" disabled={!selected.length} onClick={() => accept()}>{t("采用勾选的变更")}</Button>
     </footer>
+  </dialog>, document.body)
+}
+
+export function AppliedDiff({ lines, close }: { lines: ScriptDiffLine[]; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
+  return createPortal(<dialog className="code-editor-diff" aria-label={t("AI 变更")} ref={dialog} onCancel={close}>
+    <header><strong>{t("AI 变更")}</strong>
+      <Button size="icon" variant="ghost" aria-label={t("收起差异预览")} onClick={close}><关闭图标 /></Button>
+    </header>
+    <DiffLines lines={lines} omitted={[]} />
   </dialog>, document.body)
 }

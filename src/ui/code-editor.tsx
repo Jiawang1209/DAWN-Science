@@ -26,18 +26,20 @@ import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { hasScriptEditContext } from './code-editor-ai.js'
 import type { ReviewRun } from './code-editor-ai.js'
-import { CodeEditorDiff } from './code-editor-diff.js'
+import { useDirectEdit, type ReplyStream } from './code-direct-edit.js'
+import { AppliedDiff, CodeEditorDiff } from './code-editor-diff.js'
 import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 
 // Only keep undo state for the most recent tabs in this editor window.
 type UndoCache = Map<string, { text: string; history: unknown; scroll: number; revision: number }>
-function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, undoCache }: {
+function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
   undoCache: UndoCache
   control?: RefObject<(() => void) | null>
   auto?: boolean
   report?: (message: string | undefined) => void
+  added?: number[] | undefined
   errorLine?: number | undefined
   document: CodeDocument; store: CodeEditorStore; wordWrap: boolean; onSave: () => void; onRun: (mode?: 'smart'|'all') => void; interrupt: (() => void) | undefined; editor: RefObject<EditorView | null>
 }) {
@@ -150,10 +152,12 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
   useEffect(() => {
     const view = editor.current
     if (!view) return
+    const highlights = added?.filter(n => n <= view.state.doc.lines).map(n =>
+      Decoration.line({ class: 'code-ai-line' }).range(view.state.doc.line(n).from))
     const mark = errorLine && errorLine <= view.state.doc.lines
-      ? EditorView.decorations.of(Decoration.set([Decoration.line({ class: 'code-error-line' }).range(view.state.doc.line(errorLine).from)])) : []
+      ? EditorView.decorations.of(Decoration.set([Decoration.line({ class: 'code-error-line' }).range(view.state.doc.line(errorLine).from)])) : highlights ? EditorView.decorations.of(Decoration.set(highlights)) : []
     view.dispatch({ effects: diagnostic.current.reconfigure(mark) })
-  }, [editor, document.id, document.reloadRevision, errorLine])
+  }, [editor, document.id, document.reloadRevision, errorLine, added])
   return <div className="code-editor-code" ref={host} />
 }
 
@@ -184,8 +188,9 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
   </details>
 }
 
-export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
+  stream?: ReplyStream
   scopeKey: string
   cells: readonly Cell[]
   onClose: () => void
@@ -258,6 +263,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
     return () => clearTimeout(timer)
   }, [savedNotice, doc?.savedText, doc?.text])
   const [localError, setLocalError] = useState<string>()
+  const direct = useDirectEdit(doc, store, editor, stream, () => { setNotice(undefined); setLocalError(undefined) }, setLocalError)
   const [editApplyError, setEditApplyError] = useState<string>()
   useEffect(() => { setEditApplyError(undefined) }, [editPreview?.request.id, editPreview?.code])
   useEffect(() => {
@@ -439,7 +445,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
-    <StudioTools cells={cells} verify={onVerify} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+    <StudioTools commit={direct.commit} cells={cells} verify={onVerify} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
       if(event.nativeEvent.isComposing) return
@@ -467,6 +473,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
             rewrite={activePane && file.scope.kind === 'native' && file.scope.sessionId ? () => actions.current?.open('selection') : undefined}>
             <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
               editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
+              added={activePane ? direct.current?.added : undefined}
               errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}
               auto={automatic === id && activePane} report={setLocalError}
               onSave={() => { if (activePane) void save() }} interrupt={activePane ? interrupt : undefined} onRun={mode => { if (activePane) void run(mode) }} />
@@ -486,14 +493,19 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </Button>
       {!runReason && !dock ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={false}
         onClick={()=>setDock('environment')}>{t("环境")}<下拉图标 /></Button> : null}
+      {direct.current ? <>
+        <Button variant="ghost" size="sm" onClick={() => direct.setOpen(true)}>{t("AI 变更")}</Button>
+        <Button variant="ghost" size="sm" onClick={direct.revert}>{t("撤销")}</Button>
+      </> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
-      <span className="code-editor-meta">
+      {!direct.current ? <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
-      </span>
+      </span> : null}
     </footer>
+    {direct.current && direct.open ? <AppliedDiff lines={direct.current.lines} close={() => direct.setOpen(false)} /> : null}
     {notice && !savedNotice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} canRun={!runReason} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
-    {doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
+    {!direct.current && doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
     {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
       {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}

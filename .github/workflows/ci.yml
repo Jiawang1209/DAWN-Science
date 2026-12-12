@@ -44,5 +44,5 @@ jobs:
       # 或 `--pool=forks --poolOptions.forks.singleFork` 看是不是 worker 池死锁。
       # npm test runs pretest first: real child integration tests need the
       # compiled subagent entry even on a completely clean checkout.
-      - run: npm test -- --project node --project ui
+      - run: npm test -- --project node --project ui --project research
         timeout-minutes: 20

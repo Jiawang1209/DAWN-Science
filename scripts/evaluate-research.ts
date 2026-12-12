@@ -1,3 +1,4 @@
+import {freezeResearchFiles} from '../src/evaluation/frozen-files.js'
 import {scienceReadinessIssue} from '../src/protocol/science-acceptance.js'
 import {summarizeResearchUsage,type ResearchUsageScope,type ResearchUsageSummary} from '../src/evaluation/research-usage.js'
 import {researchRequestLimit,researchTrialTimeoutMs} from '../src/evaluation/research-budget.js'
@@ -52,7 +53,8 @@ export async function runResearchEvaluation(outputDir:string,route:ResearchRoute
  if(route.kind==='fixture')sourceFiles.push('scripts/mock-research.mjs')
  // Parent-side accounting, locks and recovery are also part of the executed candidate.
  sourceFiles.splice(0,sourceFiles.length,...new Set([...sourceFiles,...readdirSync('src',{recursive:true}).map(String).filter(p=>/\.(?:ts|tsx)$/.test(p)).map(p=>'src/'+p.replaceAll('\\','/'))].sort()))
- const sourceFingerprint=researchFingerprint(sourceFiles.map(p=>[p,readFileSync(p,'utf8')])),childBuildFingerprint=researchFingerprint(readFileSync(resolve('dist/electron/subagent-child.js'),'utf8'))
+ const frozen=freezeResearchFiles(sourceFiles,resolve('dist/electron/subagent-child.js'))
+ const {sourceFingerprint,childBuildFingerprint}=frozen
  const modelText=readFileSync(route.modelsPath,'utf8'),modelConfig:unknown=JSON.parse(modelText),modelDeclaration=researchModelDeclaration(modelConfig,route.provider,route.model)
  if(!!route.multiStageLimits!==!!route.multiStageModels)throw new Error('阶段模型与配额声明必须同时冻结')
  const stageModels=route.multiStageModels?researchStageDeclarations(modelConfig,route,route.multiStageModels):undefined
@@ -66,8 +68,8 @@ export async function runResearchEvaluation(outputDir:string,route:ResearchRoute
   trialSettingsFiles.set(path,text)
  }
  const verifyFrozen=()=>{
-  try{if(researchFingerprint(sourceFiles.map(p=>[p,readFileSync(p,'utf8')]))!==sourceFingerprint)changed.add('source')}catch{changed.add('source')}
-  try{if(researchFingerprint(readFileSync(resolve('dist/electron/subagent-child.js'),'utf8'))!==childBuildFingerprint)changed.add('child-build')}catch{changed.add('child-build')}
+  if(!frozen.sourceUnchanged())changed.add('source')
+  if(!frozen.childUnchanged())changed.add('child-build')
   try{if(readFileSync(route.modelsPath,'utf8')!==modelText)changed.add('model-config')}catch{changed.add('model-config')}
   for(const [path,text] of trialSettingsFiles)try{if(readFileSync(path,'utf8')!==text)changed.add('trial-settings')}catch{changed.add('trial-settings')}
  }

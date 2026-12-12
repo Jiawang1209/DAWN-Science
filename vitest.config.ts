@@ -16,7 +16,18 @@ export default defineConfig({
           environment: "node",
           include: ["tests/**/*.test.ts"],
           // 内核集成测试单独一组，理由见下
-          exclude: ["tests/ui/**", "tests/kernel/*.integration.test.ts"],
+          exclude: ["tests/ui/**", "tests/kernel/*.integration.test.ts", "tests/evaluation/research-runner.test.ts"],
+        },
+      },
+      {
+        // The paired evaluation starts real child processes for 24 trials.
+        // Run it after the parallel suites to avoid CPU contention with jsdom.
+        extends: true,
+        test: {
+          name: "research",
+          environment: "node",
+          include: ["tests/evaluation/research-runner.test.ts"],
+          sequence: { groupOrder: 1 },
         },
       },
       {

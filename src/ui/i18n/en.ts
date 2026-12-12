@@ -465,6 +465,8 @@ export const EN: Readonly<Record<string, string>> = {
   "可能存在语法错误或未闭合表达式": "Possible syntax error or incomplete expression",
   "内核对象 · {0}": "Kernel object · {0}",
   "无法写入本机恢复副本，请手动保存脚本": "Cannot write a local recovery copy. Save the script manually.",
+  "对比恢复副本": "Compare recovery copy",
+  "草稿超出本机恢复上限，已有副本不会更新，请手动保存": "Draft exceeds the recovery limit. Previous copies are retained. Save manually.",
   "恢复为新草稿": "Recover as new draft",
   "移除恢复副本": "Remove recovery copy",
   "本机恢复副本 · 保留 7 天": "Local recovery copies · 7 days",

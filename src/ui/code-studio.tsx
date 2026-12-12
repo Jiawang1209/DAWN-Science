@@ -363,6 +363,9 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
       {recovered.length ? <span>{t("本机恢复副本 · 保留 7 天")}</span> : null}
       {recovered.map(r => <div className="studio-row" key={r.key}>
         <span>{r.name} · {new Date(r.at).toLocaleString()}</span>
+        <Button size="sm" variant="ghost" disabled={r.text===doc.text} onClick={()=>{
+          try { review(r.text, t("对比恢复副本")) } catch (e) { fail(e) }
+        }}>{t("对比恢复副本")}</Button>
         <Button size="sm" onClick={() => {
           const id = store.openSource(doc.scope,crypto.randomUUID(),r.text,r.language)
           store.activate(doc.scope.key,id)

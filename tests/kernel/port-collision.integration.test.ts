@@ -7,13 +7,14 @@ import type { ChildProcess } from "node:child_process"
 import { launchKernelChannel } from "../../src/kernel/channel.js"
 import type { KernelConnectionInfo } from "../../src/kernel/types.js"
 
-const interception = vi.hoisted(() => ({ failStartup: false, afterSpawn: undefined as ((kernel: { spawn: ChildProcess; config: KernelConnectionInfo }) => Promise<void>) | undefined }))
+const interception = vi.hoisted(() => ({ failHandshake: false, failStartup: false, afterSpawn: undefined as ((kernel: { spawn: ChildProcess; config: KernelConnectionInfo }) => Promise<void>) | undefined }))
 vi.mock("spawnteract", async (original) => {
   const actual = await original<typeof import("spawnteract")>()
-  return { ...actual, launchSpec: async (spec: Parameters<typeof actual.launchSpec>[0], options: Parameters<typeof actual.launchSpec>[1]) => {
+  return { ...actual, launchSpecFromConnectionInfo: async (spec: Parameters<typeof actual.launchSpec>[0], ...rest: [import("spawnteract").JupyterConnectionInfo,string,Record<string,unknown>]) => {
     // Hold real R before its ZMQ bind so another process can deterministically win.
-    const argv = spec.argv.map(arg => arg === "IRkernel::main()" ? (interception.failStartup ? 'stop("STARTUP_TEST_FAILURE")' : "Sys.sleep(0.3); IRkernel::main()") : arg)
-    const kernel = await actual.launchSpec({ ...spec, argv }, options)
+    const argv = spec.argv.map(arg => arg === "IRkernel::main()" ?
+      interception.failHandshake ? 'stop("Error in wire_to_msg(parts) : identical(signature, expected_signature) is not TRUE")' : (interception.failStartup ? 'stop("STARTUP_TEST_FAILURE")' : "Sys.sleep(0.3); IRkernel::main()") : arg)
+    const kernel = await actual.launchSpecFromConnectionInfo({ ...spec, argv }, ...rest)
     await interception.afterSpawn?.(kernel as never)
     return kernel
   } }
@@ -26,6 +27,7 @@ const directories: string[] = []
 afterEach(async () => {
   interception.afterSpawn = undefined
   interception.failStartup = false
+  interception.failHandshake = false
   for (const child of children.splice(0)) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
   for (const socket of sockets) socket.destroy()
   sockets.clear()
@@ -105,3 +107,22 @@ it.skipIf(!existsSync("/usr/local/bin/R"))("non-port real R startup failures ret
   expect(children[0]!.exitCode !== null || children[0]!.signalCode !== null).toBe(true)
   expect(warnings).not.toHaveBeenCalled()
 })
+
+it.skipIf(!existsSync("/usr/local/bin/R"))("a failed R startup signature discards the channel and negotiates a fresh key", async () => {
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const keys: string[] = []
+  interception.failHandshake = true
+  interception.afterSpawn = async kernel => {
+    expect(children.every(child => child.exitCode !== null || child.signalCode !== null)).toBe(true)
+    children.push(kernel.spawn)
+    keys.push(kernel.config.key)
+    interception.failHandshake = false
+  }
+  const channel = await launchKernelChannel({ interpreter:{language:"R",path:"/usr/local/bin/R"},handshakeTimeoutMs:5000 })
+  try {
+    expect(children).toHaveLength(2)
+    expect(new Set(keys).size).toBe(2)
+    expect(warnings).toHaveBeenCalledOnce()
+    for(const key of keys) expect(JSON.stringify(warnings.mock.calls)).not.toContain(key)
+  } finally { await channel.close() }
+}, 20000)

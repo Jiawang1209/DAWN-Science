@@ -710,7 +710,7 @@ export async function attachKernelChannel(
  * 症状恰恰是「等 kernel_info_reply 等到超时」，
  * 而真正的原因在 stderr 里躺着。只报「超时」等于把线索扔了。
  */
-// spawnteract probes free ports without reserving them until the child binds.
+// A short handoff between releasing the ports and the child binding remains.
 // Keep launch + handshake serial; already-started kernels execute independently.
 let localLaunchQueue: Promise<void> = Promise.resolve()
 export function launchKernelChannel(opts: LaunchOptions): Promise<KernelChannel & { ready(): Promise<void>; 连接信息: KernelConnectionInfo }> {
@@ -722,16 +722,7 @@ async function launchKernelChannelOnce(
   opts: LaunchOptions,
   attempt = 1,
 ): Promise<KernelChannel & { ready(): Promise<void>; 连接信息: KernelConnectionInfo }> {
-  /**
-   * **重依赖只在真要起内核时才加载。**
-   * 见 `KernelChannelOptions.makeExecute` 那段——静态 import 会把 rxjs
-   * 打进 Electron 主进程包，让每次启动都为一个多数会话用不到的功能买单。
-   *
-   * `attachKernelChannel` 自己也会再 import 一次 `enchannel-zmq-backend` /
-   * `@nteract/messaging`——这里其实用不上它俩，但 `spawnteract` 得留在这份
-   * `Promise.all` 里：`launchSpec` 只有这一处用得到。
-   */
-  const [{ launchSpec }] = await Promise.all([import("spawnteract")])
+  const { launchLocalSpec } = await import('./local-connection.js')
 
   /**
    * 两条起法。**给了解释器路径就走那条**，不再查 kernelspec。
@@ -767,26 +758,8 @@ async function launchKernelChannelOnce(
     config: unknown
   }
   try {
-    /**
-     * **用 `launchSpec` 而不是 `launch(名字)`。**
-     *
-     * `launch(名字)` 会走 spawnteract **自己那套发现**，与我们的
-     * `discoverKernelSpecs` 是两条独立路径——于是「DAWN 看得见的内核」
-     * 与「DAWN 起得来的内核」可能不是同一批。**两个事实来源，
-     * 迟早会在某台机器上分叉**，而症状是「列表里有，点了起不来」。
-     *
-     * 2026-08-10 实测撞上：我们的发现认 `DAWN_JUPYTER_ROOTS`，
-     * spawnteract 不认，于是它报 `No spec available for broken`。
-     * 改用 `launchSpec` 之后**我们的发现是唯一的事实来源**。
-     */
-    kernel = (await launchSpec(
-      /**
-       * 只传 `argv`。**spawnteract 只替换 `{connection_file}` 一个占位符**
-       * （实测读它的源码，`launchSpecFromConnectionInfo` 里只有那一处 `replace`）——
-       * 真正的 Jupyter 还会替换 `{resource_dir}`。本机五个 kernelspec 都没用它，
-       * 所以现在不受影响；**将来撞上时的症状是 argv 里留着一个没被替换的占位符**，
-       * 那时要在这里补，而不是去改发现那一层。
-       */
+    // Use the exact argv discovered by DAWN, including DAWN_JUPYTER_ROOTS.
+    kernel = (await launchLocalSpec(
       { argv, display_name: label, language: language ?? "" },
       {
         // **接住 stderr**：诊断全靠它。不接的话内核死于什么原因就永远不知道
@@ -841,11 +814,16 @@ async function launchKernelChannelOnce(
     // attachKernelChannel has already reaped this failed child and closed ZMQ.
     // Retry startup only; no caller can have submitted execution to this child.
     const evidence = `${stderrTail}\n${stdoutTail}`
-    if (!/R_zmq_bind[\s\S]*Address already in use|zmq\.error\.ZMQError:[^\n]*Address already in use/i.test(evidence)) throw err
+    // Never accept a bad signature. Only a failed local R startup can
+    // negotiate a new connection file, ports and signing key before execution.
+    const rejectedHandshake = language === "R" &&
+      /wire_to_msg\(parts\)\s*:\s*identical\(signature, expected_signature\) is not TRUE/.test(evidence)
+    if (!rejectedHandshake && !/R_zmq_bind[\s\S]*Address already in use|zmq\.error\.ZMQError:[^\n]*Address already in use/i.test(evidence)) throw err
     const info = kernel.config as KernelConnectionInfo
     const ports = (["shell_port", "iopub_port", "stdin_port", "control_port", "hb_port"] as const)
       .map(name => `${name}=${info[name]}`).join(", ")
-    const diagnostic = `内核启动端口冲突：尝试${attempt}/3，PID=${kernel.spawn.pid ?? "未知"}，${ports}`
+    const reason = rejectedHandshake ? "R 内核启动握手签名不匹配" : "内核启动端口冲突"
+    const diagnostic = `${reason}：尝试${attempt}/3，PID=${kernel.spawn.pid ?? "未知"}，${ports}`
     if (attempt >= 3) throw new UserFacingError(`${diagnostic}；已停止失败实例，共尝试3次，未执行分析代码。`)
     console.warn(`${diagnostic}；已停止失败实例，重新分配端口启动。`)
     return launchKernelChannelOnce(opts, attempt + 1)

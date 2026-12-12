@@ -197,6 +197,11 @@ export function createCodeEditorStore(services: EditorServices) {
       // Match actual retained one-shot snapshots, not marker-looking prose in a question.
       const canonical = (value: string) => value.replace(/\r\n?/g, '\n')
       const userText = canonical(text)
+      const runs=userText.match(/<!-- dawn-run:[\w-]+ -->/g)
+      if(runs){
+        if(runs.length!==1 || userText.includes('<!-- dawn-script-edit:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+        return text
+      }
       const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(scriptEditMarker(request.id)))
       // A partially edited attachment must never fall through to the newly focused pane.
       if (attached.some(request => !userText.includes(canonical(request.prompt)))) throw new Error(t("脚本上下文已改动，请清空后重新带入选区"))

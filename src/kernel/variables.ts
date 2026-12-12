@@ -221,13 +221,18 @@ const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dum
     preview=p[:200], previewTruncated=len(p)>200, members=m)
   for k,v in list(globals().items())[:400]
   if not k.startswith('_') and k not in ('In','Out','exit','quit','get_ipython')
-  for tab in [type(v).__name__=='DataFrame' and type(v).__module__.split('.')[0]=='pandas']
+  for lib in [type(v).__module__.split('.')[0]]
+  for tab in [type(v).__name__ in ('DataFrame','GeoDataFrame') and lib in ('pandas','geopandas')]
   for arr in [type(v).__name__ in ('ndarray','Series') and type(v).__module__.split('.')[0] in ('numpy','pandas')]
   for m in [[n[:128] for n in v.columns[:300] if type(n)==str] if tab else
     [n for n in vars(v) if not n.startswith('_')][:500] if type(v) is __import__('types').ModuleType else
     [n for n in __import__('itertools').islice(v,300) if type(n)==str] if type(v) is dict else []]
-  for p in [', '.join(m[:12]) if m else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
-    str(__import__('inspect').signature(v)) if type(v) is __import__('types').FunctionType else type(v).__name__]
+  for p in ['CRS '+str(v.crs)[:60]+', '+', '.join(m[:8]) if tab and lib=='geopandas' else
+    ', '.join(m[:8])+' | '+', '.join(str(x)[:24] for x in v.iloc[0,:4] if type(x) in (str,float,int,bool) or type(x).__module__=='numpy') if tab and len(v) else
+    'axes '+str(len(v.axes)) if lib=='matplotlib' and type(v).__name__=='Figure' else
+    ', '.join(n[:40] for n in vars(v) if n.endswith('_') and not n.startswith('_'))[:201] if lib=='sklearn' and hasattr(v,'__dict__') else
+    ', '.join(m[:12]) if m else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
+    '('+', '.join(v.__code__.co_varnames[:v.__code__.co_argcount])+')' if type(v) is __import__('types').FunctionType else type(v).__name__]
 ]).encode()).decode()`.replace(/\n\s*/g, ' ')
 
 const rEditorProbe = String.raw`local({
@@ -239,7 +244,14 @@ const rEditorProbe = String.raw`local({
     v <- get(n,globalenv(),inherits=FALSE)
     m <- if(is.data.frame(v) || is.list(v)) names(v) else NULL
     p <- if(is.function(v)) paste(deparse(args(v),nlines=1),collapse=" ") else
+      if(inherits(v,"sf")) paste("sf",attr(v,"sf_column"),"EPSG",attr(v[[attr(v,"sf_column")]],"crs")$epsg) else
+      if(inherits(v,"ggplot")) paste("ggplot · layers",length(v$layers)) else
+      if(inherits(v,"SpatRaster") && "terra" %in% loadedNamespaces()) paste("layers",terra::nlyr(v),"resolution",paste(terra::res(v),collapse=" x ")) else
       if(inherits(v,"lm")) paste("n =",length(v$residuals)," · coefficients:",paste(utils::head(names(v$coefficients)),collapse=", ")) else
+      if(is.data.frame(v) && nrow(v)>0) paste(vapply(utils::head(m,6),function(col) {
+        a <- v[[col]]
+        paste0(col,"=",if(is.atomic(a) && !is.object(a)) substr(a[1],1,20) else class(a)[1])
+      },character(1)),collapse=", ") else
       if(length(m)) paste(utils::head(m,12),collapse=", ") else
       if(is.atomic(v) && !is.object(v)) paste(utils::head(v,4),collapse=", ") else class(v)[1]
     pack(n,class(v)[1],if(is.null(dim(v))) length(v) else paste(dim(v),collapse="x"),p,m)

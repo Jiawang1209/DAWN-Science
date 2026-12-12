@@ -85,3 +85,9 @@ it('suggests imports after future statements and shows parameters',()=>{
   expect(callSignature(state('python','def f(a,b): pass\nf(1','1'),'python')).toBe('f(a,b)')
   expect(loneNames(state('python','print(unknown)','print'),'python')).toEqual([0])
 })
+
+import {auditScript} from '../../src/ui/code-analysis.js'
+it('distinguishes reproducibility warnings and dependencies',()=>{
+  expect(auditScript('import numpy as np\nnp.random.rand(3)\nopen("/data/file")','python')).toMatchObject({deps:['numpy'],notes:[expect.any(String),expect.any(String)]})
+  expect(auditScript('library(sf)\nset.seed(7)\nrnorm(10)','R')).toEqual({deps:['sf'],notes:[]})
+})

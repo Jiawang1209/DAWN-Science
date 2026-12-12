@@ -164,18 +164,20 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
   </details>
 }
 
-export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDraft, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   scopeKey: string
   cells: readonly Cell[]
   onClose: () => void
   scriptContext?: ReactNode
+  onVerify?: ((paths:string[])=>void)|undefined
   chatDraft?: () => string
   onAsk?: ((text: string) => void) | undefined
   onInterrupt?: ((language: 'python' | 'R') => Promise<unknown>) | undefined
 }) {
   const docs = useStore(store.$documents), active = useStore(store.$active)
   const wordWrap = useStore(store.$wordWrap)
+  const runs=useStore(store.$runs)
   const editPreview = useStore(store.$editPreview)
   const doc = docs[active[scopeKey] ?? '']
   const currentId = useRef(doc?.id); currentId.current = doc?.id
@@ -288,6 +290,10 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
           {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}
           {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('imports')}>{t("导入建议")}</Button> : null}
           {language && !doc.scope.owner.connectionId && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('format')}>{t("规范排版")}</Button> : null}
+          {!runReason ? <>
+            <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('runs')}>{t("执行记录")}</Button>
+            <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
+          </> : null}
           {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
           {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
             <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
@@ -341,7 +347,11 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
-    <StudioTools navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+    <StudioTools cells={cells} verify={onVerify} askRun={onAsk?text=>{
+        const draft=chatDraft?.()??''
+        if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+        onAsk(text)
+      }:undefined} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
       if(event.nativeEvent.isComposing) return
@@ -381,7 +391,20 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
       {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
       {!doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
-      <KernelPlotGallery key={scopeKey} cells={cells} />
+      <KernelPlotGallery key={scopeKey} cells={cells} source={cellId=>{
+        const run=runs.find(r=>r.cellId===cellId && docs[r.id]?.scope.key===scopeKey)
+        if (!run) return
+        return ()=>{
+          const target=docs[run.id]!
+          if(target.text===run.snapshot){
+            store.activate(scopeKey,run.id)
+            setLocation({id:run.id,line:run.firstLine??1})
+          }else{
+            const id=store.openSource(target.scope,crypto.randomUUID(),run.snapshot,run.language)
+            setLocation({id,line:run.firstLine??1})
+          }
+        }
+      }}/>
       {cell?.outputs.filter(output => !isKernelPlotOutput(output)).map(output => <KernelOutputRow key={output.id} item={output} interrupted={cell.interrupted === true} />)}
       {cell?.status === 'error' ? <p className="field-error">{t("执行失败，请检查当前会话中的错误详情")}</p> : null}
       {cell?.interrupted ? <p>{t("（已中断）")}</p> : null}

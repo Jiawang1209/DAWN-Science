@@ -14,8 +14,8 @@ async function open({ page }: DawnFixture) {
   const pane = page.locator('.code-editor-panel')
   const press = (name: string) => pane.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
   const click = async (name: string) => {
-    if (['代码大纲', '草稿版本', '行内预测', '另起脚本', '内核对象', '多文件协作'].includes(name)) await press('编程工具')
-    if (name.startsWith('执行')) await press('运行选项')
+    if (['代码大纲', '草稿版本', '行内预测', '另起脚本', '内核对象', '多文件协作', '执行记录', '复现检查'].includes(name)) await press('编程工具')
+    if (name.startsWith('执行') && name !== '执行记录') await press('运行选项')
     await press(name)
   }
   return { pane, click, editor: pane.locator('.cm-content').first() }
@@ -357,5 +357,16 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await editor.press('Shift+Enter')
     await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('97')
     await expect(pane.locator('.code-editor-footer')).toContainText('L4')
+    await editor.fill('print(56789)')
+    await click('执行记录')
+    await pane.locator('.studio-list details summary').first().click()
+    await expect(pane.locator('.studio-list pre').first()).toContainText('97')
+    await dawn.page.screenshot({path:info.outputPath(language+'-log.png')})
+    await click('询问这次结果')
+    const draft=dawn.page.locator('.conversation .composer textarea')
+    await expect(draft).toHaveValue(/95 \+ 2[\s\S]*97/)
+    await expect(draft).not.toHaveValue(/56789/)
+    await click('对照运行版本')
+    await expect(dawn.page.getByRole('dialog')).toContainText('56789')
   })
 })

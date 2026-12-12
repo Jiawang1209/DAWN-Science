@@ -1,3 +1,4 @@
+import { plotSignature } from './plot-redraw.js'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { isolateHistory, undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
@@ -68,8 +69,19 @@ export function useDirectEdit(doc: CodeDocument | undefined, store: CodeEditorSt
         if (user?.type !== 'turn' || user.text.replace(/\r\n/g, '\n') !== request.prompt.replace(/\r\n/g, '\n')) return
       }
       try {
-        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => latest.current.commit({ after, lines,
-          target:request.source==='plot' ? reviewedRange(request.baseline,after,request.selection.from,request.selection.text) : undefined }))
+        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => {
+          const target = request.source === 'plot' ? reviewedRange(request.baseline, after, request.selection.from, request.selection.text) : undefined
+          latest.current.commit({ after, lines, target })
+          if (!target || !request.redrawCellId) return
+          const live = store.current(doc.scope.key)
+          const data = plotSignature(request.selection.text, request.language)
+          if (!data || plotSignature(target.text, request.language) !== data || live?.id !== request.documentId ||
+              live.lastRun?.cellId !== request.redrawCellId || live.text !== after) {
+            latest.current.report(t("已修改草稿，绘图范围或数据已改变，请手动运行"))
+            return
+          }
+          void store.run(live.id, target).catch(error => latest.current.report(String(error)))
+        })
       } catch (error) { latest.current.report(error instanceof Error ? error.message : String(error)) }
     })
   }, [stream, store, doc?.id, doc?.scope.key])

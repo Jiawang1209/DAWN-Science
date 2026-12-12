@@ -33,7 +33,7 @@ export function KernelPlotGallery({ cells, source, results }: { results?: import
       {plots.map((plot, index) => <option key={plot.id} value={plot.id}>{tf("图形 {0} · 执行 {1} · {2}", index + 1, plot.n, plot.language ?? t("语言未记录"))}</option>)}
     </select> : null}
     {source || origin?<div className="studio-row">
-      {origin && results ? <Button size="sm" variant="ghost" onClick={()=>results.ask(origin,plot.outputId)}>{t("请 AI 调整图形")}</Button> : null}
+      {origin && results ? <Button size="sm" variant="ghost" onClick={()=>results.ask(origin,plot.outputId)}>{t("调整绘图代码")}</Button> : null}
       {locate?<Button size="sm" variant="ghost" onClick={locate}>{t("定位绘图片段")}</Button>:null}
       {plots.length>1?<Button size="sm" variant="ghost" onClick={()=>setCompare(compare?undefined:plot.id)}>{compare?t("结束图形对照"):t("固定此图以对照")}</Button>:null}
     </div>:null}

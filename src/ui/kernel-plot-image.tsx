@@ -5,6 +5,28 @@ import { 关闭图标 } from './icons.js'
 import { t } from './i18n/index.js'
 import { kernelPlotFilename, kernelPlotSource, type KernelPlotMediaType } from './kernel-plot-model.js'
 
+export function exportPlot(mediaType: KernelPlotMediaType, data: string, id: string) {
+  const anchor = document.createElement('a')
+  anchor.href = kernelPlotSource(mediaType, data)
+  anchor.download = kernelPlotFilename(mediaType, id)
+  document.body.append(anchor)
+  try { anchor.click() } finally { anchor.remove() }
+}
+
+export async function copyPlot(mediaType: KernelPlotMediaType, data: string) {
+  const image = new Image()
+  image.src = kernelPlotSource(mediaType, data)
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth
+  canvas.height = image.naturalHeight
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error()
+  context.drawImage(image, 0, 0)
+  const blob = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b ? resolve(b) : reject()))
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+}
+
 /** Shared by transcript output and the editor's conversation gallery. */
 export function KernelPlotImage({ mediaType, data, imageId, caption, navigation }: {
   mediaType: KernelPlotMediaType
@@ -23,11 +45,8 @@ export function KernelPlotImage({ mediaType, data, imageId, caption, navigation 
   useEffect(() => { if (expanded) dialog.current?.showModal() }, [expanded])
   const close = () => { dialog.current?.close(); setExpanded(false); trigger.current?.focus() }
   const exportImage = () => {
-    const anchor = document.createElement('a')
-    anchor.href = source
-    anchor.download = kernelPlotFilename(mediaType, imageId)
-    document.body.append(anchor)
-    try { anchor.click(); setExportStarted(true) } finally { anchor.remove() }
+    exportPlot(mediaType, data, imageId)
+    setExportStarted(true)
   }
   const exportButton = () => <Button size="sm" variant="ghost" onClick={exportImage}>{t("导出图片")}</Button>
   return <div className="kernel-plot-image">

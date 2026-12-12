@@ -3857,12 +3857,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,
     show:()=>{followEditorScript(codeEditor,editorScope.key);showCodeEditor()},
-    ask:(cell,id)=>{
+    ask:(cell,id,mode)=>{
       if(editorScopeRef.current?.key!==editorScope.key || resultOutputs.get(id)!==cell)return
       try {
         const draft=draftOf(sessionId)
         if(/<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
-        const {image,text}=resultDraft(codeEditor,editorScope,cell,id)
+        const {image,text,documentId}=resultDraft(codeEditor,editorScope,cell,id,mode)
+        if(documentId){codeEditor.activate(editorScope.key,documentId);showCodeEditor()}
         退回输入框(sessionId,[{text,images:image?[image]:[]}])
         focusQuotedComposer('main.main textarea.composer-field',sessionId,()=>$activeSessionId.get()===sessionId,draft.length)
       }catch(e){fail(e)}

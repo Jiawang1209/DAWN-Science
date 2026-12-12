@@ -373,6 +373,7 @@ export interface DawnOptions {
   toolCall?: MockToolCallSpec | readonly MockToolCallSpec[]
   /** Only isolated visual fixtures override the final model response. */
   reply?: string
+  plotReply?: boolean
   /**
    * **不给基底 `models.json`**（2026-08-11）。
    *
@@ -663,6 +664,10 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
       ...(dawnOptions.scienceBatch?{scenario:scienceBatchScenario(typeof dawnOptions.scienceBatch==='string'?dawnOptions.scienceBatch:'pass')}:{}),
       ...(dawnOptions.sciencePipeline ? {scenario:sciencePipelineScenario(dawnOptions.sciencePipeline)} : {}),
       ...(dawnOptions.pdfReadingSources ? {scenario:pdfReadingScenario()} : {}),
+      ...(dawnOptions.plotReply ? {scenario: {
+        toolCall: () => undefined,
+        reply: (body: { messages: unknown[] }) => JSON.stringify(body.messages.at(-1)).includes('<!-- dawn-script-edit:') ? dawnOptions.reply : undefined,
+      }} : {}),
       ...(dawnOptions.reply !== undefined ? { reply: dawnOptions.reply } : {}),
       ...(dawnOptions.thinking ? { thinking: dawnOptions.thinking } : {}),
       ...(dawnOptions.thinkingBeforeTools ? { thinkingBeforeTools: true } : {}),

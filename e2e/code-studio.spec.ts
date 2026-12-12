@@ -416,6 +416,38 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
     return workspace
   }
+  test.describe('style redraw', () => {
+    const updated = language === 'R' ? 'plot(x, col="blue")' : 'plt.plot(x, color="blue")\nplt.show()'
+    test.use({ dawnOptions: {reply:reply(updated,language), plotReply:true, realKernels:true} })
+    test('separates questions from edits and retains the first plot', async ({dawn})=>{
+      const {editor}=await openLive(dawn)
+      const {page}=dawn
+      await editor.fill(language==='R' ? 'x <- 1:4\nprint(1234)' : 'import matplotlib.pyplot as plt\nx = [1,2,3,4]\nprint(1234)')
+      await editor.press(mod+'+Enter')
+      await expect(page.locator('.conversation .kout-text').last()).toContainText('1234',{timeout:30000})
+      await editor.fill(updated.replace('blue','red'))
+      await editor.press(mod+'+Enter')
+      const plots=page.locator('.conversation .kout-img')
+      await expect(plots).toHaveCount(1,{timeout:20000})
+      const original=await plots.first().getAttribute('src')
+      const chat=page.locator('.conversation .composer textarea')
+      await plots.first().click({button:'right'})
+      await page.getByRole('menuitem',{name:'询问这张图'}).click()
+      await expect(chat).toHaveValue(/请解释/)
+      await expect(chat).not.toHaveValue(/dawn-script-edit/)
+      await page.getByRole('button',{name:'发送',exact:true}).click()
+      await expect(page.locator('.conversation').getByText(/我收到了 1 张图/).last()).toBeVisible()
+      expect(await content(editor)).toBe(updated.replace('blue','red'))
+      await plots.first().click({button:'right'})
+      await page.getByRole('menuitem',{name:'调整并自动重绘'}).click()
+      await expect(chat).toHaveValue(/自动重绘一次/)
+      await page.getByRole('button',{name:'发送',exact:true}).click()
+      await expect.poll(()=>content(editor),{timeout:10000}).toBe(updated)
+      await expect(plots).toHaveCount(2,{timeout:12000})
+      expect(await plots.first().getAttribute('src')).toBe(original)
+      expect(await plots.last().getAttribute('src')).not.toBe(original)
+    })
+  })
   test('science workflow auto repair and navigation', async ({dawn},info)=>{
     test.setTimeout(90000)
     const {pane,editor,click}=await openLive(dawn)
@@ -471,7 +503,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await click('样本上页')
     await expect(pane.locator('.code-sample tbody tr').first()).toHaveText('181')
     await click('图形')
-    await click('请 AI 调整图形')
+    await click('调整绘图代码')
     await expect(chat).toHaveValue(/biomass/)
     await expect(chat).toHaveValue(/第 1 张图/)
     await expect(dawn.page.locator('.conversation .composer img').first()).toBeVisible()

@@ -241,12 +241,18 @@ export function createCodeEditorStore(services: EditorServices) {
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },
-    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' = 'edit', selection?:CodeSelection) {
+    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' = 'edit', selection?:CodeSelection, redrawCellId?:string) {
       const doc = get(id)
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
       const create = action === 'insert' ? createScriptInsertRequest : createScriptEditRequest
       const request = create(selection?{...doc,selection}:doc, doc.path ?? label)
-      if(action==='plot')request.source='plot'
+      if (action === 'plot') {
+        request.source = 'plot'
+        if (redrawCellId && doc.lastRun?.cellId === redrawCellId) {
+          request.redrawCellId = redrawCellId
+          request.prompt = t("仅当数据引用保持不变且只调整简单绘图样式时，自动重绘一次。") + '\n\n' + request.prompt
+        }
+      }
       $editRequests.set([...$editRequests.get().filter(r => r.documentId !== id || r.source === 'linked').slice(-31), request])
       $editPreview.set(undefined)
       return request

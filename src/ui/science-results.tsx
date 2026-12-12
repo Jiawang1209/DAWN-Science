@@ -1,3 +1,5 @@
+import { plotSignature } from './plot-redraw.js'
+import { exportPlot, copyPlot } from './kernel-plot-image.js'
 import { computed } from 'nanostores'
 import { useMemo, useContext, useState, useRef, type ReactNode } from 'react'
 import { useStore } from '@nanostores/react'
@@ -17,7 +19,7 @@ export interface ResultLinks {
   store: CodeEditorStore
   outputs: Map<string, Cell>
   show: () => void
-  ask: (cell: Cell, outputId: string) => void
+  ask: (cell: Cell, outputId: string, mode?: 'edit' | 'explain' | 'redraw') => void
 }
 
 export function outputIndex(cells: readonly Cell[]) {
@@ -37,16 +39,22 @@ export function plotRequest(cell: Cell, outputId: string) {
       ? { from: 'bytes' as const, mimeType: plot.mediaType, data: plot.data }
       : undefined
   const title = plot
-    ? tf("修改第 {0} 次执行的第 {1} 张图，保留数据处理步骤", cell.n, index + 1)
+    ? tf("仅修改第 {0} 次执行的第 {1} 张图的绘图代码，保留原始数据和处理步骤", cell.n, index + 1)
     : tf("继续分析第 {0} 次执行的结果", cell.n)
   const hint = plot && !image ? t("仅附绘图代码，未附图片") : ''
   return { image, title: [title, hint].filter(Boolean).join('\n') }
 }
 
-export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Cell, outputId: string) {
+export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Cell, outputId: string, mode: 'edit' | 'explain' | 'redraw' = 'edit') {
   const { image, title } = plotRequest(cell, outputId)
   const output = cell.outputs.find((o) => o.id === outputId)
   const plot = output && isKernelPlotOutput(output)
+  if (plot && mode === 'explain') {
+    const index = cell.outputs.filter(isKernelPlotOutput).findIndex(o => o.id === outputId)
+    const question = tf("请解释第 {0} 次执行的第 {1} 张图，不要修改代码或运行工具。", cell.n, index + 1)
+    return {image, text:contextDraft([question, image ? '' : t("仅附绘图代码，未附图片"),
+      JSON.stringify({language:cell.language,code:cell.code.slice(0,32000)}).replaceAll('<','\\u003c')].filter(Boolean).join('\n'))}
+  }
   const prompt =
     output && !plot
       ? title +
@@ -67,8 +75,10 @@ export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Ce
   ) {
     const from = run.from ?? 0
     const selection = { from, to: from + run.code.replace(/\r\n/g, '\n').length, text: run.code }
-    const request = store.prepareEdit(original.id, run.label, plot ? 'plot' : 'edit', selection)
-    return { image, text: prompt + '\n\n' + request.prompt }
+    const redraw = plot && mode === 'redraw' && cell.outputs.filter(isKernelPlotOutput).length === 1 &&
+      plotSignature(run.code, cell.language)
+    const request = store.prepareEdit(original.id, run.label, plot ? 'plot' : 'edit', selection, redraw ? cell.id : undefined)
+    return { image, text: prompt + '\n\n' + request.prompt, documentId: plot ? original.id : undefined }
   }
   if (cell.code.length > 32000) throw new Error(t("代码上下文过大，请减少文件或缩小范围"))
   return {
@@ -117,6 +127,7 @@ function LinkedOutput({
   const output = cell.outputs.find((o) => o.id === id)
   const plot = output && isKernelPlotOutput(output)
   const [menu, setMenu] = useState<{ top: number; left: number }>()
+  const [notice, setNotice] = useState('')
   const root = useRef<HTMLDivElement>(null)
   function locate() {
     const current = run && store.$documents.get()[run.id]
@@ -142,6 +153,7 @@ function LinkedOutput({
         if (window.getSelection()?.toString() || e.shiftKey) return
         e.preventDefault()
         e.stopPropagation()
+        setNotice('')
         setMenu({ left: e.clientX, top: e.clientY })
       }}
     >
@@ -152,6 +164,7 @@ function LinkedOutput({
           {label}
         </Button>
       </div>
+      {notice ? <span role="status" className="hint">{notice}</span> : null}
       {menu ? (
         <SessionMenu
           label={t("结果操作")}
@@ -160,9 +173,7 @@ function LinkedOutput({
           restoreFocus={() => root.current?.querySelector('button')?.focus()}
         >
           <div className="code-context-items">
-            <Button size="sm" variant="ghost" role="menuitem" onClick={locate}>
-              {label}
-            </Button>
+
             <Button
               size="sm"
               variant="ghost"
@@ -172,8 +183,20 @@ function LinkedOutput({
                 links.ask(cell, id)
               }}
             >
-              {plot ? t("请 AI 调整图形") : t("询问这条结果")}
+              {plot ? t("调整绘图代码") : t("询问这条结果")}
             </Button>
+            {plot && <>
+              {!stale && run && store.$documents.get()[run.id]?.lastRun?.cellId === cell.id &&
+                cell.outputs.filter(isKernelPlotOutput).length === 1 && plotSignature(cell.code, cell.language) ?
+                <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'redraw')}}>{t("调整并自动重绘")}</Button> : null}
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'explain')}}>{t("询问这张图")}</Button>
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{
+                setMenu(undefined)
+                void copyPlot(output.output.mediaType,output.output.data).then(()=>setNotice(t("图片已复制")),()=>setNotice(t("复制失败，请导出图片")))
+              }}>{t("复制图片")}</Button>
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);exportPlot(output.output.mediaType,output.output.data,id)}}>{t("导出图片")}</Button>
+            </>}
+            <Button size="sm" variant="ghost" role="menuitem" onClick={locate}>{label}</Button>
           </div>
         </SessionMenu>
       ) : null}

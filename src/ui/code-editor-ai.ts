@@ -27,6 +27,7 @@ export function reviewedRange(before: string, after: string, from: number | unde
 }
 
 export interface ScriptEditRequest {
+  redrawCellId?: string
   source?: 'linked' | 'insert' | 'plot'
   id: string
   documentId: string

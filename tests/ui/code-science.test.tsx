@@ -1,3 +1,4 @@
+import { plotSignature } from '../../src/ui/plot-redraw.js'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { retryable } from '../../src/ui/code-auto-repair.js'
@@ -169,4 +170,30 @@ it('pins a plot request to the executed range without touching a later draft', a
   store.edit(id, 'newer()')
   expect(resultDraft(store, scope, plot, 'a').text).toContain('dawn-run:')
   expect(store.current('s')?.text).toBe('newer()')
+})
+
+it('only replays the same data references with literal style arguments', () => {
+  expect(plotSignature('plot(x, y, col="red")', 'R')).toBe('x,y')
+  expect(plotSignature('plot(y, x)', 'R')).not.toBe('x,y')
+  expect(plotSignature('plt.plot(x, color="blue")\nplt.show()', 'python')).toBe('x')
+  for (const code of ['plot(x); unlink(file)', 'plot(read.csv(path))', 'plot(x, col=f())',
+    'plot(x, file="a")', 'plot(x)\nplot(y)', 'plot(x, col="red" + y + "blue")'])
+    expect(plotSignature(code, 'R')).toBeUndefined()
+  expect(plotSignature('plt.plot(x)\nplt.savefig("out")','python')).toBeUndefined()
+})
+
+it('ties automatic redraw to one explicit, current execution and keeps questions read-only', async () => {
+  const scope = { kind: 'native' as const, sessionId: 's', key: 's', owner: { sessionId: 's' }, label: 's' }
+  const plot = { ...cell, code: 'plt.plot(x)', outputs: cell.outputs.slice(0, 1) }
+  const store = createCodeEditorStore({ run: async () => ({ cellId: plot.id }), save: vi.fn(), read: vi.fn() })
+  const id = store.openSource(scope, 'a', plot.code, 'python')
+  await store.run(id)
+  expect(resultDraft(store, scope, plot, 'a', 'explain').text).toContain('dawn-run:')
+  expect(store.$editRequests.get()).toHaveLength(0)
+  resultDraft(store, scope, plot, 'a')
+  expect(store.$editRequests.get()[0]?.redrawCellId).toBeUndefined()
+  resultDraft(store, scope, plot, 'a', 'redraw')
+  expect(store.$editRequests.get()[0]?.redrawCellId).toBe(plot.id)
+  resultDraft(store, scope, { ...plot, outputs: cell.outputs }, 'b', 'redraw')
+  expect(store.$editRequests.get()[0]?.redrawCellId).toBeUndefined()
 })

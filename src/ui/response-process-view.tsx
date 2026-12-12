@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Artifact } from '../protocol/entities.js'
 import type { TranscriptItem } from '../protocol/events.js'
 import { processToolCommand, processToolFile, processToolPurpose, responseSections, type PhaseEntry, type ResponseProcess } from './response-process.js'
@@ -7,11 +7,11 @@ import { 对话描边图标, 文本文件图标, 终端图标, 铅笔图标 } fr
 import { ServiceMark } from './service-mark.js'
 import { Button } from './primitives.js'
 import { formatDuration } from './format.js'
-import { t, tf } from './i18n/index.js'
+import { $lang, t, tf } from './i18n/index.js'
 
-export function ResponseIdentity({provider,label,model}: {provider?: string | undefined; label: string; model?: string | undefined}) {
+export const ResponseIdentity = memo(function ResponseIdentity({provider,label,model}: {provider?: string | undefined; label: string; model?: string | undefined}) {
   return <div className="response-identity"><ServiceMark provider={provider} label={label}/><span className="response-provider">{label}</span>{model ? <span className="response-model">{model}</span> : null}</div>
-}
+})
 
 export function responseToolLabel(name: string): string {
   switch (name) {
@@ -96,7 +96,7 @@ export function ResponseToolFiles({file, artifacts, onOpenFile, onOpenArtifact}:
   </div>
 }
 
-function ResponseClock({timing, active, animated}: {
+const ResponseClock = memo(function ResponseClock({timing, active, animated}: {
   timing: NonNullable<ResponseProcess['timing']>
   active: boolean
   animated: boolean
@@ -116,7 +116,7 @@ function ResponseClock({timing, active, animated}: {
     <BrainCircuitIcon active={animated}/>
     <span>{active ? tf("本轮用时 {0}", display) : tf("总用时 {0}", display)}</span>
   </div>
-}
+})
 
 type ToolRenderer = (item: Extract<TranscriptItem, {type: 'tool'}>) => ReactNode
 
@@ -218,13 +218,14 @@ function ResponsePhase({entries, open, onToggle, renderTool, ongoing, waiting, s
   </div>
 }
 
-export function ResponseProcessView({process, open, onToggle, defaultPhaseOpen, revealEntryId, renderTool,
+export function ResponseProcessView({process, open, onToggle, defaultPhaseOpen, revealEntryId, renderTool, renderProgress,
   waitingForPermission = false, stopped = false, workspace}: {
   process: ResponseProcess
   open: boolean
   onToggle: () => void
   defaultPhaseOpen: boolean
   revealEntryId?: string | undefined
+  renderProgress?: (id: string, text: string) => ReactNode
   renderTool: ToolRenderer
   waitingForPermission?: boolean
   stopped?: boolean
@@ -256,7 +257,9 @@ export function ResponseProcessView({process, open, onToggle, defaultPhaseOpen, 
     <div id={bodyId} hidden={!showSections} className="response-sections">
       {showSections ? sections.map((section, index) => {
         if (section.kind === 'progress') {
-          return <p key={`progress:${section.id}`} className="response-progress" data-turn-id={section.id}>{section.text}</p>
+          return <div key={`progress:${section.id}`} className="response-progress" data-turn-id={section.id}>
+            {renderProgress?.(section.id, section.text) ?? section.text}
+          </div>
         }
         const ongoing = active && index === sections.length - 1
         const phaseOpen = phaseOverrides[section.id] ?? defaultPhaseOpen
@@ -266,6 +269,6 @@ export function ResponseProcessView({process, open, onToggle, defaultPhaseOpen, 
       }) : null}
     </div>
     {showStandaloneStatus ? <div className="response-process-state">{status}</div> : null}
-    {process.timing ? <ResponseClock timing={process.timing} active={active} animated={active && !waiting && !ended} /> : null}
+    {process.timing ? <ResponseClock key={$lang.get()} timing={process.timing} active={active} animated={active && !waiting && !ended} /> : null}
   </div>
 }

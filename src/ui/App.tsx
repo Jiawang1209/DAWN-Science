@@ -596,6 +596,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     void 头一批.current.then(() => {
       if (!撤了) void 回段门.开门()
     })
+    // 带计时的会话以 idle 回填为准。工具前的进度文字也会有 final，不能提前退订。
+    const timedTurns = new Set<string>()
     const 退订 = client.subscribeUpdates({
       onUpdate: (u: SessionUpdate) => {
         // **直读 atom，不用闭包捕获的值。** 这个订阅只建立一次，
@@ -637,28 +639,23 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
          * （作者选的形状）。**这一段必须在下面那道
          * 「不是当前会话就丢掉」的过滤之前**——它问的恰恰是别的那几段。
          *
-         * 判据与当前会话那个 `busy` **是同一句话**（有一条还没 `final` 的
-         * agent 轮次），只是作用域不同：那个只看 `$items`，
-         * 而 `$items` 里只有正在看的那一段。**写两句不同的判据的话，
-         * 侧栏说在跑而对话里已经答完了这种事迟早会发生。**
+         * 用户提交即开始。老协议没有计时字段时才按助手的最终回答结束。
          */
-        /**
-         * **开口那一刻就算在跑**（2026-08-22，codex-polish ⑤ 的 e2e 抓出来的）。
-         * 此前只在第一段 agent 字节到达时才标「跑着」——而真模型第一个字往往要几秒。
-         * 在那几秒里切走，上面那个 effect 的清理看到「没在跑」就把这一段退订了：
-         * 侧栏的跑着标记、答完之后的未读点，**全都收不到**。
-         */
-        if (u.type === "item" && u.item.type === "turn" && u.item.who === "user") {
-          // idle 会用原提问的 id 回填结束时间。把这次更新当成新输入会永久锁住重新安排。
-          标记在跑(u.sessionId, u.item.responseTiming?.endedAt === undefined)
-        }
-        if (u.type === "item" && u.item.type === "turn" && u.item.who === "agent") {
-          标记在跑(u.sessionId, !u.item.final)
+        if (u.type === "item" && u.item.type === "turn") {
+          const turn = u.item
+          if (turn.who === "user" && turn.responseTiming) {
+            if (turn.responseTiming.endedAt === undefined) timedTurns.add(u.sessionId)
+            else timedTurns.delete(u.sessionId)
+          }
+          const settled = turn.who === "user"
+            ? turn.responseTiming?.endedAt !== undefined
+            : turn.final && !turn.progress && !timedTurns.has(u.sessionId)
+          标记在跑(u.sessionId, !settled)
           /**
            * **答完了就重取一次列表**：那一行的「多久之前」要立刻变成「刚刚」。
            * 不取的话它会停在上一次的数上，而一个不动的相对时间**比没有更骗人**。
            */
-          if (u.item.final) {
+          if (settled) {
             // 不是正看着的那段说完了 → 未读点（codex-polish ⑤）。坞里那段不标：它就摆在眼前（侧边对话，2026-09-24）
             if (u.sessionId !== $activeSessionId.get() && u.sessionId !== $侧边会话id.get()) 标未读(u.sessionId, true)
             void loadTempSessions(client)
@@ -683,7 +680,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         // 会话没了就不可能还在跑。**重启之后什么都没在跑，那是实话**
         if (u.type === "state") {
           setSessionState(u.sessionId, u.state)
-          if (u.state === "exited") 标记在跑(u.sessionId, false)
+          if (u.state === "exited") {
+            timedTurns.delete(u.sessionId)
+            标记在跑(u.sessionId, false)
+          }
         }
         if (u.sessionId === $dockSessionId.get()) {
           if (u.type === "bytes") appendDockBytes(u.data)

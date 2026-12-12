@@ -9144,6 +9144,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   .conversation .composer { padding-block: var(--dawn-space-2); }
   .conversation .composer-card > .composer-box { padding-bottom: var(--dawn-space-2); }
 }
+/* 短窗口里两排工具栏会挤掉整个对话滚动区。保留一行可滚动输入与全部工具。 */
+@media (max-height: 540px) {
+  @container (max-width: 540px) {
+    .conversation > .composer { --dawn-composer-field-h: var(--dawn-composer-field-min-h); gap: var(--dawn-space-1); padding-block: var(--dawn-space-1); }
+  }
+}
 /* 时间和消息动作共用一行；与气泡分别定宽，短句不被动作撑宽。 */
 .turn.user .turn-actions { flex-wrap: nowrap; max-width: 100%; gap: var(--dawn-space-1); }
 .turn.user .turn-time { align-self: center; flex: 0 0 auto; margin-top: 0; white-space: nowrap; }

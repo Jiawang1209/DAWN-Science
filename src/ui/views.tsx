@@ -5060,6 +5060,14 @@ export function ConversationView({
                   waitingForPermission={process.latest && Boolean(待答权限)}
                   stopped={process.latest && (喊停过 || stoppedInputId === process.turnId)}
                   onToggle={() => 设轮次过程展开(old => ({ ...old, [process.turnId]: !open }))}
+                  renderProgress={(id, text) => {
+                    // 工具前的说明移入执行过程后，本机地址仍应支持原来的打开方式。
+                    const url = onOpenWeb && 头一条网址(text)
+                    return url && onOpenWeb ? <>
+                      <AgentMarkdown sourceId={id} text={text} streaming={false} onOpenLocal={onOpenWeb} />
+                      <网页卡 url={url} onHere={onOpenWeb} onSystem={openSystemWeb} />
+                    </> : text
+                  }}
                   renderTool={tool => {
                     const file = onOpenReference ? processToolFile(tool, session.remote?.cwd ?? processWorkspace ?? workspace) : undefined
                     const outputs = 过程产物.get(tool.id)
@@ -6459,7 +6467,7 @@ function TranscriptRowImpl({
           <网页卡
             url={头一条网址(item.text)!}
             onHere={onOpenWeb}
-            onSystem={(u) => window.open(u, "_blank", "noopener,noreferrer")}
+            onSystem={openSystemWeb}
           />
         ) : null}
         {/**
@@ -7859,4 +7867,8 @@ export function SubagentChips({
       </div>
     </div>
   )
+}
+
+function openSystemWeb(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer")
 }

@@ -22,10 +22,25 @@ export function usageLines(usage: CliUsage, width: number, fallbackModel?: strin
     ? `（${context.usedTokens / limit < 0.01 ? '<1' : Math.round(100 * context.usedTokens / limit)}%）` : ''
   const contextText = '上下文 ' + used + (limit ? ' / ' + formatTokens(limit) : context?.usedTokens !== undefined && !context.afterCompaction ? ' / 上限未知' : '') + percent
   const statistics=['输入 '+number('input'),'输出 '+number('output'),'缓存 '+number('cacheRead'),'命中 '+hit,contextSlot??contextText]
-  const allParts=[plain(context?.model || fallbackModel || '模型未提供'), permission, planning, usage.turns === undefined ? '会话累计' : `${usage.turns} 轮`, tools, ...statistics]
-    .filter((part):part is string=>typeof part==='string'&&part.length>0)
-  // The desktop already shows model/permissions above. Give tokens and the native context button priority.
-  const parts=contextSlot!==undefined&&visibleWidth(allParts.join(' · '))>width ? [planning,...statistics] : allParts
+  const turns = usage.turns === undefined ? '会话累计' : `${usage.turns} 轮`
+  const present = (part: string | undefined): part is string => !!part
+  const model = plain(context?.model || fallbackModel || '模型未提供')
+  const full = [model, permission, planning, turns, tools, ...statistics].filter(present)
+  // The desktop repeats model and permissions in the header. Drop redundant
+  // fields first, then duration, before giving up counts to keep tokens visible.
+  const fits = (parts: string[]) => visibleWidth(parts.join(' · ')) <= width
+  let parts = full
+  if (contextSlot !== undefined && !fits(full)) {
+    const shortTools = usage.tools ? `工具 ${usage.tools} 次` : undefined
+    const compact = [planning, ...statistics].filter(present)
+    const candidates = [
+      [permission, planning, turns, shortTools, ...statistics],
+      [planning, turns, tools, ...statistics],
+      [planning, turns, shortTools, ...statistics],
+      [planning, turns, ...statistics],
+    ]
+    parts = candidates.map(fields => fields.filter(present)).find(fits) ?? compact
+  }
   for (const part of parts) {
     if (!part) continue
     const last = lines.at(-1)

@@ -510,7 +510,13 @@ describe("MVP 主路径 · 说一句话，看见回复", () => {
     })
     pushTiming(1)
     await waitFor(() => expect($跑着的会话.get().has("s1")).toBe(true))
-    pushTiming(2, 1100)
+    h.push({
+      workbenchProtocolVersion: WORKBENCH_PROTOCOL_VERSION,
+      sessionId: "s1", revision: 2, type: "item",
+      item: { type: "turn", id: "intermediate", who: "agent", text: "准备调用工具", final: true, progress: true },
+    })
+    expect($跑着的会话.get().has("s1")).toBe(true)
+    pushTiming(3, 1100)
     await waitFor(() => expect($跑着的会话.get().has("s1")).toBe(false))
     expect(screen.getAllByText("安排任务")).toHaveLength(1)
   })

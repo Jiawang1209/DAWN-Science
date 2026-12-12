@@ -38,3 +38,11 @@ it('centers wrapped fields and replaces a changed model without retaining stale 
   for (const line of lines) { expect(visibleWidth(line)).toBeLessThanOrEqual(38); expect(Math.abs(line.length - line.trimStart().length - (38 - visibleWidth(line.trim())) / 2)).toBeLessThanOrEqual(1) }
   expect(usageLines({} as never, 100).join('\n')).toContain('上下文 未采集')
 })
+
+it('retains turns, tools and permissions when a compact desktop row can fit them', () => {
+  const lines = usageLines({ input: 12, output: 8, cacheRead: 0, turns: 2, tools: 1, toolMs: 2400 },
+    96, 'deepseek-flash-long-provider-model-name', ' '.repeat(10), '请求批准')
+  expect(lines).toHaveLength(1)
+  expect(lines[0]).toContain('请求批准 · 2 轮 · 工具 1 次')
+  expect(visibleWidth(lines[0]!)).toBeLessThanOrEqual(96)
+})

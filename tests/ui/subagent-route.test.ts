@@ -61,7 +61,7 @@ describe("App.tsx 里的顺序", () => {
     const src = readFileSync(join(__dirname, "../../src/ui/App.tsx"), "utf8")
     const 分流 = src.indexOf("if (收子转录推送(u, (sessionId) => void resyncSession(client, sessionId))) return")
     const 退订 = src.indexOf('client.get("unsubscribeSession", { sessionId: u.sessionId })')
-    const 标在跑 = src.indexOf("标记在跑(u.sessionId, true)")
+    const 标在跑 = src.indexOf("标记在跑(u.sessionId, !settled)")
     const 坞追加 = src.indexOf('if (u.type === "append" && !侧槽.appendItem(u.id, u.field, u.delta))')
     const 主追加 = src.indexOf('if (u.type === "append" && !appendItem(u.id, u.field, u.delta))')
     expect(分流, "分流那一句不在了——这条扫描要跟着改").toBeGreaterThan(0)

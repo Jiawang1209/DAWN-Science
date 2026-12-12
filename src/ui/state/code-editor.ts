@@ -14,7 +14,7 @@ export interface EditorScope {
   label: string
   cwd?: string | undefined
 }
-export interface CodeSelection { from: number; to: number; text: string; fromLine?: number; toLine?: number }
+export interface CodeSelection { from: number; to: number; text: string; fromLine?: number; toLine?: number; column?: number }
 export interface CodeDocument {
   id: string
   scope: EditorScope

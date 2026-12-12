@@ -10073,7 +10073,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-code .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--dawn-accent-soft); color: var(--dawn-text-1); }
 .code-editor-code .cm-completionMatchedText { color: var(--dawn-accent); text-decoration: none; font-weight: var(--dawn-weight-semibold); }
 .code-editor-code .cm-completionDetail { color: var(--dawn-text-3); }
-.code-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
+.code-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding-inline: var(--dawn-space-2) var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); height: 24px; box-sizing: border-box; white-space: nowrap; font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
+.code-editor-footer button { min-height: 0; height: 100%; padding-block: 0; font: inherit; font-variant-numeric: tabular-nums; }
+.code-editor-meta { overflow: hidden; text-overflow: ellipsis; }
 .code-editor-note { margin: 0; padding: var(--dawn-space-2) var(--dawn-space-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
 .code-editor-output { flex: 0 1 auto; max-height: 40%; overflow: auto; padding: var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
 .script-edit-entry { display: flex; justify-content: flex-end; padding: var(--dawn-space-1) var(--dawn-space-2); }

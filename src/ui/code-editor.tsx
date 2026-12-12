@@ -7,12 +7,12 @@ import { scriptName } from './code-revisions.js'
 import { kernelIssue } from './code-navigation.js'
 import { useMemo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
-import { Compartment, EditorSelection, EditorState } from '@codemirror/state'
+import { countColumn, Compartment, EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, Decoration, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { selectNextOccurrence, gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search'
+import { selectNextOccurrence, gotoLine, highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
@@ -107,7 +107,9 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
           if (update.docChanged) buffer=updateBuffer(buffer,update.changes,update.state)
           if (update.docChanged || update.selectionSet) {
             const { from, to } = update.state.selection.main
-            const selection={ from, to, text: update.state.sliceDoc(from, to), fromLine: update.state.doc.lineAt(from).number, toLine: update.state.doc.lineAt(Math.max(from, to - 1)).number }
+            const line = update.state.doc.lineAt(from)
+            const column = countColumn(update.state.sliceDoc(line.from, from), update.state.tabSize) + 1
+            const selection={ from, to, column, text: update.state.sliceDoc(from, to), fromLine: line.number, toLine: update.state.doc.lineAt(Math.max(from, to - 1)).number }
             if(update.docChanged) store.edit(document.id,buffer,selection)
             else store.setSelection(document.id,selection)
           }
@@ -290,6 +292,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </div>
       <div className="code-editor-actions">
         <EditorMenu label={t("编程工具")}>
+          <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
           <Button size="sm" variant="ghost" onClick={() => {
             const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
             store.activate(scopeKey, id)
@@ -311,7 +314,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
           </> : null}
           <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
           <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
-          <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.language === 'python' ? t("Python · 4 空格") : doc.language === 'R' ? t("R · 2 空格") : doc.language}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
+          <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
           {scriptContext}
         </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
@@ -376,6 +379,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
           <CodeContext key={id} editor={index ? rightView : leftView}
             label={(split ? (index ? t("右栏") : t("左栏")) + ' · ' : '') + scriptName(file, scoped.indexOf(file))}
             report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}
+            generate={activePane && onAsk && !file.running && !file.saving ? () => ask('insert') : undefined}
             rewrite={activePane && file.scope.kind === 'native' && file.scope.sessionId ? () => actions.current?.open('selection') : undefined}>
             <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
               editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
@@ -388,11 +392,11 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
     </div>
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
-        L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ''}
+        L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
-      <Button variant="ghost" size="sm" onClick={() => editor.current && openSearchPanel(editor.current)}>{t("查找替换")}</Button>
-      {!selected && onAsk ? <Button variant="ghost" size="sm" disabled={doc.running || doc.saving} onClick={() => ask('insert')}>{t("生成代码")}</Button> : null}
-      <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
+      <span className="code-editor-meta">
+        {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
+      </span>
     </footer>
     {notice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}

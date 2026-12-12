@@ -1,3 +1,4 @@
+import { openSearchPanel } from '@codemirror/search'
 import { Text } from '@codemirror/state'
 import { useState, type ReactNode, type RefObject } from 'react'
 import type { EditorView } from '@codemirror/view'
@@ -9,9 +10,10 @@ import { t } from './i18n/index.js'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const mod = mac ? '⌘' : 'Ctrl+'
 
-export function CodeContext({ editor, label, ask, rewrite, report, children }: {
+export function CodeContext({ editor, label, ask, generate, rewrite, report, children }: {
   editor: RefObject<EditorView | null>
   label: string
+  generate: (() => void) | undefined
   ask: (() => void) | undefined
   rewrite: (() => void) | undefined
   report: (error: string) => void
@@ -36,7 +38,7 @@ export function CodeContext({ editor, label, ask, rewrite, report, children }: {
     if (!menu || view !== editor.current) return null
     const { selection, doc, readOnly } = view.state
     const selected = selection.ranges.some(r => !r.empty)
-    const ai = selected && selection.ranges.length === 1 && !readOnly
+    const ai = selection.ranges.length === 1 && !readOnly
     const first = doc.lineAt(selection.main.from).number
     const last = doc.lineAt(Math.max(selection.main.from, selection.main.to - 1)).number
     // Clipboard permission prompts may outlive the original selection or editor.
@@ -62,10 +64,11 @@ export function CodeContext({ editor, label, ask, rewrite, report, children }: {
       }}>{name}{shortcut ? <span aria-hidden="true">{shortcut}</span> : null}</Button>
     return <SessionMenu label={t("代码操作")} position={menu} onClose={close} restoreFocus={() => view.focus()}>
       <div className="code-context-items">
-        {ai && (ask || rewrite) ? <>
+        {ai && (selected ? ask || rewrite : generate) ? <>
           <div className="code-context-source">{label} · L{first}{last === first ? '' : '–' + last}</div>
-          {rewrite ? item(t("局部改写"), rewrite) : null}
-          {ask ? item(t("向 AI 提问"), ask) : null}
+          {!selected && generate ? item(t("在此生成代码"), generate) : null}
+          {selected && rewrite ? item(t("局部改写"), rewrite) : null}
+          {selected && ask ? item(t("向 AI 提问"), ask) : null}
           <hr />
         </> : null}
         {item(t("撤销"), () => undo(view), !undoDepth(view.state) || readOnly, mod + 'Z')}
@@ -79,6 +82,7 @@ export function CodeContext({ editor, label, ask, rewrite, report, children }: {
         }, readOnly, mod + 'V')}
         {item(t("删除"), () => replace('', 'delete.selection'), !selected || readOnly)}
         <hr />
+        {item(t("查找替换"), () => openSearchPanel(view), false, mod + 'F')}
         {item(t("全选"), () => selectAll(view), !doc.length, mod + 'A')}
       </div>
     </SessionMenu>

@@ -275,6 +275,7 @@ describe('chat-first editor', () => {
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
     fireEvent.click(screen.getByRole('button', { name: '运行选区' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', 'print(x)'))
+    fireEvent.click(screen.getByRole('button', { name: '编程工具' }))
     expect(screen.getByRole('button', { name: '运行结果' }).getAttribute('aria-expanded')).toBe('false')
     act(() => view.dispatch({ changes: { from: 4, to: 5, insert: '2' } }))
     expect(screen.getByText('代码已修改，结果待更新')).toBeTruthy()

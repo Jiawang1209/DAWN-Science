@@ -71,7 +71,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
     }
     if (control) control.current = () => void predict()
     let buffer=document.text
-    const load = () => store.objects(document.id)
+    const load = (symbol?:string) => store.objects(document.id,symbol)
     const view = new EditorView({ parent: host.current, state: EditorState.create({
       doc: document.text,
       ...(selection ? { selection: EditorSelection.range(selection.from, selection.to) } : {}),
@@ -472,7 +472,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
         </div>
       })}
     </div>
-    {!runReason && dock ? <EnvironmentDock key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
+    {!runReason ? <EnvironmentDock key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
       cells={cells} actions={actions} report={setLocalError} askRun={onAsk?text=>{
         const draft=chatDraft?.()??''
         if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))

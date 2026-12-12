@@ -624,7 +624,8 @@
 /** 8.68: session-scoped, tool-free code suggestions. */
 /** 8.69: bounded editor metadata and local project actions. */
 /** 8.70: interpreter analysis and interactive editor services. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.70"
+/** 8.71: lightweight variable inventory for the editor. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.71"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

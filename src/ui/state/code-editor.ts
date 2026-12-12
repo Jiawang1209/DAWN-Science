@@ -37,7 +37,7 @@ export interface EditorServices {
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
-  variables?: (sessionId: string, language: 'python' | 'R',sample?:string) => Promise<VariablesState>
+  variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string}) => Promise<VariablesState>
   suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
   debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
@@ -128,17 +128,21 @@ export function createCodeEditorStore(services: EditorServices) {
     }))
   }
   const metadata = new Map<string, { expires: number; rows: Promise<readonly import('../panels.js').VariableRow[]> }>()
+  function invalidate(scope:string,language:string){
+    const prefix=JSON.stringify([scope,language])
+    for(const key of metadata.keys())if(key.startsWith(prefix))metadata.delete(key)
+  }
   function metadataKey(doc: CodeDocument) { return JSON.stringify([doc.scope.key, doc.language]) }
   return {
-    async objects(id: string) {
+    async objects(id: string,symbol?:string) {
       const doc = get(id)
       if (!services.variables || !doc.scope.sessionId || doc.scope.kind !== 'native' || doc.running ||
         (doc.language !== 'python' && doc.language !== 'R')) return []
-      const key = metadataKey(doc)
+      const key = metadataKey(doc)+(symbol??"")
       const cached = metadata.get(key)
       if (cached && cached.expires > Date.now()) return cached.rows
       if (metadata.size >= 8) metadata.delete(metadata.keys().next().value!)
-      const rows = services.variables(doc.scope.sessionId, doc.language).then(r => r?.supported ? r.variables : []).catch(() => [])
+      const rows = services.variables(doc.scope.sessionId, doc.language,undefined,symbol?{symbol}:undefined).then(r => r?.supported ? r.variables : []).catch(() => [])
       metadata.set(key, { expires: Date.now() + 5000, rows })
       return rows
     },
@@ -332,7 +336,7 @@ export function createCodeEditorStore(services: EditorServices) {
       if(doc.running||doc.scope.kind!=='native'||!doc.scope.sessionId||$active.get()[doc.scope.key]!==id)
         throw Error(t("脚本状态已改变，请重试"))
       try{return await services.run(doc.scope,language,code)}
-      finally{metadata.delete(JSON.stringify([doc.scope.key,language]))}
+      finally{invalidate(doc.scope.key,language)}
     },
     async run(id: string, selection?: CodeSelection) {
       const before = get(id)
@@ -348,7 +352,7 @@ export function createCodeEditorStore(services: EditorServices) {
       try {
         const result = await services.run(before.scope, before.language, code)
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
-        metadata.delete(metadataKey(before))
+        invalidate(before.scope.key,before.language)
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
       } catch (error) {
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),error:message(error)})

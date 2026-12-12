@@ -81,3 +81,15 @@ it('shares concurrent metadata probes only in one scope and language, invalidati
   expect(variables).toHaveBeenCalledTimes(4)
   expect(store.$runs.get()[0]?.snapshot).toBe('x=1')
 })
+
+it('caches field lookups by object name and drops every entry after a run', async () => {
+  const variables = vi.fn(async () => ({supported:true as const,variables:[]}))
+  const store = createCodeEditorStore({read:vi.fn(),save:vi.fn(),variables,run:async()=>({cellId:'result'})})
+  const id = store.openSource({kind:'native', key:'a',label:'a',sessionId:'s',owner:{sessionId:'s'}},'code','print(7)','python')
+  await Promise.all(['survey_200','survey_001','survey_200'].map(name=>store.objects(id,name)))
+  expect(variables).toHaveBeenCalledTimes(2)
+  expect(variables).toHaveBeenCalledWith('s','python',undefined,{symbol:'survey_200'})
+  await store.run(id)
+  await store.objects(id,'survey_200')
+  expect(variables).toHaveBeenCalledTimes(3)
+})

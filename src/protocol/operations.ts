@@ -2269,7 +2269,8 @@ export const OPERATIONS = {
   listVariables: {
     request: z
       .object({
-        editor: z.boolean().optional(),
+        // A compact inventory is distinct from a completion probe and a single table sample.
+        editor: z.union([z.boolean(), z.literal("inventory"),z.object({symbol:z.string().min(1).max(256)}).strict()]).optional(),
         sample:z.string().min(1).max(256).optional(),
         sessionId: z.string().min(1),
         /**

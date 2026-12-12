@@ -220,7 +220,7 @@ test.describe('workspace', () => {
     await expect(item('查找替换')).toBeEnabled()
     const bar = pane.locator('.code-editor-footer')
     expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(24)
-    await expect(bar.locator('button')).toHaveCount(1)
+    await expect(bar.locator('button')).toHaveCount(2) // 跳转到行、环境。打开环境后只保留跳转。
     await expect(bar).toContainText('Python · UTF-8 · 4 空格')
     await page.screenshot({path:info.outputPath('cursor-menu.png')})
     await expect(item('局部改写')).toHaveCount(0)
@@ -458,6 +458,66 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
 
 for (const language of ['python','R'] as const) test.describe('intelligence '+language,()=>{
   test.use({dawnOptions:{reply:reply('print(42)',language),realKernels:true}})
+  test('finds the 200th named data frame among 620 objects without opening a tab per object',async({dawn},info)=>{
+    test.setTimeout(90000)
+    const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    test.skip(!path||!existsSync(path),'Requires local kernel')
+    const {pane,editor,click}=await open(dawn)
+    expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
+    const script=language==='python'?[
+      'import pandas as pd',
+      'globals().update({f"coef_{i}": i for i in range(420)})',
+      'for i in range(1, 201):',
+      '    globals()[f"survey_{i:03}"] = pd.DataFrame({',
+      '        "site": [i], "biomass": [i * 2]})',
+      'del i',
+      'print(survey_200)'
+    ]:[
+      'for (i in 1:420) assign(paste0("coef_", i), i)',
+      'for (i in 1:200) {',
+      '  assign(sprintf("survey_%03d", i),',
+      '         data.frame(site = i, biomass = i * 2))',
+      '}',
+      'rm(i)',
+      'print(survey_200)'
+    ]
+    await editor.fill(script.join('\n'))
+    await editor.press(mod+'+Enter')
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('400',{timeout:45000})
+    await click('切换环境面板')
+    const dock=pane.locator('.environment-dock')
+    const frames=dock.getByRole('button',{name:'仅数据框 · 200'})
+    await expect(frames).toBeVisible({timeout:15000})
+    await frames.click()
+    await expect(dock.locator('.inventory-search span')).toHaveText('200/620')
+    await expect(dock.locator('.variable-grid tbody tr')).toHaveCount(51)
+    await dock.screenshot({path:info.outputPath(language+'-list.png')})
+    await dawn.page.screenshot({path:info.outputPath(language+'-200.png')})
+    const search=dock.getByPlaceholder('筛选变量名或类型')
+    for(const n of [200,7,120]){
+      const name='survey_'+String(n).padStart(3,'0')
+      await search.fill(name)
+      await search.press('Enter')
+      await expect(dock.locator('.code-sample td').last()).toHaveText(String(2*n))
+      await expect(dock.locator('.environment-tabs button')).toHaveCount(3)
+      await expect(dock.locator('.sample-bar strong')).toHaveText(name)
+      if(n===200)await dawn.page.screenshot({path:info.outputPath(language+'-survey.png')})
+      await click('对象列表')
+      await expect(search).toHaveValue(name)
+    }
+    await search.fill('survey_19')
+    await dawn.page.setViewportSize({width:1000,height:740})
+    await dawn.page.evaluate(()=>document.documentElement.classList.add('dawn-dark'))
+    await expect(dock.locator('.inventory-search span')).toHaveText('10/620')
+    expect(await dock.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    await dock.screenshot({path:info.outputPath(language+'-search.png')})
+    await dawn.page.screenshot({path:info.outputPath(language+'-narrow.png')})
+    await editor.fill(language==='R'?'survey_200$bio':'survey_200["bio')
+    await editor.press('End')
+    await editor.press('Control+Space')
+    await expect(dawn.page.getByRole('option',{name:/biomass/})).toBeVisible({timeout:8000})
+  })
   test('explores variables, refreshes after runs and only drafts metadata for AI', async({dawn},info)=>{
     test.setTimeout(90000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
@@ -490,6 +550,10 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await editor.fill(code.replace('0.92','0.97'))
     await editor.press(mod+'+Enter')
     await expect(row('score')).toContainText('0.97',{timeout:15000})
+    await click('图形')
+    await expect(dock).toContainText('会话中还没有图形')
+    await dock.getByRole('button',{name:'环境',exact:true}).click()
+    await expect(row('score')).toBeVisible()
     await row('df ↗').click({button:'right'})
     const item=(name:string)=>dawn.page.getByRole('menuitem',{name,exact:true})
     await expect(item('询问此变量')).toBeVisible()
@@ -647,10 +711,10 @@ for(const lang of ['python','R'] as const){
      'grid <- rast(nrows=10,ncols=16,vals=1:160)',
      'print(9314)'
     ].join('\n'):[
-      'import geopandas as gpd','import numpy as np','from rasterio.io import MemoryFile',
+      'import geopandas as gpd','import numpy as np','from rasterio.io import MemoryFile','from rasterio.transform import from_origin',
       'sites = gpd.GeoDataFrame({"id":[1,2,3]}, geometry=gpd.points_from_xy([2,4,5],[6,3,5]),crs=4326)',
       'mem = MemoryFile()',
-      'with mem.open(driver="GTiff",width=16,height=10,count=1,dtype="uint8",crs="EPSG:4326") as sink:',
+      'with mem.open(driver="GTiff",width=16,height=10,count=1,dtype="uint8",crs="EPSG:4326",transform=from_origin(0,10,1,1)) as sink:',
       '    sink.write(np.arange(160,dtype="uint8").reshape(10,16),1)',
       'grid = mem.open()','print(9314)'
     ].join('\n'))
@@ -659,6 +723,7 @@ for(const lang of ['python','R'] as const){
     await click('切换环境面板')
     await click('sites ↗')
     await expect(pane.locator('.object-map circle')).toHaveCount(3)
+    await dawn.page.screenshot({path:info.outputPath(lang+'-sites.png')})
     await click('属性数据')
     await expect(pane.locator('.code-sample tbody tr')).toHaveCount(3)
     await click('对象列表')

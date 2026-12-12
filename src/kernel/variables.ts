@@ -153,9 +153,11 @@ export function parseRVariables(raw: string | undefined): VariableSummary[] | un
  * **别的语言如实回 `undefined`**，界面据此说「这个内核暂不支持」——
  * **不返回空列表**：那会被读成「没有变量」。
  */
-export function probeExpressionFor(language: string | undefined, editor = false): string | undefined {
-  if (editor && language === "python") return pythonEditorProbe
-  if (editor && language === "R") return rEditorProbe
+export type VariableProbe=boolean|"inventory"|{symbol:string}
+export function probeExpressionFor(language: string | undefined, editor: VariableProbe = false): string | undefined {
+  const symbol = typeof editor==="object"?editor.symbol:undefined
+  if (editor && language === "python") return pythonEditorProbe(editor==="inventory",symbol)
+  if (editor && language === "R") return rEditorProbe(editor==="inventory",symbol)
   if (language === "python") return PYTHON_PROBE
   if (language === "R") return R_PROBE
   return undefined
@@ -216,19 +218,21 @@ export function parseVariables(raw: string | undefined): VariableSummary[] | und
 }
 
 // Fixed queries only. No user-supplied expression, dynamic import of project packages or full table repr.
-const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dumps([
+const pythonEditorProbe = (inventory:boolean,symbol?:string) => `__import__('base64').b64encode(__import__('json').dumps([
   dict(name=k, type=type(v).__name__, dimensions=str(v.shape) if tab or arr else str(len(v)) if type(v) in (list,tuple,dict,set,str) else None,
     preview=p[:200], previewTruncated=len(p)>200, members=m)
-  for k,v in list(globals().items())[:400]
+  for k,v in ${symbol?'[(k,globals()[k]) for k in [bytes.fromhex("'+Buffer.from(symbol).toString('hex')+'").decode()] if k in globals()]':inventory?'list(globals().items())':'list(globals().items())[:400]'}
+  ${inventory?"if type(v) is not __import__('types').ModuleType":''}
   if not k.startswith('_') and k not in ('In','Out','exit','quit','get_ipython')
-  if not (k=='open' and type(v) is __import__('types').FunctionType and str(v.__module__).startswith('IPython.'))
+  if not (k=='open' and type(v) is __import__('types').FunctionType and v.__code__.co_name=='_modified_open' and v.__module__ in ('io','IPython.core.interactiveshell'))
   for lib in [type(v).__module__.split('.')[0]]
   for tab in [type(v).__name__ in ('DataFrame','GeoDataFrame') and lib in ('pandas','geopandas')]
   for arr in [type(v).__name__ in ('ndarray','Series') and type(v).__module__.split('.')[0] in ('numpy','pandas')]
-  for m in [[n[:128] for n in v.columns[:300] if type(n)==str] if tab else
+  for m in [[n[:128] for n in v.columns[:${inventory?12:300}] if type(n)==str] if tab else
     [n for n in vars(v) if not n.startswith('_')][:500] if type(v) is __import__('types').ModuleType else
-    [n for n in __import__('itertools').islice(v,300) if type(n)==str] if type(v) is dict else []]
+    [n for n in __import__('itertools').islice(v,${inventory?12:300}) if type(n)==str] if type(v) is dict else []]
   for p in ['CRS '+str(v.crs)[:60]+', '+', '.join(m[:8]) if tab and lib=='geopandas' else
+    ${inventory?"', '.join(m[:8]) if tab else":''}
     ', '.join(m[:8])+' | '+', '.join(str(x)[:24] for x in v.iloc[0,:4] if type(x) in (str,float,int,bool) or type(x).__module__=='numpy') if tab and len(v) else
     'dtype '+str(v.dtype)+' · '+str(v.nbytes)+' bytes' if arr and lib=='numpy' else
     'dims '+str(dict(v.sizes))[:140] if lib=='xarray' and type(v).__name__ in ('Dataset','DataArray') else
@@ -240,11 +244,11 @@ const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dum
     '('+', '.join(v.__code__.co_varnames[:v.__code__.co_argcount])+')' if type(v) is __import__('types').FunctionType else type(v).__name__]
 ]).encode()).decode()`.replace(/\n\s*/g, ' ')
 
-const rEditorProbe = String.raw`local({
+const rEditorProbe = (inventory:boolean,symbol?:string) => String.raw`local({
   clean <- function(x) gsub("[[:cntrl:]]", " ", as.character(x))
   pack <- function(n,typ,dim,p,m) paste(clean(n),typ,dim,substr(clean(p),1,200),
-    as.character(nchar(p)>200),paste(substr(clean(utils::head(m,500)),1,128),collapse="\035"),sep="\037")
-  rows <- vapply(utils::head(ls(globalenv()),300), function(n) tryCatch({
+    as.character(nchar(p)>200),paste(substr(clean(utils::head(m,${inventory?12:500})),1,128),collapse="\035"),sep="\037")
+  rows <- vapply(${symbol?'rawToChar(as.raw(c('+Array.from(Buffer.from(symbol),x=>'0x'+x.toString(16)).join(',')+')))':inventory?'ls(globalenv())':'utils::head(ls(globalenv()),300)'}, function(n) tryCatch({
     if(grepl('[[:cntrl:]]',n) || bindingIsActive(n,globalenv())) return("")
     v <- get(n,globalenv(),inherits=FALSE)
     m <- if(is.data.frame(v) || is.list(v)) names(v) else NULL
@@ -253,6 +257,7 @@ const rEditorProbe = String.raw`local({
       if(inherits(v,"ggplot")) paste("ggplot · layers",length(v$layers)) else
       if(inherits(v,"SpatRaster") && "terra" %in% loadedNamespaces()) paste("layers",terra::nlyr(v),"resolution",paste(terra::res(v),collapse=" x ")) else
       if(inherits(v,"lm")) paste("n =",length(v$residuals)," · coefficients:",paste(utils::head(names(v$coefficients)),signif(utils::head(v$coefficients),4),collapse=", ")) else
+      ${inventory?'if(is.data.frame(v)) paste(utils::head(m,8),collapse=", ") else':''}
       if(is.data.frame(v) && nrow(v)>0) paste(vapply(utils::head(m,6),function(col) {
         a <- v[[col]]
         paste0(col,"=",if(is.atomic(a) && !is.object(a)) substr(a[1],1,20) else class(a)[1])
@@ -261,7 +266,7 @@ const rEditorProbe = String.raw`local({
       if(is.atomic(v) && !is.object(v)) paste(utils::head(v,4),collapse=", ") else class(v)[1]
     pack(n,class(v)[1],if(is.null(dim(v))) length(v) else paste(dim(v),collapse="x"),p,m)
   },error=function(e) ""), character(1))
-  pkgs <- utils::head(intersect(loadedNamespaces(),unique(c("ggplot2","dplyr","tidyr","terra","sf","data.table","readr","purrr",sub("^package:", "",grep("^package:",search(),value=TRUE))))),30)
+  pkgs <- if(${inventory||symbol?"TRUE":"FALSE"}) character() else utils::head(intersect(loadedNamespaces(),unique(c("ggplot2","dplyr","tidyr","terra","sf","data.table","readr","purrr",sub("^package:", "",grep("^package:",search(),value=TRUE))))),30)
   packages <- vapply(pkgs,function(n) pack(n,"package","","",getNamespaceExports(n)),character(1))
   paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(paste(c(rows,packages),collapse="\036"))))),collapse="")
 })`

@@ -24,13 +24,13 @@ export function fieldContext(state: EditorState, pos: number, language: string) 
   return { name: match[1]!, op: match[2]!, from }
 }
 
-export function objectSource(language: string, load: () => Promise<readonly VariableRow[]>) {
+export function objectSource(language: string, load: (symbol?:string) => Promise<readonly VariableRow[]>) {
   return async (context: CompletionContext) => {
     const { state, pos } = context
     const field = fieldContext(state, pos, language)
     if (!field && !context.explicit) return null
     if (!field && /comment|string/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null
-    const rows = await load()
+    const rows = await load(field?.op==='::'?undefined:field?.name)
     if (context.aborted) return null
     if (field) {
       const row = rows.find((r) => r.name === field.name && (field.op === '::') === (r.type === 'package'))
@@ -210,7 +210,7 @@ export function callSignature(state: EditorState, language: string) {
   return defs.get(call[1]!)
 }
 
-export function intelligence(language: string, load: () => Promise<readonly VariableRow[]>): Extension {
+export function intelligence(language: string, load: (symbol?:string) => Promise<readonly VariableRow[]>): Extension {
   if (!['python', 'R'].includes(language)) return []
   const source = objectSource(language, load)
   return [
@@ -278,7 +278,7 @@ export function intelligence(language: string, load: () => Promise<readonly Vari
         const word = state.wordAt(pos)
         if (!word || /comment|string/i.test(syntaxTree(state).resolveInner(word.from, 1).name)) return null
         const name = state.sliceDoc(word.from, word.to)
-        const row = (await load()).find((r) => r.name === name)
+        const row = (await load(name)).find((r) => r.name === name)
         if (view.state.doc !== state.doc || !row) return null
         return {
           pos: word.from,

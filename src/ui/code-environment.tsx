@@ -30,13 +30,17 @@ const tables = new Set([
   'glm',
   'ndarray',
   'Series',
-  'SpatRaster','DatasetReader',
+  'SpatRaster',
+  'DatasetReader',
 ])
 function inspectable(v: VariableRow) {
   return tables.has(v.type) || v.preview.startsWith('sklearn · ')
 }
+function isFrame(v: VariableRow) {
+  return ['DataFrame', 'GeoDataFrame', 'data.frame', 'tbl_df', 'sf', 'data.table'].includes(v.type)
+}
 function summary(v: VariableRow) {
-  if (v.members?.length && ['DataFrame','GeoDataFrame','data.frame','tbl_df','sf','data.table'].includes(v.type)) return v.members.slice(0, 8).join(', ') + (v.members.length > 8 ? ' …' : '')
+  if (v.members?.length && isFrame(v)) return v.members.slice(0, 8).join(', ') + (v.members.length > 8 ? ' …' : '')
   return v.preview + (v.previewTruncated ? '…' : '')
 }
 export function EnvironmentDock({
@@ -49,7 +53,7 @@ export function EnvironmentDock({
   report,
   askRun,
 }: {
-  tab: DockTab
+  tab: DockTab | undefined
   switchTab: (tab: DockTab | undefined) => void
   doc: CodeDocument
   store: CodeEditorStore
@@ -68,12 +72,9 @@ export function EnvironmentDock({
   const [search, setSearch] = useState(false)
   const [sort, sortBy] = useState<{ key: 'name' | 'type'; dir: number }>({ key: 'name', dir: 1 })
   const [detail, setDetail] = useState<string>()
-  const [tabs, setTabs] = useState<string[]>([])
-  const activeTab = useRef<HTMLDivElement>(null)
   const [target, setTarget] = useState<string>()
-  useEffect(() => {
-    if (tab === 'data') activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [target, tab])
+  const [onlyFrames, setOnlyFrames] = useState(false)
+  const [limit, setLimit] = useState(50)
   const [expanded, setExpanded] = useState<string>()
   const records = useStore(store.$runs)
   const runs = records.filter((r) => r.id === doc.id)
@@ -90,7 +91,7 @@ export function EnvironmentDock({
     setPrevious(lang)
     setState(undefined)
     setLoaded('')
-    setTabs([])
+    setOnlyFrames(false)
     setTarget(undefined)
     setDetail(undefined)
     setFilter('')
@@ -103,7 +104,7 @@ export function EnvironmentDock({
     if (!reading || busy || !store.variables) return
     let live = true
     const timer = setTimeout(() => {
-      void store.variables!(session, lang)
+      void store.variables!(session, lang, undefined, 'inventory')
         .then((result) => {
           if (live) {
             setState(result)
@@ -122,25 +123,29 @@ export function EnvironmentDock({
       clearTimeout(timer)
     }
   }, [reading, session, lang, store, stamp, busy])
-  const items = state?.supported ? state.variables.filter((v) => v.type !== 'package' && v.type !== 'module') : []
-  const visible = items
-    .filter((v) => (v.name + ' ' + v.type).toLowerCase().includes(filter.toLowerCase()))
-    .sort((a, b) => sort.dir * a[sort.key].localeCompare(b[sort.key], undefined, { numeric: true }))
+  const items = useMemo(
+    () => (state?.supported ? state.variables.filter((v) => v.type !== 'package' && v.type !== 'module') : []),
+    [state],
+  )
+  const frames = useMemo(() => items.filter((v) => isFrame(v)), [items])
+  const large = items.length > 25
+  const visible = useMemo(() => {
+    const term = filter.trim().toLowerCase()
+    const compare = new Intl.Collator(undefined, { numeric: true }).compare
+    return (onlyFrames ? frames : items)
+      .filter((v) => (v.name + ' ' + v.type).toLowerCase().includes(term))
+      .sort((a, b) => sort.dir * compare(a[sort.key], b[sort.key]))
+  }, [items, frames, filter, sort, onlyFrames])
+  useEffect(() => {
+    setLimit(50)
+  }, [filter, sort, onlyFrames, lang])
   const pending = !!store.variables && (busy || loaded !== stamp)
   const fail = (e: unknown) => report(e instanceof Error ? e.message : String(e))
   const jump = (line: number) => actions.current?.jump(line)
   const review = (text: string, title: string) => actions.current?.review(text, title)
   function openData(name: string) {
     setTarget(name)
-    setTabs((old) => (old.includes(name) ? old : [...old, name]))
     switchTab('data')
-  }
-  function closeData(name: string) {
-    setTabs((old) => old.filter((x) => x !== name))
-    if (name === target) {
-      setTarget(undefined)
-      if (tab === 'data') switchTab('environment')
-    }
   }
   const [menu, setMenu] = useState<{
     row: VariableRow
@@ -198,7 +203,7 @@ export function EnvironmentDock({
         restoreFocus={() => position.origin.focus()}
       >
         <div className="code-context-items">
-          {inspectable(v) ? item(t("打开数据标签"), () => openData(v.name)) : null}
+          {inspectable(v) ? item(t("预览变量内容"), () => openData(v.name)) : null}
           {item(t("查看变量结构"), () => setDetail(v.name))}
           {item(t("运行统计摘要"), () => execute(v, 'summary'))}
           {['Figure', 'ggplot', 'ggplot2::ggplot'].includes(v.type)
@@ -225,6 +230,7 @@ export function EnvironmentDock({
   function resize(value: number) {
     setHeight(Math.max(120, Math.min(700, value)))
   }
+  if (!tab) return null
   const waiting = pending ? t("正在读取变量…") : !state ? t("尚未记录") : !state.supported ? state.reason : undefined
   return (
     <section className="environment-dock" style={{ height }}>
@@ -257,48 +263,34 @@ export function EnvironmentDock({
       <div className="environment-bar">
         <div className="environment-tabs">
           {(['environment', 'plots', 'history'] as const).map((value, i) => (
-            <Button size="sm" variant="ghost" key={value} aria-pressed={tab === value} onClick={() => switchTab(value)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              key={value}
+              aria-pressed={tab === value || (tab === 'data' && value === 'environment')}
+              onClick={() => switchTab(value)}
+            >
               {[t("环境"), t("图形"), t("历史")][i]}
             </Button>
-          ))}
-          {tabs.map((name) => (
-            <div key={name} ref={target === name ? activeTab : undefined} className="environment-tab">
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-pressed={tab === 'data' && target === name}
-                data-tooltip={name}
-                onClick={() => openData(name)}
-              >
-                {name}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("关闭数据标签") + ' ' + name}
-                onClick={() => closeData(name)}
-              >
-                <关闭图标 />
-              </Button>
-            </div>
           ))}
         </div>
         {reading ? (
           <>
             <select
               className="control"
-              aria-label={t("选择查看的内核")} data-tooltip={chosen?t("选择查看的内核"):t("按脚本语言")}
+              aria-label={t("选择查看的内核")}
+              data-tooltip={chosen ? t("选择查看的内核") : t("按脚本语言")}
               value={chosen ?? ''}
               onChange={(e) => {
                 setChosen((e.target.value || undefined) as Language | undefined)
                 switchTab('environment')
               }}
             >
-              <option value="">{doc.language==='R'?'R':'Python'} ↻</option>
+              <option value="">{doc.language === 'R' ? 'R' : 'Python'} ↻</option>
               <option value="python">Python</option>
               <option value="R">R</option>
             </select>
-            {tab === 'environment' ? (
+            {tab === 'data' || !large ? (
               <Button
                 size="icon"
                 variant="ghost"
@@ -306,7 +298,10 @@ export function EnvironmentDock({
                 aria-pressed={search}
                 onClick={() => {
                   setFilter('')
-                  setSearch(!search)
+                  if (tab === 'data') {
+                    switchTab('environment')
+                    setSearch(true)
+                  } else setSearch(!search)
                 }}
               >
                 <搜索图标 />
@@ -327,20 +322,35 @@ export function EnvironmentDock({
           <关闭图标 />
         </Button>
       </div>
-      {search && tab === 'environment' ? (
-        <input
-          autoFocus
-          className="control"
-          value={filter}
-          placeholder={t("筛选变量名或类型")}
-          onChange={(e) => setFilter(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setSearch(false)
-              setFilter('')
-            }
-          }}
-        />
+      {(search || large || onlyFrames || filter) && tab === 'environment' && !waiting ? (
+        <div className="inventory-search">
+          <input
+            autoFocus={search}
+            className="control"
+            value={filter}
+            placeholder={t("筛选变量名或类型")}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && visible.length === 1 && inspectable(visible[0]!)) {
+                openData(visible[0]!.name)
+                return
+              }
+              if (e.key === 'Escape') {
+                setSearch(false)
+                setOnlyFrames(false)
+                setFilter('')
+              }
+            }}
+          />
+          {frames.length || onlyFrames ? (
+            <Button size="sm" variant="ghost" aria-pressed={onlyFrames} onClick={() => setOnlyFrames(!onlyFrames)}>
+              {t("仅数据框")} · {frames.length}
+            </Button>
+          ) : null}
+          <span aria-live="polite">
+            {visible.length}/{items.length}
+          </span>
+        </div>
       ) : null}
       {menu && menu.stamp === stamp && !pending ? actionsFor(menu) : null}
       {remove && remove.stamp === stamp && !pending ? (
@@ -389,7 +399,7 @@ export function EnvironmentDock({
                   <td colSpan={3}>{filter ? t("没有匹配内容") : t("这个会话里还没有变量")}</td>
                 </tr>
               ) : null}
-              {visible.map((v) => {
+              {visible.slice(0, limit).map((v) => {
                 const table = inspectable(v)
                 const show = () => (table ? openData(v.name) : setDetail(detail === v.name ? undefined : v.name))
                 return (
@@ -436,6 +446,15 @@ export function EnvironmentDock({
                   </Fragment>
                 )
               })}
+              {visible.length > limit ? (
+                <tr>
+                  <td colSpan={3}>
+                    <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + 50)}>
+                      {t("再显示 50 个变量")}
+                    </Button>
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         ) : null}

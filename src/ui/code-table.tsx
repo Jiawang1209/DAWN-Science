@@ -91,6 +91,7 @@ export function TableSample({
           <返回图标 />
         </Button>
 
+        <strong data-tooltip={name}>{name}</strong>
         {data ? (
           <>
             {partial ? (

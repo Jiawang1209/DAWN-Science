@@ -8,7 +8,7 @@ export function question(v: VariableRow, language: Language, request: string) {
     language,
     name: v.name,
     type: v.type,
-    columns: frames.has(v.type) ? v.members?.slice(0, 80) : undefined,
+    columnPreview: frames.has(v.type) ? v.members?.slice(0, 12) : undefined,
   }
   return [
     request,

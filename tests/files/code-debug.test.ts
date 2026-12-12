@@ -44,3 +44,33 @@ it.runIf(process.env.TEST_JEDI)(
   },
   45000,
 )
+
+it.runIf(process.env.TEST_JEDI)(
+  'stops at entry, isolates tickets and rejects expired requests',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dap-stop-'))
+    const run = debugSessions(),
+      python = process.env.TEST_JEDI
+    const key = { sessionId: 'local', ticket: crypto.randomUUID() }
+    try {
+      const path = join(root, 'entry.py')
+      await writeFile(path, 'print(100)\n')
+      const { version } = await readLocalCodeDocument(root, path)
+      const start = { ...key, action: 'start' as const, path, version, breaks: [] }
+      await expect(run(root, undefined, start)).rejects.toThrow('interpreter')
+      await run(root, python, start)
+      await expect(run(root, python, { ...key, action: 'stop', ticket: crypto.randomUUID() })).rejects.toThrow(
+        'unavailable',
+      )
+      await expect
+        .poll(async () => (await run(root, python, { ...key, action: 'state' })).state, { timeout: 12000 })
+        .toBe('paused')
+      expect((await run(root, python, { ...key, action: 'stop' })).state).toBe('finished')
+      await expect(run(root, python, { ...key, action: 'continue' })).rejects.toThrow('unavailable')
+    } finally {
+      await run(root, python, { ...key, action: 'stop' }).catch(() => {})
+      await rm(root, { recursive: true })
+    }
+  },
+  20000,
+)

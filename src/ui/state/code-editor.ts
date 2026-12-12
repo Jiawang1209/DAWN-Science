@@ -29,6 +29,7 @@ export interface CodeDocument {
   selection?: CodeSelection | undefined
   error?: string | undefined
   outputOpen: boolean
+  lastEdit?:number
   reloadRevision?: number
   lastRun?: { snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
@@ -140,6 +141,7 @@ export function createCodeEditorStore(services: EditorServices) {
       metadata.set(key, { expires: Date.now() + 5000, rows })
       return rows
     },
+    disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
     progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
     $runs, $versions, checkpoint, variables: services.variables,
@@ -298,7 +300,7 @@ export function createCodeEditorStore(services: EditorServices) {
     },
     edit(id: string, text: string, selection?:CodeSelection) {
       if (!$versions.get()[id] && get(id).text) checkpoint(id)
-      patch(id, { text, ...(selection?{selection}:{}) })
+      patch(id, { text, ...(selection?{selection,lastEdit:selection.fromLine??1}:{}) })
     },
     async reload(id: string) {
       const before = get(id)

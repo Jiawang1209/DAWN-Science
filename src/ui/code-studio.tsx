@@ -20,7 +20,7 @@ import { executionRange, kernelIssue, outline, type SymbolRange } from './code-n
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
-type Tool = 'inspect'|'runs'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Tool = 'disk'|'inspect'|'runs'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
 export type StudioActions = { open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
@@ -99,6 +99,11 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
     setBusy(false)
     report(undefined)
     const state=editor.current?.state
+    if(which==='disk'&&doc.path){
+      const ticket=token.current
+      void store.disk(doc.id).then(r=>{if(token.current===ticket)review(r.text,t("对比磁盘版本"))}).catch(fail)
+      return
+    }
     if(state && which==='format' && store.formatScript && doc.scope.sessionId && (doc.language==='R'||doc.language==='python')){
       const ticket=token.current
       setTool(undefined)

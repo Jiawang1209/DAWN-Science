@@ -10413,3 +10413,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-sample { max-height: 18vh; overflow: auto; font-size: var(--dawn-fs-meta); }
 .code-sample th { position: sticky; top: 0; background: var(--dawn-surface-panel); }
 .code-sample td { padding: var(--dawn-space-1) var(--dawn-space-2); white-space: nowrap; border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3); }
+.code-editor-panel .code-editor-code .cm-scroller { font-size: calc(var(--dawn-fs-sub) + var(--editor-zoom)); }
+.code-bracket-0 { color: var(--dawn-code-keyword); }
+.code-bracket-1 { color: var(--dawn-code-function); }
+.code-bracket-2 { color: var(--dawn-code-number); }
+.code-indent-two, .code-indent-four { background-image: linear-gradient(to right, var(--dawn-stroke-3) 1px, transparent 1px); background-size: 4ch 100%; }
+.code-indent-two { background-size: 2ch 100%; }
+.code-changed { box-shadow: inset 2px 0 var(--dawn-accent); }
+.code-scope-hint { position: absolute; top: 0; right: var(--dawn-space-2); pointer-events: none; color: var(--dawn-text-2); background: var(--dawn-surface-panel); font-size: var(--dawn-fs-meta); }

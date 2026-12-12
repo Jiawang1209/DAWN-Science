@@ -1,4 +1,7 @@
 import { updateBuffer } from './code-buffer.js'
+import {displayGuides} from './code-display.js'
+import {Commands} from './code-commands.js'
+import {foldAll,unfoldAll} from '@codemirror/language'
 import { intelligence, smartRange } from './code-intelligence.js'
 import { CodeContext } from './code-context-menu.js'
 import { StudioTools, type StudioActions } from './code-studio.js'
@@ -38,6 +41,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
 }) {
   const host = useRef<HTMLDivElement>(null)
   const wrapping = useRef(new Compartment())
+  const guides = useRef(new Compartment())
   const diagnostic = useRef(new Compartment())
   const config = useRef({ auto, report })
   config.current = { auto, report }
@@ -77,7 +81,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
           replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳转到行', go: '跳转',
         } : {}),
         ...(restore ? [historyField.init(() => restore.history)] : []),
-        diagnostic.current.of([]),
+        diagnostic.current.of([]),guides.current.of([]),
         ...(control && document.scope.kind === 'native' ? [inlineExtension(() => void predict(), cancel)] : []),
         wrapping.current.of(wordWrap ? EditorView.lineWrapping : []),
         EditorState.lineSeparator.of(document.text.includes('\r\n') ? '\r\n' : '\n'),
@@ -135,6 +139,9 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
     // The view owns its draft while mounted. Wrapping is reconfigured separately below;
     // changing a display preference must not reset undo or selection.
   }, [document.id, document.language, document.reloadRevision, store, editor])
+  useEffect(() => {
+    editor.current?.dispatch({effects:guides.current.reconfigure(displayGuides(document.savedText,document.language))})
+  },[document.savedText,document.language,document.id,document.reloadRevision,editor])
   useEffect(() => {
     editor.current?.dispatch({ effects: wrapping.current.reconfigure(wordWrap ? EditorView.lineWrapping : []) })
   }, [wordWrap, editor])
@@ -200,7 +207,30 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
   const actions = useRef<StudioActions | null>(null)
   const [pair, setPair] = useState<[string, string]>()
   const [automatic, setAutomatic] = useState('')
-  const scoped = useMemo(()=>Object.values(docs).filter(d => d.scope.key === scopeKey),[docs,scopeKey])
+  const [palette,setPalette]=useState(false)
+  const [zoom,setZoom]=useState(0)
+  const [pins,setPins]=useState<string[]>([])
+  const [order,setOrder]=useState<string[]>([])
+  const [hidden,setHidden]=useState<string[]>([])
+  const [external,setExternal]=useState(false)
+  const sourceTab=useRef('')
+  useEffect(()=>{
+    setPalette(false)
+    setHidden(ids=>ids.includes(doc?.id??'')?ids.filter(i=>i!==doc?.id):ids)
+  },[doc?.id])
+  useEffect(()=>{
+    setExternal(false)
+    if(!doc?.path||doc.scope.owner.connectionId)return
+    let live=true
+    const check=()=>void store.disk(doc.id).then(data=>{if(live)setExternal(data.version!==doc.version)}).catch(()=>{if(live)setExternal(true)})
+    window.addEventListener('focus',check)
+    return ()=>{live=false;window.removeEventListener('focus',check)}
+  },[doc?.id,doc?.version,store])
+  const scoped = useMemo(()=>{
+    const rank=(id:string)=>order.includes(id)?order.indexOf(id):Number.MAX_SAFE_INTEGER
+    return Object.values(docs).filter(d=>d.scope.key===scopeKey&&(!hidden.includes(d.id)||d.id===doc?.id))
+      .sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))||rank(a.id)-rank(b.id))
+  },[docs,scopeKey,order,pins,hidden,doc?.id])
   const [location,setLocation]=useState<{id:string;line:number}>()
   useEffect(()=>{
     if (!location) return
@@ -283,7 +313,25 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       queueMicrotask(() => editor.current?.focus())
     } catch (error) { setEditApplyError(error instanceof Error ? error.message : String(error)) }
   }
-  return <section className="code-editor-panel" aria-label={t("代码编辑区")}>
+  const commands:[string,()=>void][]=[
+    [t("放大编辑字体"),()=>setZoom(z=>Math.min(10,z+1))],
+    [t("缩小编辑字体"),()=>setZoom(z=>Math.max(-3,z-1))],
+    [t("还原编辑字号"),()=>setZoom(0)],
+    [t("折起全部代码块"),()=>{if(editor.current)foldAll(editor.current)}],
+    [t("展开全部代码块"),()=>{if(editor.current)unfoldAll(editor.current)}],
+    [t("项目速查"),()=>actions.current?.open('files')],
+    [t("代码大纲"),()=>actions.current?.open('symbols')],
+    [t("草稿版本"),()=>actions.current?.open('history')],
+    [t("运行结果"),()=>store.toggleOutput(doc.id)],
+    [t("上次编辑行"),()=>setLocation({id:doc.id,line:doc.lastEdit??1})],
+    [pins.includes(doc.id)?t("解除标签固定"):t("固定当前标签"),()=>setPins(p=>p.includes(doc.id)?p.filter(k=>k!==doc.id):[...p,doc.id])],
+  ]
+  if(scoped.length>1&&!pins.includes(doc.id)&&!doc.saving&&!doc.running)commands.push([t("收起当前标签"),()=>{
+    setPair(undefined);setHidden(ids=>[...ids,doc.id]);store.activate(scopeKey,scoped.find(d=>d.id!==doc.id)!.id)
+  }])
+  for(const id of hidden)if(docs[id]?.scope.key===scopeKey)commands.push([t("重开标签")+' · '+scriptName(docs[id]!,0),()=>store.activate(scopeKey,id)])
+  if(doc.path)commands.push([t("对比磁盘版本"),()=>actions.current?.open('disk')])
+  return <section style={{'--editor-zoom':zoom+'px'} as React.CSSProperties} className="code-editor-panel"  aria-label={t("代码编辑区")}>
     <header className="code-editor-header">
       <div className="code-editor-name">
         {doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> :
@@ -292,6 +340,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </div>
       <div className="code-editor-actions">
         <EditorMenu label={t("编程工具")}>
+          <Button size="sm" variant="ghost" onClick={()=>setPalette(p=>!p)}>{t("脚本命令")}</Button>
           <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
           <Button size="sm" variant="ghost" onClick={() => {
             const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
@@ -328,6 +377,8 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
         <Button size="icon" variant="ghost" aria-label={t("收起代码编辑区")} onClick={onClose}><关闭图标 /></Button>
       </div>
     </header>
+    {palette?<Commands items={commands} close={()=>{setPalette(false);editor.current?.focus()}}/>:null}
+    {external?<div className="studio-row"><span>{t("磁盘文件有变化或无法访问")}</span><Button size="sm" onClick={()=>actions.current?.open('disk')}>{t("对比磁盘版本")}</Button></div>:null}
     {split ? <div className="studio-pair">
       {split.map((id, index) => <label key={index} data-active={id === doc.id}>
         {index ? t("右栏") : t("左栏")}
@@ -348,8 +399,15 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </label>)}
     </div> : scoped.length > 1 ? <div className="studio-tabs">
       {scoped.map((d, i) =>
-        <Button size="sm" variant="ghost" key={d.id} data-tooltip={d.path} aria-pressed={d.id === doc.id}
-          onClick={() => store.activate(scopeKey, d.id)}>{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}
+        <Button size="sm" variant="ghost" key={d.id} draggable onDragStart={e=>{sourceTab.current=d.id;e.dataTransfer.setData('text/plain',scriptName(d,i))}}
+          onDragEnd={()=>{sourceTab.current=''}} onDragOver={e=>e.preventDefault()} onDrop={e=>{
+            e.preventDefault()
+            const from=sourceTab.current
+            if(!from||from===d.id||!scoped.some(s=>s.id===from))return
+            const ids=scoped.map(s=>s.id).filter(id=>id!==from)
+            ids.splice(i,0,from);setOrder(ids)
+          }} data-tooltip={d.path} aria-pressed={d.id === doc.id}
+          onClick={() => store.activate(scopeKey, d.id)}>{pins.includes(d.id)?'◆ ':''}{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}
       <label className="studio-split">{t("并排编辑")}
         <select className="control" aria-label={t("并排编辑")} value="" onChange={e => {
           if (e.target.value) setPair([doc.id, e.target.value])
@@ -374,6 +432,9 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
         if(selected)actions.current?.open('selection')
         else ask('insert')
         return
+      }
+      if((event.metaKey||event.ctrlKey)&&event.shiftKey&&event.key.toLowerCase()==='p'){
+        event.preventDefault();event.stopPropagation();setPalette(p=>!p);return
       }
       const which=event.key==='F12'?'definition':event.key==='F2'?'refs':(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='p'?'files':undefined
       if(which){event.preventDefault();event.stopPropagation();actions.current?.open(which)}

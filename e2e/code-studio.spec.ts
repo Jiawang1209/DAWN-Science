@@ -29,6 +29,31 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('command palette scales only code and hides a draft without discarding edits',async({dawn},info)=>{
+    const {editor,pane,click}=await open(dawn)
+    await editor.fill('def example(x):\n    return (x+1)')
+    const size=()=>editor.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))
+    const before=await size()
+    async function cmd(text:string){
+      await editor.press(mod+'+Shift+p')
+      await pane.getByPlaceholder('筛选编辑命令').fill(text)
+      await pane.getByPlaceholder('筛选编辑命令').press('Enter')
+    }
+    await cmd('放大编辑字体')
+    await expect.poll(size).toBeGreaterThan(before)
+    await click('另起脚本')
+    await editor.fill('print(908)')
+    await cmd('收起当前标签')
+    await expect(editor).toContainText('example')
+    await cmd('重开标签')
+    await expect(editor).toContainText('908')
+    await editor.press(mod+'+a')
+    await editor.press(mod+'+k')
+    await expect(pane.getByLabel('代码要求')).toBeFocused()
+    await dawn.page.screenshot({path:info.outputPath('inline-edit.png')})
+    await pane.getByLabel('代码要求').press('Escape')
+    await expect(editor).toBeFocused()
+  })
   test('searches the project and reviews only the affected range of a large draft',async({dawn})=>{
     const path=join(dawn.workspace,'long-script.py')
     const prefix='# measurements\n'.repeat(12000)

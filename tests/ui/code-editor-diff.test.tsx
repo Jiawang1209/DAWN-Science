@@ -27,6 +27,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('script modification review', () => {
+  it('runs only the reviewed fragment when the user explicitly chooses selection mode', () => {
+    const onApply = vi.fn()
+    render(<CodeEditorDiff canRun request={request} code="print(42)" onApply={onApply} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /^仅替换所选代码$/ }))
+    expect(screen.queryByText('应用并运行整个脚本')).toBeNull()
+    expect(onApply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('应用并运行 L3'))
+    expect(onApply).toHaveBeenCalledExactlyOnceWith('selection', [], expect.objectContaining({ text: 'print(42)', fromLine: 3 }))
+  })
+
   it('reviews linked revisions as a whole script without referring to a selection', () => {
     render(<CodeEditorDiff request={{ ...request, source: 'linked' }} code={revised} onApply={() => {}} onClose={() => {}} />)
     expect(screen.queryByRole('radio')).toBeNull()

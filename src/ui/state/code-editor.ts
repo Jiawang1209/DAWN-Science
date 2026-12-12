@@ -31,7 +31,7 @@ export interface CodeDocument {
   outputOpen: boolean
   lastEdit?:number
   reloadRevision?: number
-  lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
+  lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
@@ -347,7 +347,7 @@ export function createCodeEditorStore(services: EditorServices) {
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
       const started=performance.now()
-      const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
+      const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       patch(id, { running: true, error: undefined, lastRun })
       try {
         const result = await services.run(before.scope, before.language, code)

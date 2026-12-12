@@ -5,6 +5,27 @@ import type { TranscriptItem } from '../protocol/index.js'
 import type { CodeDocument, CodeSelection } from './state/code-editor.js'
 import { t, tf } from './i18n/index.js'
 
+type ReviewedSelection = CodeSelection & { fromLine: number; toLine: number }
+export type ReviewRun = 'all' | ReviewedSelection
+
+// CodeMirror uses logical offsets. Never locate repeated code by searching for its text.
+export function reviewedRange(before: string, after: string, from: number | undefined, original: string): ReviewedSelection | undefined {
+  if (from === undefined || !Number.isSafeInteger(from) || from < 0 || !original) return
+  const source = before.replace(/\r\n/g, '\n')
+  const segment = original.replace(/\r\n/g, '\n')
+  const next = after.replace(/\r\n/g, '\n')
+  const end = from + segment.length
+  if (source.slice(from, end) !== segment) return
+  const prefix = source.slice(0, from), suffix = source.slice(end)
+  if (!next.startsWith(prefix) || !next.endsWith(suffix)) return
+  const to = next.length - suffix.length
+  if (to <= from) return
+  const text = after.slice(rawOffset(after, from), rawOffset(after, to))
+  if (!text.trim() || text === original) return
+  const fromLine = prefix.split('\n').length
+  return { from, to, text, fromLine, toLine: fromLine + text.replace(/\r?\n$/, '').split('\n').length - 1 }
+}
+
 export interface ScriptEditRequest {
   source?: 'linked' | 'insert'
   id: string

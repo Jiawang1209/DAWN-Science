@@ -13,14 +13,14 @@ import { 关闭图标 } from './icons.js'
 import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
 import { RevisionReview } from './code-editor-diff.js'
-import { scriptEditDiff } from './code-editor-ai.js'
+import { reviewedRange, type ReviewRun, scriptEditDiff } from './code-editor-ai.js'
 import { projectRevisions, scriptName, unfence, type PreparedRevision, type Revision } from './code-revisions.js'
 import { nearNames, executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
 type Tool = 'debug'|'experiments'|'disk'|'inspect'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
-type Preview = { range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
+type Preview = { target?: ReviewRun | undefined; range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
 export type StudioActions = { review:(text:string,title:string)=>void; jump:(line:number)=>void; open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
 
@@ -187,10 +187,10 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
       }
     } catch { if (next === token.current) report(t("请选择不超过 1 MiB 的 UTF-8 脚本")) }
   }
-  function review(after: string, title: string) {
+  function review(after: string, title: string, target?: ReviewRun) {
     if (doc.text === after) throw new Error(t("代码没有变化"))
     const lines = scriptEditDiff(doc.text, after)
-    setPreview({ sources: [doc], changes: [{ lines, id: doc.id, before: doc.text, after, label: doc.path ?? scriptName(doc, docs.indexOf(doc)) }], title })
+    setPreview({ target, sources: [doc], changes: [{ lines, id: doc.id, before: doc.text, after, label: doc.path ?? scriptName(doc, docs.indexOf(doc)) }], title })
   }
   async function generate() {
     const ticket = ++token.current
@@ -249,7 +249,17 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
           const lines = scriptEditDiff(before, replacement)
           setPreview({ sources: [doc], range: {from, to}, title: t("审阅编辑建议"),
             changes: [{id:doc.id, label, before, after:replacement, lines}] })
-        } else review(state.sliceDoc(0, from) + replacement + state.sliceDoc(to), t("审阅编辑建议"))
+        } else {
+          const after = state.sliceDoc(0, from) + replacement + state.sliceDoc(to)
+          const last = doc.lastRun
+          let target: ReviewRun | undefined
+          if (doc.scope.kind === 'native' && doc.scope.sessionId && (doc.language === 'python' || doc.language === 'R')) {
+            if (!repair) target = reviewedRange(doc.text, after, from, state.sliceDoc(from, to))
+            else if (last?.selection) target = reviewedRange(doc.text, after, last.from, last.code)
+            else if (last) target = 'all'
+          }
+          review(after, t("审阅编辑建议"), target)
+        }
       }
     } catch (error) { if (ticket === token.current) fail(error) }
     finally { clearInterval(poll);if (ticket === token.current){cancel.current=()=>{};setPartial('');setBusy(false)} }
@@ -266,14 +276,22 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
       review(state.update({changes}).state.sliceDoc(),t("符号引用"))
     }catch(e){fail(e)}
   }
-  function apply(changes: Revision[]) {
+  function apply(changes: Revision[], target?: ReviewRun) {
     if (!preview) return
     if (preview.sources.length === 1 && preview.sources[0]?.id === doc.id) {
       const view = editor.current, change = changes[0]!
       if (!view || view.composing || doc.saving || doc.running || view.state.sliceDoc() !== preview.sources[0].text || doc.path !== preview.sources[0].path || doc.draftPath !== preview.sources[0].draftPath)
         throw new Error(t("文件内容或状态已变，请重新生成建议"))
+      if (target && (store.current(doc.scope.key)?.id !== doc.id || doc.lastRun !== preview.sources[0].lastRun || doc.language !== preview.sources[0].language))
+        throw new Error(t("文件内容或状态已变，请重新生成建议"))
       store.checkpoint(doc.id)
       view.dispatch({ changes: { from: preview.range?.from ?? 0, to: preview.range?.to ?? view.state.doc.length, insert: change.after }, annotations: isolateHistory.of('full'), userEvent: 'input.aiEdit' })
+      if (target) {
+        if (store.current(doc.scope.key)?.text !== change.after) throw new Error(t("文件内容或状态已变，请重新生成建议"))
+        void store.run(doc.id, target === 'all' ? undefined : target).catch(e => {
+          if (store.current(doc.scope.key)?.id === doc.id) fail(e)
+        })
+      }
     } else store.applyBatch(doc.scope.key, preview.sources, changes)
     setTool(undefined)
     setInstruction('')
@@ -356,9 +374,9 @@ export function StudioTools({ cells, verify, navigate, actions, store, doc, docs
       <div className="studio-row">
         <input className="control" autoFocus onKeyDown={e=>{
           if(e.nativeEvent.isComposing)return
-          if(e.key==='Enter'&&instruction.trim()&&!busy){e.preventDefault();void generate()}
+          if(e.key==='Enter'&&(instruction.trim()||tool==='repair')&&!busy&&!doc.running&&!doc.saving){e.preventDefault();void generate()}
           if(e.key==='Escape'){if(busy)stop();else open(tool);editor.current?.focus()}
-        }} aria-label={t("代码要求")} placeholder={t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
+        }} aria-label={t("代码要求")} placeholder={tool === 'repair' ? t("补充要求（可选），回车请求修复") : t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
         <Button size="sm" variant="primary" onClick={() => void generate()} disabled={busy || doc.running || doc.saving ||
           (tool !== 'repair' && !instruction.trim()) || (tool === 'selection' && !selected) || (tool === 'project' && !sources.length)}>
           {busy ? t("正在生成建议…") : t("请求代码建议")}

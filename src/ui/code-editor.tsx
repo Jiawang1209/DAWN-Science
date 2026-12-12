@@ -25,6 +25,7 @@ import { KernelOutputRow } from './views.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { hasScriptEditContext } from './code-editor-ai.js'
+import type { ReviewRun } from './code-editor-ai.js'
 import { CodeEditorDiff } from './code-editor-diff.js'
 import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
@@ -278,14 +279,14 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
   const interrupt = doc.running && onInterrupt && language ? () => void onInterrupt(language).catch(e => {
     if (currentId.current === doc.id) setLocalError(String(e))
   }) : undefined
-  const run = async (mode?: 'smart'|'all') => {
+  const run = async (mode?: 'smart'|ReviewRun) => {
     if (doc.running) return
     setLocalError(undefined); setNotice(undefined)
     try {
       const view = editor.current, state = view?.state
-      if (mode!=='all' && state && state.selection.ranges.length!==1) throw new Error(t("请先保留一个光标或选区"))
+      if (typeof mode !== 'object' && mode!=='all' && state && state.selection.ranges.length!==1) throw new Error(t("请先保留一个光标或选区"))
       const smart = mode === 'smart' && state ? smartRange(state, doc.language) : undefined
-      await store.run(doc.id, mode === 'all' ? undefined : smart?.range ?? doc.selection)
+      await store.run(doc.id, mode === 'all' ? undefined : typeof mode === 'object' ? mode : smart?.range ?? doc.selection)
       if (smart && view && state && editor.current === view && view.state.doc === state.doc && view.state.selection.eq(state.selection))
         view.dispatch({selection:{anchor:smart.next},scrollIntoView:true})
     } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
@@ -303,7 +304,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       setNotice(action === 'insert' ? tf("已带入完整草稿，请在对话中填写要在 L{0} 生成的代码要求后发送", request.selection.fromLine!) : t("完整草稿与选区已带入当前对话，填写修改要求后发送"))
     } catch (error) { setLocalError(error instanceof Error ? error.message : String(error)) }
   }
-  const applyAI = (mode: 'document' | 'selection', omitted?: number[]) => {
+  const applyAI = (mode: 'document' | 'selection', omitted?: number[], target?: ReviewRun) => {
     if (!editPreview) return
     try {
       store.applyEdit(editPreview.request.id, scopeKey, editPreview.code, mode, (before, after) => {
@@ -319,7 +320,8 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       }, omitted)
       setLocalError(undefined)
       setEditApplyError(undefined)
-      setNotice(t("AI 修改已应用到原脚本草稿，可撤销；保存和运行仍由你操作"))
+      if (target) void run(target)
+      else setNotice(t("AI 修改已应用到原脚本草稿，可撤销；保存和运行仍由你操作"))
       queueMicrotask(() => editor.current?.focus())
     } catch (error) { setEditApplyError(error instanceof Error ? error.message : String(error)) }
   }
@@ -490,7 +492,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </span>
     </footer>
     {notice && !savedNotice ? <p className="code-editor-note" role="status">{notice}</p> : null}
-    {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
+    {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} canRun={!runReason} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
     {doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
     {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>

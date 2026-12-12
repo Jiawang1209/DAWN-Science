@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { 剥掉粘贴标记, 展开引用 } from '../../src/files/mentions.js'
 import type { TranscriptItem } from '../../src/protocol/index.js'
 import type { CodeDocument } from '../../src/ui/state/code-editor.js'
-import { createScriptInsertRequest, createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
+import { reviewedRange, createScriptInsertRequest, createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
 
 function document(text = 'x <- 1\nprint(x)\n', selected = 'print(x)'): CodeDocument {
   const from = text.replace(/\r\n/g, '\n').indexOf(selected.replace(/\r\n/g, '\n'))
@@ -262,5 +262,19 @@ describe('generate lines without replacing the script', () => {
       const doc = { ...document(text), selection: undefined }
       expect(scriptEditResult(createScriptInsertRequest(doc, 'a.R'), 'x()\n', 'document')).toBe(expected)
     }
+  })
+})
+
+describe('reviewed execution ranges', () => {
+  it('keeps the exact occurrence and line endings when a replacement grows', () => {
+    expect(reviewedRange('bad\r\nbad\r\nstop()', 'bad\r\nx = 2\r\nprint(x)\r\nstop()', 4, 'bad')).toEqual({
+      from: 4, to: 18, text: 'x = 2\r\nprint(x)', fromLine: 2, toLine: 3,
+    })
+  })
+  it('rejects stale, empty and out-of-range replacements', () => {
+    for (const after of ['x\nfixed\nc', 'a\nfixed\nx', 'a\n \nc', 'a\nb\nc'])
+      expect(reviewedRange('a\nb\nc', after, 2, 'b')).toBeUndefined()
+    expect(reviewedRange('a\nb', 'a\nfix', undefined, 'b')).toBeUndefined()
+    expect(reviewedRange('a\nb', 'a\nfix', 2, 'other')).toBeUndefined()
   })
 })

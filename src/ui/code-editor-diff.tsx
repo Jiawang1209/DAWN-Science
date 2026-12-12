@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { scriptEditDiff, scriptEditResult, type ScriptEditRequest, type ScriptDiffLine } from './code-editor-ai.js'
+import { reviewedRange, type ReviewRun, scriptEditDiff, scriptEditResult, type ScriptEditRequest, type ScriptDiffLine } from './code-editor-ai.js'
 import { blockStarts, acceptBlocks, type PreparedRevision, type Revision } from './code-revisions.js'
 import { Button } from './primitives.js'
 import { 关闭图标 } from './icons.js'
@@ -74,11 +74,15 @@ function DiffLines({ lines, omitted, update }: {
   </>
 }
 
-/** Review changes to an existing draft; this surface never saves or executes code. */
-export function CodeEditorDiff({ request, code, onApply, onClose, problem, targetLabel }: {
+function runLabel(target: ReviewRun) {
+  if (target === 'all') return t("应用并运行整个脚本")
+  return target.fromLine === target.toLine ? tf("应用并运行 L{0}", target.fromLine) : tf("应用并运行 L{0}–{1}", target.fromLine, target.toLine)
+}
+export function CodeEditorDiff({ request, code, onApply, onClose, problem, targetLabel, canRun }: {
   request: ScriptEditRequest
   code: string
-  onApply: (mode: 'document' | 'selection', omitted?: number[]) => void
+  onApply: (mode: 'document' | 'selection', omitted?: number[], run?: ReviewRun) => void
+  canRun?: boolean
   onClose: () => void
   problem?: string | undefined
   targetLabel?: string | undefined
@@ -106,6 +110,8 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
       const lines = scriptEditDiff(request.baseline, candidate)
       return {
         lines,
+        target: mode === 'selection' ? reviewedRange(request.baseline, candidate, request.selection.from, request.selection.text)
+          : candidate.trim() ? 'all' as const : undefined,
         added: lines.filter(line => line.kind === 'add').length,
         deleted: lines.filter(line => line.kind === 'del').length,
         changed: candidate !== request.baseline,
@@ -116,6 +122,7 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
   }, [request, code, mode])
   const failure = problem ?? review.error
   const unavailable = Boolean((review.lines && omitted.length >= blockStarts(review.lines).length) || failure || !review.changed || !((review.added ?? 0) + (review.deleted ?? 0)))
+  const target = canRun && !omitted.length ? review.target : undefined
   const fromLine = request.selection.fromLine ?? request.baseline.slice(0, request.selection.from).split('\n').length
   const toLine = request.selection.toLine ?? fromLine + request.selection.text.split('\n').length - 1
   return createPortal(<dialog ref={dialog} className="code-editor-diff" aria-label={t("审阅脚本修改")}
@@ -149,16 +156,18 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
       <p className="code-editor-diff-meta">{tf("新增 {0} 行，删除 {1} 行", review.added!, review.deleted!)}</p>
       <DiffLines key={mode} lines={review.lines} omitted={omitted} update={setOmitted} />
     </> : null}
-    <p className="hint">{t("确认差异后，修改将进入原脚本草稿；保存和运行仍由你操作。")}</p>
+    <p className="hint">{target ? t("运行使用当前内核，脚本不会自动保存。") : t("确认差异后，修改将进入原脚本草稿；保存和运行仍由你操作。")}</p>
     <footer>
       <Button variant="ghost" size="sm" onClick={onClose}>{t("暂不应用")}</Button>
+      {target ? <Button size="sm" disabled={unavailable} onClick={() => onApply(mode, omitted, target)}>{runLabel(target)}</Button> : null}
       <Button variant="primary" size="sm" disabled={unavailable} onClick={() => { if (!unavailable) omitted.length ? onApply(mode, omitted) : onApply(mode) }}>{t("应用到原脚本")}</Button>
     </footer>
   </dialog>, document.body)
 }
 
-export function RevisionReview({ changes: files, title, close, apply }: {
-  changes: PreparedRevision[]; title: string; close: () => void; apply: (changes: Revision[]) => void
+export function RevisionReview({ changes: files, title, close, apply, target }: {
+  changes: PreparedRevision[]; title: string; close: () => void; apply: (changes: Revision[], run?: ReviewRun) => void
+  target?: ReviewRun | undefined
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [excluded, setExcluded] = useState<string[]>([])
@@ -170,9 +179,10 @@ export function RevisionReview({ changes: files, title, close, apply }: {
     return () => node.close()
   }, [])
   const selected = files.filter(file => !excluded.includes(file.id) && (omitted[file.id]?.length ?? 0) < blockStarts(file.lines).length)
-  function accept() {
+  const run = selected.length === 1 && !omitted[selected[0]!.id]?.length ? target : undefined
+  function accept(execute?: ReviewRun) {
     try {
-      apply(selected.map(file => ({ ...file, after: acceptBlocks(file.before, file.after, omitted[file.id] ?? [], file.lines) })))
+      apply(selected.map(file => ({ ...file, after: acceptBlocks(file.before, file.after, omitted[file.id] ?? [], file.lines) })), execute)
       close()
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
@@ -186,8 +196,9 @@ export function RevisionReview({ changes: files, title, close, apply }: {
         update={values => setOmitted({ ...omitted, [file.id]: values })} /> : null}
     </section>)}</div>
     {error ? <p role="alert" className="field-error">{error}</p> : null}
-    <footer><span className="hint">{t("只更新草稿，不保存或运行")}</span>
-      <Button size="sm" variant="primary" disabled={!selected.length} onClick={accept}>{t("采用勾选的变更")}</Button>
+    <footer><span className="hint">{run ? t("运行使用当前内核，脚本不会自动保存。") : t("只更新草稿，不保存或运行")}</span>
+      {run ? <Button size="sm" onClick={() => accept(run)}>{runLabel(run)}</Button> : null}
+      <Button size="sm" variant="primary" disabled={!selected.length} onClick={() => accept()}>{t("采用勾选的变更")}</Button>
     </footer>
   </dialog>, document.body)
 }

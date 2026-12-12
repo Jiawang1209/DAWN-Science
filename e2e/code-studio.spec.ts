@@ -409,13 +409,70 @@ test.describe('coordinated changes', () => {
 
 for (const language of ['python', 'R'] as const) test.describe(language + ' live execution', () => {
   test.use({ dawnOptions: { reply: reply('print(42)', language), realKernels: true } })
-  test('executes just the function, line and section in one kernel and reviews repairs', async ({ dawn }, info) => {
-    test.setTimeout(100000)
+  async function openLive(dawn: DawnFixture) {
     const entry = join(homedir(), 'Library/Jupyter/kernels/dawn-spike/kernel.json')
     const path = language === 'R' ? process.env.DAWN_E2E_R ?? '/usr/local/bin/R' : existsSync(entry) ? JSON.parse(readFileSync(entry, 'utf8')).argv[0] as string : ''
-    test.skip(!path || !existsSync(path), 'Requires a local kernel')
-    const { pane, click, editor } = await open(dawn)
+    test.skip(!path || !existsSync(path), 'Requires local kernel')
+    const workspace = await open(dawn)
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
+    return workspace
+  }
+  test.describe('scoped repair', () => {
+    test.use({ dawnOptions: { reply: reply('print(42)\nprint(do_not_execute)', language), realKernels: true } })
+    test('only replays the repaired line', async ({ dawn }, info) => {
+      test.setTimeout(90000)
+      const { pane, editor, click } = await openLive(dawn)
+      await editor.fill('print(missing_name)\nprint(do_not_execute)')
+      await start(editor)
+      await click('执行当前行')
+      await expect(pane.getByText('诊断并修复')).toBeVisible({ timeout: 45000 })
+      await click('诊断并修复')
+      await click('请求代码建议')
+      const dialog = dawn.page.getByRole('dialog', { name: '审阅编辑建议' })
+      const run = dialog.getByRole('button', { name: '应用并运行 L1', exact: true })
+      await expect(run).toBeEnabled()
+      await expect(dialog.getByText('应用并运行整个脚本')).toHaveCount(0)
+      await dawn.page.screenshot({ path: info.outputPath(language+'-line.png') })
+      await run.click()
+      await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('42')
+      await expect(pane.getByRole('button', { name: '运行脚本' })).toBeEnabled()
+      await expect(pane.getByText('诊断并修复')).toHaveCount(0)
+      expect(await content(editor)).toBe('print(42)\nprint(do_not_execute)')
+    })
+  })
+  test('generates, reviews, runs, repairs and verifies in chat', async ({ dawn }, info) => {
+    test.setTimeout(90000)
+    const { page } = dawn
+    const { pane, editor, click } = await openLive(dawn)
+    await editor.fill('print(missing_name)')
+    await editor.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '在此生成代码' }).click()
+    await page.keyboard.insertText('输出 42')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await page.getByRole('button', { name: '查看差异', exact: true }).click()
+    const run = page.getByRole('button', { name: '应用并运行整个脚本' })
+    await expect(run).toBeEnabled()
+    expect(await content(editor)).toBe('print(missing_name)')
+    await run.click()
+    await expect(pane.getByText('诊断并修复')).toBeVisible({ timeout: 45000 })
+    await click('诊断并修复')
+    await pane.getByLabel('代码要求').press('Enter')
+    await expect(page.getByRole('dialog', { name: '审阅编辑建议' })).toContainText('missing_name')
+    await page.screenshot({ path: info.outputPath(language+'-review.png') })
+    await run.click()
+    const output = page.locator('.conversation .kout-text').last()
+    await expect(output).toContainText('42')
+    await expect(output).toBeInViewport({ratio:0.99})
+    await expect(pane.getByText('诊断并修复')).toHaveCount(0)
+    await expect(pane.locator('.environment-dock')).toHaveCount(0)
+    expect(await content(editor)).toBe('print(42)')
+    await page.screenshot({ path: info.outputPath(language+'-verified.png') })
+    await editor.press(mod+'+z')
+    await expect.poll(() => content(editor)).toBe('print(missing_name)\nprint(42)')
+  })
+  test('executes just the function, line and section in one kernel and reviews repairs', async ({ dawn }, info) => {
+    test.setTimeout(100000)
+    const { pane, editor, click } = await openLive(dawn)
     const fn = language === 'R' ? 'plus <- function(x) {\n  return(x + 1)\n}' : 'def plus(x):\n    return x + 1'
     const code = fn + '\n# %% output\nprint(plus(40))\nprint(plus(42))\n# %% bad\nprint(missing_name)'
     await editor.fill(code)
@@ -451,6 +508,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await click('诊断并修复')
     await click('请求代码建议')
     await expect(dawn.page.getByRole('dialog', { name: '审阅编辑建议' })).toContainText('print(42)')
+    await expect(dawn.page.getByRole('button', { name: /^应用并运行/ })).toHaveCount(0)
     await dawn.page.getByText('暂不应用').click()
     expect(await content(editor)).toBe(code)
   })

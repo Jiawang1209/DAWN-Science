@@ -1,0 +1,26 @@
+import { it, expect } from 'vitest'
+import JSZip from 'jszip'
+import { scriptBundle } from '../../src/ui/code-bundle.js'
+import type { Cell } from '../../src/protocol/notebook-cells.js'
+
+it('includes only matching executions and plots in order, excluding unrelated outputs and paths', async () => {
+  const text = 'import pandas\nprint(42)'
+  const doc = { id:'current', language:'python', text, path:'/private/sensitive.py' }
+  const run = {id:'current', snapshot:text, code:'print(42)', selection:true, firstLine:2, language:'python' as const, cellId:'a', at:123}
+  const cell = { id:'a', n:1, language:'python', code:run.code, status:'ok', outputs:[
+    {output:{kind:'stream',text:'secret'}},
+    {output:{kind:'display',mediaType:'image/png',data:'YWJj'}},
+  ] } as unknown as Cell
+  const data = await scriptBundle(doc, [
+    {...run,id:'other'}, {...run,snapshot:'old'}, {...run,cellId:'b',at:456}, run,
+  ],[cell,{...cell,id:'b',n:2,outputs:[]},{...cell,id:'other'}])
+  const files = await JSZip.loadAsync(data)
+  const json = await files.file('manifest.json')!.async('string')
+  expect(json).not.toMatch(/private|secret|sensitive/)
+  const manifest = JSON.parse(json)
+  expect(manifest.executions.map((e:{number:number})=>e.number)).toEqual([1,2])
+  expect(manifest.dependencies).toEqual(['pandas'])
+  expect(await files.file('script.py')!.async('string')).toBe(text)
+  expect(await files.file(manifest.executions[0].plots[0])!.async('string')).toBe('abc')
+  expect(await files.file(manifest.executions[0].source)!.async('string')).toBe(run.code)
+})

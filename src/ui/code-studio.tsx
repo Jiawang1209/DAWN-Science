@@ -2,6 +2,7 @@ import {Experiments} from './code-experiments.js'
 import {DebugPanel} from './code-debug.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
+import { scriptBundle } from './code-bundle.js'
 import { auditScript } from './code-analysis.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
 import { recoverable, discardRecovery } from './code-recovery.js'
@@ -168,11 +169,23 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     catch (error) { if (store.current(doc.scope.key)?.id === doc.id) fail(error) }
   }
   const sources = docs.filter(d => chosen.includes(d.id))
+  const [packing,setPacking] = useState(false)
+  async function bundle() {
+    setPacking(true)
+    try {
+      const bytes = await scriptBundle(doc,runs,cells)
+      downloadBlob(new Blob([bytes.buffer as ArrayBuffer], {type:'application/zip'}), 'dawn-script-' + Date.now() + '.zip')
+    } catch (e) { fail(e) }
+    finally { setPacking(false) }
+  }
   function download(text: string, at: number) {
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), at + '-' + scriptName(doc, docs.indexOf(doc)))
+  }
+  function downloadBlob(blob:Blob, name:string) {
     const anchor = document.createElement('a')
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(blob)
     anchor.href = url
-    anchor.download = at + '-' + scriptName(doc, docs.indexOf(doc))
+    anchor.download = name
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
@@ -326,6 +339,8 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
       <span>{t("静态线索，未执行脚本。请核对依赖版本、输入文件和输出目录。")}</span>
       {audit.deps.length?<code>{audit.deps.join(', ')}</code>:null}
       {audit.notes.map(note=><span key={note}>{note}</span>)}
+      <Button size="sm" variant="ghost" disabled={packing} onClick={bundle}
+        data-tooltip={t("仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。")}>{t("导出脚本与图形 ZIP")}</Button>
       {verify && doc.path && doc.savedText===doc.text?<Button size="sm" onClick={()=>verify([doc.path!])}>{t("准备独立验证")}</Button>:<span>{t("独立验证需先保存到本地项目")}</span>}
     </div>:null}
     {tool==='experiments'?<Experiments key={doc.id} doc={doc} cells={cells} runs={runs} store={store}/>:null}

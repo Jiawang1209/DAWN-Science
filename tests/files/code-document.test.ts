@@ -79,3 +79,20 @@ it.runIf(process.env.DAWN_TEST_FORMATTERS==='1')('formats stdin with real Ruff a
   expect(await formatScript('python','x=2')).toContain('x = 2')
   expect(await formatScript('R','x<-2',process.env.TEST_R)).toContain('x <- 2')
 },30000)
+
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  return {...fs,rename:vi.fn(fs.rename)}
+})
+it.each(['ENOSPC','EDQUOT'])('keeps the previous file and allows a manual retry after %s', async code => {
+  const {workspace}=fixture()
+  const file=join(workspace,'data.py')
+  writeFileSync(file,'original')
+  const {rename}=await import('node:fs/promises')
+  vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error(code),{code}))
+  await expect(browser.saveLocalCodeDocument(workspace,file,'new',hash('original'))).rejects.toThrow(/空间|配额/)
+  expect(readFileSync(file,'utf8')).toBe('original')
+  expect(readdirSync(workspace)).toEqual(['data.py'])
+  await browser.saveLocalCodeDocument(workspace,file,'new',hash('original'))
+  expect(readFileSync(file,'utf8')).toBe('new')
+})

@@ -183,6 +183,12 @@ test.describe('workspace', () => {
     await page.getByRole('button',{name:'在旁边编辑',exact:true}).click()
     await click('草稿版本')
     await expect(page.getByText(/unrelated\.py/)).toHaveCount(0)
+    const exportPath = join(dawn.workspace,'current-copy.py')
+    await dawn.app.evaluate(({ BrowserWindow }, target) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.session.once('will-download', (_, item) => item.setSavePath(target))
+    }, exportPath)
+    await click('导出当前草稿')
+    await expect.poll(()=>existsSync(exportPath) && readFileSync(exportPath,'utf8')).toBe(await content(editor))
     await click('对比恢复副本')
     await expect(page.getByRole('dialog')).toContainText('87654')
     await page.getByText('暂不应用').click()

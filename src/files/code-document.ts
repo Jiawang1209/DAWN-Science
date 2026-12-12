@@ -101,6 +101,11 @@ export async function saveLocalCodeDocument(workspace: string, path: string, tex
         try { await link(temp, canonical) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict(); throw error }
       }
       return { path: canonical.split(sep).join('/'), version: codeVersion(bytes), bytes: bytes.length }
+    } catch (error) {
+      if (['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw new UserFacingError('磁盘空间或配额不足，未保存。请释放空间后重试，或在草稿版本中导出到其他磁盘。')
+      }
+      throw error
     } finally { if (tempCreated) await unlink(temp).catch(error => { if (!missing(error)) throw error }) }
   })
 }

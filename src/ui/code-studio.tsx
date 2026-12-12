@@ -352,6 +352,7 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     </div> : null}
     {tool === 'history' ? <div className="studio-list">
       <Button size="sm" onClick={() => store.checkpoint(doc.id)}>{t("记录当前版本")}</Button>
+      <Button size="sm" variant="ghost" onClick={() => download(doc.text, Date.now())}>{t("导出当前草稿")}</Button>
       <span>{t("仅本次窗口，最多保留 20 版")}</span>
       <label>{t("从文件对比")}
         <input type="file" className="control" onChange={event => {

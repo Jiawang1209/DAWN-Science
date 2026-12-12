@@ -91,7 +91,7 @@ export function watchDrafts(store: CodeEditorStore, fail: (why: string) => void)
     pending.delete(id)
     if (!d) return
     if (d.text !== d.savedText && d.text.length > maxLength) {
-      if (!warned.has(id)) fail(t("草稿超出本机恢复上限，已有副本不会更新，请手动保存"))
+      if (!warned.has(id)) fail(t("草稿超出本机恢复上限，已有副本不会更新，请在草稿版本中导出当前草稿"))
       warned.add(id)
       return
     }

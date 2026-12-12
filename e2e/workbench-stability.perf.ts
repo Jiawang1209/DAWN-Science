@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { test, expect } from './fixtures.js'
 
@@ -32,6 +33,7 @@ test('switching projects keeps drafts, outputs and live kernels isolated', async
   const started = Date.now()
   const log = info.outputPath('stability.jsonl')
   const pids = new Map<string,number>()
+  const warm: number[] = []
   let round = 0
   do {
     const switches = []
@@ -63,7 +65,14 @@ test('switching projects keeps drafts, outputs and live kernels isolated', async
     const processes = await app.evaluate(({app}) => app.getAppMetrics().map(m => ({
       type:m.type,pid:m.pid,workingSetKiB:m.memory.workingSetSize,
     })))
-    appendFileSync(log,JSON.stringify({round:++round,elapsedMs:Date.now()-started,switches,processes})+'\n')
+    const kernels = Array.from(pids, ([language,pid]) => {
+      if (process.platform === 'win32') return {language,pid}
+      const rssKiB = Number(execFileSync('ps', ['-o','rss=', '-p', String(pid)], {encoding:'utf8'}).trim())
+      expect(rssKiB).toBeGreaterThan(0)
+      return {language,pid,rssKiB}
+    })
+    if (round) warm.push(...switches)
+    appendFileSync(log,JSON.stringify({kernels,round:++round,elapsedMs:Date.now()-started,switches,processes})+'\n')
     const remaining = minutes*60000-(Date.now()-started)
     if (remaining > 0) await page.waitForTimeout(Math.min(30000,minutes*60000/10,remaining))
   } while (round < 5 || Date.now()-started < minutes*60000)
@@ -75,5 +84,7 @@ test('switching projects keeps drafts, outputs and live kernels isolated', async
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error }
     }, {timeout:15000}).toBe(false)
   }
-  appendFileSync(log,JSON.stringify({rounds:round,kernelsReleased:pids.size})+'\n')
+  warm.sort((a,b) => a-b)
+  const p95Ms = warm[Math.ceil(warm.length * 0.95) - 1]
+  appendFileSync(log,JSON.stringify({switches:warm.length,p95Ms,rounds:round,kernelsReleased:pids.size})+'\n')
 })

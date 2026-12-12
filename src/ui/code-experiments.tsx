@@ -75,6 +75,7 @@ export function Experiments({
   runs: ReturnType<CodeEditorStore['$runs']['get']>
 }) {
   const scope = JSON.stringify([doc.scope.key, doc.scope.sessionId])
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [adding, setAdding] = useState(false)
   const [list, setList] = useState<Snapshot[]>([])
   const [err, error] = useState('')
@@ -194,9 +195,17 @@ export function Experiments({
       {err ? <span role="alert">{err}</span> : null}
       {list.map((r, i) => {
         const d = i ? delta(list[0]!, r) : undefined
-        const result = r.cell ? cells.find((c) => c.id === r.cell) : undefined
+        const result = expanded.has(r.key) && r.cell ? cells.find((c) => c.id === r.cell) : undefined
         return (
-          <details key={r.key}>
+          <details key={r.key} onToggle={e => {
+            const open = e.currentTarget.open
+            setExpanded(keys => {
+              const next = new Set(keys)
+              if (open) next.add(r.key)
+              else next.delete(r.key)
+              return next
+            })
+          }}>
             <summary>
               {[
                 r.title,
@@ -208,6 +217,7 @@ export function Experiments({
                 .filter(Boolean)
                 .join(' · ')}
             </summary>
+            {expanded.has(r.key) && <>
             <pre className="code-object-preview">
               {[
                 r.path,
@@ -241,6 +251,7 @@ export function Experiments({
                 {remove === r.key ? t("确认移除此记录") : t("移除实验版本")}
               </Button>
             </div>
+            </>}
           </details>
         )
       })}

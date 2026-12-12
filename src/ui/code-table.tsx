@@ -1,5 +1,5 @@
 import { 返回图标, 搜索图标 } from './icons.js'
-import { useState, useEffect, useRef } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { z } from 'zod'
 import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
@@ -58,9 +58,20 @@ export function TableSample({
     }
   }, [doc.id, doc.language, name, offset, column])
   const query = filter.toLowerCase()
-  const rows = (data?.rows ?? []).filter((row) => !query || row.some((x) => (x ?? 'NA').toLowerCase().includes(query)))
+  const { col, dir } = sort
+  const rows = useMemo(() => {
+    const source = data?.rows ?? []
+    const rows = query ? source.filter(row => row.some(x => (x ?? 'NA').toLowerCase().includes(query))) : source
+    if (col < 0) return rows
+    return [...rows].sort((a, b) => {
+      const x = a[col], y = b[col]
+      if (x == null || y == null) return Number(x == null) - Number(y == null)
+      return dir * (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))
+        ? Number(x) - Number(y) : x.localeCompare(y))
+    })
+  }, [data, query, col, dir])
   const pages = Math.ceil(rows.length / 20)
-  const missing = data?.rows.reduce((n, row) => n + row.filter((x) => x === null).length, 0) ?? 0
+  const missing = useMemo(() => data?.rows.reduce((n, row) => row.reduce((m, x) => m + Number(x === null), n), 0) ?? 0, [data])
   const partial = data && (data.rows.length < data.total || data.columns.length < data.width)
   const paged = data?.paged && !filter && sort.col<0 && (offset>0 || data.total>200)
   const next = !!paged && data && offset+data.rows.length<data.total && data.rows.length===200 && offset<2_000_000_000
@@ -73,19 +84,6 @@ export function TableSample({
     trigger.current?.focus()
   }
   const map = !!data?.spatial && !attributes
-  const { col, dir } = sort
-  if (col >= 0)
-    rows.sort((a, b) => {
-      const x = a[col],
-        y = b[col]
-      if (x == null || y == null) return Number(x == null) - Number(y == null)
-      return (
-        dir *
-        (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))
-          ? Number(x) - Number(y)
-          : x.localeCompare(y))
-      )
-    })
   return (
     <>
       <div className="sample-bar">

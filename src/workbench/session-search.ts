@@ -123,12 +123,19 @@ export class 会话全文搜索 {
       }
       scanned++
 
-      const 中: { x: 缓存项["条目"][number]; nth: number }[] = []
-      for (const x of 项.条目) if (命中小写(x.小, 词们)) 中.push({ x, nth: 中.length })
-      if (中.length === 0) continue
-
-      // 不用 `Math.max(...中.map())`：一段里命中几十万处时展开参数会爆栈
-      const 最新毫秒 = 中.reduce((n, m) => Math.max(n, m.x.at ?? 0), 0)
+      // 只保留要展示的末尾几条引用。排序时间仍取所有命中的最大值。
+      const 中: 缓存项["条目"] = []
+      let 命中数 = 0
+      let 最新毫秒 = 0
+      for (const x of 项.条目) {
+        if (!命中小写(x.小, 词们)) continue
+        命中数++
+        最新毫秒 = Math.max(最新毫秒, x.at ?? 0)
+        if (中.length === 每段最多处) 中.shift()
+        中.push(x)
+      }
+      if (!命中数) continue
+      const moreHits = 命中数 - 中.length
       const place = this.deps.placeOf(r)
       卡们.push({
         sessionId: r.id,
@@ -138,7 +145,8 @@ export class 会话全文搜索 {
         archived: r.archivedAt !== undefined,
         lastAt: new Date(最新毫秒 > 0 ? 最新毫秒 : 文件.mtimeMs).toISOString(),
         // 列**最新的**几处（转录顺序）：与卡上的时刻（最新那处）一致
-        hits: 中.slice(-每段最多处).flatMap(({ x, nth }) => {
+        hits: 中.flatMap((x, index) => {
+          const nth = moreHits + index
           const 片 = 取片段(x.item, 词们)
           if (!片) return []
           return [
@@ -153,7 +161,7 @@ export class 会话全文搜索 {
             },
           ]
         }),
-        moreHits: Math.max(0, 中.length - 每段最多处),
+        moreHits,
       })
     }
 

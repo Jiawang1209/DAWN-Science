@@ -76,7 +76,9 @@ test("**搜工具参数**：「跑个 Cox」之后搜 coxph → 点「命令里�
   await 开一段临时会话(page)
   await 等进了对话(page)
   await 说(page, "跑个 Cox 看看")
-  await expect(page.locator(".tool")).toHaveCount(1, { timeout: 30_000 })
+  // 已完成的工具默认收在执行过程中，跳转前不主动展开。
+  await expect(page.locator('.response-process[data-complete="true"]')).toHaveCount(1)
+  await expect(page.getByLabel("这一整段对话累计")).toContainText("工具 1 次")
 
   // 切去别的地方再点结果：验的是「打开 + 跳」，不是「已经在那儿」
   await page.getByRole("button", { name: "新建任务" }).click()
@@ -139,7 +141,9 @@ test("**两个字的中文也搜**：搜「回归」命中 agent 那句「我跑
   await 开一段临时会话(page)
   await 等进了对话(page)
   await 说(page, "跑个 Cox 看看")
-  await expect(page.locator(".tool")).toHaveCount(1, { timeout: 30_000 })
+  // 已完成的工具默认收在执行过程中，跳转前不主动展开。
+  await expect(page.locator('.response-process[data-complete="true"]')).toHaveCount(1)
+  await expect(page.getByLabel("这一整段对话累计")).toContainText("工具 1 次")
 
   await 按内容搜(page, "回归")
   const 处 = page.locator(".cs-hit", { hasText: "agent：" }).first()

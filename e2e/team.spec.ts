@@ -8,6 +8,17 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 
 import { join } from "node:path"
 import { test, expect, 在项目里开会话, 进坞 } from "./fixtures.js"
 
+async function 建队工具(page: import("@playwright/test").Page) {
+  const 过程 = page.locator('.response-process[data-complete="true"]').first()
+  const 头 = 过程.locator(".response-process-head")
+  await expect(头).toBeVisible()
+  if (await 头.getAttribute("aria-expanded") === "false") await 头.click()
+  const 阶段 = 过程.locator(".response-phase-head").first()
+  await expect(阶段).toBeVisible()
+  if (await 阶段.getAttribute("aria-expanded") === "false") await 阶段.click()
+  return 过程.locator(".tool").filter({ hasText: "team_create" }).first()
+}
+
 const 人设 = (name: string) => `---
 name: ${name}
 description: ${name}
@@ -51,7 +62,7 @@ test.describe("组一支团队", () => {
     await page.keyboard.press("Enter")
 
     // 工具行：team_create 成功
-    const 工具 = page.locator(".tool").filter({ hasText: "team_create" }).first()
+    const 工具 = await 建队工具(page)
     await expect(工具).toHaveAttribute("data-status", "ok", { timeout: 60_000 })
 
     // 坞里「团队」那一格
@@ -124,9 +135,11 @@ test.describe("成员指了一个目录里没有的模型", () => {
     await 在项目里开会话(page)
     await page.getByPlaceholder(/输入问题/).fill("/team 随便")
     await page.keyboard.press("Enter")
-    const 工具 = page.locator(".tool").filter({ hasText: "team_create" }).first()
+    const 工具 = await 建队工具(page)
     await expect(工具).toHaveAttribute("data-status", "error", { timeout: 60_000 })
-    // 失败的那条**自己会展开**（2026-09-15 修好的；此前从没展开过，这里靠点一下才看得到）——不再去点，点了反而收起
+    // 执行过程里的失败项默认折叠，展开后核对后端给出的可选模型。
+    await expect(工具.locator(".tool-head")).toHaveAttribute("aria-expanded", "false")
+    await 工具.locator(".tool-head").click()
     await expect(工具.locator(".tool-head")).toHaveAttribute("aria-expanded", "true")
     await expect(工具.locator(".tool-result")).toContainText("没有模型「不存在的模型」")
     await expect(工具.locator(".tool-result")).toContainText("deepseek-flash")

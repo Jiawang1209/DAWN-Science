@@ -30,7 +30,7 @@ import { 三角图标 } from "./icons.js"
 import type { TeamSnapshot } from "../protocol/index.js"
 import {ScienceAcceptanceStatus} from './science-acceptance-status.js'
 import {SciencePipelineStatus} from './science-pipeline-status.js'
-import { 任务的态, 分列布局, 相关任务, 短标题, 色号, 首字, 节点宽, 节点高, type 任务, type 任务态 } from "./team-dag.js"
+import { 任务索引, 分列布局, 相关任务, 短标题, 色号, 首字, 节点宽, 节点高, type 任务, type 任务态 } from "./team-dag.js"
 
 type 成员 = TeamSnapshot["members"][number]
 type 消息 = TeamSnapshot["messages"][number]
@@ -77,8 +77,10 @@ function Avatar({ name, 队长 }: { name: string; 队长?: boolean }) {
 }
 
 /** ③ 总进度 */
-function 总进度({ tasks }: { tasks: readonly 任务[] }) {
-  const 态 = tasks.map((x) => 任务的态(x, tasks))
+type 任务视图 = { tasks: readonly 任务[]; 索引: ReturnType<typeof 任务索引> }
+
+function 总进度({ tasks, 索引 }: 任务视图) {
+  const 态 = tasks.map(x => 索引.态们.get(x.id)!)
   const 数 = (s: 任务态) => 态.filter((x) => x === s).length
   const 完成 = 数("completed")
   const 总结 =
@@ -120,7 +122,7 @@ function 总进度({ tasks }: { tasks: readonly 任务[] }) {
 }
 
 /** ⑤ 任务依赖 */
-function 依赖图({ tasks }: { tasks: readonly 任务[] }) {
+function 依赖图({ tasks, 索引 }: 任务视图) {
   const [开, 设开] = useState(true)
   const [悬, 设悬] = useState<string | undefined>(undefined)
   const [钉, 设钉] = useState<string | undefined>(undefined)
@@ -134,6 +136,7 @@ function 依赖图({ tasks }: { tasks: readonly 任务[] }) {
     window.addEventListener("keydown", k)
     return () => window.removeEventListener("keydown", k)
   }, [])
+  const { 态们 } = 索引
   if (tasks.length === 0) return null
   const 悬一下 = (id: string | undefined) => {
     clearTimeout(计时.current)
@@ -143,10 +146,9 @@ function 依赖图({ tasks }: { tasks: readonly 任务[] }) {
     }
     计时.current = setTimeout(() => 设悬(id), 180)
   }
-  const 态们 = new Map(tasks.map((x) => [x.id, 任务的态(x, tasks)]))
   const 兜底 = tasks.find((x) => 态们.get(x.id) === "blocked") ?? tasks.find((x) => 态们.get(x.id) === "running") ?? tasks[0]!
   const 详 = tasks.find((x) => x.id === 焦点) ?? 兜底
-  const 等 = 详.dependencies.filter((d) => tasks.find((x) => x.id === d)?.status !== "completed")
+  const 等 = 详.dependencies.filter((d) => 索引.表.get(d)?.status !== "completed")
   const 下游 = tasks.filter((x) => x.dependencies.includes(详.id))
   return (
     <section className="team-deps" aria-label={t("任务依赖")}>
@@ -229,6 +231,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
   const [成员开, 设成员开] = useState(true)
   /** 画的是坞里那段的团队时说一句：格子里的与主区对不上，人会以为看错了（2026-09-29） */
   const 出处 = 来源 === "侧" ? <p className="hint team-source" data-team-source="side">{t("坞里那段对话的团队")}</p> : null
+  const 索引 = useMemo(() => 任务索引(team?.tasks ?? []), [team?.tasks])
   if (!team)
     return (
       <div className="team-empty-wrap">
@@ -258,7 +261,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
   const 任务列表 = (组任务: 任务[]) => (
     <ol className="team-tasks">
       {组任务.map((x) => {
-        const 等 = x.dependencies.filter((d) => tasks.find((y) => y.id === d)?.status !== "completed")
+        const 等 = x.dependencies.filter((d) => 索引.表.get(d)?.status !== "completed")
         const open = 开着的任务 === x.id
         return (
           <li key={x.id} className={`team-task ${x.status}`} data-task={x.id} data-status={x.status}>
@@ -315,8 +318,8 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
     return { 短, 长, 交 }
   }
 
-  const 队长的 = tasks.filter((x) => x.assignee === "captain")
-  const 池 = tasks.filter((x) => !x.assignee)
+  const 队长的 = 索引.按成员.get("captain") ?? []
+  const 池 = 索引.按成员.get("") ?? []
 
   return (
     <div className="team-panel" data-team={team.id} data-finished={team.finishedAt ? "1" : "0"}>
@@ -352,7 +355,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
       </div>
 
       {/* ③ 总进度 */}
-      <总进度 tasks={tasks} />
+      <总进度 tasks={tasks} 索引={索引} />
 
       {/* ④ 成员树 */}
       <Button variant="ghost" size="inline" className="team-members-toggle" aria-expanded={成员开} onClick={() => 设成员开((v) => !v)}>
@@ -366,7 +369,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
         <div className="team-tree">
           {team.members.length === 0 ? <p className="hint team-none">{t("队长还没叫人")}</p> : null}
           {team.members.map((m) => {
-            const 名下 = tasks.filter((x) => x.assignee === m.name)
+            const 名下 = 索引.按成员.get(m.name) ?? []
             const 消息们 = team.messages.filter((x) => x.from === m.name || x.to === m.name)
             const { 短, 长, 交 } = 成员状态(m, 名下)
             const 展 = 开着(m.name)
@@ -394,7 +397,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
                     <span className="hint">{t("—")}</span>
                   ) : (
                     名下.map((x) => (
-                      <span key={x.id} className="team-chip" data-state={任务的态(x, tasks)} title={x.subject}>
+                      <span key={x.id} className="team-chip" data-state={索引.态们.get(x.id)} title={x.subject}>
                         {x.id}
                       </span>
                     ))
@@ -439,7 +442,7 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
       ) : null}
 
       {/* ⑤ 任务依赖 */}
-      <依赖图 tasks={tasks} />
+      <依赖图 tasks={tasks} 索引={索引} />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 /** 团队面板的纯逻辑（2026-08-23，学自 dsh-agent-teams 的 activity-model） */
 import { describe, expect, it } from "vitest"
-import { 任务的态, 任务深度, 分列布局, 相关任务, 短标题, 色号, 首字, 节点宽, 列距, type 任务 } from "../../src/ui/team-dag.js"
+import { 任务索引, 任务的态, 任务深度, 分列布局, 相关任务, 短标题, 色号, 首字, 节点宽, 列距, type 任务 } from "../../src/ui/team-dag.js"
 
 const 造 = (id: string, status: 任务["status"], deps: string[] = []): 任务 =>
   ({ id, subject: `任务 ${id}`, status, dependencies: deps, attempt: 1, createdAt: 0, updatedAt: 0 }) as 任务
@@ -65,4 +65,14 @@ describe("相关任务 / 短标题 / 头像", () => {
     expect(首字("踏勘")).toBe("踏")
     expect(首字("feature-analyst")).toBe("F")
   })
+})
+
+it("批量计算保留缺失依赖、任务顺序和数字编号排序", () => {
+  const tasks = [...六, 造("t10", "pending", ["missing"]), 造("t9", "pending", ["t1"])]
+  const 索引 = 任务索引(tasks)
+  expect(索引.按成员.get("")).toEqual(tasks)
+  expect([...索引.态们.values()]).toEqual(tasks.map(task => 任务的态(task, tasks)))
+  const parallel = ["t10", "t2", "t1"].map(id => 造(id, "pending"))
+  expect(分列布局(parallel).nodes.map(n => n.task.id)).toEqual(["t1", "t2", "t10"])
+  expect(parallel.map(t => t.id)).toEqual(["t10", "t2", "t1"])
 })

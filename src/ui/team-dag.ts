@@ -17,10 +17,29 @@ export type 任务 = TeamSnapshot["tasks"][number]
 export type 任务态 = "running" | "blocked" | "open" | "completed" | "dead"
 
 export function 任务的态(x: 任务, 全部: readonly 任务[]): 任务态 {
+  return 派生态(x, id => 全部.find(y => y.id === id))
+}
+
+export function 任务索引(全部: readonly 任务[]) {
+  const 表 = new Map(全部.map(x => [x.id, x]))
+  const 按成员 = new Map<string, 任务[]>()
+  const 态们 = new Map<string, 任务态>()
+  const 查找 = (id: string) => 表.get(id)
+  for (const x of 全部) {
+    态们.set(x.id, 派生态(x, 查找))
+    const key = x.assignee || ""
+    const group = 按成员.get(key)
+    if (group) group.push(x)
+    else 按成员.set(key, [x])
+  }
+  return { 表, 按成员, 态们 }
+}
+
+function 派生态(x: 任务, 查找: (id: string) => 任务 | undefined): 任务态 {
   if (x.status === "completed") return "completed"
   if (x.status === "failed" || x.status === "cancelled") return "dead"
   if (x.status === "claimed" || x.status === "in_progress") return "running"
-  const 等 = x.dependencies.some((d) => 全部.find((y) => y.id === d)?.status !== "completed")
+  const 等 = x.dependencies.some((d) => 查找(d)?.status !== "completed")
   return 等 ? "blocked" : "open"
 }
 
@@ -59,7 +78,8 @@ export interface 布局 {
 }
 
 /** 按 id 里的数字排（t2 在 t10 前） */
-const 按id = (a: 任务, b: 任务) => a.id.localeCompare(b.id, "en", { numeric: true })
+const 编号排序 = new Intl.Collator("en", { numeric: true })
+const 按id = (a: 任务, b: 任务) => 编号排序.compare(a.id, b.id)
 
 /** 列 = 依赖深度；行 = 同列里按 id 稳定排；边是三次曲线，扇入也看得清 */
 export function 分列布局(全部: readonly 任务[]): 布局 {
@@ -67,7 +87,9 @@ export function 分列布局(全部: readonly 任务[]): 布局 {
   const 列们 = new Map<number, 任务[]>()
   for (const x of 全部) {
     const d = 深.get(x.id) ?? 0
-    列们.set(d, [...(列们.get(d) ?? []), x])
+    const 列 = 列们.get(d)
+    if (列) 列.push(x)
+    else 列们.set(d, [x])
   }
   const 列序 = [...列们.entries()].sort(([a], [b]) => a - b).map(([, xs]) => xs.sort(按id))
   const 位 = new Map<string, { x: number; y: number }>()

@@ -29,6 +29,29 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('looks up draft contents, jumps to a definition and reviews occurrences',async({dawn},info)=>{
+    const {editor,pane}=await open(dawn)
+    await editor.fill('x=12\nprint(x)\n# x')
+    await editor.press(mod+'+p')
+    const input=pane.getByPlaceholder('项目文件名或脚本内容')
+    await input.fill('print')
+    await pane.getByLabel('查找正文').check()
+    await pane.getByRole('button',{name:/L2.*print/}).click()
+    await expect(pane.locator('.code-editor-footer')).toContainText('L2')
+    await editor.press('End')
+    await editor.press('ArrowLeft')
+    await editor.press('F12')
+    await expect(pane.locator('.code-editor-footer')).toContainText('L1')
+    await editor.press('F2')
+    await expect(pane.locator('.studio-list input')).toHaveCount(2)
+    await pane.locator('.studio-list input').last().check()
+    await pane.getByPlaceholder('新名称').fill('obs')
+    await dawn.page.screenshot({path:info.outputPath('rename.png')})
+    await pane.getByText('预览换名').click()
+    await expect(dawn.page.getByRole('dialog')).toContainText('print(obs)')
+    await dawn.page.getByText('暂不应用').click()
+    expect(await content(editor)).toContain('print(x)')
+  })
   test('restores an unsaved copy after reload',async({dawn})=>{
     const {page}=dawn
     const {editor,click}=await open(dawn)

@@ -1,3 +1,4 @@
+import { ProjectSearch, imports, identifiers } from './code-project.js'
 import { recoverable, discardRecovery } from './code-recovery.js'
 import { useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
@@ -14,17 +15,20 @@ import { executionRange, kernelIssue, outline, type SymbolRange } from './code-n
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
-type Tool = 'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Tool = 'definition'|'refs'|'files'|'imports'|'format'|'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
 export type StudioActions = { open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
 
-export function StudioTools({ actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+export function StudioTools({ navigate, actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+  navigate:(id:string,line:number)=>void
   actions: RefObject<StudioActions | null>
   store: CodeEditorStore; doc: CodeDocument; docs: CodeDocument[]; editor: RefObject<EditorView | null>
   cell: Cell | undefined; inline: () => void; auto: boolean; setAuto: (value: boolean) => void
   report: (message: string | undefined) => void
 }) {
+  const [refs,setRefs]=useState<ReturnType<typeof identifiers>>([])
+  const [chosenRefs,setChosenRefs]=useState<number[]>([])
   const [tool, setTool] = useState<Tool>()
   const [instruction, setInstruction] = useState('')
   const [chosen, setChosen] = useState([doc.id])
@@ -46,13 +50,42 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
   const runnable = native && ['python', 'R'].includes(doc.language)
   const selected = !!doc.selection?.text
   useEffect(() => () => { token.current++ }, [])
-  useEffect(() => { if (tool === 'symbols') setTool(undefined) }, [doc.text])
+  useEffect(() => { if (tool === 'symbols'||tool==='refs') setTool(undefined) }, [doc.text])
   function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
   function open(which: Tool) {
     token.current++
     if (tool !== which) setInstruction('')
     setBusy(false)
     report(undefined)
+    const state=editor.current?.state
+    if(state && which==='format' && store.formatScript && doc.scope.sessionId && (doc.language==='R'||doc.language==='python')){
+      const ticket=token.current
+      setTool(undefined)
+      report(t("正在调用本机格式化器…"))
+      void store.formatScript(doc.scope.sessionId,doc.language,doc.text).then(text=>{
+        if(ticket!==token.current) return
+        report(undefined)
+        review(text,t("规范排版"))
+      }).catch(e=>{if(ticket===token.current) fail(e)})
+      return
+    }
+    if(state) try{
+      if(which==='imports'){review(imports(state,doc.language),t("导入建议"));return}
+      if(which==='refs'||which==='definition'){
+        const pos=state.selection.main.head
+        const all=identifiers(state,doc.language)
+        const current=all.find(n=>n.from<=pos && pos<=n.to)
+        if(!current) throw new Error(t("请把光标放到变量名或函数名上"))
+        if(which==='definition'){
+          const defs=outline(state,doc.language).filter(n=>n.name===current.name)
+          const target=defs.filter(n=>n.line<=current.line).at(-1)??defs[0]
+          if(target){jump(target.line);return}
+          throw new Error(t("当前稿未找到此定义"))
+        }
+        setRefs(all.filter(n=>n.name===current.name))
+        setChosenRefs([current.from])
+      }
+    } catch(e){fail(e);return}
     if (which === 'variables' && tool !== 'variables' && store.variables && doc.scope.sessionId && runnable) {
       const ticket = token.current
       setVariables(undefined)
@@ -145,6 +178,18 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
     } catch (error) { if (ticket === token.current) fail(error) }
     finally { if (ticket === token.current) setBusy(false) }
   }
+  function rename(){
+    try{
+      const state=editor.current!.state
+      const valid=doc.language==='R'?/^(?:[\p{L}]|\.(?!\d))[\p{L}\d_.]*$/u:/^[\p{L}_][\p{L}_\d]*$/u
+      if(!valid.test(instruction) || identifiers(state,doc.language).some(n=>n.name===instruction) ||
+        /^(?:def|class|import|from|return|function|for|in|if|else|while|try|except|with|None|True|False|and|or|not|as|break|continue|pass|del|global|nonlocal|lambda|yield|async|await|assert|finally|is|raise|repeat|next|TRUE|FALSE|NULL|Inf|NaN|NA)$/.test(instruction))
+        throw new Error(t("请用合法且未占用的名称"))
+      if(state.sliceDoc()!==doc.text) throw new Error(t("文件内容或状态已变，请重新生成建议"))
+      const changes=refs.filter(n=>chosenRefs.includes(n.from)).map(n=>({from:n.from,to:n.to,insert:instruction}))
+      review(state.update({changes}).state.sliceDoc(),t("符号引用"))
+    }catch(e){fail(e)}
+  }
   function apply(changes: Revision[]) {
     if (!preview) return
     if (preview.sources.length === 1 && preview.sources[0]?.id === doc.id) {
@@ -167,6 +212,21 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
       {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
     </div> : null}
     {tool === 'variables' ? <VariablesPanel state={variables} /> : null}
+    {tool==='files'?<ProjectSearch doc={doc} docs={docs} store={store} fail={fail} go={(id,line)=>{setTool(undefined);navigate(id,line)}}/>:null}
+    {tool==='refs'?<>
+      <div className="studio-row">
+        <input className="control" placeholder={t("新名称")} value={instruction} onChange={e=>setInstruction(e.target.value)}/>
+        <Button size="sm" disabled={!chosenRefs.length||!instruction} onClick={rename}>{t("预览换名")}</Button>
+      </div>
+      <div className="studio-list">
+        <span>{t("仅当前稿内同名项，请核对作用域后逐项勾选")}</span>
+        {refs.slice(0,200).map(n=><div className="studio-row" key={n.from}>
+          <input type="checkbox" aria-label={n.name+' L'+n.line+' @'+n.from} checked={chosenRefs.includes(n.from)} onChange={e=>setChosenRefs(e.target.checked?[...chosenRefs,n.from]:chosenRefs.filter(p=>p!==n.from))}/>
+          <Button size="sm" variant="ghost" onClick={()=>jump(n.line)}>L{n.line} · {editor.current?.state.doc.line(n.line).text.slice(0,120)}</Button>
+        </div>)}
+        {refs.length>200?t("只展示部分匹配，部分文件可能已跳过"):null}
+      </div>
+    </>:null}
     {tool === 'symbols' ? <div className="studio-list">
       {!symbols.length ? t("未找到函数、变量或代码段") : symbols.map((s, i) =>
         <Button size="sm" variant="ghost" key={i} onClick={() => jump(s.line)}>L{s.line} · {s.kind === 'function' ? 'ƒ ' : ''}{s.name}</Button>)}

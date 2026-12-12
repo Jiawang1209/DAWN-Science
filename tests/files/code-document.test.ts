@@ -62,3 +62,20 @@ describe('human code documents', () => {
     for (const text of ['a'.repeat(1024 * 1024 + 1), '\0', '\ud800']) await expect(browser.saveLocalCodeDocument(workspace, 'invalid.py', text, null)).rejects.toThrow()
   })
 })
+
+import { searchScripts,formatScript } from '../../src/files/code-project.js'
+it('searches project code only and skips symlinks and environments',async()=>{
+  const {root,workspace}=fixture()
+  writeFileSync(join(root,'outer.py'),'private')
+  symlinkSync(join(root,'outer.py'),join(workspace,'alias.py'))
+  mkdirSync(join(workspace,'venv'))
+  writeFileSync(join(workspace,'venv','inner.py'),'private')
+  writeFileSync(join(workspace,'test.R'),'x <- 1\nprint(x)')
+  expect((await searchScripts(workspace,'private',true)).matches).toEqual([])
+  expect((await searchScripts(workspace,'print',true)).matches[0]?.line).toBe(2)
+  expect((await searchScripts(workspace,'test',false)).matches).toHaveLength(1)
+})
+it.runIf(process.env.DAWN_TEST_FORMATTERS==='1')('formats stdin with real Ruff and styler',async()=>{
+  expect(await formatScript('python','x=2')).toContain('x = 2')
+  expect(await formatScript('R','x<-2')).toContain('x <- 2')
+},30000)

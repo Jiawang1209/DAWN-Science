@@ -1,5 +1,5 @@
 import { EditorState, type Extension } from '@codemirror/state'
-import { EditorView, Decoration, ViewPlugin, hoverTooltip, type ViewUpdate, type DecorationSet } from '@codemirror/view'
+import { EditorView, showTooltip, Decoration, ViewPlugin, hoverTooltip, type ViewUpdate, type DecorationSet } from '@codemirror/view'
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { CompletionContext } from '@codemirror/autocomplete'
 import type { VariableRow } from './panels.js'
@@ -137,6 +137,24 @@ export function loneNames(state: EditorState, language: string) {
   return missing
 }
 
+const signatures = new WeakMap<EditorState['doc'],Map<string,string>>()
+export function callSignature(state:EditorState,language:string){
+  const {head,empty}=state.selection.main
+  if(!empty || state.doc.length>50000) return
+  const prefix=state.sliceDoc(Math.max(state.doc.lineAt(head).from,head-256),head)
+  const call=/(?:^|[^\w.])([A-Za-z_]\w*)\([^()]*$/.exec(prefix)
+  if(!call || /comment|string/i.test(syntaxTree(state).resolveInner(head,-1).name)) return
+  let defs=signatures.get(state.doc)
+  if(!defs){
+    defs=new Map()
+    const pattern=language==='R'?/^\s*([\w.]+)\s*(?:<-|=)\s*function\s*(\([^()\n]{0,180}\))/gm:
+      /^\s*(?:async\s+)?def\s+(\w+)\s*(\([^()\n]{0,180}\))/gm
+    for(const m of state.sliceDoc().matchAll(pattern)) defs.set(m[1]!,m[1]!+m[2]!)
+    signatures.set(state.doc,defs)
+  }
+  return defs.get(call[1]!)
+}
+
 export function intelligence(language: string, load: () => Promise<readonly VariableRow[]>): Extension {
   if (!['python','R'].includes(language)) return []
   const source = objectSource(language, load)
@@ -162,6 +180,15 @@ export function intelligence(language: string, load: () => Promise<readonly Vari
       }
       destroy() { clearTimeout(this.timer) }
     },{decorations:v=>v.decorations}),
+    showTooltip.compute(['doc','selection'],state=>{
+      const label=callSignature(state,language)
+      if(!label) return null
+      return {pos:state.selection.main.head,above:true,create(){
+        const dom=document.createElement('code')
+        dom.textContent=label
+        return {dom}
+      }}
+    }),
     hoverTooltip(async (view,pos) => {
       const state = view.state
       const word = state.wordAt(pos)

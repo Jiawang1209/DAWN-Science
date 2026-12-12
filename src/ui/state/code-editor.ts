@@ -33,6 +33,8 @@ export interface CodeDocument {
   lastRun?: { snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
+  formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
   variables?: (sessionId: string, language: 'python' | 'R') => Promise<VariablesState>
   suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string) => Promise<string>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
@@ -105,6 +107,18 @@ export function createCodeEditorStore(services: EditorServices) {
     if (previous[0]?.text === text) return
     $versions.set({ ...versions, [id]: [{ text, at: Date.now() }, ...previous].slice(0, 20) })
   }
+  type Execution = NonNullable<CodeDocument['lastRun']> & {id:string;at:number;label:string}
+  const $runs=atom<Execution[]>([])
+  function remember(doc:CodeDocument,run:NonNullable<CodeDocument['lastRun']>){
+    const record={...run,id:doc.id,at:Date.now(),label:doc.path??doc.draftPath??doc.language}
+    let budget=4000000
+    $runs.set([record,...$runs.get()].slice(0,30).filter(r=>{
+      const cost=r.snapshot.length+(r.selection?r.code.length:0)
+      if(cost>budget) return false
+      budget-=cost
+      return true
+    }))
+  }
   const metadata = new Map<string, { expires: number; rows: Promise<readonly import('../panels.js').VariableRow[]> }>()
   function metadataKey(doc: CodeDocument) { return JSON.stringify([doc.scope.key, doc.language]) }
   return {
@@ -120,7 +134,8 @@ export function createCodeEditorStore(services: EditorServices) {
       metadata.set(key, { expires: Date.now() + 5000, rows })
       return rows
     },
-    $versions, checkpoint, variables: services.variables,
+    searchScripts: services.searchScripts, formatScript: services.formatScript,
+    $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))
@@ -309,9 +324,11 @@ export function createCodeEditorStore(services: EditorServices) {
       patch(id, { running: true, error: undefined, lastRun })
       try {
         const result = await services.run(before.scope, before.language, code)
+        remember(before,{...lastRun,cellId:result.cellId})
         metadata.delete(metadataKey(before))
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
       } catch (error) {
+        remember(before,{...lastRun,error:message(error)})
         patch(id, { running: false, error: message(error), lastRun: { ...lastRun, error: message(error) } })
         throw error
       }

@@ -23,6 +23,8 @@ function backend(): WorkbenchBackend {
     getRunOverview:async({sessionId})=>({ownerSessionId:sessionId,source:"disk",runs:[]}),
     getToolRecord:async()=>({state:'unavailable'}),
     setRunBudget:async()=>{throw new Error('Budget unavailable in this fixture')},
+    searchScripts: async () => ({ matches:[], truncated:false }),
+    formatScript: async ({text}) => ({text}),
     suggestCode: async () => ({ text: 'x', model: 'mock' }),
     readCodeDocument: async () => ({ path: '/w/code.py', text: '', version: '0'.repeat(64) }),
     saveCodeDocument: async () => ({ path: '/w/code.py', version: '0'.repeat(64), bytes: 0 }),

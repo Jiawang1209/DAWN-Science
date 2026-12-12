@@ -73,3 +73,15 @@ it('flags malformed syntax and detects member contexts',()=>{
   for (const [l,code] of [['python','df["bio'],['R','df$bio']] as const)
     expect(fieldContext(state(l,code,'bio'),code.length,l)?.name).toBe('df')
 })
+
+import { identifiers, imports } from '../../src/ui/code-project.js'
+import { callSignature,loneNames } from '../../src/ui/code-intelligence.js'
+it.each([['python','x=1\nprint(x)\nobj.x\n"x" # x'],['R','x <- 1\nprint(x)\nobj$x\n"x" # x']])('filters %s occurrences', (language,text)=>{
+  expect(identifiers(state(language,text,'print'),language).map(n=>n.name).filter(n=>n==='x')).toHaveLength(2)
+})
+it('suggests imports after future statements and shows parameters',()=>{
+  const doc='from __future__ import annotations\npd.read_csv("x")'
+  expect(imports(state('python',doc,'pd'),'python')).toContain('annotations\nimport pandas as pd\n')
+  expect(callSignature(state('python','def f(a,b): pass\nf(1','1'),'python')).toBe('f(a,b)')
+  expect(loneNames(state('python','print(unknown)','print'),'python')).toEqual([0])
+})

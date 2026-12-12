@@ -34,6 +34,16 @@ export const BrowserSearchSchema = z.object({
 
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
+  searchScripts: {
+    request: z.object({ sessionId: z.string().min(1), query: z.string().trim().min(1).max(160), content: z.boolean() }).strict(),
+    response: z.object({ matches: z.array(z.object({ path:z.string(), line:z.int().positive(), snippet:z.string() }).strict()).max(100), truncated:z.boolean() }).strict(),
+    mutating: false,
+  },
+  formatScript: {
+    request: z.object({sessionId:z.string().min(1),language:z.enum(['python','R']),text:z.string().min(1).max(524288)}).strict(),
+    response: z.object({text:z.string()}).strict(),
+    mutating: true,
+  },
   suggestCode: {
     request: z.object({
       sessionId: z.string().min(1),

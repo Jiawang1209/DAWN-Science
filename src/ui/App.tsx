@@ -3823,6 +3823,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const browserOwner = useMemo(() => 文件所在 ? { connectionId: 文件所在.connectionId } : sessionId ? { sessionId } : projectId ? { projectId } : undefined, [文件所在?.connectionId, sessionId, projectId])
   const followEditorRun = useRef<(() => void) | null>(null)
   const codeEditor = useMemo(() => createCodeEditorStore({
+    searchScripts: (sessionId,query,content) => client.get('searchScripts',{sessionId,query,content}),
+    formatScript: async (sessionId,language,text) => (await client.get<{text:string}>('formatScript',{sessionId,language,text})).text,
     variables: (sessionId, language) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: true }),
     suggest: async (sessionId, kind, context) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),

@@ -5,6 +5,7 @@ import {PdfResearchService} from '../files/pdf-research-service.js'
 import {PdfReadingStore,PdfReadingConflict} from '../files/pdf-reading.js'
 import { CodeDocumentConflict, readLocalCodeDocument, saveLocalCodeDocument } from '../files/code-document.js'
 import { readRemoteCodeDocument, saveRemoteCodeDocument } from '../remote/code-document.js'
+import { searchScripts, formatScript } from '../files/code-project.js'
 import { browseLocalDirectory, readLocalBrowserFile, resolveLocalBrowserFile, searchLocalBrowserFiles } from '../files/browser.js'
 import {projectAcceptedArtifacts,checkAcceptedArtifact} from '../orchestration/accepted-artifacts.js'
 import {readToolRecord} from './tool-record.js'
@@ -5232,6 +5233,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return { ...listing, path: canonical, parentPath: parentPath === canonical ? null : parentPath, projectPath }
     },
 
+    searchScripts: async ({ sessionId, query, content }) => searchScripts(browserWorkspace({sessionId}),query,content),
+    formatScript: async ({ sessionId, language, text }) => {
+      browserWorkspace({sessionId})
+      return {text:await formatScript(language,text)}
+    },
     suggestCode: async ({ sessionId, kind, context }) => {
       const rec = sessions.get(sessionId)
       if (!rec || registry.agents[rec.agentId]?.kind !== 'native' || !askOnce)

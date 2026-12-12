@@ -4,14 +4,14 @@ import { StudioTools, type StudioActions } from './code-studio.js'
 import { inlineExtension, requestInline } from './code-inline.js'
 import { scriptName } from './code-revisions.js'
 import { kernelIssue } from './code-navigation.js'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useMemo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import { Compartment, EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, Decoration, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search'
+import { selectNextOccurrence, gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search'
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
@@ -81,11 +81,12 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
         EditorState.lineSeparator.of(document.text.includes('\r\n') ? '\r\n' : '\n'),
         indentUnit.of(document.language === 'R' ? '  ' : '    '),
         EditorState.tabSize.of(document.language === 'R' ? 2 : 4),
-        lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(),
+        EditorState.allowMultipleSelections.of(true), lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(),
         bracketMatching(), closeBrackets(), foldGutter(), indentOnInput(), highlightSelectionMatches(),
         syntaxHighlighting(codeHighlighting), language, codeCompletion(document.language, load), intelligence(document.language, load),
         EditorView.contentAttributes.of({ role: 'textbox', 'aria-label': t("脚本代码编辑器"), 'aria-multiline': 'true', spellcheck: 'false' }),
         keymap.of([
+          { key:'Mod-d', run:selectNextOccurrence },
           { key: 'Mod-s', run: () => { if (!view.composing) callbacks.current.onSave(); return true } },
           { key: 'Shift-Enter', run: () => { if (!view.composing) callbacks.current.onRun('smart'); return true } },
           { key: 'Mod-Shift-Enter', run: () => { if (!view.composing) callbacks.current.onRun('all'); return true } },
@@ -186,7 +187,16 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
   const actions = useRef<StudioActions | null>(null)
   const [pair, setPair] = useState<[string, string]>()
   const [automatic, setAutomatic] = useState('')
-  const scoped = Object.values(docs).filter(d => d.scope.key === scopeKey)
+  const scoped = useMemo(()=>Object.values(docs).filter(d => d.scope.key === scopeKey),[docs,scopeKey])
+  const [location,setLocation]=useState<{id:string;line:number}>()
+  useEffect(()=>{
+    if (!location) return
+    setLocation(undefined)
+    const view=editor.current
+    if (doc?.id!==location.id || !view || location.line>view.state.doc.lines) return
+    view.dispatch({selection:{anchor:view.state.doc.line(location.line).from},scrollIntoView:true})
+    view.focus()
+  },[location,doc?.id])
   const split = pair && doc && pair.includes(doc.id) && pair.every(id => docs[id]?.scope.key === scopeKey) ? pair : undefined
   const onRight = !!split && split[1] === doc?.id
   const editor = onRight ? rightView : leftView
@@ -220,6 +230,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     setLocalError(undefined); setNotice(undefined)
     try {
       const view = editor.current, state = view?.state
+      if (mode!=='all' && state && state.selection.ranges.length!==1) throw new Error(t("请先保留一个光标或选区"))
       const smart = mode === 'smart' && state ? smartRange(state, doc.language) : undefined
       await store.run(doc.id, mode === 'all' ? undefined : smart?.range ?? doc.selection)
       if (smart && view && state && editor.current === view && view.state.doc === state.doc && view.state.selection.eq(state.selection))
@@ -228,6 +239,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
   }
   const ask = (action: 'edit' | 'insert') => {
     if (!onAsk) return
+    if (editor.current && editor.current.state.selection.ranges.length!==1) return setLocalError(t("请先保留一个光标或选区"))
     try {
       if (chatDraft && hasScriptEditContext(chatDraft())) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
       const request = store.prepareEdit(doc.id, path, action)
@@ -272,6 +284,10 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
           }}>{t("另起脚本")}</Button>
           <Button size="sm" variant="ghost" onClick={() => actions.current?.open('symbols')}>{t("代码大纲")}</Button>
           <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
+          <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('files')}>{t("项目速查")}</Button>
+          {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}
+          {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('imports')}>{t("导入建议")}</Button> : null}
+          {language && !doc.scope.owner.connectionId && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('format')}>{t("规范排版")}</Button> : null}
           {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
           {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
             <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
@@ -325,9 +341,13 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
-    <StudioTools actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+    <StudioTools navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
-    <div className="studio-panes">
+    <div className="studio-panes" onKeyDownCapture={event=>{
+      if(event.nativeEvent.isComposing) return
+      const which=event.key==='F12'?'definition':event.key==='F2'?'refs':(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='p'?'files':undefined
+      if(which){event.preventDefault();event.stopPropagation();actions.current?.open(which)}
+    }}>
       {(split ?? [doc.id]).map((id, index) => {
         const file = docs[id]!
         const activePane = id === doc.id

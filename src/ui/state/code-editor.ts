@@ -105,7 +105,11 @@ export function createCodeEditorStore(services: EditorServices) {
     const versions = $versions.get()
     const previous = versions[id] ?? []
     if (previous[0]?.text === text) return
-    $versions.set({ ...versions, [id]: [{ text, at: Date.now() }, ...previous].slice(0, 20) })
+    let room=4000000
+    $versions.set({ ...versions, [id]: [{ text, at: Date.now() }, ...previous].slice(0, 20).filter((v,i)=>{
+      room-=v.text.length
+      return !i || room>=0
+    }) })
   }
   type Execution = NonNullable<CodeDocument['lastRun']> & {id:string;at:number;label:string}
   const $runs=atom<Execution[]>([])
@@ -289,9 +293,9 @@ export function createCodeEditorStore(services: EditorServices) {
       if (requests.get(scope.key) === request) select(scope.key, id)
       return id
     },
-    edit(id: string, text: string) {
+    edit(id: string, text: string, selection?:CodeSelection) {
       if (!$versions.get()[id] && get(id).text) checkpoint(id)
-      patch(id, { text })
+      patch(id, { text, ...(selection?{selection}:{}) })
     },
     async reload(id: string) {
       const before = get(id)

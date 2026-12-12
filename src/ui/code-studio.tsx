@@ -1,3 +1,4 @@
+import { selectionContext } from './code-buffer.js'
 import { auditScript, runSummary } from './code-analysis.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
@@ -165,12 +166,12 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         if (repair && !issue) return
         const state = view.state
         const selection = state.selection.main
+        if (!repair && state.selection.ranges.length!==1) throw new Error(t("请先保留一个光标或选区"))
         if (!repair && selection.empty) throw new Error(t("请先选择要修改的代码"))
         const from = repair ? 0 : selection.from, to = repair ? state.doc.length : selection.to
         const raw = await store.suggest(doc.id, 'selection', {
           language: doc.language, instruction: repair ? instruction || 'Correct this kernel error and return the complete script.' : instruction,
-          prefix: state.sliceDoc(Math.max(0, from - 4000), from), selected: state.sliceDoc(from, to),
-          suffix: state.sliceDoc(to, to + 4000), clipped: from > 4000 || state.doc.length - to > 4000,
+          ...selectionContext(state,from,to),
           ...(repair ? { diagnostic: issue?.message, line: issue?.line, executed: doc.lastRun?.selection ? doc.lastRun.code : undefined } : {}),
         })
         if (ticket !== token.current) return

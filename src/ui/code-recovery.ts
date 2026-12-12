@@ -45,6 +45,7 @@ export async function discardRecovery(key: string) {
 export function watchDrafts(store: CodeEditorStore, fail: (why: string) => void) {
   if (typeof indexedDB === 'undefined' || !owner) return
   const pending = new Map<string, CodeDocument>()
+  const warned=new Set<string>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const failure = () => fail(t("无法写入本机恢复副本，请手动保存脚本"))
   let previous = store.$documents.get()
@@ -60,7 +61,7 @@ export function watchDrafts(store: CodeEditorStore, fail: (why: string) => void)
       const drafts = tx.objectStore('drafts')
       if (d.text === d.savedText || d.text.length > 1048576) {
         drafts.delete(key)
-        if (d.text.length > 1048576 && d.text !== d.savedText) failure()
+        if (d.text.length > 1048576 && d.text !== d.savedText && !warned.has(id)) {warned.add(id);failure()}
       } else drafts.put({key,scope:d.scope.key,name:d.path ?? d.draftPath ?? "",language:d.language,text:d.text,at:Date.now()} satisfies Draft)
     }).catch(failure)
   }
@@ -69,6 +70,8 @@ export function watchDrafts(store: CodeEditorStore, fail: (why: string) => void)
       if (d.scope.owner.connectionId || !d.scope.sessionId || d.scope.kind !== 'native') continue
       const old = previous[d.id]
       if (!old || (old.text===d.text && old.savedText===d.savedText && old.draftPath===d.draftPath)) continue
+      if (d.text.length<=1048576) warned.delete(d.id)
+      if (warned.has(d.id) && d.text!==d.savedText) continue
       pending.set(d.id,d)
       if (d.text===d.savedText) flush(d.id)
       else if (!timers.has(d.id)) timers.set(d.id,setTimeout(()=>flush(d.id),600))

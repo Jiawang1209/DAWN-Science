@@ -1,3 +1,4 @@
+import { updateBuffer } from './code-buffer.js'
 import { intelligence, smartRange } from './code-intelligence.js'
 import { CodeContext } from './code-context-menu.js'
 import { StudioTools, type StudioActions } from './code-studio.js'
@@ -64,6 +65,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
       } finally { pending = false }
     }
     if (control) control.current = () => void predict()
+    let buffer=document.text
     const load = () => store.objects(document.id)
     const view = new EditorView({ parent: host.current, state: EditorState.create({
       doc: document.text,
@@ -102,10 +104,12 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
           if (update.docChanged || update.selectionSet || (update.focusChanged && !update.view.hasFocus)) cancel()
           if (config.current.auto && update.docChanged && update.transactions.some(tr => tr.isUserEvent('input.type')))
             timer = setTimeout(() => void predict(true), 900)
-          if (update.docChanged) store.edit(document.id, update.state.sliceDoc())
+          if (update.docChanged) buffer=updateBuffer(buffer,update.changes,update.state)
           if (update.docChanged || update.selectionSet) {
             const { from, to } = update.state.selection.main
-            store.setSelection(document.id, { from, to, text: update.state.sliceDoc(from, to), fromLine: update.state.doc.lineAt(from).number, toLine: update.state.doc.lineAt(Math.max(from, to - 1)).number })
+            const selection={ from, to, text: update.state.sliceDoc(from, to), fromLine: update.state.doc.lineAt(from).number, toLine: update.state.doc.lineAt(Math.max(from, to - 1)).number }
+            if(update.docChanged) store.edit(document.id,buffer,selection)
+            else store.setSelection(document.id,selection)
           }
         }),
       ],
@@ -116,8 +120,12 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
       cancel()
       if (control) control.current = null
       undoCache.delete(document.id)
-      undoCache.set(document.id, { text: view.state.sliceDoc(), history: view.state.field(historyField), scroll: view.scrollDOM.scrollTop, revision: document.reloadRevision ?? 0 })
-      if (undoCache.size > 8) undoCache.delete(undoCache.keys().next().value!)
+      undoCache.set(document.id, { text: buffer, history: view.state.field(historyField), scroll: view.scrollDOM.scrollTop, revision: document.reloadRevision ?? 0 })
+      let total=0
+      for(const [id,entry] of [...undoCache].reverse()){
+        total+=entry.text.length
+        if(total>6000000 || (undoCache.size>8 && id===undoCache.keys().next().value)) undoCache.delete(id)
+      }
       editor.current = null
       view.destroy()
     }

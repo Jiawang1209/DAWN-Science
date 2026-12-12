@@ -214,3 +214,20 @@ it('keeps plot attachments separate across conversations and preserves the exact
   expect($plotAttachments.get()).toEqual({ b: { ...item, label: 'B.R' } })
   setPlotAttachment('b')
 })
+
+it('prioritizes exact data names and referenced late columns in large environments', () => {
+  for (const language of ['R', 'python'] as const) {
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      name: 'df' + i, type: language === 'R' ? 'data.frame' : 'DataFrame',
+      preview: 'private', previewTruncated: false,
+      members: [...Array.from({length:20}, (_, col) => 'field_' + col), 'biomass_' + i],
+    }))
+    const summary = environmentSummary(rows, language, '用df199和 biomass_188 分析', [])
+    const parsed = JSON.parse(summary.split('\n')[1]!)
+    expect(parsed.variables[0].name).toBe('df199')
+    expect(parsed.variables[1].name).toBe('df188')
+    expect(parsed.variables[1].columns).toContain('biomass_188')
+    expect(parsed.variables[1].columns).toHaveLength(12)
+    expect(summary).not.toContain('private')
+  }
+})

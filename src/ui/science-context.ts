@@ -16,17 +16,27 @@ export function environmentSummary(
   cells: readonly Cell[],
 ) {
   const question = query.slice(-4096).toLowerCase()
+  // Chinese prose often surrounds a code identifier without spaces. Match
+  // complete identifier tokens so df1 does not win a query for df199.
+  const exact = new Set(query.slice(-4096).match(/[a-zA-Z_][a-zA-Z_0-9]*/g))
+  const folded = new Set(Array.from(exact, id => id.toLowerCase()))
+  const mention = (id: string) => {
+    if (!id) return 0
+    if (exact.has(id)) return 2
+    if (/^[a-zA-Z_]\w*$/.test(id)) return Number(folded.has(id.toLowerCase()))
+    return Number(question.includes(id.toLowerCase()))
+  }
   const ranked = rows
     .filter((r) => !['package', 'module'].includes(r.type))
     .map((r) => {
-      const table = /^(data.frame|tbl_df|data.table|sf|DataFrame|GeoDataFrame)$/.test(r.type)
-      const columns = table ? r.members?.slice(0, 12).map(field) : undefined
+      const table = /^(data\.frame|tbl_df|data\.table|sf|DataFrame|GeoDataFrame)$/.test(r.type)
+      const members = table ? r.members : undefined
+      const hits = members?.filter(c => mention(c))
+      const columns = (hits?.length
+        ? [...hits, ...members!.slice(0, 12).filter(c => !mention(c))]
+        : members)?.slice(0, 12).map(field)
       const name = field(r.name)
-      const score = question.includes(name.toLowerCase())
-        ? 3
-        : columns?.some((c) => question.includes(c.toLowerCase()))
-          ? 2
-          : Number(table)
+      const score = mention(r.name) * 4 + (hits?.length ? 2 : Number(table))
       return { score, data: { name, type: field(r.type), columns } }
     })
     .sort((a, b) => b.score - a.score)

@@ -473,8 +473,10 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
     return workspace
   }
-  test.describe('style redraw', () => {
-    const updated = language === 'R' ? 'plot(x, col="blue")' : 'plt.plot(x, color="blue")\nplt.show()'
+  for (const kind of language === 'R' ? ['plot'] : ['plot', 'scatter']) test.describe('style redraw ' + kind, () => {
+    const updated = language === 'R' ? 'plot(x, col="blue")' : kind === 'scatter'
+      ? 'plt.scatter(x, x, color="blue")\nplt.show()'
+      : 'plt.plot(x, color="blue")\nplt.show()'
     test.use({ dawnOptions: {reply:reply(updated,language), plotReply:true, realKernels:true} })
     test('separates questions from edits and retains the first plot', async ({dawn})=>{
       const {editor}=await openLive(dawn)

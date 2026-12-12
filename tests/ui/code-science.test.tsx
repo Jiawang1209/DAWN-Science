@@ -231,3 +231,14 @@ it('prioritizes exact data names and referenced late columns in large environmen
     expect(summary).not.toContain('private')
   }
 })
+
+it('keeps scatter distinct from line plots and rejects changed data or executable styles', () => {
+  const original = plotSignature('plt.scatter(x,y,color="blue")', 'python')
+  expect(original).toBeTruthy()
+  expect(plotSignature('plt.scatter(x, y, s=25, alpha=0.5)\nplt.show()', 'python')).toBe(original)
+  expect(plotSignature('plt.plot(x,y)', 'python')).not.toBe(original)
+  expect(plotSignature('plt.scatter(y,x)', 'python')).not.toBe(original)
+  for (const script of ['plt.scatter(x)', 'plt.scatter(x,y,s=get_size())','plt.scatter(x,y,c=prices)',
+    'plt.scatter(x,y,s=20,s=40)', 'plt.scatter(x,y,color="blue"); save()'])
+    expect(plotSignature(script, 'python')).toBeUndefined()
+})

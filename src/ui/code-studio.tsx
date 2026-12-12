@@ -1,3 +1,4 @@
+import { recoverable, discardRecovery } from './code-recovery.js'
 import { useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { EditorView } from '@codemirror/view'
@@ -27,6 +28,13 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
   const [tool, setTool] = useState<Tool>()
   const [instruction, setInstruction] = useState('')
   const [chosen, setChosen] = useState([doc.id])
+  const [recovered, setRecovered] = useState<Awaited<ReturnType<typeof recoverable>>>([])
+  useEffect(() => {
+    if (tool !== 'history' || typeof indexedDB === 'undefined' || doc.scope.owner.connectionId) return
+    let live = true
+    void recoverable(doc.scope.key).then(rows=>{if(live)setRecovered(rows)}).catch(e=>{if(live)fail(e)})
+    return () => { live=false }
+  }, [tool,doc.scope.key])
   const [preview, setPreview] = useState<Preview>()
   const [variables, setVariables] = useState<VariablesState>()
   const [symbols, setSymbols] = useState<SymbolRange[]>([])
@@ -121,7 +129,8 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
         const from = repair ? 0 : selection.from, to = repair ? state.doc.length : selection.to
         const raw = await store.suggest(doc.id, 'selection', {
           language: doc.language, instruction: repair ? instruction || 'Correct this kernel error and return the complete script.' : instruction,
-          prefix: state.sliceDoc(0, from), selected: state.sliceDoc(from, to), suffix: state.sliceDoc(to),
+          prefix: state.sliceDoc(Math.max(0, from - 4000), from), selected: state.sliceDoc(from, to),
+          suffix: state.sliceDoc(to, to + 4000), clipped: from > 4000 || state.doc.length - to > 4000,
           ...(repair ? { diagnostic: issue?.message, line: issue?.line, executed: doc.lastRun?.selection ? doc.lastRun.code : undefined } : {}),
         })
         if (ticket !== token.current) return
@@ -172,6 +181,15 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
           if (file) void compareFile(file)
         }} />
       </label>
+      {recovered.length ? <span>{t("本机恢复副本 · 保留 7 天")}</span> : null}
+      {recovered.map(r => <div className="studio-row" key={r.key}>
+        <span>{r.name} · {new Date(r.at).toLocaleString()}</span>
+        <Button size="sm" onClick={() => {
+          const id = store.openSource(doc.scope,crypto.randomUUID(),r.text,r.language)
+          store.activate(doc.scope.key,id)
+        }}>{t("恢复为新草稿")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => void discardRecovery(r.key).then(()=>setRecovered(rows=>rows.filter(x=>x.key!==r.key))).catch(fail)}>{t("移除恢复副本")}</Button>
+      </div>)}
       {versions.map((v, i) => <div className="studio-row" key={i}>
         <Button size="sm" variant="ghost" onClick={() => download(v.text, v.at)}>{t("导出此版")}</Button>
         <Button size="sm" variant="ghost" disabled={v.text === doc.text} onClick={() => {
@@ -189,7 +207,7 @@ export function StudioTools({ actions, store, doc, docs, editor, cell, inline, a
         <label key={d.id}>
           <input type="checkbox" checked={chosen.includes(d.id)} onChange={e =>
           setChosen(e.target.checked ? [...chosen, d.id] : chosen.filter(id => id !== d.id))} />{d.path ?? scriptName(d, i)}</label>)}</div> : null}
-      <p className="hint">{tool === 'project' ? t("将向当前模型发送勾选的完整草稿") : tool === 'repair' ? t("将向当前模型发送完整草稿与报错") : t("将向当前模型发送完整草稿，只替换选区")}</p>
+      <p className="hint">{tool === 'project' ? t("将向当前模型发送勾选的完整草稿") : tool === 'repair' ? t("将向当前模型发送完整草稿与报错") : t("发送选区及前后各最多 4,000 个字符，只替换选区")}</p>
       <div className="studio-row">
         <input className="control" aria-label={t("代码要求")} placeholder={t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
         <Button size="sm" variant="primary" onClick={() => void generate()} disabled={busy || doc.running || doc.saving ||

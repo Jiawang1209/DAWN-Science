@@ -124,12 +124,12 @@ export function createScriptEditRequest(doc: CodeDocument, label: string, id: st
   }
   const { fence, language } = contextFormat(doc)
   const prompt = [
-    tf("请基于当前脚本的完整草稿修改选中的代码：{0}，L{1}–{2}。", JSON.stringify(label), selection.fromLine, selection.toLine),
+    tf("用户所指的脚本与选区：{0}，L{1}–{2}。", JSON.stringify(label), selection.fromLine, selection.toLine),
     t("完整草稿（包含未保存修改）："),
     fenced(doc.text, language, fence),
-    t("需要修改的选区："),
+    t("讨论的选区："),
     fenced(selection.text, language, fence),
-    t("请结合完整草稿理解变量、依赖和绘图对象，以选区为修改重点，保留无关代码。请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分。不要调用工具、写入文件或运行代码；我会先查看差异，再应用到原脚本。"),
+    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码；脚本修改由我查看差异后手动应用到原脚本。"),
     scriptEditMarker(id),
   ].join('\n\n')
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, prompt }

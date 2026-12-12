@@ -56,3 +56,20 @@ describe('script workspace', () => {
     expect(OPERATIONS.suggestCode.request.safeParse({sessionId:'s',kind:'inline',context:'x'.repeat(16001)}).success).toBe(false)
   })
 })
+
+import { smartRange, syntaxProblems, fieldContext } from '../../src/ui/code-intelligence.js'
+it.each([
+  ['python','if True:\n    print(3)','print'],['python','result = (1 +\n    2)','2)'],
+  ['R','data |>\n  subset(x > 0) |>\n  head()','subset'],['R','ggplot(x) +\n geom_point()','geom'],
+  ['R','fit <- lm(\n  y ~ x + z,\n  data = df)','data ='],
+])('runs one complete %s expression', (lang, code, at) => {
+  const s = state(lang,'a=1\n'+code+'\n# next\nprint(999)',at)
+  const result=smartRange(s,lang)
+  expect(result.range.text).toBe(code)
+  expect(s.sliceDoc(result.next)).toBe('print(999)')
+})
+it('flags malformed syntax and detects member contexts',()=>{
+  for (const l of ['R','python']) expect(syntaxProblems(state(l,'x = (1','x'),l)).toHaveLength(1)
+  for (const [l,code] of [['python','df["bio'],['R','df$bio']] as const)
+    expect(fieldContext(state(l,code,'bio'),code.length,l)?.name).toBe('df')
+})

@@ -105,7 +105,21 @@ export function createCodeEditorStore(services: EditorServices) {
     if (previous[0]?.text === text) return
     $versions.set({ ...versions, [id]: [{ text, at: Date.now() }, ...previous].slice(0, 20) })
   }
+  const metadata = new Map<string, { expires: number; rows: Promise<readonly import('../panels.js').VariableRow[]> }>()
+  function metadataKey(doc: CodeDocument) { return JSON.stringify([doc.scope.key, doc.language]) }
   return {
+    async objects(id: string) {
+      const doc = get(id)
+      if (!services.variables || !doc.scope.sessionId || doc.scope.kind !== 'native' || doc.running ||
+        (doc.language !== 'python' && doc.language !== 'R')) return []
+      const key = metadataKey(doc)
+      const cached = metadata.get(key)
+      if (cached && cached.expires > Date.now()) return cached.rows
+      if (metadata.size >= 8) metadata.delete(metadata.keys().next().value!)
+      const rows = services.variables(doc.scope.sessionId, doc.language).then(r => r?.supported ? r.variables : []).catch(() => [])
+      metadata.set(key, { expires: Date.now() + 5000, rows })
+      return rows
+    },
     $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown) {
       const doc = get(id)
@@ -295,6 +309,7 @@ export function createCodeEditorStore(services: EditorServices) {
       patch(id, { running: true, error: undefined, lastRun })
       try {
         const result = await services.run(before.scope, before.language, code)
+        metadata.delete(metadataKey(before))
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
       } catch (error) {
         patch(id, { running: false, error: message(error), lastRun: { ...lastRun, error: message(error) } })

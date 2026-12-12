@@ -10405,3 +10405,5 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-context-items .btn span, .code-context-source { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
 .code-context-source { overflow-wrap: anywhere; max-width: 18rem; padding: var(--dawn-space-2); }
 .code-context-items hr { border: 0; border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); margin: var(--dawn-space-1); }
+.code-syntax-warning { text-decoration: underline wavy var(--dawn-warning); text-underline-offset: .25em; }
+.code-object-preview { padding: var(--dawn-space-2); white-space: pre-wrap; max-width: 28rem; overflow-wrap: anywhere; }

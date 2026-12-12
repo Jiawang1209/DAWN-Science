@@ -36,6 +36,7 @@ export interface VariableSummary {
   preview: string
   /** **预览被砍过**。看起来和完整的一模一样，所以必须显式标注 */
   previewTruncated: boolean
+  members?: string[]
 }
 
 /** 预览的字符上界。**够看出是什么，不够刷屏** */
@@ -131,7 +132,7 @@ export function parseRVariables(raw: string | undefined): VariableSummary[] | un
   if (text === "") return []
   const out: VariableSummary[] = []
   for (const rec of text.split("\u001e")) {
-    const [name, type, dims, preview, truncated] = rec.split("\u001f")
+    const [name, type, dims, preview, truncated, members] = rec.split("\u001f")
     if (!name) continue
     out.push({
       name,
@@ -139,6 +140,7 @@ export function parseRVariables(raw: string | undefined): VariableSummary[] | un
       ...(dims ? { dimensions: dims } : {}),
       preview: (preview ?? "").trim(),
       previewTruncated: truncated === "TRUE",
+      ...(members ? { members: members.split("\u001d").slice(0, 500) } : {}),
     })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
@@ -151,7 +153,9 @@ export function parseRVariables(raw: string | undefined): VariableSummary[] | un
  * **别的语言如实回 `undefined`**，界面据此说「这个内核暂不支持」——
  * **不返回空列表**：那会被读成「没有变量」。
  */
-export function probeExpressionFor(language: string | undefined): string | undefined {
+export function probeExpressionFor(language: string | undefined, editor = false): string | undefined {
+  if (editor && language === "python") return pythonEditorProbe
+  if (editor && language === "R") return rEditorProbe
   if (language === "python") return PYTHON_PROBE
   if (language === "R") return R_PROBE
   return undefined
@@ -204,8 +208,43 @@ export function parseVariables(raw: string | undefined): VariableSummary[] | und
       ...(typeof r.dimensions === "string" ? { dimensions: r.dimensions } : {}),
       preview: typeof r.preview === "string" ? r.preview : "",
       previewTruncated: r.previewTruncated === true,
+      ...(Array.isArray(r.members) ? { members: r.members.filter((x): x is string => typeof x === "string").slice(0, 500) } : {}),
     })
   }
   // **按名字排**：面板里的顺序不该随内核内部的字典序抖动
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
+
+// Fixed queries only. No user-supplied expression, dynamic import of project packages or full table repr.
+const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dumps([
+  dict(name=k, type=type(v).__name__, dimensions=str(v.shape) if tab or arr else str(len(v)) if type(v) in (list,tuple,dict,set,str) else None,
+    preview=p[:200], previewTruncated=len(p)>200, members=m)
+  for k,v in list(globals().items())[:400]
+  if not k.startswith('_') and k not in ('In','Out','exit','quit','get_ipython')
+  for tab in [type(v).__name__=='DataFrame' and type(v).__module__.split('.')[0]=='pandas']
+  for arr in [type(v).__name__ in ('ndarray','Series') and type(v).__module__.split('.')[0] in ('numpy','pandas')]
+  for m in [[n[:128] for n in v.columns[:300] if type(n)==str] if tab else
+    [n for n in vars(v) if not n.startswith('_')][:500] if type(v) is __import__('types').ModuleType else
+    [n for n in __import__('itertools').islice(v,300) if type(n)==str] if type(v) is dict else []]
+  for p in [', '.join(m[:12]) if m else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
+    str(__import__('inspect').signature(v)) if type(v) is __import__('types').FunctionType else type(v).__name__]
+]).encode()).decode()`.replace(/\n\s*/g, ' ')
+
+const rEditorProbe = String.raw`local({
+  clean <- function(x) gsub("[[:cntrl:]]", " ", as.character(x))
+  pack <- function(n,typ,dim,p,m) paste(clean(n),typ,dim,substr(clean(p),1,200),
+    as.character(nchar(p)>200),paste(substr(clean(utils::head(m,500)),1,128),collapse="\035"),sep="\037")
+  rows <- vapply(utils::head(ls(globalenv()),300), function(n) tryCatch({
+    if(bindingIsActive(n,globalenv())) return("")
+    v <- get(n,globalenv(),inherits=FALSE)
+    m <- if(is.data.frame(v) || is.list(v)) names(v) else NULL
+    p <- if(is.function(v)) paste(deparse(args(v),nlines=1),collapse=" ") else
+      if(inherits(v,"lm")) paste("n =",length(v$residuals)," · coefficients:",paste(utils::head(names(v$coefficients)),collapse=", ")) else
+      if(length(m)) paste(utils::head(m,12),collapse=", ") else
+      if(is.atomic(v) && !is.object(v)) paste(utils::head(v,4),collapse=", ") else class(v)[1]
+    pack(n,class(v)[1],if(is.null(dim(v))) length(v) else paste(dim(v),collapse="x"),p,m)
+  },error=function(e) ""), character(1))
+  pkgs <- utils::head(intersect(loadedNamespaces(),unique(c("ggplot2","dplyr","tidyr","terra","sf","data.table","readr","purrr",sub("^package:", "",grep("^package:",search(),value=TRUE))))),30)
+  packages <- vapply(pkgs,function(n) pack(n,"package","","",getNamespaceExports(n)),character(1))
+  paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(paste(c(rows,packages),collapse="\036"))))),collapse="")
+})`

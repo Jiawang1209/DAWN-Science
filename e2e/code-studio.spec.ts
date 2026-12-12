@@ -29,6 +29,32 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('restores an unsaved copy after reload',async({dawn})=>{
+    const {page}=dawn
+    const {editor,click}=await open(dawn)
+    await editor.fill('print(87654)')
+    await expect.poll(()=>page.evaluate(()=>new Promise<boolean>(resolve=>{
+      if(!indexedDB.databases) return resolve(false)
+      void indexedDB.databases().then(list=>{
+      if(!list.some(x=>x.name==='dawn-code-recovery')) return resolve(false)
+      const request=indexedDB.open('dawn-code-recovery')
+      request.onsuccess=()=>{
+        const db=request.result
+        if(!db.objectStoreNames.contains('drafts')) return resolve(false)
+        const read=db.transaction('drafts').objectStore('drafts').getAll()
+        read.onsuccess=()=>resolve(read.result.some((r:{text:string})=>r.text==="print(87654)"))
+      }
+      })
+    }))).toBe(true)
+    await page.reload()
+    if (!await page.getByRole('button',{name:'在旁边编辑',exact:true}).isVisible()) await page.getByText('编写科研脚本',{exact:true}).first().click()
+    await page.getByRole('button',{name:'在旁边编辑',exact:true}).click()
+    await click('草稿版本')
+    await click('恢复为新草稿')
+    await expect.poll(()=>content(editor)).toBe('print(87654)')
+    await click('草稿版本')
+    await click('移除恢复副本')
+  })
   test.use({ dawnOptions: { reply: reply('print(42)') } })
   test('context actions keep the editor height and operate on the selected text', async ({ dawn }, info) => {
     const { pane, editor } = await open(dawn)
@@ -277,5 +303,36 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await expect(dawn.page.getByRole('dialog', { name: '审阅编辑建议' })).toContainText('print(42)')
     await dawn.page.getByText('暂不应用').click()
     expect(await content(editor)).toBe(code)
+  })
+})
+
+for (const language of ['python','R'] as const) test.describe('intelligence '+language,()=>{
+  test.use({dawnOptions:{reply:reply('print(42)',language),realKernels:true}})
+  test('completes a real column and advances past a multiline statement',async({dawn},info)=>{
+    test.setTimeout(90000)
+    const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    test.skip(!path || !existsSync(path),'Requires local kernel')
+    const {pane,editor,click}=await open(dawn)
+    expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
+    await editor.fill(language==='R'?'df <- data.frame(biomass=c(1,2))':'import pandas as pd\ndf=pd.DataFrame({"biomass":[1,2]})')
+    await editor.press(mod+'+Enter')
+    await expect(dawn.page.locator('.conversation .turn-cellnote').last()).toBeVisible({timeout:45000})
+    await expect(pane.getByRole('button',{name:'运行脚本'})).toBeEnabled({timeout:45000})
+    await click("内核对象")
+    await expect(pane).toContainText("biomass",{timeout:6000})
+    await click("内核对象")
+    await editor.fill(language==='R'?'df$bi':'df["bi')
+    await editor.press('End')
+    await editor.press('Control+Space')
+    await expect(dawn.page.getByRole('option',{name:/biomass/})).toBeVisible({timeout:8000})
+    await dawn.page.screenshot({path:info.outputPath(language+'-columns.png')})
+    await editor.press('Tab')
+    await expect.poll(()=>content(editor)).toContain('biomass')
+    await editor.fill('print(\n   95 + 2\n)\nprint(998)')
+    await start(editor)
+    await editor.press('Shift+Enter')
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('97')
+    await expect(pane.locator('.code-editor-footer')).toContainText('L4')
   })
 })

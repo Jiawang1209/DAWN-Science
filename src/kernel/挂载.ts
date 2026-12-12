@@ -250,13 +250,13 @@ export class 对话内核 {
    * （`variables` 不在 `AgentRuntime` 契约里，只有内核运行时有——
    * 与 `SessionManager.variables` 同一副透传写法）。
    */
-  async 变量(对话: SessionId, 语言: 内核语言): Promise<unknown> {
+  async 变量(对话: SessionId, 语言: 内核语言, editor = false): Promise<unknown> {
     const 一 = this.表.get(对话内核.键(对话, 语言))
     if (!一) return undefined
     // `variables` 不在 `AgentRuntime` 契约里（只有 KernelRuntime 有），所以按能力探测而不是硬转
     const rt: unknown = this.opts.runtime
     if (typeof rt === "object" && rt !== null && "variables" in rt && typeof rt.variables === "function") {
-      return await (rt.variables as (id: SessionId) => Promise<unknown>)(一.内核会话)
+      return await (rt.variables as (id: SessionId, editor?: boolean) => Promise<unknown>)(一.内核会话, ...(editor ? [true] : []))
     }
     return undefined
   }

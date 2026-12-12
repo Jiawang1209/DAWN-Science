@@ -330,6 +330,7 @@ export interface VariableRow {
   dimensions?: string
   preview: string
   previewTruncated: boolean
+  members?: string[]
 }
 
 /**

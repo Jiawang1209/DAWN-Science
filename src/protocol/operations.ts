@@ -2269,6 +2269,7 @@ export const OPERATIONS = {
   listVariables: {
     request: z
       .object({
+        editor: z.boolean().optional(),
         sessionId: z.string().min(1),
         /**
          * 看哪台内核的变量（笔记本，2026-08-26）。普通对话可以同时挂 Python 与 R 两台，
@@ -2293,6 +2294,7 @@ export const OPERATIONS = {
                 preview: z.string(),
                 /** **预览被砍过。** 砍过的和完整的看起来一模一样，所以必须显式标注 */
                 previewTruncated: z.boolean(),
+                members: z.array(z.string()).max(500).optional(),
               })
               .strict(),
           ),

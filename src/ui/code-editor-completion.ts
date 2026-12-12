@@ -1,3 +1,5 @@
+import { objectSource } from './code-intelligence.js'
+import type { VariableRow } from './panels.js'
 import { Prec } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
 import { ensureSyntaxTree } from '@codemirror/language'
@@ -43,10 +45,10 @@ function acceptCodeCompletion(view: EditorView): boolean {
   return true
 }
 
-export function codeCompletion(language: string) {
+export function codeCompletion(language: string, load: () => Promise<readonly VariableRow[]> = async () => []) {
   if (language !== 'python' && language !== 'R') return []
   return [
-    autocompletion({ ...(language === 'R' ? { override: [rCompletions] } : {}), activateOnTypingDelay: 150, interactionDelay: 0, maxRenderedOptions: 12 }),
+    autocompletion({ ...(language === 'R' ? { override: [rCompletions, objectSource(language, load)] } : {}), activateOnTypingDelay: 150, interactionDelay: 0, maxRenderedOptions: 12 }),
     // Precede snippet navigation while a suggestion is visible, preserving the
     // snippet field keymap and ordinary Tab indentation when it is dismissed.
     Prec.highest(keymap.of([{ key: 'Tab', run: acceptCodeCompletion }])),

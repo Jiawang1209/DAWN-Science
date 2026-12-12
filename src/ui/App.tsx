@@ -16,6 +16,7 @@ import { LinkedScript, followEditorScript, openEditorFile } from "./linked-scrip
 import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrangement-request.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
+import { watchDrafts } from './code-recovery.js'
 import { createCodeEditorStore, editorDocumentPath, type EditorScope } from './state/code-editor.js'
 import {$collaborationReturn,takeCollaborationReturn,clearCollaborationReturn,pruneCollaborationReturn} from './state/collaboration-return.js'
 import {restoreCollaborationView} from './state/collaboration-view.js'
@@ -3822,7 +3823,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const browserOwner = useMemo(() => 文件所在 ? { connectionId: 文件所在.connectionId } : sessionId ? { sessionId } : projectId ? { projectId } : undefined, [文件所在?.connectionId, sessionId, projectId])
   const followEditorRun = useRef<(() => void) | null>(null)
   const codeEditor = useMemo(() => createCodeEditorStore({
-    variables: (sessionId, language) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language }),
+    variables: (sessionId, language) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: true }),
     suggest: async (sessionId, kind, context) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
     save: (scope, path, text, expectedVersion) => client.get('saveCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion }),
@@ -3831,6 +3832,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       return client.get('runInKernel', { sessionId: scope.sessionId!, language, code })
     },
   }), [client])
+  useEffect(() => watchDrafts(codeEditor, message => fail(message)), [codeEditor])
   const scriptEditRequests = useStore(codeEditor.$editRequests)
   const appliedScriptEdits = useStore(codeEditor.$appliedEdits)
   const editorScope: EditorScope | undefined = browserOwner ? {

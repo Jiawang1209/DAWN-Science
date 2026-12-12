@@ -836,7 +836,7 @@ export class KernelRuntime implements AgentRuntime {
     return this.sessions.get(sessionId)===live?live?.environment:undefined
   }
 
-  async variables(sessionId: SessionId): Promise<
+  async variables(sessionId: SessionId, editor = false): Promise<
     { supported: false; reason: string } | { supported: true; variables: VariableSummary[] } | undefined
   > {
     // 分离期间**不画空列表**（空会被读成「变量没了」，规格 §3）：说清是等接回
@@ -845,7 +845,7 @@ export class KernelRuntime implements AgentRuntime {
     }
     const live = this.sessions.get(sessionId)
     if (!live) return undefined
-    const expr = probeExpressionFor(live.language)
+    const expr = probeExpressionFor(live.language, editor)
     if (!expr) {
       return {
         supported: false,

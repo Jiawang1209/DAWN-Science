@@ -1,3 +1,4 @@
+import { intelligence, smartRange } from './code-intelligence.js'
 import { CodeContext } from './code-context-menu.js'
 import { StudioTools, type StudioActions } from './code-studio.js'
 import { inlineExtension, requestInline } from './code-inline.js'
@@ -26,20 +27,20 @@ import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 
 // Only keep undo state for the most recent tabs in this editor window.
 type UndoCache = Map<string, { text: string; history: unknown; scroll: number; revision: number }>
-function CodeInput({ document, store, wordWrap, onSave, onRun, editor, control, auto, report, errorLine, undoCache }: {
+function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, undoCache }: {
   undoCache: UndoCache
   control?: RefObject<(() => void) | null>
   auto?: boolean
   report?: (message: string | undefined) => void
   errorLine?: number | undefined
-  document: CodeDocument; store: CodeEditorStore; wordWrap: boolean; onSave: () => void; onRun: () => void; editor: RefObject<EditorView | null>
+  document: CodeDocument; store: CodeEditorStore; wordWrap: boolean; onSave: () => void; onRun: (mode?: 'smart'|'all') => void; interrupt: (() => void) | undefined; editor: RefObject<EditorView | null>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const wrapping = useRef(new Compartment())
   const diagnostic = useRef(new Compartment())
   const config = useRef({ auto, report })
   config.current = { auto, report }
-  const callbacks = useRef({ onSave, onRun }); callbacks.current = { onSave, onRun }
+  const callbacks = useRef({ onSave, onRun, interrupt }); callbacks.current = { onSave, onRun, interrupt }
   useEffect(() => {
     if (!host.current) return
     const language = codeLanguage(document.language)
@@ -63,6 +64,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor, control, 
       } finally { pending = false }
     }
     if (control) control.current = () => void predict()
+    const load = () => store.objects(document.id)
     const view = new EditorView({ parent: host.current, state: EditorState.create({
       doc: document.text,
       ...(selection ? { selection: EditorSelection.range(selection.from, selection.to) } : {}),
@@ -81,10 +83,16 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor, control, 
         EditorState.tabSize.of(document.language === 'R' ? 2 : 4),
         lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(),
         bracketMatching(), closeBrackets(), foldGutter(), indentOnInput(), highlightSelectionMatches(),
-        syntaxHighlighting(codeHighlighting), language, codeCompletion(document.language),
+        syntaxHighlighting(codeHighlighting), language, codeCompletion(document.language, load), intelligence(document.language, load),
         EditorView.contentAttributes.of({ role: 'textbox', 'aria-label': t("脚本代码编辑器"), 'aria-multiline': 'true', spellcheck: 'false' }),
         keymap.of([
           { key: 'Mod-s', run: () => { if (!view.composing) callbacks.current.onSave(); return true } },
+          { key: 'Shift-Enter', run: () => { if (!view.composing) callbacks.current.onRun('smart'); return true } },
+          { key: 'Mod-Shift-Enter', run: () => { if (!view.composing) callbacks.current.onRun('all'); return true } },
+          { key: 'Escape', run: () => {
+            if (!callbacks.current.interrupt || view.composing || view.dom.querySelector('.cm-panel') || !view.state.selection.main.empty) return false
+            callbacks.current.interrupt(); return true
+          } },
           { key: 'Mod-Enter', run: () => { if (!view.composing) callbacks.current.onRun(); return true } },
           { key: 'Mod-Shift-f', run: view => document.language === 'python' || document.language === 'R' ? tidyCodeIndentation(view) : false },
           indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap,
@@ -204,9 +212,19 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     setLocalError(undefined); setNotice(undefined)
     try { await store.save(doc.id, path); if (currentId.current === doc.id) setNotice(t("已保存脚本")) } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
   }
-  const run = async () => {
+  const interrupt = doc.running && onInterrupt && language ? () => void onInterrupt(language).catch(e => {
+    if (currentId.current === doc.id) setLocalError(String(e))
+  }) : undefined
+  const run = async (mode?: 'smart'|'all') => {
+    if (doc.running) return
     setLocalError(undefined); setNotice(undefined)
-    try { await store.run(doc.id, doc.selection) } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
+    try {
+      const view = editor.current, state = view?.state
+      const smart = mode === 'smart' && state ? smartRange(state, doc.language) : undefined
+      await store.run(doc.id, mode === 'all' ? undefined : smart?.range ?? doc.selection)
+      if (smart && view && state && editor.current === view && view.state.doc === state.doc && view.state.selection.eq(state.selection))
+        view.dispatch({selection:{anchor:smart.next},scrollIntoView:true})
+    } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
   }
   const ask = (action: 'edit' | 'insert') => {
     if (!onAsk) return
@@ -323,7 +341,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
               editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
               errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}
               auto={automatic === id && activePane} report={setLocalError}
-              onSave={() => { if (activePane) void save() }} onRun={() => { if (activePane) void run() }} />
+              onSave={() => { if (activePane) void save() }} interrupt={activePane ? interrupt : undefined} onRun={mode => { if (activePane) void run(mode) }} />
           </CodeContext>
         </div>
       })}

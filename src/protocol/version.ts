@@ -622,7 +622,8 @@
 /** 8.66: independent literature libraries, bibliography/Zotero preview imports, source snapshots, figure collections and bilingual Word export. */
 /** 8.67: host-observed response timing and pre-tool progress markers on transcript items. */
 /** 8.68: session-scoped, tool-free code suggestions. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.68"
+/** 8.69: bounded editor metadata and local project actions. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.69"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

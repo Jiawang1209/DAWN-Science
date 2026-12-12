@@ -104,3 +104,30 @@ Vitest 213 项、Electron 历史展开/刻度尺/搜索/Token 四项、类型与
 ### 6.2 首批回归和错误翻译
 
 全量 Vitest 首轮发现代码建议限流、本地会话校验两个后台文案违反国际化约定。修复后前后端国际化 16 项、类型和构建通过。100 轮压力脚本现需显式指定 DAWN_E2E_PYTHON，逐张检查 100 张图的内容及解码通过。另跑独立内核 6 项、PDF 4 项均通过。
+
+## 后续每项改动的测试方法
+
+1. 记录起始提交、改动入口、预期结果和至少一条异常路径。修缺陷先在旧代码上重现。性能改动固定机器、窗口、历史和 CPU 降速条件。不得拿不同负载的耗时直接对比。
+2. 针对修改点跑同一套改前和改后测试。界面有交互就启动隔离 Electron 真点，涉及 Python/R 就核对解释器路径及真实内核输出。模拟模型、真实模型、远端和本机分别标注。
+3. 每项变更结束后检查类型、构建、相关桌面用例及 git diff，提交时只包含本项代码、测试及记录。出现失败先定位，保留失败记录，修复后重跑。跳过项不算通过。
+4. 阶段验收固定代码版本再跑全量 Vitest。发布前再做全部桌面用例、逐平台视觉及安装升级回退。记录缺失资源和跳过原因。
+
+下面是本轮常用命令。运行前使用临时 HOME、DAWN_CONFIG、DAWN_DB 和 DAWN_SCRATCH_ROOT，目录内准备专用 dawn-spike 与 ir kernelspec。Electron 套件串行运行，每次指定独立输出目录。性能测量单独运行。
+
+```sh
+npm run typecheck
+npm run build
+node_modules/.bin/vitest run --maxWorkers=5
+node_modules/.bin/playwright test --workers=1 e2e/app-statusbar.spec.ts e2e/turn-usage.spec.ts e2e/code-studio.spec.ts e2e/plot-gallery.spec.ts --output="$D/regression"
+node_modules/.bin/playwright test --workers=1 -c playwright.kernel.config.ts --output="$D/kout"
+node_modules/.bin/playwright test --workers=1 e2e/pdf-reading-lifecycle.spec.ts e2e/pdf-reading-performance.spec.ts --output="$D/pdfout"
+DAWN_E2E_PYTHON="$PWD/.venv-kernel/bin/python" node_modules/.bin/playwright test --workers=1 -c playwright.perf.config.ts e2e/science-load.perf.ts --output="$D/review"
+PERF_LABEL=maturity-check node_modules/.bin/playwright test --workers=1 -c playwright.perf.config.ts e2e/streaming.perf.ts --output="$D/stream"
+git diff --check
+```
+
+桌面验收要保留两张窄屏截图和一份耗时、Token、缓存、命中率断言。科学流程要用已知答案核对宽表行列位置、脚本与图的对应关系、历史恢复和 ZIP 解包。压力测试必须核对实际显示内容，不能只统计列表长度。
+
+### 6.2 即时输入回归
+
+38 项桌面首轮 34 通过，Python 和 R 的即时输入有两项失败，另外两项 R 内核问题单列。焦点测试先复现，改为草稿更新后在下一次绘制前交接。51 项单测、类型、构建通过，两种语言在不额外等待的条件下点击后立即输入、运行、修复、重跑、撤销均通过。

@@ -29,3 +29,17 @@ it('does not collapse an explicit selection made while the delayed editor focus 
   frame()
   expect(input.selectionEnd).toBe(input.value.length)
 })
+
+it('hands off from the editor before the next input even if painting is delayed', async () => {
+  const input = document.querySelector('textarea')!
+  input.disabled = false
+  const editor = document.body.appendChild(document.createElement('textarea'))
+  editor.focus()
+  vi.spyOn(input,'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  focusQuotedComposer('aside.right-dock textarea', 'target', () => true, 3)
+  input.value = 'abc\n\ncontext'
+  await Promise.resolve()
+  expect(document.activeElement).toBe(input)
+  expect(input.selectionStart).toBe(3)
+  expect(input.selectionEnd).toBe(3)
+})

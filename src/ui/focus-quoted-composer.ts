@@ -21,5 +21,9 @@ export function focusQuotedComposer(selector:string,sessionId:string,current:()=
   }
   if(--attempts>0)frame=requestAnimationFrame(focus);else stop()
  }
- frame=requestAnimationFrame(focus);return stop
+ // Editor requests start typing immediately after the menu closes. Let React
+ // commit the draft, but do not wait for a repaint before moving the caret.
+ if(caret!==undefined)queueMicrotask(focus)
+ else frame=requestAnimationFrame(focus)
+ return stop
 }

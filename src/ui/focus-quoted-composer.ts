@@ -1,6 +1,6 @@
 /** A composer can be mounted before it is focusable (snapshot/loading/inert).
  * Keep navigation ownership and stop immediately for a newer user action. */
-export function focusQuotedComposer(selector:string,sessionId:string,current:()=>boolean){
+export function focusQuotedComposer(selector:string,sessionId:string,current:()=>boolean,caret?:number){
  let disposed=false,frame=0,attempts=30
  const stop=()=>{if(disposed)return;disposed=true;cancelAnimationFrame(frame);document.removeEventListener('pointerdown',stop,true);document.removeEventListener('keydown',stop,true)}
  document.addEventListener('pointerdown',stop,true);document.addEventListener('keydown',stop,true)
@@ -9,7 +9,13 @@ export function focusQuotedComposer(selector:string,sessionId:string,current:()=
   const input=document.querySelector<HTMLTextAreaElement>(selector)
   if(input&&!input.disabled&&!input.closest('[inert]')&&input.getClientRects().length&&input.closest('.conversation')?.getAttribute('data-quote-session-id')===sessionId){
    input.focus()
-   if(document.activeElement===input){stop();return}
+   if(document.activeElement===input){
+    if(caret!==undefined){
+     input.setSelectionRange(caret,caret)
+     if(!caret)input.scrollTop=0
+    }
+    stop();return
+   }
   }
   if(--attempts>0)frame=requestAnimationFrame(focus);else stop()
  }

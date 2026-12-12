@@ -185,6 +185,7 @@ test.describe('selection fragment revision', () => {
     const review = await attachAndSend(page, pane, editor, chat, draftPython)
     await review.click()
     const dialog = page.getByRole('dialog', { name: '审阅脚本修改', exact: true })
+    await expect(dialog).toContainText('完整脚本会改动选区以外的行')
     await dialog.getByRole('radio', { name: '仅替换所选代码', exact: true }).check()
     await expect(dialog.locator('[data-kind="del"]')).toHaveCount(1)
     await expect(dialog.locator('[data-kind="context"]').first()).toContainText('shared_value = 41')
@@ -230,5 +231,109 @@ test.describe('real R original-script execution', () => {
     await expect(gallery.getByRole('combobox', { name: '选择历史图形', exact: true }).locator('option')).toHaveCount(2)
     await expect(pane.getByRole('alert')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/ai-edit-r-result.png' })
+  })
+})
+
+test.describe('generate code at a specific line', () => {
+  test.use({ dawnOptions: { reply: '```python\nprint(shared_value + 2)\n```' } })
+
+  test('inserts only after review, preserves surrounding lines and supports undo, find and replace', async ({ dawn }, info) => {
+    const { page, pane, editor, chat } = await openInitial(dawn, '生成一段 Python 代码')
+    const original = 'shared_value = 41\n' + Array.from({ length: 40 }, (_, i) => '# keep ' + i).join('\n')
+    await editor.fill(original)
+    await editor.press(modifier + '+a')
+    await editor.press('ArrowLeft')
+    const count = dawn.requests.length
+    await pane.getByRole('button', { name: '生成代码', exact: true }).click()
+    const context = await chat.inputValue()
+    await expect(chat).toBeFocused()
+    expect(await chat.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(0)
+    await page.keyboard.insertText('输出变量加二的结果')
+    const composed = await chat.inputValue()
+    expect(composed).toBe('输出变量加二的结果' + context)
+    expect(composed).toContain('输出变量加二的结果\n\n')
+    await pane.getByRole('button', { name: '生成代码', exact: true }).click()
+    await expect(pane.getByRole('alert')).toContainText('输入框已有脚本请求')
+    expect(await chat.inputValue()).toBe(composed)
+    expect(context).toContain('L2')
+    expect(context).toContain(original)
+    expect(dawn.requests.length).toBe(count)
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await page.getByRole('button', { name: '查看差异', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '审阅脚本修改' })
+    await expect(dialog).toContainText('仅插入新代码，起始位置 L2')
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
+    await expect(dialog.locator('[data-kind="del"]')).toHaveCount(0)
+    await expect(dialog.locator('[data-kind="context"]')).toHaveCount(4)
+    await page.screenshot({ path: info.outputPath('insert.png') })
+    await dialog.getByRole('button', { name: '显示完整代码' }).click()
+    await expect(dialog.locator('[data-kind="context"]')).toHaveCount(41)
+    expect(await source(editor)).toBe(original)
+    await dialog.getByRole('button', { name: '应用到原脚本', exact: true }).click()
+    const applied = original.replace('41\n', '41\nprint(shared_value + 2)\n')
+    await expect.poll(() => source(editor)).toBe(applied)
+    await expect(pane.locator('.code-editor-footer')).toContainText('L2')
+    await editor.press(modifier + '+z')
+    await expect.poll(() => source(editor)).toBe(original)
+    await pane.getByRole('button', { name: '跳转到行' }).click()
+    const line = pane.locator('input[name="line"]')
+    await line.fill('21')
+    await line.press('Enter')
+    await expect(pane.locator('.code-editor-footer')).toContainText('L21')
+    await pane.getByRole('button', { name: '查找替换', exact: true }).click()
+    await pane.locator('input[name="search"]').fill('keep')
+    await pane.locator('input[name="replace"]').fill('note')
+    await page.screenshot({ path: info.outputPath('search.png') })
+    await pane.locator('button[name="replaceAll"]').click()
+    await expect.poll(() => source(editor)).toBe(original.replaceAll('keep', 'note'))
+    await pane.locator('button[name="close"]').click()
+    await editor.press(modifier + '+z')
+    await expect.poll(() => source(editor)).toBe(original)
+  })
+})
+
+test.describe('review separated changes in a scientific script', () => {
+  const draft = [
+    'import pandas as pd',
+    '',
+    'samples = pd.read_csv("samples.csv")',
+    'samples = samples.dropna()',
+    'samples = samples.copy()',
+    'samples["site"] = samples["site"].str.strip()',
+    '',
+    'def summarize(data):',
+    '    return (data.groupby("site")',
+    '            .agg(n=("biomass", "count"),',
+    '                 mean=("biomass", "mean"))',
+    '            .reset_index())',
+    '',
+    'results = summarize(samples)',
+    'results = results.sort_values("mean", ascending=False)',
+    'print(results.head())',
+    'results.to_csv("summary.csv")',
+  ].join('\n')
+  const revision = draft.replace('dropna()', 'dropna(subset=["site", "biomass"])').replace('"summary.csv")', '"summary.csv", index=False)')
+  test.use({ dawnOptions: { reply: '```python\n' + revision + '\n```' } })
+  test('shows out-of-selection edits, navigates changes and restores the full draft on undo', async ({ dawn }, info) => {
+    const { page, pane, editor, chat } = await openInitial(dawn, '检查样地生物量统计脚本')
+    await editor.fill(draft)
+    await selectLastLine(editor)
+    await pane.getByRole('button', { name: '带入对话', exact: true }).click()
+    await chat.fill('导出时不要保存索引列。\n\n' + await chat.inputValue())
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await page.getByRole('button', { name: '查看差异', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '审阅脚本修改' })
+    await expect(dialog).toContainText('完整脚本会改动选区以外的行')
+    await expect(dialog.locator('[data-current]')).toContainText('dropna()')
+    await dialog.getByRole('button', { name: '后一处变更' }).click()
+    await expect(dialog.locator('[data-current]')).toContainText('to_csv(')
+    await expect(dialog.locator('[data-current]')).toBeInViewport()
+    await page.screenshot({ path: info.outputPath('changes.png') })
+    await dialog.getByRole('button', { name: '前一处变更' }).click()
+    await dialog.getByRole('button', { name: '应用到原脚本' }).click()
+    await expect.poll(() => source(editor)).toBe(revision)
+    await expect(pane.locator('.code-editor-footer')).toContainText('L4')
+    await editor.press(modifier + '+z')
+    await expect.poll(() => source(editor)).toBe(draft)
   })
 })

@@ -6280,10 +6280,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
               <CodeEditorPanel store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
+                chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {
                   if (!sessionId || editorScopeRef.current?.key !== editorScope?.key) return
                   const current = draftOf(sessionId)
-                  setDraft(sessionId, current ? `${current}\n\n${text}` : text)
+                  setDraft(sessionId, `${current}\n\n${text}`)
+                  focusQuotedComposer('main.main textarea.composer-field', sessionId,
+                    () => $activeSessionId.get() === sessionId && editorScopeRef.current?.key === editorScope?.key,
+                    current.length)
                 }}
                 onInterrupt={language => sessionId ? client.get('interruptKernel', { sessionId, language }) : Promise.reject(new Error(t("没有会话，跑不了")))}
               />

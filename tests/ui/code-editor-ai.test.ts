@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { 剥掉粘贴标记, 展开引用 } from '../../src/files/mentions.js'
 import type { TranscriptItem } from '../../src/protocol/index.js'
 import type { CodeDocument } from '../../src/ui/state/code-editor.js'
-import { createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
+import { createScriptInsertRequest, createLinkedScriptEditRequest, splitLinkedScriptPrompt, createScriptEditRequest, scriptEditDiff, scriptEditForReply, scriptEditReplyHasContext, scriptEditResult } from '../../src/ui/code-editor-ai.js'
 
 function document(text = 'x <- 1\nprint(x)\n', selected = 'print(x)'): CodeDocument {
   const from = text.replace(/\r\n/g, '\n').indexOf(selected.replace(/\r\n/g, '\n'))
@@ -243,5 +243,24 @@ describe('linked full-draft script context', () => {
     expect(scriptEditForReply([first, second], items, 'scope-1', 'a1')).toBe(first)
     expect(scriptEditForReply([first, second], items, 'scope-1', 'a2')).toBe(second)
     expect(scriptEditForReply([first, second], items, 'elsewhere', 'a1')).toBeUndefined()
+  })
+})
+
+describe('generate lines without replacing the script', () => {
+  it('anchors to the original logical line and keeps CRLF and all surrounding code', () => {
+    const doc = document('x <- 1\r\nprint(x)\r\nend()')
+    doc.selection = { from: 9, to: 9, text: '' }
+    const req = createScriptInsertRequest(doc, 'a.R', 'insert')
+    expect(req.prompt).toContain('L3')
+    expect(req.prompt).toContain(doc.text)
+    expect(scriptEditResult(req, 'a()\nb()\n', 'document')).toBe('x <- 1\r\nprint(x)\r\na()\r\nb()\r\nend()')
+    expect(() => scriptEditResult(req, '   ', 'document')).toThrow()
+  })
+
+  it('fills an empty line and can start an empty draft', () => {
+    for (const [text, expected] of [['', 'x()'], ['\nend()', 'x()\nend()'], ['abc()', 'abc()\nx()']] as const) {
+      const doc = { ...document(text), selection: undefined }
+      expect(scriptEditResult(createScriptInsertRequest(doc, 'a.R'), 'x()\n', 'document')).toBe(expected)
+    }
   })
 })

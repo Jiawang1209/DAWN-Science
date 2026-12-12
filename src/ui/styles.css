@@ -10076,7 +10076,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-code .cm-completionMatchedText { color: var(--dawn-accent); text-decoration: none; font-weight: var(--dawn-weight-semibold); }
 .code-editor-code .cm-completionDetail { color: var(--dawn-text-3); }
 .code-editor-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); color: var(--dawn-accent); background: var(--dawn-accent-soft); font-size: var(--dawn-fs-meta); }
-.code-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
+.code-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
 .code-editor-note { margin: 0; padding: var(--dawn-space-2) var(--dawn-space-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
 .code-editor-output { flex: 0 1 auto; max-height: 40%; overflow: auto; padding: var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
 .code-editor-output > header { display: flex; align-items: center; justify-content: flex-end; gap: var(--dawn-space-2); color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
@@ -10115,8 +10115,19 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-diff-modes { display: flex; flex-wrap: wrap; gap: var(--dawn-space-3); margin: 0; padding: var(--dawn-space-2) 0 0; border: 0; font-size: var(--dawn-fs-sub); }
 .code-editor-diff-modes legend { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
 .code-editor-diff-modes label { display: inline-flex; align-items: center; gap: var(--dawn-space-1); }
+.code-editor-diff-warning { margin: 0; color: var(--dawn-warning); font-size: var(--dawn-fs-sub); }
+.code-editor-diff-nav { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dawn-space-2); font-size: var(--dawn-fs-meta); }
+.code-editor-diff-gap { color: var(--dawn-text-3); background: var(--dawn-row-hover); text-align: center; user-select: none; }
+.code-editor-diff-line[data-current] { box-shadow: inset var(--dawn-space-1) 0 var(--dawn-accent); }
+.code-editor-code .cm-editor .cm-panels { flex-shrink: 0; background: var(--dawn-surface-panel); color: var(--dawn-text-1); max-height: 78%; overflow: auto; }
+.code-editor-code .cm-panel.cm-search { padding-right: var(--dawn-space-6); font-size: var(--dawn-fs-sub); }
+.code-editor-code .cm-panel .cm-textfield, .code-editor-code .cm-panel .cm-button {
+  background: var(--dawn-surface-input); color: var(--dawn-text-1); border: var(--dawn-hairline) solid var(--dawn-stroke-2);
+  border-radius: var(--dawn-radius-sm); max-width: 100%;
+}
+.code-editor-code .cm-panel button[name="close"] { color: var(--dawn-text-1); }
 .code-editor-diff-lines { min-height: 0; overflow: auto; border: var(--dawn-hairline) solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-sm); font: var(--dawn-fs-sub)/1.8 var(--dawn-font-mono); }
-.code-editor-diff-line { display: grid; grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr); padding-inline: var(--dawn-space-2); }
+.code-editor-diff-line { display: grid; grid-template-columns: 6ch 6ch 2ch minmax(0, 1fr); padding-inline: var(--dawn-space-2); }
 .code-editor-diff-number, .code-editor-diff-sign { color: var(--dawn-text-3); text-align: right; padding-right: var(--dawn-space-1); user-select: none; }
 .code-editor-diff-text { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .code-editor-diff-line[data-kind="add"] { background: color-mix(in srgb, var(--dawn-success) var(--mix-diff), var(--dawn-surface-input)); }

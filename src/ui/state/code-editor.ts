@@ -1,7 +1,7 @@
 import { atom } from 'nanostores'
 import { t } from '../i18n/index.js'
 import { isAbsoluteFilePath } from '../file-navigation.js'
-import { createLinkedScriptEditRequest, createScriptEditRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
+import { createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
 
 export type CodeOwner = { projectId?: string; sessionId?: string; connectionId?: string }
 export interface EditorScope {
@@ -128,10 +128,11 @@ export function createCodeEditorStore(services: EditorServices) {
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },
-    prepareEdit(id: string, label: string) {
+    prepareEdit(id: string, label: string, action: 'edit' | 'insert' = 'edit') {
       const doc = get(id)
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
-      const request = createScriptEditRequest(doc, doc.path ?? label)
+      const create = action === 'insert' ? createScriptInsertRequest : createScriptEditRequest
+      const request = create(doc, doc.path ?? label)
       $editRequests.set([...$editRequests.get().filter(r => r.documentId !== id || r.source === 'linked').slice(-31), request])
       $editPreview.set(undefined)
       return request

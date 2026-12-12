@@ -5,7 +5,7 @@ import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutt
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
+import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search'
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
@@ -13,8 +13,9 @@ import { 关闭图标 } from './icons.js'
 import { KernelOutputRow } from './views.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
+import { hasScriptEditContext } from './code-editor-ai.js'
 import { CodeEditorDiff } from './code-editor-diff.js'
-import { t, tf } from './i18n/index.js'
+import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 
@@ -32,6 +33,11 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor }: {
       doc: document.text,
       ...(selection ? { selection: EditorSelection.range(selection.from, selection.to) } : {}),
       extensions: [
+        EditorState.phrases.of($lang.get() === 'zh' ? {
+          Find: '查找', Replace: '替换为', next: '下一个', previous: '上一个', all: '全选',
+          'match case': '区分大小写', regexp: '正则', 'by word': '全词',
+          replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳转到行', go: '跳转',
+        } : {}),
         wrapping.current.of(wordWrap ? EditorView.lineWrapping : []),
         EditorState.lineSeparator.of(document.text.includes('\r\n') ? '\r\n' : '\n'),
         indentUnit.of(document.language === 'R' ? '  ' : '    '),
@@ -50,7 +56,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor }: {
           if (update.docChanged) store.edit(document.id, update.state.sliceDoc())
           if (update.docChanged || update.selectionSet) {
             const { from, to } = update.state.selection.main
-            store.setSelection(document.id, { from, to, text: update.state.sliceDoc(from, to), fromLine: update.state.doc.lineAt(from).number, toLine: update.state.doc.lineAt(to).number })
+            store.setSelection(document.id, { from, to, text: update.state.sliceDoc(from, to), fromLine: update.state.doc.lineAt(from).number, toLine: update.state.doc.lineAt(Math.max(from, to - 1)).number })
           }
         }),
       ],
@@ -66,12 +72,13 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor }: {
   return <div className="code-editor-code" ref={host} />
 }
 
-export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   scopeKey: string
   cells: readonly Cell[]
   onClose: () => void
   scriptContext?: ReactNode
+  chatDraft?: () => string
   onAsk?: ((text: string) => void) | undefined
   onInterrupt?: ((language: 'python' | 'R') => Promise<unknown>) | undefined
 }) {
@@ -106,14 +113,15 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onInte
     setLocalError(undefined); setNotice(undefined)
     try { await store.run(doc.id, doc.selection) } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
   }
-  const ask = () => {
-    if (!doc.selection || !onAsk) return
+  const ask = (action: 'edit' | 'insert') => {
+    if (!onAsk) return
     try {
-      const request = store.prepareEdit(doc.id, path)
-      if (doc.scope.kind === 'native' && doc.scope.sessionId) store.linkScript(doc.id, doc.path ?? path)
+      if (chatDraft && hasScriptEditContext(chatDraft())) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+      const request = store.prepareEdit(doc.id, path, action)
+      if (action === 'edit' && doc.scope.kind === 'native' && doc.scope.sessionId) store.linkScript(doc.id, doc.path ?? path)
       onAsk(request.prompt)
       setLocalError(undefined)
-      setNotice(t("完整草稿与选区已带入当前对话，填写修改要求后发送"))
+      setNotice(action === 'insert' ? tf("已带入完整草稿，请在对话中填写要在 L{0} 生成的代码要求后发送", request.selection.fromLine!) : t("完整草稿与选区已带入当前对话，填写修改要求后发送"))
     } catch (error) { setLocalError(error instanceof Error ? error.message : String(error)) }
   }
   const applyAI = (mode: 'document' | 'selection') => {
@@ -122,7 +130,12 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onInte
       store.applyEdit(editPreview.request.id, scopeKey, editPreview.code, mode, (before, after) => {
         const view = editor.current
         if (!view || view.composing || view.state.sliceDoc() !== before) throw new Error(t("编辑器内容已变化，请重新带入对话"))
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: after }, selection: { anchor: 0 }, annotations: isolateHistory.of('full'), userEvent: 'input.aiEdit' })
+        // The change uses raw source offsets, while CodeMirror counts each CRLF as one.
+        let index = 0
+        while (index < before.length && before[index] === after[index]) index++
+        const anchor = after.slice(0, index).replace(/\r\n/g, '\n').length
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: after }, selection: { anchor },
+          effects: EditorView.scrollIntoView(anchor, { y: 'center' }), annotations: isolateHistory.of('full'), userEvent: 'input.aiEdit' })
         view.focus()
       })
       setLocalError(undefined)
@@ -142,7 +155,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onInte
         <Button size="icon" variant="ghost" aria-label={t("收起代码编辑区")} onClick={onClose}><关闭图标 /></Button>
       </div>
     </header>
-    <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.language === 'python' ? t("Python · 4 空格") : doc.language === 'R' ? t("R · 2 空格") : doc.language}</span></div>
+    <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.language === 'python' ? t("Python · 4 空格") : doc.language === 'R' ? t("R · 2 空格") : doc.language}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
     {scriptContext}
     {!doc.path ? <label className="code-editor-save-path">
       {t("脚本保存路径")}
@@ -151,8 +164,15 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onInte
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
     <CodeInput document={doc} store={store} wordWrap={wordWrap} editor={editor} onSave={() => void save()} onRun={() => void run()} />
-    {selected && onAsk ? <div className="code-editor-selection"><span>{tf("已选 {0} 个字符", doc.selection!.text.length)}</span><Button variant="ghost" size="sm" onClick={ask}>{t("带入对话")}</Button></div> : null}
-    <footer className="code-editor-footer"><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span><Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button></footer>
+    {selected && onAsk ? <div className="code-editor-selection"><span>{tf("已选 {0} 个字符", doc.selection!.text.length)}</span><Button variant="ghost" size="sm" onClick={() => ask('edit')}>{t("带入对话")}</Button></div> : null}
+    <footer className="code-editor-footer">
+      <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
+        L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ''}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => editor.current && openSearchPanel(editor.current)}>{t("查找替换")}</Button>
+      {!selected && onAsk ? <Button variant="ghost" size="sm" disabled={doc.running || doc.saving} onClick={() => ask('insert')}>{t("生成代码")}</Button> : null}
+      <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
+    </footer>
     {notice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
     {doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}

@@ -6,7 +6,7 @@ import type { CodeDocument, CodeSelection } from './state/code-editor.js'
 import { t, tf } from './i18n/index.js'
 
 export interface ScriptEditRequest {
-  source?: 'linked'
+  source?: 'linked' | 'insert'
   id: string
   documentId: string
   scopeKey: string
@@ -84,6 +84,32 @@ export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, 
   ].join('\n\n')
   const prompt = `${instruction}\n\n${start}${encodeURIComponent(label)} -->\n\n${context}\n\n${end}`
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, source: 'linked', prompt }
+}
+
+/** Anchor to the end of the current line, never to a later cursor position. */
+export function createScriptInsertRequest(doc: CodeDocument, label: string, id: string = crypto.randomUUID()): ScriptEditRequest {
+  validateContext(doc, id)
+  const cursor = doc.selection?.from ?? 0
+  if (doc.selection && cursor !== doc.selection.to) throw new Error(t("请先取消选区，再生成新代码"))
+  rawOffset(doc.text, cursor)
+  const text = doc.text.replace(/\r\n/g, '\n')
+  const next = text.indexOf('\n', cursor)
+  const position = next < 0 ? text.length : next
+  const line = text.slice(0, position).split('\n').length
+  const target = !position || text[position - 1] === '\n' ? line : line + 1
+  const { fence, language } = contextFormat(doc)
+  const prompt = [
+    tf("请根据我的要求为 {0} 生成新代码，插入位置为原稿 L{1}，从该行行首插入，后续代码保留。", JSON.stringify(label), target),
+    t("完整草稿（包含未保存修改）："),
+    fenced(doc.text, language, fence),
+    t("只返回一个与原脚本语言一致的代码块，仅包含新增代码，保持插入处所需的缩进。不要重复上下文、调用工具、写入文件或运行代码。"),
+    marker(id),
+  ].join('\n\n')
+  return {
+    source: 'insert', id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId,
+    language: doc.language, label, baseline: doc.text, prompt,
+    selection: { from: position, to: position, text: '', fromLine: target, toLine: target },
+  }
 }
 
 export function createScriptEditRequest(doc: CodeDocument, label: string, id: string = crypto.randomUUID()): ScriptEditRequest {
@@ -173,7 +199,14 @@ function normalizeReplacement(code: string, replaced: string, baseline: string):
 export function scriptEditResult(request: ScriptEditRequest, code: string, mode: 'document' | 'selection'): string {
   if (code.length > MAX_SCRIPT_BYTES || encoder.encode(code).byteLength > MAX_SCRIPT_BYTES) throw new Error(t("修改后的脚本过大，无法查看差异或应用"))
   let candidate: string
-  if (mode === 'document') candidate = normalizeReplacement(code, request.baseline, request.baseline)
+  if (request.source === 'insert') {
+    if (!code.trim()) throw new Error(t("没有可插入的代码"))
+    const at = rawOffset(request.baseline, request.selection.from)
+    const prefix = request.baseline.slice(0, at)
+    const newline = request.baseline.includes('\r\n') ? '\r\n' : '\n'
+    const separator = prefix && !prefix.endsWith('\n') ? newline : ''
+    candidate = prefix + separator + normalizeReplacement(code, '', request.baseline) + request.baseline.slice(at)
+  } else if (mode === 'document') candidate = normalizeReplacement(code, request.baseline, request.baseline)
   else if (mode === 'selection') {
     const range = rawRange(request.baseline, request.selection)
     candidate = request.baseline.slice(0, range.from) + normalizeReplacement(code, request.selection.text, request.baseline) + request.baseline.slice(range.to)

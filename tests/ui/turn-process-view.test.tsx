@@ -60,7 +60,7 @@ describe("完成回合的过程收纳", () => {
 
   it("展开后显示过程；答复仍在收纳区外", () => {
     const { container } = renderConversation()
-    fireEvent.click(screen.getByRole("button", { name: /已完成/ }))
+    fireEvent.click(screen.getByRole("button", { name: /执行过程/ }))
     expect(container.querySelector('[data-item-id="tool1"]')).toBeTruthy()
     expect(container.querySelector(".response-thought")).toBeTruthy()
     expect(screen.getByText(/最终答案/)).toBeTruthy()
@@ -69,6 +69,6 @@ describe("完成回合的过程收纳", () => {
   it("标准模式默认展开，且切换选择可访问状态可见", () => {
     $workStepMode.set("standard")
     renderConversation()
-    expect(screen.getByRole("button", { name: /已完成/ }).getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByRole("button", { name: /执行过程/ }).getAttribute("aria-expanded")).toBe("true")
   })
 })

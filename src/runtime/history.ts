@@ -8,7 +8,7 @@ import { displayTerminalRequest } from '../terminal/request.js'
  * **两处共用**：主对话续接（`native.ts` 的 `history()`）、子 agent 的会话文件读回（`subagent/run-dir.ts`）。
  * 抄一份就是第二个家——两份翻法迟早各自漂。
  *
- * 取舍见 `native.ts` 的 `history()` 文件注释：thinking 不还原、工具调用还原成「已完成」、压缩条目还原成一条压缩标记。
+ * 工具调用还原成「已完成」，压缩条目还原成压缩标记，思考只投影模型提供的可见文本。
  *
  * **第三个读者**（2026-09-27，会话全文搜索）：搜索在**不起运行时**时读旧对话（`pi-record.ts`），
  * 它数出来的第几条必须与点进去之后转录里的第几条是同一个数——否则「跳到那一处」跳到的是别处。
@@ -33,7 +33,7 @@ export type 历史消息 =
       role: "assistant"
       provider?: string
       model?: string
-      content: ({ type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: unknown } | { type: "thinking" })[]
+      content: ({ type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: unknown } | { type: "thinking"; thinking?: string; redacted?: boolean })[]
       timestamp?: number
     }
   | { role: "toolResult"; toolCallId: string; toolName: string; content: { type: string; text?: string }[]; isError?: boolean; details?: { truncation?: { truncated?: boolean }; fullOutputPath?: string; skillRead?: unknown }; timestamp?: number }
@@ -98,7 +98,22 @@ export function 消息转历史(消息: readonly 历史消息[]): RestoredItem[]
         .filter((c): c is { type: "text"; text: string } => c.type === "text")
         .map((c) => c.text)
         .join("")
-      if (text.trim()) 出.push({ kind: "text", who: "agent", text, ...(m.provider ? { provider: m.provider } : {}), ...(m.model ? { model: m.model } : {}), ...时刻(m) })
+      const thinkingSegments: { text: string; afterToolCallId?: string }[] = []
+      let lastToolInMessage: string | undefined
+      for (const block of m.content ?? []) {
+        if (block.type === "toolCall") lastToolInMessage = block.id
+        if (block.type === "thinking" && !block.redacted && typeof block.thinking === "string" && block.thinking.trim()) {
+          thinkingSegments.push({ text: block.thinking, ...(lastToolInMessage ? { afterToolCallId: lastToolInMessage } : {}) })
+        }
+      }
+      const thinking = thinkingSegments.map(segment => segment.text).join("\n")
+      if (text.trim() || thinking) 出.push({
+        kind: "text", who: "agent", text,
+        ...(text.trim() && lastToolInMessage ? { progress: true } : {}),
+        ...(thinking ? { thinking } : {}),
+        ...(thinkingSegments.some(segment => segment.afterToolCallId) ? { thinkingSegments } : {}),
+        ...(m.provider ? { provider: m.provider } : {}), ...(m.model ? { model: m.model } : {}), ...时刻(m),
+      })
       for (const c of m.content ?? []) {
         if (c.type !== "toolCall") continue
         const 条: RestoredItem & { kind: "tool" } = {

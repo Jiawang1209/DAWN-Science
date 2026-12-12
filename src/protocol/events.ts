@@ -49,6 +49,13 @@ const TurnItem = z
     final: z.boolean(),
     /** 发言时刻（毫秒）；历史缺失时不以打开时间补齐。 */
     at: z.number().int().min(0).max(8_640_000_000_000_000).optional(),
+    /** Assistant commentary emitted before a tool call, separate from the final answer. */
+    progress: z.literal(true).optional(),
+    /** Host-observed response boundaries, carried on the corresponding user message. */
+    responseTiming: z.object({
+      startedAt: z.int().nonnegative(),
+      endedAt: z.int().nonnegative().optional(),
+    }).strict().optional(),
     /**
      * **这一轮是谁答的**（2026-08-12）。
      *

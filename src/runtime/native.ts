@@ -1145,7 +1145,7 @@ export class NativeRuntime implements AgentRuntime {
    *
    * ## 三条取舍
    *
-   * 1. **thinking 不还原**：它是模型的草稿，上一次也没显示给人看。
+   * 1. **思考与正文分开**：保留模型提供的可见文本，历史中隐藏的思考不进入转录。
    * 2. **工具调用还原成「已完成」的样子**：结果就在记录里，
    *    而一条永远转圈的「执行中」会让人以为它还在跑。
    * 3. **系统注入的那些不还原**：它们不是人说的话，摆出来只会让对话变长。
@@ -2360,6 +2360,7 @@ export class NativeRuntime implements AgentRuntime {
         ...(this.opts.skills ? [SKILL_RETRIEVAL_GUIDANCE] : []),
         讨论执行指引,
         工具选择指引,
+        ...(!spec.bot ? ["处理耗时或多步骤任务时，在开始新阶段前可用一句面向用户的进展更新，说明当前要做的事，以及已确定的后续步骤。执行后另给最终结果。"] : []),
         ...(spec.remote ? [远端执行上下文(spec.workspace, spec.remote.cwd.get())] : []),
         ...(spec.bot ? [spec.bot.instructions] : []),
         ...(spec.bot?.member ? ["Bot 团队对话：每轮输入附有团队公开讨论。用 bot_say 发表简洁进展/意见；用 bot_colleagues 确认成员，再用 bot_message 提问、反问或交接。处理队友请求时也可向发起者追问或请第三位队友核查。请求后结束本轮等待，不轮询、假装收到回答或提前完成任务。[bot-request:…] 的最后回复自动交回请求者；收到 [bot-reply:…] 后接回本轮正在处理的请求或原任务，不能把子请求当成原任务完成。[team-user:…] 是用户的团队发言，结合公开讨论与最新要求处理，回应将公开发表。重要进展与最终回复进入同一团队对话；私聊全文与内部推理不共享。只基于实际工具结果和队友回应交付，失败/未核验必须说明。"] : []),

@@ -1,9 +1,16 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { test,expect,开一段临时会话,在项目里开会话,等进了对话 } from './fixtures.js'
 import type { Page,Locator } from '@playwright/test'
 const evidence=process.env.DAWN_PROCESS_EVIDENCE??'artifacts/compact-response-process'
-async function shot(page:Page,name:string){mkdirSync(evidence,{recursive:true});await page.screenshot({path:`${evidence}/${name}.png`})}
+async function shot(page: Page, name: string, area?: Locator) {
+  mkdirSync(evidence, { recursive: true })
+  const path = `${evidence}/${name}.png`
+  if (area) await area.screenshot({ path })
+  else await page.screenshot({ path })
+}
 async function dark(page:Page){await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'展开',exact:true}).click();await page.getByRole('radio',{name:'暗色',exact:true}).click();await page.getByRole('button',{name:'返回',exact:true}).click();await expect(page.locator('html.dawn-dark')).toHaveCount(1)}
 async function clickRow(page:Page,pane:Locator,label:string){const row=pane.locator('.xterm-rows>div').filter({hasText:label}).first();await expect(row).toBeVisible();const box=await row.boundingBox();if(!box)throw Error('missing row');await page.mouse.click(box.x+65,box.y+box.height/2)}
 test.describe('unified response identity and process',()=>{
@@ -15,9 +22,9 @@ test.describe('unified response identity and process',()=>{
     await expect(identity.locator('[data-service-mark="deepseek"]')).toBeVisible()
     await expect(identity).toContainText('deepseek-flash')
     const logoBox=await identity.locator('.service-mark').boundingBox(),brainBox=await process.locator('.brain-circuit-icon').boundingBox()
-    const nameBox=await identity.locator('.response-provider').boundingBox(),titleBox=await process.locator('.response-process-title').boundingBox()
+    const nameBox=await identity.locator('.response-provider').boundingBox(),timeBox=await process.locator('.response-process-clock span').boundingBox()
     expect(Math.abs(logoBox!.x-brainBox!.x),'model and process icons align').toBeLessThan(1)
-    expect(Math.abs(nameBox!.x-titleBox!.x),'model and process labels align').toBeLessThan(1)
+    expect(Math.abs(nameBox!.x-timeBox!.x),'model and elapsed labels align').toBeLessThan(1)
     expect(logoBox!.width,'brand logo stays compact').toBeLessThanOrEqual(22)
     const titleSize=await process.locator('.response-process-title').evaluate(e=>parseFloat(getComputedStyle(e).fontSize))
     expect(brainBox!.width,'brain icon is larger than its label').toBeGreaterThan(titleSize)
@@ -29,11 +36,11 @@ test.describe('unified response identity and process',()=>{
     await expect(page.locator('.waiting')).toHaveCount(0)
     await expect(process.locator('.response-process-head')).toHaveAttribute('aria-expanded','false')
     await shot(page,'01-conversation-thinking-closed')
-    await expect(process.locator('.response-process-title')).toContainText('正在执行')
+    await expect(process.locator('.response-process-title')).toContainText('正在运行命令')
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
     expect(await process.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBeGreaterThan(0)
     await expect(process.locator('.response-process-head')).not.toContainText('UNIFIED_DETAIL_OK')
-    await expect(process.locator('.response-process-status')).toContainText('次工具调用')
+    await expect(process.locator('.response-process-clock')).toContainText('本轮用时')
     await shot(page,'02-conversation-executing-closed')
     await page.emulateMedia({reducedMotion:'reduce'})
     expect(await process.locator('.brain-circuit-wires').evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
@@ -47,7 +54,7 @@ test.describe('unified response identity and process',()=>{
     await expect(page.locator('.completed-process-head')).toHaveCount(0)
     await expect(page.locator('.turn.agent .who')).toHaveCount(0)
     await expect(process.locator('.tool')).toHaveCount(2)
-    const kinds=await process.locator('.response-process-body').evaluate(e=>Array.from(e.children).map(x=>x.classList.contains('response-thought')?'thought':'tool'))
+    const kinds=await process.locator('.response-process-body').evaluate(e=>Array.from(e.querySelectorAll('.response-thought, .tool')).map(x=>x.classList.contains('response-thought')?'thought':'tool'))
     expect(kinds).toEqual(['thought','tool','thought','tool','thought'])
     await process.locator('.tool-head').first().click();await expect(process).toContainText('UNIFIED_DETAIL_OK')
     await shot(page,'02-conversation-expanded')
@@ -99,9 +106,9 @@ test.describe('compact process lifecycle',()=>{
     const process=page.locator('.response-process').last(),head=process.locator('.response-process-head')
     await expect(head).toHaveAttribute('aria-expanded','false')
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
-    await expect(head).toContainText('工具用时')
+    await expect(process.locator('.response-process-clock')).toContainText('本轮用时')
     await expect(page.getByText('假模型已应答：DAWN 的整条链路是通的。',{exact:true})).toBeVisible()
-    await expect(head).toContainText('已完成')
+    await expect(process.locator('.response-process-clock')).toContainText('总用时')
     await expect(head).toHaveAttribute('aria-expanded','false')
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
     await shot(page,'09-completed-closed')
@@ -128,12 +135,94 @@ test.describe('compact interrupted summary',()=>{
     const {page}=dawn;await 开一段临时会话(page)
     await page.getByPlaceholder(/输入问题/).fill('检查停止状态');await page.getByRole('button',{name:'发送',exact:true}).click()
     const process=page.locator('.response-process').last()
-    await expect(process.locator('.response-process-title')).toContainText('正在执行')
+    await expect(process.locator('.response-process-title')).toContainText('正在运行命令')
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','true')
     await page.locator('main.main').getByRole('button',{name:'停止',exact:true}).click()
-    await expect(process.locator('.response-process-title')).toHaveText('已停止')
+    await expect(process.locator('.response-process-head')).toContainText('已停止')
     await expect(process.locator('.brain-circuit-icon')).toHaveAttribute('data-active','false')
     await expect(process.locator('.response-process-failed')).toHaveCount(0)
     await shot(page,'11-stopped-closed')
+  })
+})
+
+test.describe('science process files and announced next step', () => {
+  test.use({ dawnOptions: {
+    gitInit: true,
+    thinking: '先检查样点等级，再核对生成的图件。',
+    thinkingBeforeTools: true,
+    thinkingHoldMs: 1400,
+    toolCall: [
+      { toolName: 'read', args: { path: 'samples.csv' }, say: '先读取样点数据。接下来运行 R 脚本生成分布图。' },
+      { toolName: 'bash', args: { command: 'Rscript plot.R' }, say: '接下来生成图件，并核对汇总样点数。' },
+    ],
+    reply: '已核对样点并生成利用强度分布图。',
+  } })
+
+  test('opens the real CSV, R script, execution log and PDF from inside the same process', async ({ dawn }) => {
+    test.skip(spawnSync('Rscript', ['--version']).status !== 0, 'Rscript is unavailable')
+    const { page, workspace } = dawn
+    writeFileSync(join(workspace, 'samples.csv'), 'sample,intensity\nSAMPLE_001,low\nSAMPLE_002,high\nSAMPLE_003,medium\n')
+    writeFileSync(join(workspace, 'plot.R'), [
+      'Sys.sleep(3)',
+      'input <- read.csv("samples.csv")',
+      'pdf("intensity-distribution.pdf", width=7, height=4)',
+      'barplot(table(input$intensity), main="Grassland utilization intensity", ylab="Samples", col="#16786D")',
+      'invisible(dev.off())',
+      'cat("PLOT_READY: ", nrow(input), " samples\\n", sep="")',
+    ].join('\n'))
+    await 在项目里开会话(page)
+    await 等进了对话(page)
+    await page.getByPlaceholder(/输入问题/).fill('检查样点数据并生成草地利用强度分布图。')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    const process = page.locator('.response-process').last()
+    const head = process.locator('.response-process-head')
+    await expect(head).toContainText('正在运行 R 脚本 · plot.R')
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+    await expect(process.locator('.response-process-clock')).toContainText('本轮用时')
+    await expect(process.locator('.response-process-body')).toHaveCount(0)
+    await shot(page, '12-science-running-collapsed')
+    await head.click()
+    await expect(process.locator('.response-thought-preview').first()).toContainText('先检查样点等级')
+    await expect(process.locator('.response-progress').first()).toContainText('接下来运行 R 脚本生成分布图')
+    await expect(process.locator('[data-tool-name="bash"]')).toBeInViewport()
+    await expect(process.locator('.response-process-clock')).toBeInViewport({ ratio: 1 })
+    await shot(page, '13-science-running-expanded')
+    await shot(page, '17-science-process-detail', process)
+    await expect(page.getByText('已核对样点并生成利用强度分布图。', { exact: true })).toBeVisible()
+    await expect(process.locator('.response-process-clock')).toContainText('总用时')
+    await process.getByRole('button', { name: 'samples.csv', exact: true }).click()
+    await expect(page.locator('.file-preview')).toContainText('SAMPLE_001')
+    await process.getByRole('button', { name: 'plot.R', exact: true }).click()
+    await expect(page.locator('.file-preview')).toContainText('read.csv')
+    await process.locator('[data-tool-name="bash"] .tool-head').click()
+    await expect(process.locator('.tool-result')).toContainText('PLOT_READY: 3 samples')
+    await shot(page, '14-science-log-and-script')
+    await process.getByRole('button', { name: 'intensity-distribution.pdf', exact: true }).click()
+    await expect(page.locator('.artifacts-preview .pdf-page canvas[data-rendered="true"]')).toBeVisible()
+    expect(readFileSync(join(workspace, 'intensity-distribution.pdf')).subarray(0, 5).toString()).toBe('%PDF-')
+    await shot(page, '15-science-generated-pdf')
+  })
+})
+
+test.describe('confirmation remains visible when the process is closed', () => {
+  test.use({ dawnOptions: { thinking: '先检查是否获准执行。', thinkingBeforeTools: true } })
+  test('keeps waiting for approval on the collapsed header, then clears it on denial', async ({ dawn }) => {
+    const { page } = dawn
+    await 开一段临时会话(page)
+    await page.locator('.composer-tools .perm-pill-trigger').click()
+    await page.getByRole('menuitemradio', { name: /^请求批准/ }).click()
+    await page.getByPlaceholder(/输入问题/).fill('演一次权限')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    const card = page.locator('.perm-card')
+    await expect(card).toBeVisible()
+    const process = page.locator('.response-process').last()
+    const head = process.locator('.response-process-head')
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+    await expect(head).toContainText('等待确认')
+    await expect(process.locator('.response-process-clock')).toContainText('本轮用时')
+    await shot(page, '16-confirmation-collapsed')
+    await card.getByRole('button', { name: '拒绝', exact: true }).click()
+    await expect(head).not.toContainText('等待确认')
+    await expect(process.locator('.response-process-clock')).toContainText('总用时')
   })
 })

@@ -1176,7 +1176,7 @@ describe("记录中枢 · 只以一句报错收尾的一轮（2026-09-28 回归�
     expect(收).toHaveBeenLastCalledWith({ sessionId: "c", kind: "cli", 失败: "codex 出错了" })
   })
 
-  it("idle 收尾是幂等的：turn_end 已经收过的，idle 不再推一条", () => {
+  it("idle 只结算一次本轮用时，已收尾的回复不再推送", () => {
     const h = hub()
     h.track("a", "native")
     h.subscribe("a")
@@ -1185,7 +1185,10 @@ describe("记录中枢 · 只以一句报错收尾的一轮（2026-09-28 回归�
     h.ingest("a", { kind: "turn_end", sessionId: "a" })
     const seen = collector(h)
     h.ingest("a", { kind: "idle", sessionId: "a" })
-    expect(seen).toEqual([])
+    h.ingest("a", { kind: "idle", sessionId: "a" })
+    expect(seen).toEqual([expect.objectContaining({ type: "item", item: expect.objectContaining({
+      who: "user", responseTiming: { startedAt: expect.any(Number), endedAt: expect.any(Number) },
+    }) })])
   })
 })
 

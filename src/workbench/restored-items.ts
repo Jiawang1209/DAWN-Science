@@ -15,6 +15,9 @@ import type { TranscriptItem } from "../protocol/events.js"
 export function 还原成条目(x: RestoredItem, i: number): TranscriptItem {
   if (x.kind === "text") {
     return { type: "turn", id: `r${i}`, who: x.who, text: x.text, final: true, ...(x.provider ? { by: x.provider } : {}), ...(x.model ? { model: x.model } : {}), ...(x.images?.length ? { images: [...x.images] } : {}),
+      ...(x.progress ? { progress: true } : {}),
+      ...(x.thinking ? { thinking: x.thinking, thinkingActive: false } : {}),
+      ...(x.thinkingSegments ? { thinkingSegments: x.thinkingSegments } : {}),
       ...(x.at !== undefined && Number.isInteger(x.at) && x.at >= 0 && x.at <= 8_640_000_000_000_000 ? { at: x.at } : {}) }
   }
   // 这里压缩过（2026-09-27）：还原成一条已压完的标记。pi 的记录里没存起因，就不写原因（界面也就不写）
@@ -38,6 +41,8 @@ export function 还原成条目(x: RestoredItem, i: number): TranscriptItem {
     input: x.input,
     status: x.isError ? "error" : "ok",
     ...(x.result === undefined ? {} : { result: x.result }),
+    ...(x.truncated === true ? { resultTruncated: true } : {}),
+    ...(x.fullOutputPath ? { fullOutputPath: x.fullOutputPath } : {}),
     ...(x.caseResults ? { caseResults: x.caseResults } : {}),
     ...(skillRead?.success ? { skillRead: skillRead.data } : {}),
   }

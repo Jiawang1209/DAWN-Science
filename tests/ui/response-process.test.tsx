@@ -5,8 +5,6 @@ import { $workStepMode } from '../../src/ui/state/work-steps.js'
 import { resetAllState } from '../../src/ui/state/index.js'
 import { 滚到并高亮 } from '../../src/ui/search-jump.js'
 import type { TranscriptItem, SessionSummary } from '../../src/protocol/index.js'
-import { ResponseProcessView } from '../../src/ui/response-process-view.js'
-import { responseProcesses } from '../../src/ui/response-process.js'
 const session:SessionSummary={sessionId:'response',projectId:'p',agentId:'ds-chat',kind:'native',pinned:false,sortOrder:0,state:'alive',createdAt:'2026-12-05T00:00:00Z'}
 const user:TranscriptItem={type:'turn',id:'u',who:'user',text:'检查',final:true}
 const tools:TranscriptItem[]=[{type:'tool',id:'t1',name:'bash',input:{command:'pwd'},status:'ok',result:'OK_ONE'},{type:'tool',id:'t2',name:'bash',input:{command:'node -v'},status:'ok',result:'OK_TWO'}]
@@ -37,29 +35,30 @@ it('puts one branded model header above a unified process and keeps the answer o
   expect(container.querySelectorAll('.who-name')).toHaveLength(1) // user remains accessible; model has the shared header
 })
 it('preserves manual expansion through thinking/tool/output updates and animates during execution',()=>{
+  const request={...user,responseTiming:{startedAt:Date.now()-1000}}
   const active={...answer,text:'',final:false,thinkingActive:true}
-  const {container,rerender}=render(view([user,active]))
+  const {container,rerender}=render(view([request,active]))
   const head=container.querySelector('.response-process-head')!
   fireEvent.click(head)
   expect(head.getAttribute('aria-expanded')).toBe('true')
-  rerender(view([user,{...tools[0]!,status:'running'} as TranscriptItem,{...active,thinkingActive:false}]))
+  rerender(view([request,{...tools[0]!,status:'running'} as TranscriptItem,{...active,thinkingActive:false}]))
   expect(container.querySelector('.response-process-head')?.getAttribute('aria-expanded')).toBe('true')
   expect(container.querySelector('.response-process .brain-circuit-icon')?.getAttribute('data-active')).toBe('true')
-  rerender(view([user,...tools,answer]))
+  rerender(view([{...request,responseTiming:{...request.responseTiming,endedAt:Date.now()}},...tools,answer]))
   expect(container.querySelector('.response-process-head')?.getAttribute('aria-expanded')).toBe('true')
 })
-it('shows a compact action and call count while a tool-only process runs with its details closed',()=>{
-  const {container}=render(view([user,{...tools[0]!,status:'running'} as TranscriptItem]))
+it('keeps the tool step inside the fold and the brain clock on its own row',()=>{
+  const request={...user,responseTiming:{startedAt:Date.now()-5000}} as TranscriptItem
+  const {container}=render(view([request,{...tools[0]!,status:'running'} as TranscriptItem]))
   const head=container.querySelector('.response-process-head')!
   expect(head.getAttribute('aria-expanded')).toBe('false')
-  expect(head.textContent).toContain('运行命令')
-  expect(head.textContent).toContain('1 次工具调用')
-  expect(head.textContent).not.toContain('pwd')
+  expect(head.textContent).toContain('正在运行命令')
+  expect(head.querySelector('.brain-circuit-icon')).toBeNull()
+  expect(container.querySelector('.response-process-clock')?.textContent).toMatch(/^本轮用时 /)
+  expect(container.querySelector('.response-process-clock .brain-circuit-icon')?.getAttribute('data-active')).toBe('true')
   expect(container.querySelector('.response-process-body')).toBeNull()
-  expect(head.querySelector('.brain-circuit-icon')?.getAttribute('data-active')).toBe('true')
   fireEvent.click(head)
-  expect(container.querySelector('.tool')).toBeTruthy()
-  expect(head.querySelector('.brain-circuit-icon')?.getAttribute('data-active')).toBe('true')
+  expect(container.querySelector('.tool')?.textContent).toContain('pwd')
 })
 it('reports a stopped process separately from failures and stops the animation',()=>{
   const stopped={...tools[0]!,status:'error',interrupted:true} as TranscriptItem
@@ -67,26 +66,53 @@ it('reports a stopped process separately from failures and stops the animation',
   const head=container.querySelector('.response-process-head')!
   expect(head.textContent).toContain('已停止')
   expect(head.textContent).not.toContain('失败')
-  expect(head.querySelector('.brain-circuit-icon')?.getAttribute('data-active')).toBe('false')
+  expect(head.querySelector('.brain-circuit-icon')).toBeNull()
 })
-it('updates measured tool time while folded and freezes it once the tool ends',()=>{
+it('starts before any model output and freezes whole-turn time only at the host boundary',()=>{
   vi.useFakeTimers();vi.setSystemTime(10_000)
-  const tool={...tools[0]!,status:'running',startedAt:5000} as Extract<TranscriptItem,{type:'tool'}>
-  const make=(item:TranscriptItem)=>responseProcesses([user,item,answer])[0]!
-  const {container,rerender}=render(<ResponseProcessView process={make(tool)} open={false} onToggle={()=>{}} renderTool={()=>null}/>)
-  expect(container.textContent).toContain('工具用时 5 秒')
+  const request={...user,responseTiming:{startedAt:5000}}
+  const tool={...tools[0]!,status:'ok',startedAt:9000,endedAt:9500} as TranscriptItem
+  const {container,rerender}=render(view([request]))
+  const clock=()=>container.querySelector('.response-process-clock')?.textContent
+  expect(clock()).toBe('本轮用时 5 秒')
   act(()=>vi.advanceTimersByTime(1000))
-  expect(container.textContent).toContain('工具用时 6 秒')
-  const ended={...tool,status:'ok',endedAt:11_000} as TranscriptItem
-  rerender(<ResponseProcessView process={make(ended)} open={false} onToggle={()=>{}} renderTool={()=>null}/>)
-  vi.setSystemTime(25_000)
-  rerender(<ResponseProcessView process={make(ended)} open={false} onToggle={()=>{}} renderTool={()=>null}/>)
-  expect(container.textContent).toContain('工具用时 6 秒')
-  expect(container.textContent).toContain('已完成')
+  rerender(view([request,tool,answer]))
+  expect(clock()).toBe('本轮用时 6 秒')
+  rerender(view([{...request,responseTiming:{startedAt:5000,endedAt:11_500}},tool,answer]))
+  act(()=>vi.advanceTimersByTime(15_000))
+  expect(clock()).toBe('总用时 6.5 秒')
+  expect(container.querySelector('.response-process-clock .brain-circuit-icon')?.getAttribute('data-active')).toBe('false')
 })
-it('omits total tool timing when any completed tool lacks an endpoint',()=>{
-  const {container}=render(view([user,{...tools[0]!,startedAt:1000} as TranscriptItem,answer]))
-  expect(container.querySelector('.response-process-head')?.textContent).not.toContain('工具用时')
+it('leaves old undated runs without a whole-turn clock',()=>{
+  const {container}=render(view([user,{...tools[0]!,startedAt:1000,endedAt:2000} as TranscriptItem,answer]))
+  expect(container.querySelector('.response-process-clock')).toBeNull()
+})
+it('shows pending approval and failures on the closed header for the relevant response',()=>{
+  const request={...user,responseTiming:{startedAt:Date.now()-5000}} as TranscriptItem
+  const prior={...user,id:'earlier'} as TranscriptItem
+  const past={...answer,id:'past'} as TranscriptItem
+  const failed={...tools[0]!,status:'error',result:'FAILED'} as TranscriptItem
+  const {container}=render(<ConversationView session={session} items={[prior,past,request,failed]} onSend={()=>{}} 待答权限={{requestId:'pending',title:'运行脚本',options:[]}} />)
+  const heads=container.querySelectorAll('.response-process-head')
+  expect(heads[0]?.textContent).not.toContain('等待确认')
+  expect(heads[1]?.getAttribute('aria-expanded')).toBe('false')
+  expect(heads[1]?.textContent).toContain('等待确认')
+  expect(heads[1]?.textContent).toContain('1 条失败')
+})
+it('opens workspace inputs and tool-associated artifacts from the event that used them',()=>{
+  const onOpenReference=vi.fn()
+  const onOpenArtifact=vi.fn()
+  const input:TranscriptItem={type:'tool',id:'input',name:'read',input:{path:'data/样点.csv'},status:'ok',result:'raw rows'}
+  const run:TranscriptItem={type:'tool',id:'run',name:'bash',input:{command:'Rscript "scripts/plot.R"'},status:'ok',result:'PLOT_READY'}
+  const {container}=render(<ConversationView session={session} items={[user,input,run,answer]} onSend={()=>{}} onOpenReference={onOpenReference} onOpenArtifact={onOpenArtifact} artifacts={{artifacts:[{path:'out/分布图.pdf',kind:'pdf',bornRunId:'run-1',bornToolCallId:'run',bornAt:session.createdAt}],unknown:[]}} />)
+  fireEvent.click(container.querySelector('.response-process-head')!)
+  fireEvent.click(screen.getByRole('button',{name:'data/样点.csv'}))
+  fireEvent.click(screen.getByRole('button',{name:'scripts/plot.R'}))
+  expect(onOpenReference.mock.calls).toEqual([['data/样点.csv'],['scripts/plot.R']])
+  fireEvent.click(screen.getByRole('button',{name:'out/分布图.pdf'}))
+  expect(onOpenArtifact).toHaveBeenCalledWith('out/分布图.pdf')
+  fireEvent.click(container.querySelector('[data-tool-name="bash"] .tool-head')!)
+  expect(screen.getByText('PLOT_READY')).toBeTruthy()
 })
 it('does not create reasoning for tool-only responses and keeps errors visible in the summary',()=>{
   const failed={...tools[0]!,status:'error',result:'FAILED'} as TranscriptItem
@@ -102,4 +128,19 @@ it('searches the answer itself when its thinking fragments are already expanded'
   expect(滚到并高亮(container,'a',['最终回答'])).toBe(true)
   expect(container.querySelector('[data-turn-id="a"]')?.getAttribute('data-search-hit')).toBe('true')
   expect(container.querySelector('.response-thought[data-search-hit]')).toBeNull()
+})
+
+it('keeps the currently running script visible and folds the model’s declared next step',()=>{
+  const request={...user,responseTiming:{startedAt:Date.now()-5000}} as TranscriptItem
+  const next={type:'turn',id:'next',who:'agent',text:'接下来核对图件和源数据是否一致。',thinking:'先核对分组口径。',final:true,progress:true} as TranscriptItem
+  const run:TranscriptItem={type:'tool',id:'run',name:'bash',input:{command:'Rscript plot.R'},status:'running'}
+  const {container}=render(<ConversationView session={session} items={[request,next,run]} onSend={()=>{}} onOpenReference={()=>{}} />)
+  const head=container.querySelector('.response-process-head')!
+  expect(head.textContent).toContain('正在运行 R 脚本 · plot.R')
+  expect(screen.queryByText(/核对图件和源数据/)).toBeNull()
+  fireEvent.click(head)
+  expect(screen.getByText(/接下来核对图件和源数据/).closest('.response-process-body')).toBeTruthy()
+  const thought=container.querySelector('.response-thought')!
+  const progress=container.querySelector('.response-progress')!
+  expect(thought.compareDocumentPosition(progress)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })

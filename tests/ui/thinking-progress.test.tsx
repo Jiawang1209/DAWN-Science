@@ -7,11 +7,12 @@ afterEach(cleanup)
 beforeEach(() => setLang("zh"))
 
 describe("思考段落摘要组件", () => {
-  it('收到思考内容后用脑形电路替代等待提示，不同时显示两个思考状态',()=>{
+  it('从发出请求起就有独立计时，思考开始后仍只有同一个计时器',()=>{
     const session={sessionId:'single-thought',projectId:'p1',agentId:'agent',kind:'native' as const,pinned:false,sortOrder:0,state:'alive' as const,createdAt:'2026-12-05T00:00:00Z'}
-    const user={type:'turn' as const,id:'user',who:'user' as const,text:'检查项目',final:true}
+    const user={type:'turn' as const,id:'user',who:'user' as const,text:'检查项目',final:true,responseTiming:{startedAt:Date.now()-1000}}
     const {container,rerender}=render(<ConversationView session={session} items={[user]} onSend={()=>{}} />)
-    expect(container.querySelector('.waiting')).toBeTruthy()
+    expect(container.querySelector('.waiting')).toBeNull()
+    expect(container.querySelector('.response-process-clock')?.textContent).toContain('本轮用时')
     const thought={type:'turn' as const,id:'thought',who:'agent' as const,text:'',thinking:'核查中',thinkingActive:true,final:false}
     rerender(<ConversationView session={session} items={[user,thought]} onSend={()=>{}} />)
     expect(container.querySelector('.waiting')).toBeNull()

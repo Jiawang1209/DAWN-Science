@@ -1716,7 +1716,7 @@ describe("设计契约 · 回复时不卡", () => {
 })
 
 describe("设计契约 · 完成轮答复永远留在过程收纳之外", () => {
-  it("过程分组只有工具调用与 agent 思考的白名单，图片/产物/案例/方案等结果保持独立条目", () => {
+  it("过程分组仅收工具、思考与有标记的进展，结果与答复保持独立条目", () => {
     const source = read("turn-process.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
     const classifier = source.match(/export function 是独立过程\([\s\S]*?\n\}/)?.[0]
     expect(classifier).toBeTruthy()
@@ -1727,7 +1727,9 @@ describe("设计契约 · 完成轮答复永远留在过程收纳之外", () => 
     const view = read("views.tsx")
     expect(view).toContain("过程归属.get(块.item.id)") // only selected process IDs can suppress a row
     expect(view).toContain("owner ? null : body")
-    expect(read("response-process.ts")).toContain("itemIds:tools.map(t=>t.id)")
+    const process = read("response-process.ts")
+    expect(process).toContain("...tools.map(tool => tool.id)")
+    expect(process).toContain("...turns.filter(turn => turn.progress).map(turn => turn.id)")
     expect(view).toContain("ResponseProcessView")
     expect(view).toContain("案例表.has(item.id)")
     expect(view).toContain("generated: 本轮产物")

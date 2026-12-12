@@ -620,7 +620,8 @@
 /** 8.61: version-bound PDF reading records and PDF selection sources. */
 /** 8.62: PDF region sources and explicit, cancellable page OCR. */
 /** 8.66: independent literature libraries, bibliography/Zotero preview imports, source snapshots, figure collections and bilingual Word export. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.66"
+/** 8.67: host-observed response timing and pre-tool progress markers on transcript items. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.67"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

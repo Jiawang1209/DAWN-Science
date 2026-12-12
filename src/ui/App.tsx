@@ -4609,6 +4609,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       onSelectionSideAsk: askSelectionInSide,
       stoppedInputId: 槽.$stoppedInputId.get(),
       externalInputRunning: 跑着的会话.has(s.sessionId),
+      processWorkspace: 这段任务?.workspace ?? 这段任务?.scratchWorkspace,
       allowBotDispatch: 槽 === 主槽 && s.kind === "native",
       // 主区那段用主区的根；坞里那段用它自己的（见 `坞引用文件`）
       护粘贴: 艾特设置.ignorePasted,

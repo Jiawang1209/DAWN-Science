@@ -212,6 +212,8 @@ export class 桌面通知器 {
   private 有动静(u: SessionUpdate): void {
     const sid = u.sessionId
     if (u.type === "item" && u.item.type === "turn") {
+      // A host timing receipt updates the existing request when it ends.
+      if (u.item.who === "user" && u.item.responseTiming?.endedAt !== undefined) return
       // 又动了：候着的「做完了」作废。**已 final 的 agent 条目被回填 usage 不算**——那是收尾的一部分
       if (u.item.who === "user" || !u.item.final) this.不候(sid)
       if (u.item.who === "user") {

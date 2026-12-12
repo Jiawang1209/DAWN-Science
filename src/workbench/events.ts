@@ -442,16 +442,27 @@ export class SessionTranscripts {
       e.链上失败 ??= e.本轮失败
       e.本轮失败 = undefined
     }
+    const now = this.now()
+    const measured = e.kind === "native" || e.kind === "cli" || e.kind === "acp"
+    if (measured) this.finishResponseTiming(sessionId, e, now)
     e.turnSeq += 1
     this.putItem(sessionId, e, {
       type: "turn",
       id: `u${e.turnSeq}`,
       who: "user",
-      at: this.now(),
+      at: now,
+      ...(measured ? { responseTiming: { startedAt: now } } : {}),
       text,
       final: true,
       ...(images && images.length > 0 ? { images: [...images] } : {}),
     })
+  }
+
+  private finishResponseTiming(sessionId: SessionId, entry: Entry, at: number): void {
+    const request = entry.items.findLast(item => item.type === "turn" && item.who === "user")
+    if (request?.type !== "turn" || !request.responseTiming || request.responseTiming.endedAt !== undefined) return
+    const { startedAt } = request.responseTiming
+    this.putItem(sessionId, entry, { ...request, responseTiming: { startedAt, endedAt: Math.max(startedAt, at) } })
   }
 
   /** 还在「正在压缩」的那条收成 cancelled（没有就什么都不做） */
@@ -508,6 +519,7 @@ export class SessionTranscripts {
           state: "exited",
           ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }),
         })
+        this.finishResponseTiming(sessionId, e, this.now())
         return
 
       case "output":
@@ -616,6 +628,7 @@ export class SessionTranscripts {
         return
 
       case "permission_request":
+        this.finishProgress(sessionId, e)
         this.收权限询问(sessionId, {
           requestId: event.requestId,
           title: event.title,
@@ -773,7 +786,10 @@ export class SessionTranscripts {
          * codex 的 `fatal()` 只发 notice + idle——说到一半出错，那条发言就永远 `final: false`，界面据它算的「这一轮在跑」恒为真
          * （停止键不消失、模型菜单锁死）。`idle` 时什么都不在流了，收尾是安全的；与 `turn_end` 同一份实现，幂等。
          */
-        if (e.kind !== "pty") this.收尾当前发言(sessionId, e)
+        if (e.kind !== "pty") {
+          this.收尾当前发言(sessionId, e)
+          this.finishResponseTiming(sessionId, e, this.now())
+        }
         const 失败 = e.链上失败 ?? e.本轮失败
         e.本轮失败 = undefined
         e.链上失败 = undefined
@@ -853,6 +869,7 @@ export class SessionTranscripts {
       case "tool_start":
         // **要调工具了，说明它想完了**（见 `思考停表`）
         this.思考停表(sessionId, e)
+        this.finishProgress(sessionId, e)
         // 先出方案（2026-09-27）：propose_plan 不画工具行——它的样子是那张方案卡（`plan` 事件）。一件事两种样子等于两个家
         if (event.toolName === 出方案工具名 || event.toolName === ASK_USER_QUESTION) return
         this.putItem(sessionId, e, {
@@ -1061,7 +1078,7 @@ export class SessionTranscripts {
    * 收尾当前发言（`turn_end`，以及 `idle` 兜底）。**幂等**：没有正在累积的发言时什么都不做——
    * 一个空的 turn 进了记录，界面上就是一个空气泡。
    */
-  private 收尾当前发言(sessionId: SessionId, e: Entry): void {
+  private 收尾当前发言(sessionId: SessionId, e: Entry, progress = false): void {
     // **收尾之前先停表**：清掉 openTurnId 之后就找不到那一条了
     this.思考停表(sessionId, e)
     const open = e.openTurnId
@@ -1079,7 +1096,20 @@ export class SessionTranscripts {
        * **没有就不给这个字段**：`usage` 缺席表示「不知道」，
        * 与「花了 0 个 token」在界面上说的话完全不同。
        */
-      this.putItem(sessionId, e, { ...item, final: true })
+      this.putItem(sessionId, e, { ...item, final: true, ...(progress ? { progress: true } : {}) })
+    }
+  }
+
+  /** Model prose in the message leading into a tool is progress. A later answer gets a fresh item. */
+  private finishProgress(sessionId: SessionId, entry: Entry): void {
+    const lastRequest = entry.items.findLastIndex(item => item.type === "turn" && item.who === "user")
+    if (lastRequest < 0) return
+    const previous = entry.items.findLast((item, index) => index > lastRequest && (item.type === "turn" || item.type === "tool"))
+    if (previous?.type !== "turn" || previous.who !== "agent" || !previous.text.trim() || previous.progress) return
+    if (previous.id === entry.openTurnId) {
+      this.收尾当前发言(sessionId, entry, true)
+    } else if (previous.final) {
+      this.putItem(sessionId, entry, { ...previous, progress: true })
     }
   }
 
@@ -1137,8 +1167,9 @@ export class SessionTranscripts {
    * 吞掉它就是删掉了模型说过的话。
    */
   private 吸收只想没说的(sessionId: SessionId, e: Entry, 新id: string): { thinking?: string; thinkingMs?: number; thinkingSegments?: { text: string; afterToolCallId?: string | undefined }[] } {
+    const lastRequest = e.items.findLastIndex(item => item.type === "turn" && item.who === "user")
     const i = e.items.findIndex(
-      (x) => x.type === "turn" && x.who === "agent" && x.id !== 新id && 没说话(x) && x.thinking,
+      (x, index) => index > lastRequest && x.type === "turn" && x.who === "agent" && x.id !== 新id && 没说话(x) && x.thinking,
     )
     if (i < 0) return {}
     const 旧 = e.items[i] as Extract<TranscriptItem, { type: "turn" }>

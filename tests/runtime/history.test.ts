@@ -31,7 +31,7 @@ describe("还原历史", () => {
     ])
     expect(r).toEqual([
       { kind: "text", who: "user", text: "做个 Cox 回归", at: 1_000 },
-      { kind: "text", who: "agent", text: "好的", at: 2_000 },
+      { kind: "text", who: "agent", text: "好的", at: 2_000, progress: true },
       { kind: "tool", id: "c1", name: "run_code", input: { language: "R", code: "coxph(Surv(t, s) ~ age)" }, result: "HR 1.02", at: 2_000 },
     ])
   })
@@ -63,4 +63,21 @@ describe("还原历史", () => {
       { kind: "text", who: "agent", text: "接着", at: 20 },
     ])
   })
+})
+
+it('restores recorded visible thinking in tool order and omits redacted blocks', () => {
+  const history=消息转历史([
+    {role:"user",content:"检查样点"},
+    {role:"assistant",content:[
+      {type:"thinking",thinking:"先读取样点"},
+      {type:"toolCall",id:"read-1",name:"read",arguments:{path:"samples.csv"}},
+      {type:"thinking",thinking:"并行核对",redacted:true},
+    ]},
+    {role:"toolResult",toolCallId:"read-1",toolName:"read",content:[{type:"text",text:"128 rows"}]},
+    {role:"assistant",content:[{type:"thinking",thinking:"核对读取结果"},{type:"text",text:"完成"}]},
+  ] as never)
+  expect(history[1]).toMatchObject({kind:"text",text:"",thinking:"先读取样点"})
+  expect(history[2]).toMatchObject({kind:"tool",id:"read-1"})
+  expect(history[3]).toMatchObject({kind:"text",text:"完成",thinking:"核对读取结果"})
+  expect(JSON.stringify(history)).not.toContain("并行核对")
 })

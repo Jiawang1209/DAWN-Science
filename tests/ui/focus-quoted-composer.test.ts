@@ -17,3 +17,15 @@ it('never focuses a different conversation that occupies the same panel',()=>{
  const input=document.querySelector('textarea')!;input.disabled=false
  focusQuotedComposer('aside.right-dock textarea','another',()=>true);for(let n=0;n<31;n++)frame();expect(document.activeElement).not.toBe(input)
 })
+
+it('does not collapse an explicit selection made while the delayed editor focus was pending', () => {
+  const input = document.querySelector('textarea')!
+  input.disabled = false
+  input.value = 'script'
+  vi.spyOn(input, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  focusQuotedComposer('aside.right-dock textarea', 'target', () => true, 0)
+  input.focus()
+  input.select()
+  frame()
+  expect(input.selectionEnd).toBe(input.value.length)
+})

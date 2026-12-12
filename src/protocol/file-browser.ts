@@ -34,6 +34,15 @@ export const BrowserSearchSchema = z.object({
 
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
+  suggestCode: {
+    request: z.object({
+      sessionId: z.string().min(1),
+      kind: z.enum(['inline', 'selection', 'project']),
+      context: z.string().min(1).max(160_000),
+    }).strict().refine(r => r.kind !== 'inline' || r.context.length <= 16_000),
+    response: z.object({ text: z.string().max(256_000), model: z.string() }).strict(),
+    mutating: true, // Explicitly gated in read-only mode. A provider call can incur usage.
+  },
   readCodeDocument: {
     request: z.object({ ...owner, path: z.string().min(1) }).strict().refine(oneOwner, ownerMessage),
     response: z.object({ path: z.string().min(1), text: z.string(), version: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),

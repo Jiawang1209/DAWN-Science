@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useStore } from '@nanostores/react'
+import type { EditorView } from '@codemirror/view'
+import { VariablesPanel, type VariablesState } from './panels.js'
+import { isolateHistory } from '@codemirror/commands'
+import { Button } from './primitives.js'
+import { t, tf } from './i18n/index.js'
+import { RevisionReview } from './code-editor-diff.js'
+import { scriptEditDiff } from './code-editor-ai.js'
+import { projectRevisions, scriptName, unfence, type PreparedRevision, type Revision } from './code-revisions.js'
+import { executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
+import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
+import type { Cell } from '../protocol/notebook-cells.js'
+
+type Tool = 'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Preview = { changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
+
+export function StudioTools({ store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+  store: CodeEditorStore; doc: CodeDocument; docs: CodeDocument[]; editor: RefObject<EditorView | null>
+  cell: Cell | undefined; inline: () => void; auto: boolean; setAuto: (value: boolean) => void
+  report: (message: string | undefined) => void
+}) {
+  const [tool, setTool] = useState<Tool>()
+  const [instruction, setInstruction] = useState('')
+  const [chosen, setChosen] = useState([doc.id])
+  const [preview, setPreview] = useState<Preview>()
+  const [variables, setVariables] = useState<VariablesState>()
+  const [symbols, setSymbols] = useState<SymbolRange[]>([])
+  const [busy, setBusy] = useState(false)
+  const token = useRef(0)
+  const versions = useStore(store.$versions)[doc.id] ?? []
+  const issue = kernelIssue(doc, cell)
+  const native = doc.scope.kind === 'native' && !!doc.scope.sessionId
+  const runnable = native && ['python', 'R'].includes(doc.language)
+  const selected = !!doc.selection?.text
+  useEffect(() => () => { token.current++ }, [])
+  useEffect(() => { if (tool === 'symbols') setTool(undefined) }, [doc.text])
+  function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
+  function open(which: Tool) {
+    token.current++
+    setBusy(false)
+    report(undefined)
+    if (which === 'variables' && tool !== 'variables' && store.variables && doc.scope.sessionId && runnable) {
+      const ticket = token.current
+      setVariables(undefined)
+      void store.variables(doc.scope.sessionId, doc.language as 'python' | 'R').then(result => {
+        if (ticket === token.current) setVariables(result)
+      }).catch(e => { if (ticket === token.current) fail(e) })
+    }
+    if (which === 'symbols' && editor.current) {
+      try { setSymbols(outline(editor.current.state, doc.language)) } catch (e) { fail(e); return }
+    }
+    setTool(tool === which ? undefined : which)
+  }
+  function jump(line: number) {
+    const view = editor.current
+    if (!view || line > view.state.doc.lines) return
+    view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true })
+    view.focus()
+    setTool(undefined)
+  }
+  async function run(kind: 'line' | 'function' | 'section') {
+    if (!editor.current) return
+    report(undefined)
+    if (tool === 'variables') setTool(undefined)
+    try { await store.run(doc.id, executionRange(editor.current.state, doc.language, kind)) }
+    catch (error) { if (store.current(doc.scope.key)?.id === doc.id) fail(error) }
+  }
+  const sources = docs.filter(d => chosen.includes(d.id))
+  function download(text: string, at: number) {
+    const anchor = document.createElement('a')
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    anchor.href = url
+    anchor.download = at + '-' + scriptName(doc, docs.indexOf(doc))
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
+  async function compareFile(file: File) {
+    const next = ++token.current
+    try {
+      if (file.size > 1024 * 1024) throw new Error()
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
+      if (text.includes('\0')) throw new Error()
+      if (next === token.current) {
+        try { review(text, t("对比历史草稿")) } catch (e) { fail(e) }
+      }
+    } catch { if (next === token.current) report(t("请选择不超过 1 MiB 的 UTF-8 脚本")) }
+  }
+  function review(after: string, title: string) {
+    if (doc.text === after) throw new Error(t("代码没有变化"))
+    const lines = scriptEditDiff(doc.text, after)
+    setPreview({ sources: [doc], changes: [{ lines, id: doc.id, before: doc.text, after, label: doc.path ?? scriptName(doc, docs.indexOf(doc)) }], title })
+  }
+  async function generate() {
+    const ticket = ++token.current
+    const view = editor.current
+    if (!view || busy) return
+    setBusy(true)
+    report(undefined)
+    try {
+      if (tool === 'project') {
+        const files = sources.map((d, id) => ({ id, name: scriptName(d, docs.indexOf(d)), language: d.language, text: d.text }))
+        const raw = await store.suggest(doc.id, 'project', { instruction, files })
+        if (ticket !== token.current) return
+        const changes = projectRevisions(raw, sources)
+        if (!changes.length) throw new Error(t("代码没有变化"))
+        setPreview({ sources, changes, title: t("审阅多文件变更") })
+      } else {
+        const repair = tool === 'repair'
+        if (repair && !issue) return
+        const state = view.state
+        const selection = state.selection.main
+        if (!repair && selection.empty) throw new Error(t("请先选择要修改的代码"))
+        const from = repair ? 0 : selection.from, to = repair ? state.doc.length : selection.to
+        const raw = await store.suggest(doc.id, 'selection', {
+          language: doc.language, instruction: repair ? instruction || 'Correct this kernel error and return the complete script.' : instruction,
+          prefix: state.sliceDoc(0, from), selected: state.sliceDoc(from, to), suffix: state.sliceDoc(to),
+          ...(repair ? { diagnostic: issue?.message, line: issue?.line, executed: doc.lastRun?.selection ? doc.lastRun.code : undefined } : {}),
+        })
+        if (ticket !== token.current) return
+        if (view.state.doc !== state.doc) throw new Error(t("文件内容或状态已变，请重新生成建议"))
+        let fragment = unfence(raw).replace(/\r\n/g, '\n')
+        if (!fragment.trim()) throw new Error(t("没有可插入的代码"))
+        const trailing = state.sliceDoc(from, to).endsWith('\n')
+        if (trailing && !fragment.endsWith('\n')) fragment += '\n'
+        if (!trailing && fragment.endsWith('\n')) fragment = fragment.slice(0, -1)
+        review(state.sliceDoc(0, from) + fragment.replace(/\n/g, state.lineBreak) + state.sliceDoc(to), t("审阅编辑建议"))
+      }
+    } catch (error) { if (ticket === token.current) fail(error) }
+    finally { if (ticket === token.current) setBusy(false) }
+  }
+  function apply(changes: Revision[]) {
+    if (!preview) return
+    if (preview.sources.length === 1 && preview.sources[0]?.id === doc.id) {
+      const view = editor.current, change = changes[0]!
+      if (!view || view.composing || doc.saving || doc.running || view.state.sliceDoc() !== change.before || doc.path !== preview.sources[0].path || doc.draftPath !== preview.sources[0].draftPath)
+        throw new Error(t("文件内容或状态已变，请重新生成建议"))
+      store.checkpoint(doc.id)
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: change.after }, annotations: isolateHistory.of('full'), userEvent: 'input.aiEdit' })
+    } else store.applyBatch(doc.scope.key, preview.sources, changes)
+    setTool(undefined)
+    setInstruction('')
+    report(undefined)
+  }
+  return <div className="studio-tools">
+    <div className="studio-row">
+      <Button size="sm" variant="ghost" onClick={() => open('symbols')}>{t("代码大纲")}</Button>
+      <Button size="sm" variant="ghost" onClick={() => open('history')}>{t("草稿版本")}</Button>
+      {native ? <>
+        <Button size="sm" variant="ghost" onClick={() => open('inline')}>{t("行内预测")}</Button>
+        <Button size="sm" variant="ghost" disabled={!selected} onClick={() => open('selection')}>{t("局部改写")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => open('project')}>{t("多文件协作")}</Button>
+      </> : null}
+      {runnable ? <>
+        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => open('variables')}>{t("内核对象")}</Button>
+        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('line')}>{t("执行当前行")}</Button>
+        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('function')}>{t("执行函数定义")}</Button>
+        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('section')}>{t("执行当前段")}</Button>
+      </> : null}
+    </div>
+    {issue ? <div className="studio-row field-error">
+      {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
+      {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
+    </div> : null}
+    {tool === 'variables' ? <VariablesPanel state={variables} /> : null}
+    {tool === 'symbols' ? <div className="studio-list">
+      {!symbols.length ? t("未找到函数、变量或代码段") : symbols.map((s, i) =>
+        <Button size="sm" variant="ghost" key={i} onClick={() => jump(s.line)}>L{s.line} · {s.kind === 'function' ? 'ƒ ' : ''}{s.name}</Button>)}
+    </div> : null}
+    {tool === 'history' ? <div className="studio-list">
+      <Button size="sm" onClick={() => store.checkpoint(doc.id)}>{t("记录当前版本")}</Button>
+      <span>{t("仅本次窗口，最多保留 20 版")}</span>
+      <label>{t("从文件对比")}
+        <input type="file" className="control" onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void compareFile(file)
+        }} />
+      </label>
+      {versions.map((v, i) => <div className="studio-row" key={i}>
+        <Button size="sm" variant="ghost" onClick={() => download(v.text, v.at)}>{t("导出此版")}</Button>
+        <Button size="sm" variant="ghost" disabled={v.text === doc.text} onClick={() => {
+        try { review(v.text, t("对比历史草稿")) } catch (e) { fail(e) }
+      }}>{new Date(v.at).toLocaleTimeString()} · {v.text.length} · {v.text.trim().slice(0, 48)}</Button></div>)}
+    </div> : null}
+    {tool === 'inline' ? <div className="studio-row">
+      <span>{t("当前模型将收到光标附近代码，可能计费。Tab 接受，Esc 取消。")}</span>
+      <label>
+          <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />{t("输入停顿后自动预测")}</label>
+      <Button size="sm" onClick={inline}>{t("预测一次")}</Button>
+    </div> : null}
+    {tool === 'selection' || tool === 'project' || (tool === 'repair' && issue) ? <>
+      {tool === 'project' ? <div className="studio-list">{docs.map((d, i) =>
+        <label key={d.id}>
+          <input type="checkbox" checked={chosen.includes(d.id)} onChange={e =>
+          setChosen(e.target.checked ? [...chosen, d.id] : chosen.filter(id => id !== d.id))} />{d.path ?? scriptName(d, i)}</label>)}</div> : null}
+      <p className="hint">{tool === 'project' ? t("将向当前模型发送勾选的完整草稿") : tool === 'repair' ? t("将向当前模型发送完整草稿与报错") : t("将向当前模型发送完整草稿，只替换选区")}</p>
+      <div className="studio-row">
+        <input className="control" aria-label={t("代码要求")} placeholder={t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
+        <Button size="sm" variant="primary" onClick={() => void generate()} disabled={busy || doc.running || doc.saving ||
+          (tool !== 'repair' && !instruction.trim()) || (tool === 'selection' && !selected) || (tool === 'project' && !sources.length)}>
+          {busy ? t("正在生成建议…") : t("请求代码建议")}
+        </Button>
+      </div>
+    </> : null}
+    {preview ? <RevisionReview {...preview} close={() => setPreview(undefined)} apply={apply} /> : null}
+  </div>
+}

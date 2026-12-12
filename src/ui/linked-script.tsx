@@ -8,7 +8,7 @@ import { t, tf } from './i18n/index.js'
 export function followEditorScript(store: CodeEditorStore, scopeKey: string) {
   const doc = store.current(scopeKey)
   if (!doc || doc.scope.kind !== 'native' || !doc.scope.sessionId) return
-  store.linkScript(doc.id, doc.path ?? (doc.language === 'R' ? 'analysis.R' : doc.language === 'python' ? 'analysis.py' : 'script.txt'))
+  store.linkScript(doc.id, doc.path ?? doc.draftPath ?? (doc.language === 'R' ? 'analysis.R' : doc.language === 'python' ? 'analysis.py' : 'script.txt'))
 }
 
 /** A late file read must not undo an explicit end of script mode. */

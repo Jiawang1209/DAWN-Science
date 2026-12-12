@@ -1,3 +1,5 @@
+import type { VariablesState } from '../panels.js'
+import { acceptBlocks, type Revision } from '../code-revisions.js'
 import { atom } from 'nanostores'
 import { t } from '../i18n/index.js'
 import { isAbsoluteFilePath } from '../file-navigation.js'
@@ -16,6 +18,7 @@ export interface CodeSelection { from: number; to: number; text: string; fromLin
 export interface CodeDocument {
   id: string
   scope: EditorScope
+  draftPath?: string | undefined
   path?: string | undefined
   text: string
   savedText?: string | undefined
@@ -27,9 +30,11 @@ export interface CodeDocument {
   error?: string | undefined
   outputOpen: boolean
   reloadRevision?: number
-  lastRun?: { snapshot: string; code: string; selection: boolean; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
+  lastRun?: { snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  variables?: (sessionId: string, language: 'python' | 'R') => Promise<VariablesState>
+  suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string) => Promise<string>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
   run: (scope: EditorScope, language: 'python' | 'R', code: string) => Promise<{ cellId: string }>
@@ -92,7 +97,55 @@ export function createCodeEditorStore(services: EditorServices) {
     if (!document || document.scope.key !== scopeKey || document.scope.kind !== 'native' || !document.scope.sessionId) return undefined
     return { document, label: document.path ?? binding.label }
   }
+  // Draft snapshots live in this workbench only, never in shared preferences.
+  const $versions = atom<Record<string, { text: string; at: number }[]>>({})
+  function checkpoint(id: string, text = get(id).text) {
+    const versions = $versions.get()
+    const previous = versions[id] ?? []
+    if (previous[0]?.text === text) return
+    $versions.set({ ...versions, [id]: [{ text, at: Date.now() }, ...previous].slice(0, 20) })
+  }
   return {
+    $versions, checkpoint, variables: services.variables,
+    async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown) {
+      const doc = get(id)
+      if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))
+      const context = JSON.stringify(payload)
+      if (context.length > (kind === 'inline' ? 16000 : 160000)) throw new Error(t("代码上下文过大，请减少文件或缩小范围"))
+      return services.suggest(doc.scope.sessionId, kind, context)
+    },
+    setDraftPath(id: string, draftPath: string) {
+      const doc = get(id)
+      patch(id, { draftPath })
+      if ($linkedScripts.get()[doc.scope.key]?.documentId === id) {
+        $linkedScripts.set({ ...$linkedScripts.get(), [doc.scope.key]: { documentId: id, label: draftPath } })
+      }
+    },
+    activate(scope: string, id: string) {
+      if (get(id).scope.key !== scope) throw new Error(t("这份修改不属于当前脚本会话"))
+      ticket(scope)
+      select(scope, id)
+      if (linkedScript(scope)) {
+        const doc = get(id)
+        $linkedScripts.set({ ...$linkedScripts.get(), [scope]: { documentId: id, label: doc.path ?? doc.draftPath ?? (doc.language === 'R' ? 'analysis.R' : 'analysis.py') } })
+      }
+    },
+    applyBatch(scope: string, sources: CodeDocument[], revisions: Revision[]) {
+      const next = { ...$documents.get() }
+      for (const source of sources) {
+        const doc = get(source.id)
+        if (doc.scope.key !== scope || doc.text !== source.text || doc.path !== source.path || doc.draftPath !== source.draftPath || doc.saving || doc.running)
+          throw new Error(t("文件内容或状态已变，请重新生成建议"))
+      }
+      for (const revision of revisions) {
+        const doc = get(revision.id)
+        if (!sources.some(source => source.id === doc.id) || doc.text !== revision.before) throw new Error(t("文件内容或状态已变，请重新生成建议"))
+        if (revision.after === revision.before) continue
+        next[doc.id] = { ...doc, text: revision.after, selection: undefined, reloadRevision: (doc.reloadRevision ?? 0) + 1 }
+      }
+      for (const revision of revisions) if (revision.after !== revision.before) checkpoint(revision.id)
+      $documents.set(next)
+    },
     $documents, $active, $wordWrap, $linkedScripts, $editRequests, $appliedEdits, $editPreview,
     linkScript(id: string, label: string) {
       const doc = get(id)
@@ -112,14 +165,19 @@ export function createCodeEditorStore(services: EditorServices) {
       select(scopeKey, linked.document.id)
     },
     prepareLinkedEdit(scopeKey: string, text: string) {
-      if (!$linkedScripts.get()[scopeKey]) return text
       // Match actual retained one-shot snapshots, not marker-looking prose in a question.
       const canonical = (value: string) => value.replace(/\r\n?/g, '\n')
       const userText = canonical(text)
+      const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(canonical(request.prompt)))
+      if (attached.length > 1 || attached.some(request => {
+        const prompt = canonical(request.prompt)
+        return userText.indexOf(prompt) !== userText.lastIndexOf(prompt)
+      })) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+      if (!$linkedScripts.get()[scopeKey]) return text
       for (const ending of userText.matchAll(/<!-- dawn-linked-script-end:[A-Za-z0-9_-]{1,128} -->/g)) {
         if (splitLinkedScriptPrompt(userText.slice(0, ending.index + ending[0].length))) throw new Error(t("请只填写本轮要求，脚本草稿会自动附上"))
       }
-      if ($editRequests.get().some(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(canonical(request.prompt)))) return text
+      if (attached.length) return text
       const linked = linkedScript(scopeKey)
       if (!linked) throw new Error(t("关联的脚本草稿不存在，请重新关联"))
       const doc = linked.document
@@ -155,11 +213,12 @@ export function createCodeEditorStore(services: EditorServices) {
       try { checkEdit(requestId, scopeKey); return undefined }
       catch (error) { return message(error) }
     },
-    applyEdit(requestId: string, scopeKey: string, code: string, mode: 'document' | 'selection', commit: (before: string, after: string) => void) {
+    applyEdit(requestId: string, scopeKey: string, code: string, mode: 'document' | 'selection', commit: (before: string, after: string) => void, omitted: readonly number[] = []) {
       const { request, doc } = checkEdit(requestId, scopeKey)
       if ($editPreview.get()?.request.id !== requestId || $editPreview.get()?.code !== code) throw new Error(t("请先查看这份修改的差异"))
-      const after = scriptEditResult(request, code, mode)
+      const after = acceptBlocks(doc.text, scriptEditResult(request, code, mode), omitted)
       if (after === doc.text) throw new Error(t("AI 回复与原脚本相同，没有可应用的修改"))
+      checkpoint(doc.id)
       commit(doc.text, after)
       if (get(doc.id).text !== after) throw new Error(t("编辑器未应用修改，已保留原请求"))
       $appliedEdits.set([...$appliedEdits.get().slice(-31), request])
@@ -170,7 +229,13 @@ export function createCodeEditorStore(services: EditorServices) {
     openSource(scope: EditorScope, source: string, text: string, language: string) {
       ticket(scope.key)
       const id = JSON.stringify([scope.key, 'source', source])
-      if (!$documents.get()[id]) put({ id, scope, text, version: null, language: codeLanguage(language), saving: false, running: false, outputOpen: false })
+      if (!$documents.get()[id]) {
+        const lang = codeLanguage(language)
+        const previous = Object.values($documents.get()).filter(d => d.scope.key === scope.key)
+        const ext = lang === 'python' ? 'py' : lang === 'R' ? 'R' : 'txt'
+        const draftPath = previous.length ? 'draft-' + (previous.length + 1) + '.' + ext : ext === 'txt' ? 'script.txt' : 'analysis.' + ext
+        put({ id, scope, text, draftPath, version: null, language: lang, saving: false, running: false, outputOpen: false })
+      }
       select(scope.key, id)
       return id
     },
@@ -188,12 +253,16 @@ export function createCodeEditorStore(services: EditorServices) {
       if (requests.get(scope.key) === request) select(scope.key, id)
       return id
     },
-    edit(id: string, text: string) { patch(id, { text }) },
+    edit(id: string, text: string) {
+      if (!$versions.get()[id] && get(id).text) checkpoint(id)
+      patch(id, { text })
+    },
     async reload(id: string) {
       const before = get(id)
       if (!before.path) throw new Error(t("请先填写脚本保存路径"))
       const loaded = await services.read(before.scope, before.path)
       if (get(id) !== before || get(id).saving || get(id).running) throw new Error(t("读取期间草稿已变化，未替换代码"))
+      checkpoint(id)
       patch(id, { text: loaded.text, savedText: loaded.text, path: loaded.path, version: loaded.version, selection: undefined, error: undefined, reloadRevision: (get(id).reloadRevision ?? 0) + 1 })
     },
     setSelection(id: string, selection: CodeSelection) { patch(id, { selection }) },
@@ -207,6 +276,8 @@ export function createCodeEditorStore(services: EditorServices) {
       patch(id, { saving: true, error: undefined })
       try {
         const result = await services.save(before.scope, path, before.text, before.version)
+        if (before.savedText !== undefined) checkpoint(id, before.savedText)
+        checkpoint(id, before.text)
         patch(id, { path: result.path, version: result.version, savedText: before.text, saving: false, language: before.path ? get(id).language : pathLanguage(result.path) })
       } catch (error) { patch(id, { saving: false, error: message(error) }); throw error }
     },
@@ -218,7 +289,7 @@ export function createCodeEditorStore(services: EditorServices) {
       const selected = Boolean(selection && selection.to > selection.from)
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
-      const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, language: before.language }
+      const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       patch(id, { running: true, error: undefined, lastRun, outputOpen: true })
       try {
         const result = await services.run(before.scope, before.language, code)

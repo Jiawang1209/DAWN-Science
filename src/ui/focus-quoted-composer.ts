@@ -8,6 +8,8 @@ export function focusQuotedComposer(selector:string,sessionId:string,current:()=
   if(disposed||!current()){stop();return}
   const input=document.querySelector<HTMLTextAreaElement>(selector)
   if(input&&!input.disabled&&!input.closest('[inert]')&&input.getClientRects().length&&input.closest('.conversation')?.getAttribute('data-quote-session-id')===sessionId){
+   // An intervening paste, text selection or keyboard focus owns the caret.
+   if(caret!==undefined && document.activeElement===input){stop();return}
    input.focus()
    if(document.activeElement===input){
     if(caret!==undefined){

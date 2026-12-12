@@ -374,3 +374,12 @@ describe('chat script associations', () => {
     expect(store.current(scope.key)?.id).toBe(id)
   })
 })
+
+it('rejects duplicate attached script snapshots before they can be submitted', () => {
+  const store = createCodeEditorStore(services())
+  const id = store.openSource(scope, 'draft', 'x = 1', 'python')
+  store.linkScript(id, 'a.py')
+  const { prompt } = store.prepareEdit(id, 'a.py', 'insert')
+  expect(store.prepareLinkedEdit(scope.key, prompt)).toBe(prompt)
+  expect(() => store.prepareLinkedEdit(scope.key, prompt + '\n' + prompt)).toThrow(/脚本请求/)
+})

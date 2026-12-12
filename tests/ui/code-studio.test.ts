@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from 'vitest'
+import { EditorState } from '@codemirror/state'
+import { codeLanguage } from '../../src/ui/code-editor-extensions.js'
+import { executionRange, outline } from '../../src/ui/code-navigation.js'
+import { acceptBlocks, projectRevisions } from '../../src/ui/code-revisions.js'
+import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
+import { OPERATIONS, 只读模式该拦 } from '../../src/protocol/operations.js'
+
+const state = (language: string, doc: string, token: string) =>
+  EditorState.create({ doc, selection: { anchor: doc.indexOf(token) }, extensions: codeLanguage(language) })
+
+describe('script workspace', () => {
+  it.each([
+    ['python', 'def add(n):\n    return n + 1'],
+    ['R', 'add <- function(n) {\n  return(n + 1)\n}'],
+  ])('uses the enclosing %s function, section and line only', (language, fn) => {
+    const code = 'x = 1\n# %% first\n' + fn + '\nprint(add(1))\n# %% end\nstop()'
+    const s = state(language, code, 'return')
+    expect(outline(s, language).map(v => v.name)).toEqual(['x', '# %% first', 'add', '# %% end'])
+    expect(executionRange(s, language, 'function').text).toBe(fn)
+    expect(executionRange(s, language, 'line').text).toBe(fn.split('\n')[1])
+    expect(executionRange(s, language, 'section').text).toBe(fn + '\nprint(add(1))')
+  })
+  it('never falls back to a whole script for missing ranges', () => {
+    const s = state('python', 'x = 2', 'x')
+    expect(() => executionRange(s, 'python', 'function')).toThrow()
+    expect(() => executionRange(s, 'python', 'section')).toThrow()
+  })
+  it('keeps selected edit blocks and line endings exactly', () => {
+    const a = 'one\r\nkeep\r\nend', b = 'ONE\r\nkeep\r\nEND\r\n'
+    expect(acceptBlocks(a, b, [0])).toBe('one\r\nkeep\r\nEND\r\n')
+    expect(acceptBlocks(a, b, [3])).toBe('ONE\r\nkeep\r\nend')
+    expect(acceptBlocks(a, b, [0, 3])).toBe(a)
+  })
+  it('prevents unknown or duplicate targets and commits nothing if any snapshot changed', () => {
+    const store = createCodeEditorStore({ read: vi.fn(), save: vi.fn(), run: vi.fn() })
+    const scope = { key: 's', owner: { sessionId: 's' }, label: 'test' }
+    const docs = ['a', 'b'].map(name => {
+      store.openSource(scope, name, name, 'R')
+      return store.current('s')!
+    })
+    expect(() => projectRevisions('[{"id":2,"text":"x"}]', docs)).toThrow()
+    expect(() => projectRevisions('[{"id":1,"text":"x"},{"id":1,"text":"y"}]', docs)).toThrow()
+    const changes = projectRevisions('[{"id":0,"text":"x"},{"id":1,"text":"y"}]', docs)
+    store.edit(docs[1]!.id, 'later')
+    expect(() => store.applyBatch('s', docs, changes)).toThrow()
+    expect(store.$documents.get()[docs[0]!.id]!.text).toBe('a')
+    store.edit(docs[1]!.id, 'b')
+    store.applyBatch('s', docs, changes)
+    expect(store.current('s')!.text).toBe('y')
+    expect(store.$versions.get()[docs[0]!.id]![0]!.text).toBe('a')
+    expect(() => store.activate('another', docs[0]!.id)).toThrow()
+  })
+  it('limits inline context and rejects read-only model calls', () => {
+    expect(只读模式该拦('suggestCode')).toBe(true)
+    expect(OPERATIONS.suggestCode.request.safeParse({sessionId:'s',kind:'inline',context:'x'.repeat(16001)}).success).toBe(false)
+  })
+})

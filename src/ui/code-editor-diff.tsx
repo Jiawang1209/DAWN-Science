@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { scriptEditDiff, scriptEditResult, type ScriptEditRequest, type ScriptDiffLine } from './code-editor-ai.js'
+import { blockStarts, acceptBlocks, type PreparedRevision, type Revision } from './code-revisions.js'
 import { Button } from './primitives.js'
 import { 关闭图标 } from './icons.js'
 import { t, tf } from './i18n/index.js'
 
 /** Keep three lines around each change. Hidden rows are never removed from the candidate. */
-function DiffLines({ lines }: { lines: ScriptDiffLine[] }) {
+function DiffLines({ lines, omitted, update }: {
+  lines: ScriptDiffLine[]; omitted: number[]; update: (next: number[]) => void
+}) {
   const [full, setFull] = useState(false)
   const [current, setCurrent] = useState(0)
   const container = useRef<HTMLDivElement>(null)
   const { blocks, rows } = useMemo(() => {
-    const blocks: number[] = []
+    const blocks = blockStarts(lines)
     const rows: (number | { hidden: number })[] = []
     for (let i = 0; i < lines.length;) {
       if (lines[i]!.kind !== 'context') {
-        if (!i || lines[i - 1]!.kind === 'context') blocks.push(i)
         rows.push(i++)
         continue
       }
@@ -35,6 +37,13 @@ function DiffLines({ lines }: { lines: ScriptDiffLine[] }) {
   useEffect(() => {
     container.current?.querySelector<HTMLElement>(`[data-row="${blocks[current]}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [current, blocks])
+  const ignored = useMemo(() => {
+    const result = new Set<number>()
+    for (const start of omitted) {
+      for (let i = start; i < lines.length && lines[i]!.kind !== 'context'; i++) result.add(i)
+    }
+    return result
+  }, [lines, omitted])
   const toggle = full || rows.length < lines.length
   return <>
     {toggle || blocks.length > 1 ? <div className="code-editor-diff-nav">
@@ -43,13 +52,18 @@ function DiffLines({ lines }: { lines: ScriptDiffLine[] }) {
         <span aria-live="polite">{current + 1} / {blocks.length}</span>
         <Button size="sm" variant="ghost" disabled={current + 1 === blocks.length} onClick={() => setCurrent(current + 1)}>{t("后一处变更")}</Button>
       </> : null}
+      {blocks.length > 1 ? <label>
+        <input type="checkbox" checked={!omitted.includes(blocks[current]!)}
+          onChange={event => update(event.target.checked ? omitted.filter(i => i !== blocks[current]) : [...omitted, blocks[current]!])} />
+        {tf("采用此处（已选 {0}/{1}）", blocks.length - omitted.length, blocks.length)}
+      </label> : null}
       {toggle ? <Button size="sm" variant="ghost" onClick={() => setFull(!full)}>{full ? t("折叠未改行") : t("显示完整代码")}</Button> : null}
     </div> : null}
     <div ref={container} className="code-editor-diff-lines" tabIndex={0}>
       {rows.map((row, index) => {
         if (typeof row !== 'number') return <div key={'gap-' + index} className="code-editor-diff-gap">{tf("已折叠 {0} 行未改代码", row.hidden)}</div>
         const line = lines[row]!
-        return <div key={row} data-row={row} className="code-editor-diff-line" data-kind={line.kind} data-current={row === blocks[current] || undefined}>
+        return <div key={row} data-row={row} data-omitted={ignored.has(row) || undefined} className="code-editor-diff-line" data-kind={line.kind} data-current={row === blocks[current] || undefined}>
           <span className="code-editor-diff-number">{line.oldLine ?? ''}</span>
           <span className="code-editor-diff-number">{line.newLine ?? ''}</span>
           <span className="code-editor-diff-sign">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}</span>
@@ -64,14 +78,15 @@ function DiffLines({ lines }: { lines: ScriptDiffLine[] }) {
 export function CodeEditorDiff({ request, code, onApply, onClose, problem, targetLabel }: {
   request: ScriptEditRequest
   code: string
-  onApply: (mode: 'document' | 'selection') => void
+  onApply: (mode: 'document' | 'selection', omitted?: number[]) => void
   onClose: () => void
   problem?: string | undefined
   targetLabel?: string | undefined
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<'document' | 'selection'>('document')
-  useEffect(() => { setMode('document') }, [request.id, code])
+  const [omitted, setOmitted] = useState<number[]>([])
+  useEffect(() => { setMode('document'); setOmitted([]) }, [request.id, code])
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     // Lazy highlighting can replace the trigger's inner subtree while this modal is open.
@@ -100,7 +115,7 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
     }
   }, [request, code, mode])
   const failure = problem ?? review.error
-  const unavailable = Boolean(failure || !review.changed || !((review.added ?? 0) + (review.deleted ?? 0)))
+  const unavailable = Boolean((review.lines && omitted.length >= blockStarts(review.lines).length) || failure || !review.changed || !((review.added ?? 0) + (review.deleted ?? 0)))
   const fromLine = request.selection.fromLine ?? request.baseline.slice(0, request.selection.from).split('\n').length
   const toLine = request.selection.toLine ?? fromLine + request.selection.text.split('\n').length - 1
   return createPortal(<dialog ref={dialog} className="code-editor-diff" aria-label={t("审阅脚本修改")}
@@ -117,11 +132,11 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
     {!request.source ? <fieldset className="code-editor-diff-modes">
       <legend>{t("应用范围")}</legend>
       <label>
-        <input type="radio" name={`script-edit-mode-${request.id}`} checked={mode === 'document'} onChange={() => setMode('document')} />
+        <input type="radio" name={`script-edit-mode-${request.id}`} checked={mode === 'document'} onChange={() => { setOmitted([]); setMode('document') }} />
         {t("更新完整脚本")}
       </label>
       <label>
-        <input type="radio" name={`script-edit-mode-${request.id}`} checked={mode === 'selection'} onChange={() => setMode('selection')} />
+        <input type="radio" name={`script-edit-mode-${request.id}`} checked={mode === 'selection'} onChange={() => { setOmitted([]); setMode('selection') }} />
         {t("仅替换所选代码")}
       </label>
     </fieldset> : null}
@@ -132,12 +147,47 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
     {!failure && !review.changed ? <p role="status">{t("AI 回复与原脚本相同，没有可应用的修改")}</p> : null}
     {review.changed && review.lines ? <>
       <p className="code-editor-diff-meta">{tf("新增 {0} 行，删除 {1} 行", review.added!, review.deleted!)}</p>
-      <DiffLines key={mode} lines={review.lines} />
+      <DiffLines key={mode} lines={review.lines} omitted={omitted} update={setOmitted} />
     </> : null}
     <p className="hint">{t("确认差异后，修改将进入原脚本草稿；保存和运行仍由你操作。")}</p>
     <footer>
       <Button variant="ghost" size="sm" onClick={onClose}>{t("暂不应用")}</Button>
-      <Button variant="primary" size="sm" disabled={unavailable} onClick={() => { if (!unavailable) onApply(mode) }}>{t("应用到原脚本")}</Button>
+      <Button variant="primary" size="sm" disabled={unavailable} onClick={() => { if (!unavailable) omitted.length ? onApply(mode, omitted) : onApply(mode) }}>{t("应用到原脚本")}</Button>
+    </footer>
+  </dialog>, document.body)
+}
+
+export function RevisionReview({ changes: files, title, close, apply }: {
+  changes: PreparedRevision[]; title: string; close: () => void; apply: (changes: Revision[]) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [excluded, setExcluded] = useState<string[]>([])
+  const [omitted, setOmitted] = useState<Record<string, number[]>>({})
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
+  const selected = files.filter(file => !excluded.includes(file.id) && (omitted[file.id]?.length ?? 0) < blockStarts(file.lines).length)
+  function accept() {
+    try {
+      apply(selected.map(file => ({ ...file, after: acceptBlocks(file.before, file.after, omitted[file.id] ?? [], file.lines) })))
+      close()
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+  }
+  return createPortal(<dialog className="code-editor-diff" aria-label={title} ref={dialog} onCancel={close}>
+    <header><strong>{title}</strong><Button size="sm" onClick={close}>{t("暂不应用")}</Button></header>
+    <div className="revision-files">{files.map(file => <section key={file.id}>
+      <label>
+          <input type="checkbox" checked={!excluded.includes(file.id)} onChange={e =>
+        setExcluded(e.target.checked ? excluded.filter(id => id !== file.id) : [...excluded, file.id])} />{file.label}</label>
+      {!excluded.includes(file.id) ? <DiffLines lines={file.lines} omitted={omitted[file.id] ?? []}
+        update={values => setOmitted({ ...omitted, [file.id]: values })} /> : null}
+    </section>)}</div>
+    {error ? <p role="alert" className="field-error">{error}</p> : null}
+    <footer><span className="hint">{t("只更新草稿，不保存或运行")}</span>
+      <Button size="sm" variant="primary" disabled={!selected.length} onClick={accept}>{t("采用勾选的变更")}</Button>
     </footer>
   </dialog>, document.body)
 }

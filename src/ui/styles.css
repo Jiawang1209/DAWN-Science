@@ -10354,3 +10354,48 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 
 .pdf-reader-body:has(.pdf-translated-page) > .pdf-reader-viewport { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .pdf-translation-panel:has(.pdf-translated-page) { flex: 1; max-width: none; min-height: 0; border: 0; }
+
+/* Editing stays in the same mounted view when the work area expands. */
+.right-dock:has(.code-editor-panel[data-expanded]) {
+  position: fixed; inset: var(--dawn-space-2); width: auto; z-index: var(--z-dock);
+  box-shadow: var(--dawn-shadow-float); border: var(--dawn-hairline) solid var(--dawn-stroke-2);
+}
+.right-dock:has(.code-editor-panel[data-expanded]) > .dock-head { display: none; }
+.studio-row, .studio-tabs, .studio-list {
+  display: flex; gap: var(--dawn-space-1); align-items: center; padding: var(--dawn-space-1) var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta); flex-wrap: wrap; color: var(--dawn-text-2);
+}
+.studio-row input.control { flex: 1; min-width: 8rem; }
+.studio-head label { display: inline-flex; align-items: center; gap: var(--dawn-space-2); white-space: nowrap; }
+.studio-head select { width: auto; max-width: 14rem; }
+.studio-tools { max-height: 32%; overflow: auto; flex-shrink: 0; background: var(--dawn-surface-input); }
+.studio-tools .hint { margin: var(--dawn-space-1) var(--dawn-space-3); }
+.studio-list { max-height: 10rem; overflow: auto; align-items: stretch; flex-direction: column; flex-wrap: nowrap; }
+.studio-list button, .studio-list label, .studio-row span { text-align: left; overflow-wrap: anywhere; }
+.studio-tabs { overflow-x: auto; flex-wrap: nowrap; flex-shrink: 0; }
+.studio-tabs button, .studio-list button, .studio-secondary > button {
+  color: var(--dawn-text-2); background: transparent; border: 0; cursor: pointer;
+  padding: var(--dawn-space-1) var(--dawn-space-2); border-radius: var(--dawn-radius-sm);
+}
+.studio-tabs button { white-space: nowrap; }
+.studio-tabs button[aria-pressed=true], .studio-head button[aria-pressed=true], .studio-list button:hover {
+  color: var(--dawn-accent); background: var(--dawn-accent-soft);
+}
+.studio-panes { flex: 1; min-height: 8rem; display: flex; }
+.studio-secondary { flex: 1; display: flex; flex-direction: column; min-width: 0; border-left: var(--dawn-hairline) solid var(--dawn-stroke-2); }
+.studio-secondary > button { font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
+.code-ghost { color: var(--dawn-text-3); font-style: italic; pointer-events: none; }
+.code-editor-code .cm-line.code-error-line { background: color-mix(in srgb, var(--dawn-danger) var(--mix-diff), var(--dawn-surface-input)); box-shadow: inset var(--dawn-space-1) 0 var(--dawn-danger); }
+.revision-files { overflow: auto; min-height: 0; }
+.revision-files section { margin-block: var(--dawn-space-2); overflow-wrap: anywhere; }
+.revision-files .code-editor-diff-lines { max-height: 45vh; }
+body:has(.code-editor-panel[data-expanded]) .stick-pill { visibility: hidden; }
+.code-editor-panel[data-expanded] .studio-info { display: flex; align-items: center; flex-wrap: wrap; }
+.code-editor-panel[data-expanded] .studio-info > * { flex: 1; min-width: 12rem; border: 0; }
+.code-editor-panel[data-expanded] .code-editor-header { padding-block: var(--dawn-space-1); }
+.code-editor-panel[data-expanded] .studio-head { background: var(--dawn-surface-input); }
+.code-editor-panel[data-expanded] .studio-tabs { border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3); }
+.studio-tools label, .revision-files label, .code-editor-diff-nav label { display: inline-flex; align-items: center; gap: var(--dawn-space-1); }
+.code-editor-panel { overflow-y: auto; }
+.code-editor-panel > :not(.studio-panes, .code-editor-output) { flex-shrink: 0; }
+.code-editor-diff-line[data-omitted] { opacity: .55; }

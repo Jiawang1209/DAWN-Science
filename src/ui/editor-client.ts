@@ -1,9 +1,18 @@
+import { $activeSessionId } from './state/view.js'
+import { $kernels, $笔记本cells } from './state/transcript.js'
 import type { WorkbenchClient } from './client.js'
 import type { VariablesState } from './panels.js'
 import { createCodeEditorStore, editorDocumentPath, type EditorScope } from './state/code-editor.js'
 
 export function createEditorClient(client: WorkbenchClient, onRun: (scope:EditorScope) => void) {
   return createCodeEditorStore({
+    kernelRevision(sessionId, language) {
+      if ($activeSessionId.get() !== sessionId) return null
+      const kernel = $kernels.get()?.find(k => k.language === language)
+      if (kernel && kernel.state !== 'idle') return null
+      const last = $笔记本cells.get().findLast(c => c.languageKnown && c.language === language)
+      return JSON.stringify([kernel?.kernelInstanceId, last?.id, last?.status])
+    },
     debug:q=>client.get('debugCode',q),
     analyze:q=>client.get('analyzeCode',q),
     searchScripts: (sessionId,query,content) => client.get('searchScripts',{sessionId,query,content}),

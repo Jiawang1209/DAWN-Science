@@ -34,6 +34,8 @@ export interface CodeDocument {
   lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  /** null while the session is inactive or the kernel is unavailable. */
+  kernelRevision?: (sessionId:string,language:'python'|'R') => string | null
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
@@ -132,23 +134,55 @@ export function createCodeEditorStore(services: EditorServices) {
       return true
     }))
   }
-  const metadata = new Map<string, { expires: number; rows: Promise<readonly import('../panels.js').VariableRow[]> }>()
-  function invalidate(scope:string,language:string){
-    const prefix=JSON.stringify([scope,language])
-    for(const key of metadata.keys())if(key.startsWith(prefix))metadata.delete(key)
+  type Rows = readonly import('../panels.js').VariableRow[]
+  const metadata = new Map<string, { expires: number; rows: Promise<Rows> }>()
+  const activeRuns = new Map<string, number>()
+  const kernelKey = (doc:CodeDocument, language:string) => JSON.stringify([doc.scope.sessionId,language])
+  function invalidate(kernel:string) {
+    for (const key of metadata.keys()) if (key.startsWith(kernel)) metadata.delete(key)
   }
-  function metadataKey(doc: CodeDocument) { return JSON.stringify([doc.scope.key, doc.language]) }
+  // All documents in this session share the interpreter, including object actions.
+  // A rejected execution may already have changed the namespace.
+  function beginRun(doc:CodeDocument, language:string) {
+    const kernel = kernelKey(doc,language)
+    invalidate(kernel)
+    activeRuns.set(kernel,(activeRuns.get(kernel) ?? 0) + 1)
+    return () => {
+      const remaining = activeRuns.get(kernel)! - 1
+      if (remaining) activeRuns.set(kernel,remaining)
+      else activeRuns.delete(kernel)
+    }
+  }
   return {
     async objects(id: string,symbol?:string) {
       const doc = get(id)
       if (!services.variables || !doc.scope.sessionId || doc.scope.kind !== 'native' || doc.running ||
         (doc.language !== 'python' && doc.language !== 'R')) return []
-      const key = metadataKey(doc)+(symbol??"")
+      const kernel = kernelKey(doc,doc.language)
+      if (activeRuns.has(kernel)) return []
+      const sessionId = doc.scope.sessionId, language = doc.language
+      const revision = services.kernelRevision?.(sessionId,language)
+      if (revision === null) return []
+      const key = kernel + JSON.stringify([doc.scope.key,symbol,revision])
       const cached = metadata.get(key)
       if (cached && cached.expires > Date.now()) return cached.rows
+      metadata.delete(key)
       if (metadata.size >= 8) metadata.delete(metadata.keys().next().value!)
-      const rows = services.variables(doc.scope.sessionId, doc.language,undefined,symbol?{symbol}:undefined).then(r => r?.supported ? r.variables : []).catch(() => [])
-      metadata.set(key, { expires: Date.now() + 5000, rows })
+      const rows: Promise<Rows> = services.variables(sessionId,language,undefined,symbol ? {symbol} : undefined)
+        .then(result => {
+          const entry = metadata.get(key)
+          if (entry?.rows !== rows) return []
+          if (!result?.supported || services.kernelRevision?.(sessionId,language) !== revision) {
+            metadata.delete(key)
+            return []
+          }
+          entry.expires = Date.now() + 5000
+          return result.variables
+        }).catch(() => {
+          if (metadata.get(key)?.rows === rows) metadata.delete(key)
+          return []
+        })
+      metadata.set(key, { expires: Date.now() + 30000, rows })
       return rows
     },
     disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
@@ -360,8 +394,9 @@ export function createCodeEditorStore(services: EditorServices) {
       const doc=get(id)
       if(doc.running||doc.scope.kind!=='native'||!doc.scope.sessionId||$active.get()[doc.scope.key]!==id)
         throw Error(t("脚本状态已改变，请重试"))
+      const finish = beginRun(doc,language)
       try{return await services.run(doc.scope,language,code)}
-      finally{invalidate(doc.scope.key,language)}
+      finally{finish()}
     },
     async run(id: string, selection?: CodeSelection, expectedCellId?:string) {
       const before = get(id)
@@ -373,20 +408,20 @@ export function createCodeEditorStore(services: EditorServices) {
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
       const started=performance.now()
       const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
-      patch(id, { running: true, error: undefined, lastRun })
+      const finish = beginRun(before,before.language)
       try {
+        patch(id, { running: true, error: undefined, lastRun })
         const result = expectedCellId
           ? await services.run(before.scope, before.language, code, expectedCellId)
           : await services.run(before.scope, before.language, code)
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
-        invalidate(before.scope.key,before.language)
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
         return result.cellId
       } catch (error) {
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),error:message(error)})
         patch(id, { running: false, error: message(error), lastRun: { ...lastRun, error: message(error) } })
         throw error
-      }
+      } finally { finish() }
     },
   }
 }

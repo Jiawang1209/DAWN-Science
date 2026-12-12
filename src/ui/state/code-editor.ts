@@ -3,7 +3,7 @@ import { acceptBlocks, type Revision } from '../code-revisions.js'
 import { atom } from 'nanostores'
 import { t } from '../i18n/index.js'
 import { isAbsoluteFilePath } from '../file-navigation.js'
-import { createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
+import { scriptEditMarker, createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
 
 export type CodeOwner = { projectId?: string; sessionId?: string; connectionId?: string }
 export interface EditorScope {
@@ -168,7 +168,9 @@ export function createCodeEditorStore(services: EditorServices) {
       // Match actual retained one-shot snapshots, not marker-looking prose in a question.
       const canonical = (value: string) => value.replace(/\r\n?/g, '\n')
       const userText = canonical(text)
-      const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(canonical(request.prompt)))
+      const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(scriptEditMarker(request.id)))
+      // A partially edited attachment must never fall through to the newly focused pane.
+      if (attached.some(request => !userText.includes(canonical(request.prompt)))) throw new Error(t("脚本上下文已改动，请清空后重新带入选区"))
       if (attached.length > 1 || attached.some(request => {
         const prompt = canonical(request.prompt)
         return userText.indexOf(prompt) !== userText.lastIndexOf(prompt)
@@ -290,7 +292,7 @@ export function createCodeEditorStore(services: EditorServices) {
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
       const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
-      patch(id, { running: true, error: undefined, lastRun, outputOpen: true })
+      patch(id, { running: true, error: undefined, lastRun })
       try {
         const result = await services.run(before.scope, before.language, code)
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })

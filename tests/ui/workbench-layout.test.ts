@@ -70,3 +70,13 @@ it('保留同份存储中的合法比例，无法保存时出声而不抛出', (
   expect(() => saveWorkbenchProportions({ dock: .4 })).not.toThrow()
   expect(error).toHaveBeenCalled()
 })
+
+it('shares remaining width with chat and keeps editor resizing independent of the file dock', () => {
+  const layout = (sidebarCollapsed: boolean, editing = true, editor = .6) =>
+    resolveWorkbenchLayout({ viewportWidth: 1440, sidebarCollapsed, editing, proportions: { dock: .3, editor } })
+  expect(layout(false).dockWidth).toBe(670)
+  expect(layout(true).dockWidth).toBe(850)
+  expect(layout(true, true, .5).dockWidth).toBe(708)
+  expect(layout(true, false).dockWidth).toBe(432)
+  expect(layout(true, true, .95).dockWidth).toBe(1440 - 24 - 420)
+})

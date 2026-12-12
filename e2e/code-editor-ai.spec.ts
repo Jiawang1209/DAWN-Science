@@ -191,7 +191,7 @@ test.describe('selection fragment revision', () => {
     await expect(dialog.locator('[data-kind="context"]').first()).toContainText('shared_value = 41')
     await dialog.getByRole('button', { name: '应用到原脚本', exact: true }).click()
     await expect.poll(() => source(editor)).toBe(finalPython)
-    await expect(pane.locator('.code-editor-name')).toContainText('未保存脚本')
+    await expect(pane.getByLabel('脚本保存路径')).toHaveValue('analysis.py')
   })
 })
 
@@ -220,6 +220,7 @@ test.describe('real R original-script execution', () => {
     await editor.press(`${modifier}+a`)
     await editor.press('ArrowRight')
     await pane.getByRole('button', { name: '运行脚本', exact: true }).click()
+    await pane.getByRole('button', { name: '运行结果', exact: true }).click()
     const gallery = pane.getByRole('region', { name: '会话图形历史', exact: true })
     await expect(gallery).toBeVisible({ timeout: 45000 })
     await expect.poll(() => gallery.locator('img.kout-img').evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)

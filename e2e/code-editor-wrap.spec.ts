@@ -13,7 +13,7 @@ test('word wrap fits long script lines and can be toggled without editing the sc
   const editor = pane.getByRole('textbox', { name: '脚本代码编辑器', exact: true })
   const text = 'label = "' + 'a long scientific plot label '.repeat(15) + '"\nprint(label)'
   await editor.fill(text)
-  const toggle = pane.getByRole('button', { name: '自动换行', exact: true })
+  const toggle = pane.getByRole('button', { name: '自动换行', exact: true, includeHidden: true })
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   const lineHeight = () => pane.locator('.cm-line').first().evaluate(el => el.getBoundingClientRect().height)
   const horizontalOverflow = () => pane.locator('.cm-scroller').evaluate(el => el.scrollWidth > el.clientWidth + 1)
@@ -23,6 +23,7 @@ test('word wrap fits long script lines and can be toggled without editing the sc
   })
   await expect.poll(lineHeight).toBeGreaterThan(60)
   await expect.poll(horizontalOverflow).toBe(false)
+  await pane.getByRole('button', { name: '编程工具' }).click()
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(lineHeight).toBeLessThan(40)
@@ -33,12 +34,13 @@ test('word wrap fits long script lines and can be toggled without editing the sc
   await page.getByRole('button', { name: '在旁边编辑', exact: true }).click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   expect(await source()).toBe(text)
+  await pane.getByRole('button', { name: '编程工具' }).click()
   await toggle.click()
   await expect.poll(horizontalOverflow).toBe(false)
   expect(await source()).toBe(text)
   const controlsFit = await pane.locator('.code-editor-actions').evaluate(el => {
     const bounds = el.getBoundingClientRect()
-    return [...el.querySelectorAll('button')].every(button => {
+    return [...el.querySelectorAll(':scope > button')].every(button => {
       const r = button.getBoundingClientRect()
       return r.width >= 20 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1
     })

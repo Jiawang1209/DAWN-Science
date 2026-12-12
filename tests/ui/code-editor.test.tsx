@@ -47,6 +47,7 @@ describe('chat-first editor', () => {
     const { store, id } = setup()
     store.setSelection(id, { from: 6, to: 14, text: 'print(x)' })
     await store.run(id, store.current('s')!.selection)
+    store.toggleOutput(id)
     render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} />)
     expect(screen.queryByText('选区执行', { exact: true })).toBeNull()
     expect(screen.queryByText('脚本执行', { exact: true })).toBeNull()
@@ -271,7 +272,7 @@ describe('chat-first editor', () => {
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
     fireEvent.click(screen.getByRole('button', { name: '运行选区' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', 'print(x)'))
-    expect(screen.getByRole('button', { name: '运行结果' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: '运行结果' }).getAttribute('aria-expanded')).toBe('false')
     act(() => view.dispatch({ changes: { from: 4, to: 5, insert: '2' } }))
     expect(screen.getByText('代码已修改，结果待更新')).toBeTruthy()
   })
@@ -290,6 +291,7 @@ describe('chat-first editor', () => {
   it('shows only the matching execution output and keeps errors visible', async () => {
     const { store, id } = setup()
     await store.run(id)
+    store.toggleOutput(id)
     render(<CodeEditorPanel store={store} scopeKey="s" cells={[
       { id: 'old', n: 1, who: 'you', language: 'python', languageKnown: true, code: 'old', status: 'ok', outputs: [] },
       { id: 'cell-1', n: 2, who: 'you', language: 'python', languageKnown: true, code: 'x = 1\nprint(x)', status: 'error', outputs: [] },

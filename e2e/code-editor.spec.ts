@@ -86,6 +86,7 @@ test('selected code runs in the current real Python kernel and output matches th
   const editor = pane.getByRole('textbox', { name: '脚本代码编辑器', exact: true })
   await editor.fill('shared_value = 41\nprint(shared_value + 1)')
   await editor.press(`${modifier}+Enter`)
+  await pane.getByRole('button', { name: '运行结果', exact: true }).click()
   await expect(pane.locator('.kout-text')).toContainText('42', { timeout: 45000 })
   await editor.fill('raise RuntimeError("whole script must not run")\nprint(shared_value + 2)')
   await editor.focus()
@@ -131,6 +132,7 @@ test('editor colors follow the theme and indentation, brackets, folding and undo
   await expect.poll(lines).toEqual(['if True:', '    print("sample", 42) # note'])
   await editor.press(`${modifier}+z`)
   await expect.poll(lines).toEqual(['if True:', '  print("sample", 42) # note'])
+  await pane.getByRole('button', { name: '编程工具' }).click()
   await pane.getByRole('button', { name: '整理缩进', exact: true }).click()
   const palette = async () => editor.evaluate(el => Object.fromEntries(['keyword', 'string', 'number', 'comment'].map(kind => {
     const span = el.querySelector(`.cm-code-${kind}`)!

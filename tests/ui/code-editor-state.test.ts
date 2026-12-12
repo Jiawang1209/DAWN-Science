@@ -228,6 +228,19 @@ describe('chat script associations', () => {
     expect(store.prepareLinkedEdit(scope.key, '普通问题')).toBe('普通问题')
   })
 
+  it('does not mix a partially edited attachment with a newly focused script', () => {
+    const store = createCodeEditorStore(services())
+    const a = store.openSource(scope, 'one', 'print(1)', 'python')
+    store.linkScript(a, 'one.py')
+    store.setSelection(a, { from: 0, to: 8, text: 'print(1)' })
+    const request = store.prepareEdit(a, 'one.py')
+    const b = store.openSource(scope, 'two', 'print(2)', 'python')
+    store.activate(scope.key, b)
+    expect(store.prepareLinkedEdit(scope.key, request.prompt)).toBe(request.prompt)
+    expect(() => store.prepareLinkedEdit(scope.key, request.prompt.replace('print(1)', 'changed'))).toThrow('脚本上下文已改动')
+    expect(store.linkedScript(scope.key)?.document.id).toBe(b)
+  })
+
   it('keeps literal and unknown marker questions attached to the latest draft', () => {
     const store = createCodeEditorStore(services())
     const id = store.openSource(scope, 'linked', 'print(1)', 'python')

@@ -30,7 +30,7 @@ import type { QuestionAnswer } from "../protocol/index.js"
  * 当成了首页——但那是**偶尔查**的东西，不是**打开时要看**的东西。
  * 打开 app 时要做的事是跟 agent 说话。
  */
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useImperativeHandle, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { dockTabOrder, useDockTabs } from "./dock-tabs.js"
 import rpIcon from "../../packaging/icon.svg"
@@ -3813,6 +3813,7 @@ export function ConversationView({
   onSelectionSideAsk,
   prepareMessage,
   scriptContext,
+  followEditorRun,
   allowBotDispatch = false,
   onEcho,
   onPickModel,
@@ -4001,6 +4002,7 @@ export function ConversationView({
   /** Snapshot linked editor context before clear/echo/queue; a thrown error preserves input. */
   prepareMessage?: ((text: string) => string) | undefined
   onSelectionSideAsk?: ((quote: SelectionQuote) => void | Promise<void>) | undefined
+  followEditorRun?: React.Ref<() => void>
   scriptContext?: React.ReactNode
   onSend: (
     text: string,
@@ -4727,6 +4729,8 @@ export function ConversationView({
    * 就把 `scrollIntoView` 滚上去的视野又拽回底部：`data-search-hit` 在，人却看不见它。
    */
   const 贴底 = useRef<StickToBottomContext>(null)
+  // Follow once on an explicit Run. The reader can still scroll away during execution.
+  useImperativeHandle(followEditorRun, () => () => { void 贴底.current?.scrollToBottom({ animation: 'instant' }) }, [])
   // The scrolling layer reserves symmetric classic-scrollbar gutters. Match
   // the main composer to its actual content width, including when the OS
   // switches between overlay and classic scrollbars. No per-token rerender.

@@ -1,3 +1,5 @@
+import { scriptEditMarker } from './code-editor-ai.js'
+import { $drafts } from './state/view.js'
 import { useState } from 'react'
 import { useStore } from '@nanostores/react'
 import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
@@ -21,21 +23,29 @@ export async function openEditorFile(store: CodeEditorStore, scope: EditorScope,
 }
 
 /** Association survives closing the editor; entering another script editor replaces its target. */
-export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'editor' }: { store: CodeEditorStore; scopeKey: string; onOpen: () => void; onEnd?: (() => void) | undefined; placement?: 'editor' | 'header' | undefined }) {
+export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'editor' }: { store: CodeEditorStore; scopeKey: string; onOpen: () => void; onEnd?: (() => void) | undefined; placement?: 'editor' | 'header' | 'menu' | undefined }) {
+  const drafts = useStore($drafts)
+  const requests = useStore(store.$editRequests)
   const links = useStore(store.$linkedScripts)
   const docs = useStore(store.$documents)
   const [error, setError] = useState<string>()
   const link = links[scopeKey]
   if (!link) return null
   const doc = docs[link.documentId]
-  const label = doc?.path ?? link.label
+  const draft = drafts[doc?.scope.sessionId ?? ''] ?? ''
+  // A selection already in the composer wins over later focus changes.
+  const pending = draft.includes('<!-- dawn-script-edit:') ? requests.find(r =>
+    r.scopeKey === scopeKey && r.source !== 'linked' && draft.includes(scriptEditMarker(r.id))) : undefined
+  const label = pending?.label ?? doc?.path ?? link.label
+  const end = <Button variant="ghost" size="sm" onClick={() => { store.unlinkScript(scopeKey); setError(undefined); onEnd?.() }}>{t("结束脚本联动")}</Button>
+  if (placement === 'menu') return end
   return <div className={`linked-script linked-script--${placement}`} aria-label={t("会话关联脚本")} aria-description={t("发送时附上最新草稿 · 修改先审阅")}>
     {placement === 'editor' ? <span>{t("正在修改")}</span> : null}
     <Button className="linked-script-file" variant="ghost" size="inline" aria-label={tf("打开关联脚本：{0}", label)} data-tooltip={tf("打开关联脚本：{0}", label)} onClick={() => {
-      try { store.openLinkedScript(scopeKey); setError(undefined); onOpen() }
+      try { if (pending) store.activate(scopeKey, pending.documentId); else store.openLinkedScript(scopeKey); setError(undefined); onOpen() }
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    }}>{label.split(/[\\/]/).pop() || t("未保存脚本")}</Button>
-    {placement === 'editor' ? <Button variant="ghost" size="inline" onClick={() => { store.unlinkScript(scopeKey); setError(undefined); onEnd?.() }}>{t("结束脚本联动")}</Button> : null}
+    }}>{label.split(/[\\/]/).pop() || t("未保存脚本")}{pending ? ' · L' + pending.selection.fromLine : ''}</Button>
+    {placement === 'editor' ? end : null}
     {error ? <p className="field-error" role="alert">{error}</p> : null}
   </div>
 }

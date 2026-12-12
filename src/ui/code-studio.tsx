@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { EditorView } from '@codemirror/view'
 import { VariablesPanel, type VariablesState } from './panels.js'
 import { isolateHistory } from '@codemirror/commands'
+import { 关闭图标 } from './icons.js'
 import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
 import { RevisionReview } from './code-editor-diff.js'
@@ -15,7 +16,10 @@ import type { Cell } from '../protocol/notebook-cells.js'
 type Tool = 'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
-export function StudioTools({ store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+export type StudioActions = { open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
+
+export function StudioTools({ actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+  actions: RefObject<StudioActions | null>
   store: CodeEditorStore; doc: CodeDocument; docs: CodeDocument[]; editor: RefObject<EditorView | null>
   cell: Cell | undefined; inline: () => void; auto: boolean; setAuto: (value: boolean) => void
   report: (message: string | undefined) => void
@@ -38,6 +42,7 @@ export function StudioTools({ store, doc, docs, editor, cell, inline, auto, setA
   function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
   function open(which: Tool) {
     token.current++
+    if (tool !== which) setInstruction('')
     setBusy(false)
     report(undefined)
     if (which === 'variables' && tool !== 'variables' && store.variables && doc.scope.sessionId && runnable) {
@@ -144,22 +149,10 @@ export function StudioTools({ store, doc, docs, editor, cell, inline, auto, setA
     setInstruction('')
     report(undefined)
   }
+  useImperativeHandle(actions, () => ({ open, run }))
+  if (!tool && !issue && !preview) return null
   return <div className="studio-tools">
-    <div className="studio-row">
-      <Button size="sm" variant="ghost" onClick={() => open('symbols')}>{t("代码大纲")}</Button>
-      <Button size="sm" variant="ghost" onClick={() => open('history')}>{t("草稿版本")}</Button>
-      {native ? <>
-        <Button size="sm" variant="ghost" onClick={() => open('inline')}>{t("行内预测")}</Button>
-        <Button size="sm" variant="ghost" disabled={!selected} onClick={() => open('selection')}>{t("局部改写")}</Button>
-        <Button size="sm" variant="ghost" onClick={() => open('project')}>{t("多文件协作")}</Button>
-      </> : null}
-      {runnable ? <>
-        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => open('variables')}>{t("内核对象")}</Button>
-        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('line')}>{t("执行当前行")}</Button>
-        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('function')}>{t("执行函数定义")}</Button>
-        <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => void run('section')}>{t("执行当前段")}</Button>
-      </> : null}
-    </div>
+    {tool ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
     {issue ? <div className="studio-row field-error">
       {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
       {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>

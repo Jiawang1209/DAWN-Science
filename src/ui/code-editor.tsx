@@ -1,4 +1,4 @@
-import { StudioTools } from './code-studio.js'
+import { StudioTools, type StudioActions } from './code-studio.js'
 import { inlineExtension, requestInline } from './code-inline.js'
 import { scriptName } from './code-revisions.js'
 import { kernelIssue } from './code-navigation.js'
@@ -13,7 +13,7 @@ import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } fr
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
-import { 关闭图标 } from './icons.js'
+import { 下拉图标, 关闭图标 } from './icons.js'
 import { KernelOutputRow } from './views.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
@@ -127,6 +127,33 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, editor, control, 
   return <div className="code-editor-code" ref={host} />
 }
 
+function EditorMenu({ label, children, iconOnly = false }: { label: string; children: ReactNode; iconOnly?: boolean }) {
+  const root = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const dismiss = (e: Event) => {
+      if (root.current?.open && !root.current.contains(e.target as Node)) root.current.open = false
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    document.addEventListener('focusin', dismiss, true)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true)
+      document.removeEventListener('focusin', dismiss, true)
+    }
+  }, [])
+  return <details ref={root} className="editor-menu" onKeyDown={e => {
+    if (e.key === 'Escape' && root.current?.open) {
+      e.stopPropagation()
+      root.current.open = false
+      root.current.querySelector('summary')?.focus()
+    }
+  }}>
+    <summary role="button" aria-label={label} data-tooltip={label}>{iconOnly ? null : t("工具")}<下拉图标 /></summary>
+    <div className="editor-options" onClick={e => {
+      if ((e.target as Element).closest('button') && root.current) root.current.open = false
+    }}>{children}</div>
+  </details>
+}
+
 export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   scopeKey: string
@@ -142,23 +169,25 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
   const editPreview = useStore(store.$editPreview)
   const doc = docs[active[scopeKey] ?? '']
   const currentId = useRef(doc?.id); currentId.current = doc?.id
-  const editor = useRef<EditorView | null>(null)
+  const leftView = useRef<EditorView | null>(null)
   const undoCache = useRef<UndoCache>(new Map())
-  const secondary = useRef<EditorView | null>(null)
-  const control = useRef<(() => void) | null>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [tools, setTools] = useState(false)
-  const [split, setSplit] = useState('')
+  const rightView = useRef<EditorView | null>(null)
+  const leftControl = useRef<(() => void) | null>(null)
+  const rightControl = useRef<(() => void) | null>(null)
+  const actions = useRef<StudioActions | null>(null)
+  const [pair, setPair] = useState<[string, string]>()
   const [automatic, setAutomatic] = useState('')
   const scoped = Object.values(docs).filter(d => d.scope.key === scopeKey)
-  const other = scoped.find(d => d.id === split && d.id !== doc?.id)
-  const [path, setPath] = useState('analysis.py')
+  const split = pair && doc && pair.includes(doc.id) && pair.every(id => docs[id]?.scope.key === scopeKey) ? pair : undefined
+  const onRight = !!split && split[1] === doc?.id
+  const editor = onRight ? rightView : leftView
+  const control = onRight ? rightControl : leftControl
+  const path = doc?.draftPath ?? (doc?.language === 'R' ? 'analysis.R' : doc?.language === 'python' ? 'analysis.py' : 'script.txt')
   const [notice, setNotice] = useState<string>()
   const [localError, setLocalError] = useState<string>()
   const [editApplyError, setEditApplyError] = useState<string>()
   useEffect(() => { setEditApplyError(undefined) }, [editPreview?.request.id, editPreview?.code])
   useEffect(() => {
-    setPath(doc?.draftPath ?? (doc?.language === 'R' ? 'analysis.R' : doc?.language === 'python' ? 'analysis.py' : 'script.txt'))
     setAutomatic('')
     setNotice(undefined); setLocalError(undefined)
   }, [doc?.id])
@@ -184,7 +213,6 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
       if (chatDraft && hasScriptEditContext(chatDraft())) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
       const request = store.prepareEdit(doc.id, path, action)
       if (action === 'edit' && doc.scope.kind === 'native' && doc.scope.sessionId) store.linkScript(doc.id, doc.path ?? path)
-      setExpanded(false)
       onAsk(request.prompt)
       setLocalError(undefined)
       setNotice(action === 'insert' ? tf("已带入完整草稿，请在对话中填写要在 L{0} 生成的代码要求后发送", request.selection.fromLine!) : t("完整草稿与选区已带入当前对话，填写修改要求后发送"))
@@ -210,60 +238,93 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
       queueMicrotask(() => editor.current?.focus())
     } catch (error) { setEditApplyError(error instanceof Error ? error.message : String(error)) }
   }
-  return <section className="code-editor-panel" data-expanded={expanded || undefined} aria-label={t("代码编辑区")}>
-    <div className="studio-row studio-head">
-      <Button size="sm" variant="ghost" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? t("返回对话视图") : t("专注编程")}</Button>
-      {!expanded ? <Button size="sm" variant="ghost" aria-pressed={tools} onClick={() => setTools(!tools)}>{t("编程工具")}</Button> : null}
-      {expanded ? <>
-        <Button size="sm" variant="ghost" onClick={() => {
-          const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
-          store.activate(scopeKey, id)
-        }}>{t("另起脚本")}</Button>
-        <label>{t("并排编辑")}
-        <select className="control" aria-label={t("并排编辑")} value={other?.id ?? ''} onChange={e => setSplit(e.target.value)}>
-          <option value="">{t("单栏编辑")}</option>
-          {scoped.map((d, i) => d.id === doc.id ? null : <option key={d.id} value={d.id}>{scriptName(d, i)}</option>)}
-        </select></label>
-      </> : null}
-    </div>
-    {scoped.length > 1 ? <div className="studio-tabs">{scoped.map((d, i) =>
-      <Button size="sm" variant="ghost" key={d.id} data-tooltip={d.path} aria-pressed={d.id === doc.id} onClick={() => {
-        if (d.id === split) setSplit(doc.id)
-        store.activate(scopeKey, d.id)
-      }}>{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}</div> : null}
+  return <section className="code-editor-panel" aria-label={t("代码编辑区")}>
     <header className="code-editor-header">
-      <span className="code-editor-name">{doc.path?.split('/').pop() ?? t("未保存脚本")}{doc.text !== doc.savedText ? <span className="code-editor-dirty" aria-label={t("未保存修改")}> •</span> : null}</span>
+      <div className="code-editor-name">
+        {doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> :
+          <input className="control" aria-label={t("脚本保存路径")} data-tooltip={t("脚本保存路径")} value={path} onChange={e => store.setDraftPath(doc.id, e.target.value)} placeholder={t("未保存脚本")} />}
+        {doc.text !== doc.savedText ? <span className="code-editor-dirty" aria-label={t("未保存修改")}> •</span> : null}
+      </div>
       <div className="code-editor-actions">
-        <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
-        <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
+        <EditorMenu label={t("编程工具")}>
+          <Button size="sm" variant="ghost" onClick={() => {
+            const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
+            store.activate(scopeKey, id)
+          }}>{t("另起脚本")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => actions.current?.open('symbols')}>{t("代码大纲")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
+          {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
+          {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
+            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('project')}>{t("多文件协作")}</Button>
+          </> : null}
+          <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
+          <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
+          <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.language === 'python' ? t("Python · 4 空格") : doc.language === 'R' ? t("R · 2 空格") : doc.language}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
+          {scriptContext}
+        </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
         <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
+        {!runReason ? <EditorMenu label={t("运行选项")} iconOnly>
+          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
+          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
+          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
+        </EditorMenu> : null}
         <Button size="icon" variant="ghost" aria-label={t("收起代码编辑区")} onClick={onClose}><关闭图标 /></Button>
       </div>
     </header>
-    <div className="studio-info">
-    <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.language === 'python' ? t("Python · 4 空格") : doc.language === 'R' ? t("R · 2 空格") : doc.language}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
-    {scriptContext}
-    {!doc.path ? <label className="code-editor-save-path">
-      {t("脚本保存路径")}
-      <input className="control" aria-label={t("脚本保存路径")} value={path} onChange={e => { store.setDraftPath(doc.id, e.target.value); setPath(e.target.value) }} placeholder="analysis.py" />
-    </label> : null}
-    </div>
+    {split ? <div className="studio-pair">
+      {split.map((id, index) => <label key={index} data-active={id === doc.id}>
+        {index ? t("右栏") : t("左栏")}
+        <select className="control" data-tooltip={docs[id]?.path ?? docs[id]?.draftPath} value={id} onChange={event => {
+          const next = event.target.value
+          if (!next) {
+            setPair(undefined)
+            store.activate(scopeKey, id)
+          } else {
+            setPair(index ? [split[0], next] : [next, split[1]])
+            store.activate(scopeKey, next)
+          }
+        }}>
+          <option value="">{t("单栏编辑")}</option>
+          {scoped.map((d, i) => d.id === split[1 - index] ? null :
+            <option key={d.id} value={d.id}>{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</option>)}
+        </select>
+      </label>)}
+    </div> : scoped.length > 1 ? <div className="studio-tabs">
+      {scoped.map((d, i) =>
+        <Button size="sm" variant="ghost" key={d.id} data-tooltip={d.path} aria-pressed={d.id === doc.id}
+          onClick={() => store.activate(scopeKey, d.id)}>{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}
+      <label className="studio-split">{t("并排编辑")}
+        <select className="control" aria-label={t("并排编辑")} value="" onChange={e => {
+          if (e.target.value) setPair([doc.id, e.target.value])
+        }}>
+          <option value="">{t("单栏编辑")}</option>
+          {scoped.map((d, i) => d.id === doc.id ? null : <option key={d.id} value={d.id}>{scriptName(d, i)}</option>)}
+        </select>
+      </label>
+    </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
-    {tools || expanded || kernelIssue(doc, cell) ? <StudioTools key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
-      inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} /> : null}
+    <StudioTools actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+      inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes">
-      <CodeInput undoCache={undoCache.current} document={doc} store={store} wordWrap={wordWrap} editor={editor} control={control} errorLine={kernelIssue(doc, cell)?.line}
-        auto={automatic === doc.id && (expanded || tools)} report={setLocalError} onSave={() => void save()} onRun={() => void run()} />
-      {expanded && other ? <section className="studio-secondary" aria-label={t("并排编辑")}>
-        <Button size="sm" variant="ghost" onClick={() => { setSplit(doc.id); store.activate(scopeKey, other.id) }}>{scriptName(other, scoped.indexOf(other))} · {t("切换为主编辑区")}</Button>
-        <CodeInput undoCache={undoCache.current} document={other} store={store} wordWrap={wordWrap} editor={secondary}
-          onSave={() => { setSplit(doc.id); store.activate(scopeKey, other.id); if (other.path) void store.save(other.id).catch(() => {}) }}
-          onRun={() => { setSplit(doc.id); store.activate(scopeKey, other.id); void store.run(other.id, other.selection).catch(() => {}) }} />
-      </section> : null}
+      {(split ?? [doc.id]).map((id, index) => {
+        const file = docs[id]!
+        const activePane = id === doc.id
+        const activate = () => { if (store.current(scopeKey)?.id !== id) store.activate(scopeKey, id) }
+        return <div key={index} className={index ? 'studio-secondary' : 'studio-primary'} data-active={activePane} onFocusCapture={activate}>
+          <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
+            editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
+            errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}
+            auto={automatic === id && activePane} report={setLocalError}
+            onSave={() => { if (activePane) void save() }} onRun={() => { if (activePane) void run() }} />
+        </div>
+      })}
     </div>
-    {selected && onAsk ? <div className="code-editor-selection"><span>{tf("已选 {0} 个字符", doc.selection!.text.length)}</span><Button variant="ghost" size="sm" onClick={() => ask('edit')}>{t("带入对话")}</Button></div> : null}
+    {selected && onAsk ? <div className="code-editor-selection">{split ? <span title={doc.path ?? path}>{onRight ? t("右栏") : t("左栏")} · {scriptName(doc, scoped.indexOf(doc))} · L{doc.selection!.fromLine}–{doc.selection!.toLine}</span> : null}<span>{tf("已选 {0} 个字符", doc.selection!.text.length)}</span>
+      {doc.scope.kind === 'native' && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={() => actions.current?.open('selection')}>{t("局部改写")}</Button> : null}
+      <Button variant="ghost" size="sm" onClick={() => ask('edit')}>{t("带入对话")}</Button></div> : null}
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ''}
@@ -275,8 +336,8 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
     {notice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
     {doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
+    {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
-      {doc.running && doc.lastRun && onInterrupt ? <header><Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button></header> : null}
       {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
       {!doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
       <KernelPlotGallery key={scopeKey} cells={cells} />

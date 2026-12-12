@@ -29,7 +29,7 @@ const MAX_CONTEXT_BYTES = 128 * 1024
 const MAX_SCRIPT_BYTES = 1024 * 1024
 const MAX_DIFF_LINES = 20_000
 const encoder = new TextEncoder()
-const marker = (id: string) => `<!-- dawn-script-edit:${id} -->`
+export const scriptEditMarker = (id: string) => `<!-- dawn-script-edit:${id} -->`
 const anyMarker = /<!-- dawn-script-edit:[A-Za-z0-9_-]+ -->/
 
 export function hasScriptEditContext(text: string): boolean { return anyMarker.test(text) }
@@ -80,7 +80,7 @@ export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, 
     tf("当前对话关联的脚本：{0}。以下是本次发送时的完整草稿（包含未保存修改），请以此为准，不要使用历史回复中的旧版本。", JSON.stringify(label)),
     fenced(doc.text, language, fence),
     t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码；脚本修改由我查看差异后手动应用到原脚本。"),
-    marker(id),
+    scriptEditMarker(id),
   ].join('\n\n')
   const prompt = `${instruction}\n\n${start}${encodeURIComponent(label)} -->\n\n${context}\n\n${end}`
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, source: 'linked', prompt }
@@ -103,7 +103,7 @@ export function createScriptInsertRequest(doc: CodeDocument, label: string, id: 
     t("完整草稿（包含未保存修改）："),
     fenced(doc.text, language, fence),
     t("只返回一个与原脚本语言一致的代码块，仅包含新增代码，保持插入处所需的缩进。不要重复上下文、调用工具、写入文件或运行代码。"),
-    marker(id),
+    scriptEditMarker(id),
   ].join('\n\n')
   return {
     source: 'insert', id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId,
@@ -130,7 +130,7 @@ export function createScriptEditRequest(doc: CodeDocument, label: string, id: st
     t("需要修改的选区："),
     fenced(selection.text, language, fence),
     t("请结合完整草稿理解变量、依赖和绘图对象，以选区为修改重点，保留无关代码。请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分。不要调用工具、写入文件或运行代码；我会先查看差异，再应用到原脚本。"),
-    marker(id),
+    scriptEditMarker(id),
   ].join('\n\n')
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, prompt }
 }

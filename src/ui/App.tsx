@@ -380,8 +380,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     return () => window.removeEventListener("resize", on)
   }, [])
   const [workbenchProportions, setWorkbenchProportions] = useState(readWorkbenchProportions)
+  const editing = rightDockOpen && rightDockTenant === "code" && !设置栏开着
   const workbenchLayout = resolveWorkbenchLayout({ viewportWidth: 视口宽, sidebarWidth: legacySidebarWidth,
-    dockWidth: legacyDockWidth, sidebarCollapsed, proportions: workbenchProportions })
+    dockWidth: legacyDockWidth, sidebarCollapsed, editing, proportions: workbenchProportions })
   const { sidebarWidth, dockWidth: rightDockWidth } = workbenchLayout
   const rememberProportions = (next: typeof workbenchProportions, remember = true) => {
     setWorkbenchProportions(next)
@@ -393,7 +394,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     const max = column === 'sidebar' ? workbenchLayout.sidebarMax : workbenchLayout.dockMax
     const width = Math.min(max, Math.max(min, Math.round(px)))
     if (width <= 0) return
-    const next = { ...workbenchProportions, [column]: width / 视口宽 }
+    const next = column === 'dock' && editing
+      ? { ...workbenchProportions, editor: width / (workbenchLayout.dockMax + workbenchLayout.mainMin) }
+      : { ...workbenchProportions, [column]: width / 视口宽 }
     rememberProportions(next, remember)
   }
   const resetWorkbenchDock = () => rememberProportions({ ...workbenchProportions, dock: workbenchLayout.dockDefaultRatio })
@@ -3817,12 +3820,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [filePath, 文件面板身份, 设树记忆])
 
   const browserOwner = useMemo(() => 文件所在 ? { connectionId: 文件所在.connectionId } : sessionId ? { sessionId } : projectId ? { projectId } : undefined, [文件所在?.connectionId, sessionId, projectId])
+  const followEditorRun = useRef<(() => void) | null>(null)
   const codeEditor = useMemo(() => createCodeEditorStore({
     variables: (sessionId, language) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language }),
     suggest: async (sessionId, kind, context) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
     save: (scope, path, text, expectedVersion) => client.get('saveCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion }),
-    run: (scope, language, code) => client.get('runInKernel', { sessionId: scope.sessionId!, language, code }),
+    run: (scope, language, code) => {
+      if (scope.key === editorScopeRef.current?.key) followEditorRun.current?.()
+      return client.get('runInKernel', { sessionId: scope.sessionId!, language, code })
+    },
   }), [client])
   const scriptEditRequests = useStore(codeEditor.$editRequests)
   const appliedScriptEdits = useStore(codeEditor.$appliedEdits)
@@ -3836,7 +3843,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const showCodeEditor = () => {
     if ($rightDockTenant.get() !== 'code') editorReturnTenant.current = $rightDockTenant.get()
     坞上位(); setRightDockTenant('code'); setRightDockOpen(true)
-    if (rightDockWidth < workbenchLayout.dockDefault) resetWorkbenchDock()
   }
   const closeCodeEditor = () => { codeEditor.closeEditReview(); setRightDockOpen(false); setRightDockTenant(editorReturnTenant.current) }
   const codeEditing = editorScope ? {
@@ -6003,7 +6009,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   if (editorScopeRef.current?.key !== editorScope.key) throw new Error(t("会话工作区已变化，请在当前会话重新发送"))
                   return codeEditor.prepareLinkedEdit(editorScope.key, text)
                 } : undefined}
-                scriptContext={session.kind === "native" && editorScope && !(rightDockOpen && rightDockTenant === "code") ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" onOpen={showCodeEditor} /> : undefined}
+                followEditorRun={followEditorRun}
+                scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" onOpen={showCodeEditor} /> : undefined}
 
                 onNewSession={async () => {
                   const connectionId = session.remote?.connectionId
@@ -6281,7 +6288,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             {rightDockTenant === "code" ? (
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
               <CodeEditorPanel store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
-                scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
+                scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {
                   if (!sessionId || editorScopeRef.current?.key !== editorScope?.key) return

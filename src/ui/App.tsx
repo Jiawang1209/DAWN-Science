@@ -1,3 +1,4 @@
+import { useAppUpdates } from "./use-app-updates.js"
 import {focusQuotedComposer} from './focus-quoted-composer.js'
 import {PdfReadingProvider,requestPdfJump} from './pdf-reading-context.js'
 import { selectionNavigation } from './selection-navigation.js'
@@ -87,7 +88,7 @@ import {
 import { SettingsColumn } from "./settings-column.js"
 import { DesktopNotifyPanel, type 桌面通知回执 } from "./desktop-notify-panel.js"
 import { AtFilePanel, type 艾特设置 } from "./at-settings.js"
-import { 更新侧栏行, 关于一格, type 更新回执, type 更新动作 } from "./update-panel.js"
+import { 更新侧栏行, 关于一格 } from "./update-panel.js"
 import { SessionTabs } from "./session-tabs.js"
 import { 编文件规则, 剥掉粘贴标记 } from "../files/mentions.js"
 import { 概览图标, 外观图标, 文件夹图标, 文件夹描边图标, 新增文件夹图标, 文件图标, 模型图标, 终端图标, 侧栏图标, 搜索图标, 键盘图标, 设置图标, 用量图标, 技能图标, 对话图标, 插件图标, 手机图标, 记忆图标, 铃图标 } from "./icons.js"
@@ -574,72 +575,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     return () => document.removeEventListener("keydown", onKey)
   }, [])
 
-  /* ── 应用内更新（2026-09-06，规格 `2026-09-06-应用内更新-design.md`）── */
-
-  const [更新回执, 设更新回执] = useState<更新回执 | undefined>(undefined)
-  const [更新查着, 设更新查着] = useState(false)
-  /**
-   * **开应用先读缓存**（不联网），侧栏那一行立刻画得出来；
-   * **5 秒后才去查**——查更新不许挤在启动路径上，那条路上已经有钥匙串与后端装配了。
-   *
-   * 节流（1 小时）与「启动时自动检查」那个开关都由后端说了算：
-   * 界面只负责在这里敲一下门，policy 只有一份（规格 U2）。
-   */
-  useEffect(() => {
-    if (!ready) return
-    let 还在 = true
-    client
-      .get<更新回执>("getUpdateState", {})
-      .then((r) => {
-        if (还在) 设更新回执(r)
-      })
-      .catch(() => {
-        // 这套壳里没装更新（无头 / 测试替身）——**不出声**：
-        // 它不是用户要求的动作，界面上少一行而已
-      })
-    const 查更新 = () => {
-      client
-        .get<更新回执>("checkUpdate", {})
-        .then((r) => {
-          if (还在) 设更新回执(r)
-        })
-        .catch(() => {})
-    }
-    const 定时 = setTimeout(查更新, 5_000)
-    const 周期 = setInterval(查更新, 60 * 60 * 1000)
-    return () => {
-      还在 = false
-      clearTimeout(定时)
-      clearInterval(周期)
-    }
-  }, [ready, client])
-
-  const 更新动作 = useMemo<更新动作>(() => {
-    const 收 = (p: Promise<更新回执>) => {
-      p.then(设更新回执).catch((e) => note(e instanceof Error ? e.message : String(e)))
-    }
-    return {
-      // 人亲手点的那次：**无视 1 小时节流**，失败也**必须出声**（规格 7.5）
-      检查: () => {
-        设更新查着(true)
-        client
-          .get<更新回执>("checkUpdate", { force: true })
-          .then(设更新回执)
-          .catch((e) => note(e instanceof Error ? e.message : String(e)))
-          .finally(() => 设更新查着(false))
-      },
-      下载: () => 收(client.get<更新回执>("downloadUpdate", {})),
-      取消: () => 收(client.get<更新回执>("cancelUpdate", {})),
-      装: () => 收(client.get<更新回执>("applyUpdate", {})),
-      忽略: (版本) => 收(client.get<更新回执>("setUpdatePrefs", { ignore: 版本 })),
-      设自动: (开) => 收(client.get<更新回执>("setUpdatePrefs", { auto: 开 })),
-      // 外链走 `window.open` → 主进程的 `setWindowOpenHandler` → `放外面开`
-      // （只放 http(s)，e2e 里 `DAWN_NO_EXTERNAL` 只记账不弹浏览器）
-      开链接: (url) => {
-        window.open(url, "_blank", "noopener")
-      },
-    }
-  }, [client])
+  const { 更新回执, 设更新回执, 更新查着, 更新动作 } = useAppUpdates(client, ready)
 
   /**
    * 推送流。**只订阅一次**，进来的更新按当前正在看的会话过滤——
@@ -712,7 +648,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
          * 在那几秒里切走，上面那个 effect 的清理看到「没在跑」就把这一段退订了：
          * 侧栏的跑着标记、答完之后的未读点，**全都收不到**。
          */
-        if (u.type === "item" && u.item.type === "turn" && u.item.who === "user") 标记在跑(u.sessionId, true)
+        if (u.type === "item" && u.item.type === "turn" && u.item.who === "user") {
+          // idle 会用原提问的 id 回填结束时间。把这次更新当成新输入会永久锁住重新安排。
+          标记在跑(u.sessionId, u.item.responseTiming?.endedAt === undefined)
+        }
         if (u.type === "item" && u.item.type === "turn" && u.item.who === "agent") {
           标记在跑(u.sessionId, !u.item.final)
           /**
@@ -3997,8 +3936,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 图从 317px 只变成 312px，因为坞还占着 377px。
    * **两条都指向同一个结论：预览该长在树旁边，不该另开一屏。**
    *
-   * 换宽窄要**重新挂载**（`key` 带上摆法），否则 `DirNode` 的展开状态
-   * 会跨着两种排布留下来，看起来像树自己动了。
+   * 目录展开状态已按工作区和路径管理。只在身份变化时重挂，
+   * 切换单双栏时保留阅读位置、搜索与 PDF 实例。
    */
   const 造文件面板 = (铺开: boolean) => (
     <CodeEditingContext.Provider value={codeEditing}>
@@ -4013,7 +3952,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             setFileContent(undefined)
           }
         }}
-        key={`${文件面板身份}#${铺开 ? "宽" : "窄"}`}
+        key={文件面板身份}
         铺开={铺开}
         {...(rightDockWidth > workbenchLayout.dockDefault
           ? { onShrink: resetWorkbenchDock }

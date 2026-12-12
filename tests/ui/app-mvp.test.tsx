@@ -25,6 +25,7 @@ import { OPERATIONS, WORKBENCH_PROTOCOL_VERSION } from "../../src/protocol/index
 import type { SessionUpdate } from "../../src/protocol/index.js"
 import { setRightDockOpen, setRightDockTenant } from "../../src/ui/state/right-dock.js"
 import { setActiveProjectId } from "../../src/ui/state/view.js"
+import { $跑着的会话 } from "../../src/ui/state/catalog.js"
 import { $notes } from "../../src/ui/state/connection.js"
 
 const RUN = {
@@ -496,6 +497,22 @@ describe("MVP 主路径 · 说一句话，看见回复", () => {
     expect(人话()).toHaveLength(1)
     expect(人话()[0]!.hasAttribute("data-echo")).toBe(false)
     expect(screen.getAllByText("跑一下测试")).toHaveLength(1)
+  })
+
+  it("规划结束时原提问回填耗时，即使没有助手文字也应解除运行状态", async () => {
+    const h = harness()
+    await openAndStart(h)
+    const pushTiming = (revision: number, endedAt?: number) => h.push({
+      workbenchProtocolVersion: WORKBENCH_PROTOCOL_VERSION,
+      sessionId: "s1", revision, type: "item",
+      item: { type: "turn", id: "plan", who: "user", text: "安排任务", final: true,
+        responseTiming: { startedAt: 1000, ...(endedAt !== undefined ? { endedAt } : {}) } },
+    })
+    pushTiming(1)
+    await waitFor(() => expect($跑着的会话.get().has("s1")).toBe(true))
+    pushTiming(2, 1100)
+    await waitFor(() => expect($跑着的会话.get().has("s1")).toBe(false))
+    expect(screen.getAllByText("安排任务")).toHaveLength(1)
   })
 
   it("新建会话会自动取写权，否则第一句就被租约挡下", async () => {

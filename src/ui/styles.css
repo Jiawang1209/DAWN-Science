@@ -9272,6 +9272,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .route-file-preview .pdf-page-controls { flex:0 0 auto; }
 .route-file-error { padding:12px; overflow:auto; }
 .route-file-level .route-overview { max-height:32%; }
+/* 嵌套 PDF 已有两行工具栏，收紧外围留白，给页面内容留出可读高度。 */
+.route-file-level:has(.pdf-file-host) { padding:8px; gap:6px; }
+.route-file-level:has(.pdf-file-host) .route-current-position { margin-block:4px; }
+.route-preview-lower:has(.pdf-file-host) { padding:4px; }
+.route-preview-lower:has(.pdf-file-host) .route-detail-context { margin:0; }
+.route-preview-lower:has(.pdf-file-host) .route-back.btn { margin:0; padding-block:2px; }
+.route-preview-lower:has(.pdf-file-host) .route-preview-path { margin:0 0 4px; }
 .route-file-level .route-map-node { min-height:60px; gap:4px; padding-block:6px; }
 .route-file-level .route-node-number { display:none; }
 

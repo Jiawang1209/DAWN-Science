@@ -58,7 +58,12 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
  const reading=usePdfReadingRecord(document)
  const first=dimensions.get(1)??DEFAULT_SIZE
  const sizeFor=useCallback((n:number)=>dimensions.get(n)??first,[dimensions,first])
- const scaleFor=useCallback((n:number)=>{const [w,h]=sizeFor(n),width=Math.max(160,box.width-24);return Math.max(.1,(fit==='width'?width/w:Math.min(width/w,Math.max(180,box.height-24)/h))*zoom)},[sizeFor,box,fit,zoom])
+ const scaleFor=useCallback((n:number)=>{
+  const [w,h]=sizeFor(n)
+  // 整页模式扣除视口四周各 12px 的内边距。窄坞里可用高度可能不足 180px。
+  if(fit==='page')return Math.min(Math.max(1,box.width-24)/w,Math.max(1,box.height-24)/h)*zoom
+  return Math.max(.1,Math.max(160,box.width-24)/w*zoom)
+ },[sizeFor,box,fit,zoom])
  const layout=useMemo(()=>pageLayout(doc?.numPages??0,first[1]!*scaleFor(1),new Map([...dimensions].map(([n,[,h]])=>[n,h*scaleFor(n)])),12),[doc,dimensions,first,scaleFor])
  const range=continuous?visiblePages(layout,top,box.height):{start:page-1,end:page-1}
  const committedRange=useRef(range);committedRange.current=range

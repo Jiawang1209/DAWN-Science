@@ -1141,7 +1141,7 @@ describe("设计契约 · 只用形状表达含义是不够的", () => {
       "remote.tsx：.remote-group", "views.tsx：.edit-btn",
       "views.tsx：.side-section-toggle",
       "views.tsx：.stopping", "views.tsx：.thought-label", "views.tsx：.who-name",
-      "views.tsx：.kout-rich",
+      "kernel-output-row.tsx：.kout-rich",
       /**
        * **这两条是身份，不是样式**（2026-08-17 剥掉 CSS 注释后浮出来的）。
        *

@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useMemo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { VariableRow, VariablesState } from './panels.js'
@@ -77,7 +77,6 @@ export function EnvironmentDock({
   const [limit, setLimit] = useState(50)
   const [expanded, setExpanded] = useState<string>()
   const records = useStore(store.$runs)
-  const runs = records.filter((r) => r.id === doc.id)
   const session = doc.scope.sessionId!
   const execution = useMemo(() => cells.filter((c) => c.language === lang).at(-1), [cells, lang])
   const busy = execution?.status === 'running' || (doc.running && doc.language === lang)
@@ -160,13 +159,19 @@ export function EnvironmentDock({
     setMenu(undefined)
     setRemove(undefined)
   }, [stamp, tab, doc.id, busy])
+  // A late display result must respect a later close, tab change or editor switch.
+  const showPlot = useRef(false)
+  useLayoutEffect(() => () => {
+    showPlot.current = false
+  }, [tab, doc.id, lang])
   async function execute(row: VariableRow, kind: 'remove' | 'summary' | 'plot') {
     if (working || pending) return
+    showPlot.current = kind === 'plot'
     setWorking(true)
     try {
       await store.runObjectAction(doc.id, lang, objectCode(row, lang, kind))
       update((n) => n + 1)
-      if (kind === 'plot') switchTab('plots')
+      if (showPlot.current) switchTab('plots')
     } catch (e) {
       if (store.current(doc.scope.key)?.id === doc.id) fail(e)
     } finally {
@@ -231,6 +236,7 @@ export function EnvironmentDock({
     setHeight(Math.max(120, Math.min(700, value)))
   }
   if (!tab) return null
+  const runs = tab === 'history' ? records.filter((r) => r.id === doc.id) : []
   const waiting = pending ? t("正在读取变量…") : !state ? t("尚未记录") : !state.supported ? state.reason : undefined
   return (
     <section className="environment-dock" style={{ height }}>

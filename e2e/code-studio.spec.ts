@@ -465,6 +465,10 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     test.skip(!path||!existsSync(path),'Requires local kernel')
     const {pane,editor,click}=await open(dawn)
     expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
+    const dock=pane.locator('.environment-dock')
+    const folded=pane.getByRole('button',{name:'切换环境面板',exact:true})
+    await expect(folded).toHaveAttribute('aria-expanded','false')
+    await expect(dock).toHaveCount(0)
     const source=language==='R'?[
       'samples <- data.frame(',
       '  site = c("A", "A", "B", "B"),',
@@ -491,8 +495,11 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await editor.fill(source.join('\n'))
     await editor.press(mod+'+Enter')
     await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('22',{timeout:45000})
+    await expect(dock).toHaveCount(0)
+    await expect(folded).toBeVisible()
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toBeInViewport({ratio:0.99})
+    await dawn.page.screenshot({path:info.outputPath(language+'-default.png')})
     await click('切换环境面板')
-    const dock=pane.locator('.environment-dock')
     await dock.getByRole('separator').press('ArrowUp')
     const list=dock.locator('.variable-grid')
     await expect(list.locator('tbody tr')).toHaveCount(5)
@@ -512,6 +519,17 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await click('切换环境面板')
     await expect(list.locator('tbody tr')).toHaveCount(5)
     await expect.poll(()=>content(editor)).toBe(source.join('\n'))
+    if(language==='python'){
+      // Simulate a slow display without requiring a plotting backend.
+      await editor.fill('class Figure:\n    def _ipython_display_(self):\n        import time\n        time.sleep(1)\n        print("display finished")\nchart = Figure()')
+      await editor.press(mod+'+Enter')
+      await list.getByRole('button',{name:'chart',exact:true}).click({button:'right'})
+      await dawn.page.getByRole('menuitem',{name:'显示此图形'}).click()
+      await click('收起内核面板')
+      await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('display finished')
+      await expect(folded).toBeVisible()
+      await expect(dock).toHaveCount(0)
+    }
   })
   test('finds the 200th named data frame among 620 objects without opening a tab per object',async({dawn},info)=>{
     test.setTimeout(90000)

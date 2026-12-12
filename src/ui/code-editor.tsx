@@ -358,10 +358,12 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
     setReadingContext(true)
     try {
       const data = await store.variables(doc.scope.sessionId, language, undefined, 'inventory')
-      if (store.current(scopeKey)?.id !== doc.id || currentId.current !== doc.id || (chatDraft?.() ?? '') !== question) return
+      const latest = store.current(scopeKey)
+      if (latest?.id !== doc.id || latest.text !== doc.text || latest.language !== language ||
+          latest.lastRun !== doc.lastRun || currentId.current !== doc.id || (chatDraft?.() ?? '') !== question) return
       if (!data?.supported) throw new Error(data?.reason ?? t("尚未记录"))
       if (hasScriptEditContext(question) || question.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
-      onAsk(environmentSummary(data.variables, language, question, cells))
+      onAsk(environmentSummary(data.variables, language, question, cells, latest))
       setLocalError(undefined)
     } catch (e) { if (currentId.current === doc.id) setLocalError(e instanceof Error ? e.message : String(e)) }
     finally { setReadingContext(false) }

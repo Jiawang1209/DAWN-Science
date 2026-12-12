@@ -1,3 +1,4 @@
+import { executionContext } from './science-context.js'
 import { splitLinkedScriptPrompt } from '../protocol/script-context.js'
 export { splitLinkedScriptPrompt } from '../protocol/script-context.js'
 import { diffLines } from 'diff'
@@ -90,7 +91,7 @@ function contextFormat(doc: CodeDocument) {
 }
 
 /** A fresh snapshot for a single composer submission; it never changes the document. */
-export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, instruction: string, id: string = crypto.randomUUID()): ScriptEditRequest {
+export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, instruction: string, id: string = crypto.randomUUID(), cells: readonly import('../protocol/notebook-cells.js').Cell[] = []): ScriptEditRequest {
   validateContext(doc, id)
   // Generated IDs cannot occur in user/source boundaries. Fail closed for a supplied colliding ID.
   const start = `<!-- dawn-linked-script:${id}:`
@@ -98,8 +99,10 @@ export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, 
   if ([instruction, doc.text, label].some(text => text.includes(start) || text.includes(end))) throw new Error(t("代码修改请求无效"))
   const { fence, language } = contextFormat(doc)
   const selection = { from: 0, to: doc.text.replace(/\r\n/g, '\n').length, text: doc.text }
+  const matchingRun = executionContext(doc, cells)
   const context = [
     tf("当前对话关联的脚本：{0}。以下是本次发送时的完整草稿（包含未保存修改），请以此为准，不要使用历史回复中的旧版本。", JSON.stringify(label)),
+    ...(matchingRun ? [JSON.stringify({ lastMatchingExecution: matchingRun })] : []),
     fenced(doc.text, language, fence),
     t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。"),
     scriptEditMarker(id),

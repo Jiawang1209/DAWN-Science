@@ -34,6 +34,7 @@ export interface CodeDocument {
   lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  sessionCells?: (sessionId: string) => readonly import('../../protocol/notebook-cells.js').Cell[]
   /** null while the session is inactive or the kernel is unavailable. */
   kernelRevision?: (sessionId:string,language:'python'|'R') => string | null
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
@@ -282,7 +283,7 @@ export function createCodeEditorStore(services: EditorServices) {
       if (!linked) throw new Error(t("关联的脚本草稿不存在，请重新关联"))
       const doc = linked.document
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
-      const request = createLinkedScriptEditRequest(doc, linked.label, text)
+      const request = createLinkedScriptEditRequest(doc, linked.label, text, undefined, doc.scope.sessionId ? services.sessionCells?.(doc.scope.sessionId) : undefined)
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },

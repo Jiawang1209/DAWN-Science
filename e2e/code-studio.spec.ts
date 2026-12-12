@@ -618,6 +618,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await click('编程工具')
     await click('带入环境摘要')
     await expect(chat).toHaveValue(/biomass/)
+    await expect(chat).toHaveValue(/"matchingRun":\{"execution":\d+,"status":"ok","plots":1/)
     await expect(chat).not.toHaveValue(/never_attach_me/)
     await chat.fill('')
     await click('切换环境面板')

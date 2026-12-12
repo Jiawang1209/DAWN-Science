@@ -263,3 +263,18 @@ it('only flags matching completed runs, joins split stderr and ignores stdout', 
     expect(runtimeWarnings(doc, { ...run, ...change })).toEqual([])
   expect(runtimeWarnings(doc, { ...run, outputs: outputs.map(o => ({ ...o, output: { ...o.output, stream: 'stdout' } })) })).toEqual([])
 })
+
+it('ranks explicit questions above selection and draft without sending raw code or data', () => {
+  const rows = ['a','df.1','df.10','train','model'].map(name => ({
+    name, type:'data.frame', preview:'private row', previewTruncated:false,
+    members:[...Array.from({length:20},(_,i)=>'v'+i),'biomass'],
+  }))
+  const text = 'train$biomass\nmodel\n# confidential'
+  const summary = environmentSummary(rows, 'R', '请用df.10', [], {
+    language:'R', text, selection:{from:14,to:19,text:'model'},
+  })
+  const data = JSON.parse(summary.split('\n')[1]!)
+  expect(data.variables.slice(0,3).map((v:{name:string})=>v.name)).toEqual(['df.10','model','train'])
+  expect(data.variables[0].columns).toContain('biomass')
+  expect(summary).not.toMatch(/private row|confidential/)
+})

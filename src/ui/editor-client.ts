@@ -6,6 +6,7 @@ import { createCodeEditorStore, editorDocumentPath, type EditorScope } from './s
 
 export function createEditorClient(client: WorkbenchClient, onRun: (scope:EditorScope) => void) {
   return createCodeEditorStore({
+    sessionCells: id => $activeSessionId.get() === id ? $笔记本cells.get() : [],
     kernelRevision(sessionId, language) {
       if ($activeSessionId.get() !== sessionId) return null
       const kernel = $kernels.get()?.find(k => k.language === language)

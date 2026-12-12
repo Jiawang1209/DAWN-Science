@@ -296,3 +296,16 @@ describe('direct draft updates', () => {
     expect(needsReview(scriptEditDiff('a\nb', 'a\nnew'))).toBe(false)
   })
 })
+
+it('links execution metadata only for the exact draft and matching language, never output values', () => {
+  const doc = document()
+  doc.lastRun = {language:'R', snapshot:doc.text, code:'print(x)', selection:true, firstLine:2, cellId:'a'}
+  const cell = {id:'a',language:'R',languageKnown:true, n:8, status:'ok', code:'print(x)',
+    outputs:[{output:{kind:'stream',text:'PRIVATE'}}]} as unknown as import('../../src/protocol/notebook-cells.js').Cell
+  const prompt = (d:CodeDocument,c=cell) => createLinkedScriptEditRequest(d,'a.R','改图','test',[c]).prompt
+  expect(prompt(doc)).toContain('"scope":"selection","firstLine":2')
+  expect(prompt(doc)).not.toContain('PRIVATE')
+  expect(prompt({...doc,text:doc.text+'# changed'})).not.toContain('lastMatchingExecution')
+  expect(prompt(doc,{...cell,language:'python'})).not.toContain('lastMatchingExecution')
+  expect(prompt(doc,{...cell,code:'other'})).not.toContain('lastMatchingExecution')
+})

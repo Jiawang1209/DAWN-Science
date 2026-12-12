@@ -54,6 +54,9 @@ test("主区与窄侧边：顶部环境、底栏工具与发送不溢出，添�
   await expect(side.locator(".side-chat-head")).toBeVisible()
   for (const width of [1920, 1280]) {
     await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByRole("separator", {name:"调整面板宽度"})).toHaveAttribute("aria-valuenow", String(Math.round(width / 3)))
+    // ARIA 值先到，等网格宽度过渡结束后再比较同一帧的边界。
+    await expect.poll(async () => Math.round((await side.boundingBox())!.width)).toBe(Math.round(width / 3))
     for (const area of [page.locator("main.main"), side]) {
       const card = (await area.locator(".composer-card").boundingBox())!
       await expect(area.locator(".composer-tools .perm-pill")).toBeVisible()

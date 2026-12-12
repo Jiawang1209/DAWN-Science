@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 对话是**一栏**（2026-08-12）。**跑真实构建产物。**
  *
@@ -163,7 +164,7 @@ test.describe("命令行的宽度", () => {
     await 开一段临时会话(page, "跑一条命令")
     await 等进了对话(page)
 
-    const 工具行 = page.locator(".tool").first()
+    const 工具行 = (await showProcessTools(page)).first()
     await 工具行.waitFor({ timeout: 60_000 })
 
     const 内容层 = (await page.locator(".turns-inner").boundingBox())!
@@ -176,8 +177,10 @@ test.describe("命令行的宽度", () => {
     expect(命令.x + 命令.width).toBeLessThanOrEqual(内容层.x + 内容层.width + 1)
     expect(命令.x).toBeGreaterThanOrEqual(内容层.x - 1)
 
-    // 而且它与发言**左缘齐平**——差几像素在一列里一眼就看得出来
+    // 整个过程与发言左缘齐平，展开行遵循内部缩进。
     const 发言 = (await page.locator(".turn").first().boundingBox())!
-    expect(Math.round(命令.x)).toBe(Math.round(发言.x))
+    const 过程 = (await page.locator(".response-process").first().boundingBox())!
+    expect(Math.round(过程.x)).toBe(Math.round(发言.x))
+    expect(命令.x).toBeGreaterThanOrEqual(过程.x)
   })
 })

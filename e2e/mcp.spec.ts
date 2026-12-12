@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * MCP 那一屏：**配、试、看见**（2026-08-15）。**跑真实构建产物 + 真 MCP 服务器。**
  *
@@ -253,7 +254,7 @@ agents:
     await page.getByPlaceholder(/输入问题/).fill("帮我记一笔")
     await page.getByRole("button", { name: "发送", exact: true }).click()
 
-    await expect(page.getByText("我用那台服务器记一笔。")).toBeVisible({ timeout: 30_000 })
+    await expect((await showProcessTools(page)).filter({ hasText: "testbox__写一行" })).toHaveAttribute("data-status", "ok")
 
     /** **物证**：那个工具真的在子进程里跑了，并写了这一行 */
     await expect
@@ -328,7 +329,7 @@ agents:
     await 在项目里开会话(page)
     await page.getByPlaceholder(/输入问题/).fill("帮我记一笔")
     await page.getByRole("button", { name: "发送", exact: true }).click()
-    await expect(page.getByText("记好了。")).toBeVisible({ timeout: 30_000 })
+    await expect((await showProcessTools(page)).filter({ hasText: "testbox__写一行" })).toHaveAttribute("data-status", "ok")
 
     // ① 物证：它真的写了
     await expect.poll(() => existsSync(join(workspace, 产出)), { timeout: 30_000 }).toBe(true)

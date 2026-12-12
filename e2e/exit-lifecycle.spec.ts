@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /** Real lifecycle boundaries. Fault injection validates diagnostics, not historical causality. */
 import {spawnSync} from 'node:child_process'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
@@ -11,10 +12,11 @@ test.describe('root task shutdown',()=>{
  test.use({dawnOptions:{gitInit:true,toolCall:{when:'主任务退出探针',toolName:'bash',args:{command:'sleep 15'},once:true}}})
  for(const reentrant of [false,true])test(`${reentrant?'repeated quit':'single quit'} during a root bash task drains its owned process before restart`,async({dawn},testInfo)=>{
   const{page}=dawn,pid=dawn.app.process().pid!,baseline=new Set(collectTree(pid).pids)
-  const evidence=join(resolve(process.env.DAWN_EXIT_DEMO_DIR??'docs/validation/electron-exit-investigation-20261106/demo'),reentrant?'repeated':'single');mkdirSync(evidence,{recursive:true})
+  const evidence=join(resolve(process.env.DAWN_EXIT_DEMO_DIR??'test-results/validation/electron-exit-investigation-20261106/demo'),reentrant?'repeated':'single');mkdirSync(evidence,{recursive:true})
   let owned:number[]=[]
   try{
    await 在项目里开会话(page);await page.getByPlaceholder(/输入问题/).fill('主任务退出探针：运行慢工具后回报。');await page.getByRole('button',{name:'发送',exact:true}).click()
+   await showProcessTools(page, false)
    await expect(page.locator('.tool[data-tool-name="bash"]')).toHaveAttribute('data-status','running')
    await expect.poll(()=>{
     const candidates=collectTree(pid).pids.filter(id=>!baseline.has(id))

@@ -1,10 +1,11 @@
+import { readyPrompt } from '../src/terminal/commands.js'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { test,expect,开一段临时会话,在项目里开会话,等进了对话 } from './fixtures.js'
 import type { Page,Locator } from '@playwright/test'
-const evidence=process.env.DAWN_PROCESS_EVIDENCE??'artifacts/compact-response-process'
+const evidence=process.env.DAWN_PROCESS_EVIDENCE??'test-results/validation/artifacts/compact-response-process'
 async function shot(page: Page, name: string, area?: Locator) {
   mkdirSync(evidence, { recursive: true })
   const path = `${evidence}/${name}.png`
@@ -78,7 +79,7 @@ test.describe('unified response identity and process',()=>{
     if(home){await page.getByRole('button',{name:'首页',exact:true}).click();await page.getByRole('button',{name:'终端模式',exact:true}).click()}
     else{await 在项目里开会话(page);await 等进了对话(page);await page.getByRole('button',{name:'终端面板',exact:true}).click()}
     const pane=home?page.locator('.main .terminal-workspace'):page.locator('.dock'),screen=pane.locator('.xterm-screen'),input=pane.locator('.xterm-helper-textarea')
-    await expect.poll(async()=>stripVTControlCharacters(await screen.innerText()).trimEnd().endsWith('$')).toBe(true)
+    await expect.poll(async()=>readyPrompt('shell', stripVTControlCharacters(await screen.innerText()), false)).toBe(true)
     await pane.getByRole('button',{name:'DAWN 模式',exact:true}).click();await expect(screen).toContainText('> DAWN')
     await input.focus();await page.keyboard.type('检查目录和环境');await page.keyboard.press('Enter')
     const logo=pane.locator('.terminal-model-anchor .service-mark').last(),brain=pane.locator('.terminal-thinking-anchor .brain-circuit-icon').last()

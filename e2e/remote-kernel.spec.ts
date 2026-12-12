@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 远程内核（2026-09-03）。**跑真实构建产物，对着那台假服务器，内核是本机真起的 ipykernel。**
  *
@@ -392,7 +393,7 @@ test.describe("远程内核 · 图从服务器回来", () => {
      * **给模型的是文字**（`run-code.ts` 的文件头：多数模型在工具结果里看不到图）。
      * 那句话必须说清生成了什么——不说清的话模型会以为自己没画出来，然后反复重画。
      */
-    const 工具 = page.locator(".tool").first()
+    const 工具 = (await showProcessTools(page)).first()
     await 工具.locator(".tool-head").click()
     await expect(工具.locator(".tool-result")).toContainText("image/png")
   })

@@ -2,7 +2,7 @@ import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';import 
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
 test.use({dawnOptions:{scienceBatch:'incremental'}})
 test('visibly reuses accepted A and reruns failed B through actual parent tools and Pi',async({dawn})=>{
- const {page,workspace}=dawn,dir=resolve(process.env.DAWN_SCIENCE_DEMO_DIR??'docs/validation/incremental-science-20261105/demo');mkdirSync(dir,{recursive:true});mkdirSync(join(workspace,'.dawn','agents'),{recursive:true});for(const file of ['in.csv','other.csv'])writeFileSync(join(workspace,file),'x\n1\n2\n3\n4\n5\n')
+ const {page,workspace}=dawn,dir=resolve(process.env.DAWN_SCIENCE_DEMO_DIR??'test-results/validation/incremental-science-20261105/demo');mkdirSync(dir,{recursive:true});mkdirSync(join(workspace,'.dawn','agents'),{recursive:true});for(const file of ['in.csv','other.csv'])writeFileSync(join(workspace,file),'x\n1\n2\n3\n4\n5\n')
  for(const stage of ['check','analyze','review'])writeFileSync(join(workspace,'.dawn','agents',`pipeline-${stage}.md`),`---\nname: pipeline-${stage}\ndescription: ${stage}\ntools: read, write, bash\n---\nUse frozen contract and submit_task_result.`)
  const readTeam=()=>{for(const id of readdirSync(join(workspace,'.dawn','sessions'))){try{const session=join(workspace,'.dawn','sessions',id),current=readFileSync(join(session,'teams/current'),'utf8').trim();return{team:JSON.parse(readFileSync(join(session,'teams',current,'team.json'),'utf8')),file:join(session,'teams',current,'team.json')}}catch{}}}
  await 在项目里开会话(page);await page.getByPlaceholder(/输入问题/).fill('科研批量验收：先按批准的均值方法处理样地 A 和 B，结果须独立核验。');await page.getByRole('button',{name:'发送',exact:true}).click()

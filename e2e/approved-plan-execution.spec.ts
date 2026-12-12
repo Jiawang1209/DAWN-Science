@@ -2,7 +2,7 @@ import type {ResponseOf} from '../src/protocol/index.js'
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const out=resolve(process.env.DAWN_APPROVED_PLAN_EVIDENCE_DIR??'docs/validation/plan-execution-workbench-20261108/desktop')
+const out=resolve(process.env.DAWN_APPROVED_PLAN_EVIDENCE_DIR??'test-results/validation/plan-execution-workbench-20261108/desktop')
 const requestBody=(r:unknown)=>(r as {body?:{messages?:unknown[];max_tokens?:number}}).body
 test.use({dawnOptions:{gitInit:true}})
 test('approved arrangement starts the frozen DAG, exposes real receipts and returns from the expanded view',async({dawn})=>{

@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const evidence=resolve(process.env.DAWN_MODE_MEMBER_EVIDENCE_DIR??'docs/validation/mode-member-workspace-20261108/desktop')
+const evidence=resolve(process.env.DAWN_MODE_MEMBER_EVIDENCE_DIR??'test-results/validation/mode-member-workspace-20261108/desktop')
 test.use({dawnOptions:{gitInit:true}})
 test('automatic arrangement is the default and does not ask for a task count',async({dawn})=>{
  const{page}=dawn;await 在项目里开会话(page);await 进坞(page,'团队')

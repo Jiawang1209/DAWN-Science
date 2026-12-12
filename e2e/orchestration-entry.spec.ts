@@ -2,7 +2,7 @@ import {mkdirSync,writeFileSync,existsSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
 
-const out=resolve(process.env.DAWN_ORCHESTRATION_ENTRY_EVIDENCE_DIR??'docs/validation/orchestration-entry-20261109/desktop')
+const out=resolve(process.env.DAWN_ORCHESTRATION_ENTRY_EVIDENCE_DIR??'test-results/validation/orchestration-entry-20261109/desktop')
 test.use({dawnOptions:{gitInit:true}})
 test('workflow entry stays visible above clarification and returns to the same conversation',async({dawn})=>{
  const{page,workspace}=dawn;mkdirSync(out,{recursive:true})

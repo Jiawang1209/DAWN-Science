@@ -1,3 +1,4 @@
+import { readyPrompt } from '../src/terminal/commands.js'
 import { test, expect, 在项目里开会话, 等进了对话 } from './fixtures.js'
 import type { Page } from '@playwright/test'
 import { stripVTControlCharacters } from 'node:util'
@@ -5,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util'
 async function open(page: Page, enterAgent = true) {
   await 在项目里开会话(page); await 等进了对话(page)
   await page.getByRole('button', { name: '终端面板', exact: true }).click()
-  await expect.poll(async () => stripVTControlCharacters(await page.locator('.dock .xterm-screen').innerText()).trimEnd().endsWith('$')).toBe(true)
+  await expect.poll(async () => readyPrompt('shell', stripVTControlCharacters(await page.locator('.dock .xterm-screen').innerText()), false)).toBe(true)
   if (enterAgent) {
     await page.getByRole('button', { name: 'DAWN 模式', exact: true }).click()
     await expect(page.locator('.dock .xterm-screen')).toContainText('> DAWN')

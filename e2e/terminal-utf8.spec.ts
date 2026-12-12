@@ -20,7 +20,8 @@ test('Chinese paths and editing remain readable, and a Unicode right prompt allo
   await input.focus(); await page.keyboard.type("printf '%s' '中文输入错'")
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Backspace')
   await expect(screen).toContainText("printf '%s' '中文输入'")
-  await page.keyboard.press('End')
+  // Clean zsh may have no End binding. Use its standard end-of-line editing command.
+  await page.keyboard.press('Control+e')
   await page.keyboard.type(' > proof.txt')
   await page.keyboard.press('Enter')
   await expect.poll(() => {

@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 记忆(2026-08-25,规格 `specs/2026-08-25-记忆-design.md`):
  * ① 插件第四卡三工具 + 记忆屏空态;
@@ -38,7 +39,7 @@ test.describe("提议 → 角标 → 采纳 → 新会话注入", () => {
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
     // 工具真跑了,回执说明「等确认」
-    await expect(page.locator(".turns")).toContainText("memory_propose")
+    await expect((await showProcessTools(page)).filter({hasText: "memory_propose"})).toHaveAttribute("data-status", "ok")
 
     // 设置入口带角标(待确认 1)
     await 进设置(page, "插件")

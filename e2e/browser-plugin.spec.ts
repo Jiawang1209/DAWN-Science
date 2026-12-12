@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 浏览器插件（2026-08-25，学自 dsh-reef；规格 specs/2026-08-25-浏览器插件-design.md）：
  * ① 插件屏第二张卡（四族 15 工具、开关持久）；
@@ -34,7 +35,7 @@ test.describe("模型真的拿到了浏览器工具", () => {
     await page.getByRole("button", { name: "发送", exact: true }).click()
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
     // 工具真跑了：对话里有它的工具卡且标着成功（回执正文默认折叠，不去扒）
-    await expect(page.locator(".turns")).toContainText("browser_status")
-    await expect(page.locator(".turns")).toContainText("成功")
+    const tool = (await showProcessTools(page)).filter({ hasText: "browser_status" })
+    await expect(tool).toHaveAttribute("data-status", "ok")
   })
 })

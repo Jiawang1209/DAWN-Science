@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 import { test, expect, 开一段临时会话, 进设置 } from './fixtures.js'
 import { mcpHttpFixture } from '../tests/mcp/http-fixture.js'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -62,7 +63,9 @@ test('stopping an HTTP MCP stream after GC closes its response and the same sess
     expect(f.generations()).toBe(1)
     expect(f.calls.filter(name => name === 'hold')).toHaveLength(1)
     await page.setViewportSize({ width: 1280, height: 1100 })
-    await page.locator('.main').getByText(/cancelprobe__echo/).last().scrollIntoViewIfNeeded()
+    const echo = (await showProcessTools(page)).filter({ hasText: 'cancelprobe__echo' })
+    await expect(echo).toHaveAttribute('data-status', 'ok')
+    await echo.scrollIntoViewIfNeeded()
     await page.screenshot({ path: join(output, 'stopped-and-continued.png'), animations: 'disabled' })
     writeFileSync(join(output, 'result.json'), JSON.stringify({ runtime, forcedGc: true, releaseMs, serverStreamClosed: true, sameSessionGeneration: f.generations(), calls: f.calls, snapshot: f.snapshot(), boundary: 'Real Electron and loopback HTTP; deterministic model, no external MCP or paid inference.' }, null, 2) + '\n')
   } finally {

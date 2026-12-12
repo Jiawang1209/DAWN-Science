@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 外部 CLI 在对话框里说话（①-C · C4）。**跑真实构建产物。**
  *
@@ -137,6 +138,6 @@ test.describe("CLI agent 在对话框里", () => {
     await startFakeClaude(page)
     await page.getByPlaceholder(/输入问题/).fill("读个文件")
     await page.getByRole("button", { name: "发送", exact: true }).click()
-    await expect(page.locator(".tool")).toContainText("Read", { timeout: 30_000 })
+    await expect((await showProcessTools(page))).toContainText("Read", { timeout: 30_000 })
   })
 })

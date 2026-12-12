@@ -1,8 +1,9 @@
+import { readyPrompt } from '../src/terminal/commands.js'
 import {mkdirSync} from 'node:fs'
 import {stripVTControlCharacters} from 'node:util'
 import {test,expect,开一段临时会话,在项目里开会话,等进了对话,进坞} from './fixtures.js'
 import type {Page,Locator} from '@playwright/test'
-const shots='artifacts/selection-chat-actions'
+const shots='test-results/validation/artifacts/selection-chat-actions'
 async function shot(page:Page,name:string){mkdirSync(shots,{recursive:true});await page.screenshot({path:`${shots}/${name}.png`})}
 async function selectText(page:Page,element:Locator){await element.selectText();await element.dispatchEvent('mouseup');await expect(page.getByRole('toolbar',{name:'选中文字操作'})).toBeVisible()}
 async function selectTerminalRow(page:Page,pane:Locator,text:string){
@@ -48,7 +49,7 @@ for(const home of [false,true])test(`${home?'homepage':'dock'} terminal selectio
   if(home){await page.getByRole('button',{name:'首页',exact:true}).click();await page.getByRole('button',{name:'终端模式',exact:true}).click()}
   else{await 在项目里开会话(page);await 等进了对话(page);await page.getByRole('button',{name:'终端面板',exact:true}).click()}
   const pane=page.locator('main.main .dock'),screen=pane.locator('.xterm-screen'),input=pane.locator('.xterm-helper-textarea')
-  await expect.poll(async()=>stripVTControlCharacters(await screen.innerText()).trimEnd().endsWith('$')).toBe(true)
+  await expect.poll(async()=>readyPrompt('shell', stripVTControlCharacters(await screen.innerText()), false)).toBe(true)
   await input.focus();await page.keyboard.type("printf 'TERMINAL_SELECTION_SOURCE_OK\\n'");await page.keyboard.press('Enter')
   const shellSource=pane.locator('.xterm-rows>div').filter({hasText:/^TERMINAL_SELECTION_SOURCE_OK/}).first();await expect(shellSource).toBeVisible()
   await selectTerminalRow(page,pane,'TERMINAL_SELECTION_SOURCE_OK')

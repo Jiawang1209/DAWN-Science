@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话} from './fixtures.js'
-const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'docs/validation/collaboration-workbench-20261107/desktop')
+const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'test-results/validation/collaboration-workbench-20261107/desktop')
 const names=['数据核查与输入完整性验证：包含长中文职责名称的成员','统计分析','方法审阅','图表复核','文献核对','单位检查','报告整理','独立审阅']
 test.use({dawnOptions:{gitInit:true,toolCall:[
  {when:'展示八项真实委派',toolName:'subagent',args:{tasks:names.map((agent,i)=>({agent,task:i===0?'锁演示持有任务，等待工具完成。':`协作台演示任务${i}，用一句话确认。`}))},once:true},

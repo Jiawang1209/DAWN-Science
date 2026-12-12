@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /** The model is deterministic; Electron, Pi, child process, transcript and result outbox are real. */
 import {mkdirSync, writeFileSync, readdirSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -12,6 +13,7 @@ test('background child returns a stable receipt, appears in the existing dock an
   await 在项目里开会话(page)
   await page.getByPlaceholder(/输入问题/).fill('后台协作验收')
   await page.getByRole('button', {name: '发送', exact: true}).click()
+  await showProcessTools(page)
   const receipt = page.locator('.tool[data-tool-name="start_subagent"]')
   await expect(receipt).toBeVisible()
   if (await receipt.locator('.tool-head').getAttribute('aria-expanded') !== 'true') await receipt.locator('.tool-head').click()

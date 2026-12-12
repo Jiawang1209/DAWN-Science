@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync,readdirSync,readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const output=resolve(process.env.DAWN_EVIDENCE_HANDOFF_DIR??'docs/validation/evidence-evaluation-20261107/desktop')
+const output=resolve(process.env.DAWN_EVIDENCE_HANDOFF_DIR??'test-results/validation/evidence-evaluation-20261107/desktop')
 test('selects early context by host ID, shows provenance and preserves it across continuation and restart',async({dawn})=>{
  const {page,workspace}=dawn
  mkdirSync(join(workspace,'.dawn/agents'),{recursive:true});writeFileSync(join(workspace,'.dawn/agents/scout.md'),'---\nname: scout\ndescription: 只读核查\ntools: read,ls\n---\n只读报告收到的要求。')

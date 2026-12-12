@@ -166,7 +166,7 @@ test("主侧对话输入区在窄栏可操作且不横向溢出", async ({ dawn 
   await side.getByRole("button", { name: "另开一段", exact: true }).click()
   await side.getByPlaceholder(/输入问题/).fill("侧边草稿")
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1180, 850))
-  for (const width of [480, 280]) {
+  for (const width of [393, 280]) {
     // 复用已有宽度拖动手柄，真实触发布局。
     const sash = page.getByRole("separator", { name: "调整面板宽度" })
     await sash.focus()

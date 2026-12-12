@@ -33,7 +33,7 @@ test('selecting DeepSeek overrides old Kimi ordering for new tasks and survives 
  await expect(page.locator('.composer .model-pill')).toContainText('deepseek-flash')
  await send(page,'DeepSeek selection before restart',dawn.requests)
  expect((dawn.requests.at(-1) as any).body?.model).toBe('deepseek-flash')
- const evidence=resolve('docs/validation/api-routing-audit-20261111');mkdirSync(evidence,{recursive:true})
+ const evidence=resolve('test-results/validation/api-routing-audit-20261111');mkdirSync(evidence,{recursive:true})
  await page.screenshot({path:join(evidence,'deepseek-selected.png')})
  await page.getByRole('button',{name:'新建任务',exact:true}).click()
  await expect(page.locator('.agent-pill')).toContainText(/DeepSeek|deepseek/)

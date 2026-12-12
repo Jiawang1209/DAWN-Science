@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const out=resolve(process.env.DAWN_PLANNING_CONTRACT_EVIDENCE_DIR??'docs/validation/contract-catalog-recheck-20261109/b-product/desktop')
+const out=resolve(process.env.DAWN_PLANNING_CONTRACT_EVIDENCE_DIR??'test-results/validation/contract-catalog-recheck-20261109/b-product/desktop')
 test.use({dawnOptions:{gitInit:true}})
 test('confirms source, plans from live catalog and executes through original scientific acceptance',async({dawn})=>{
  const{page,workspace}=dawn;await page.evaluate(()=>localStorage.setItem('dawn.global.theme','dark'));await page.reload();mkdirSync(out,{recursive:true});writeFileSync(join(workspace,'input.csv'),'x\n1\n2\n3\n')

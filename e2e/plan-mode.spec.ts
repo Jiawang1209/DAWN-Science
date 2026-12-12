@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 先出方案（2026-09-27，spec `2026-09-27-先出方案-design.md` §5）。**跑真实构建产物。**
  *
@@ -165,9 +166,9 @@ test.describe("先出方案 · 假模型", () => {
     await 等进了对话(page)
     await 切换方案(page, 主区(page), true)
     await 说(主区(page), "偷跑一下")
-    const 行 = 主区(page).locator(".tool").filter({ hasText: "write" }).first()
+    const 行 = (await showProcessTools(主区(page))).and(page.locator('[data-tool-name="write"]')).first()
     await expect(行).toHaveAttribute("data-status", "error", { timeout: 30_000 })
-    // 失败的那条自己会展开（2026-09-15 起）——不再去点，点了反而收起
+    await 行.locator(".tool-head").click()
     await expect(行.locator(".tool-head")).toHaveAttribute("aria-expanded", "true")
     await expect(行.locator(".tool-result")).toContainText("先出方案")
     expect(existsSync(join(workspace, "results", "tables", "偷跑.csv"))).toBe(false)
@@ -271,10 +272,11 @@ test.describe("先出方案 · agent 这一轮改了批准过的方案", () => {
     const 批准时 = readFileSync(join(workspace, 相对), "utf8")
 
     await 说(主区(page), "顺手整理一下")
-    const 行 = 主区(page).locator(".tool").filter({ hasText: "bash" }).last()
+    await expect(主区(page).locator(".turn.user").last()).toContainText("顺手整理一下")
+    await expect(主区(page).locator(".turns")).toContainText("批准过的方案被改动过，已从存档恢复", { timeout: 30_000 })
+    const 行 = (await showProcessTools(主区(page))).and(page.locator('[data-tool-name="bash"]')).last()
     /** 这一条门确实放行了——不然证的就是第一道，不是第二道 */
     await expect(行).toHaveAttribute("data-status", "ok", { timeout: 30_000 })
-    await expect(主区(page).locator(".turns")).toContainText("批准过的方案被改动过，已从存档恢复", { timeout: 30_000 })
     await expect.poll(() => readFileSync(join(workspace, 相对), "utf8"), { timeout: 10_000 }).toBe(批准时)
     await expect(卡(主区(page)).locator(".tag", { hasText: "你改过" })).toHaveCount(0)
   })

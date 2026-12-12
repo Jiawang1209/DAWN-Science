@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 命令环境里不该有 `PI_MODEL` 这类会过期的快照（2026-08-12）。**跑真实产物。**
  *
@@ -29,7 +30,7 @@ test.describe("命令环境", () => {
     await page.getByRole("button", { name: "发送", exact: true }).click()
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
-    const tool = page.locator(".tool").first()
+    const tool = (await showProcessTools(page)).first()
     await tool.locator(".tool-head").click()
     /**
      * **必须先展开。**

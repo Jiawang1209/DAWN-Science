@@ -61,7 +61,7 @@ test.describe('continuous script association', () => {
     await expect.poll(() => source(editor)).toBe(revised)
     await expect(badge).toBeVisible()
     expect(readFileSync(path, 'utf8')).toBe(original)
-    await page.screenshot({ path: 'output/playwright/code-editor/linked-script-chat.png' })
+    await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/linked-script-chat.png' })
 
     // A reply cannot overwrite edits made after its snapshot was sent.
     await chat.fill('继续优化脚本')

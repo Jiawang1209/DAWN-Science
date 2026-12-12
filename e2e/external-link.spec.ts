@@ -20,11 +20,7 @@ import { test, expect, 开一段临时会话 } from "./fixtures.js"
 
 test.use({
   dawnOptions: {
-    toolCall: {
-      toolName: "bash",
-      args: { command: "echo hi" },
-      say: "去看这个 [本机页面](http://127.0.0.1:59999/) 吧",
-    },
+    reply: "去看这个 [本机页面](http://127.0.0.1:59999/) 吧",
   },
 })
 

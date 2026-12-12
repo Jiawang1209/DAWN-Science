@@ -23,7 +23,7 @@ test('scoped child writes the declared output and returns a host-validated recei
  expect(state.messages[0]).toMatchObject({status:'completed',deliveredAt:expect.any(Number),outcome:{receipt:{state:'accepted',deliverables:[{path:'results/contract.txt',state:'observed'}]}}})
  expect(state.children[0].settings.scope).toMatchObject({access:'workspace-write',outputs:['results/contract.txt']})
  expect(state.children[0].settings.scope.tools).not.toContain('bash')
- const evidence=resolve(process.env.DAWN_SUBMISSION_EVIDENCE_DIR??'docs/validation/submission-evidence-20261107/desktop')
+ const evidence=resolve(process.env.DAWN_SUBMISSION_EVIDENCE_DIR??'test-results/validation/submission-evidence-20261107/desktop')
  mkdirSync(evidence,{recursive:true})
  await page.getByRole('button',{name:'打开协作：1 项任务 · 1 项验收通过',exact:true}).click()
  const overview=page.getByRole('region',{name:'运行总览',exact:true})

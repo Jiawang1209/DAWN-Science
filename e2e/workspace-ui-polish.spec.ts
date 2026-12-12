@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 import { mkdirSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { test, expect, 开一段临时会话 } from "./fixtures.js"
@@ -72,7 +73,7 @@ test(`长待发正文省略，宽窄面板四个操作文字单行且不溢出�
   const box = page.getByPlaceholder(/输入问题|Enter a question/)
   await box.fill("慢慢跑一下")
   await box.press("Enter")
-  await expect(page.locator(".tool").first()).toHaveAttribute("data-status", "running")
+  await expect((await showProcessTools(page, false)).first()).toHaveAttribute("data-status", "running")
   await box.fill("可以，我们规范一下，先把中国的真菌和细菌的扩增子都先下载，我后续可以先进行核验。".repeat(3))
   await box.press("Enter")
   const strip = page.locator("main .queued-strip")

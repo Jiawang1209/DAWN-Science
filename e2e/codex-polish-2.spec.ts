@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * codex-polish 第二档（2026-08-22，学自 dsh-codex-ui）：
  * ⑥ 侧栏「最近」段——会话分散在两个以上收纳时才出现，跨收纳按上次活动取前 5 条，默认收起；
@@ -45,7 +46,7 @@ test.describe("⑦ 输入卡上的权限档", () => {
     await page.keyboard.press("Enter")
     await expect(page.getByText("我去拉一下。").last()).toBeVisible({ timeout: 30_000 })
     // 工具行是失败的，理由里说的是「联网」
-    const 工具 = page.locator(".tool").last()
+    const 工具 = (await showProcessTools(page)).last()
     await expect(工具).toHaveAttribute("data-status", "error", { timeout: 30_000 })
     await 工具.click()
     await expect(工具).toContainText(/拒绝执行.*访问网络/)

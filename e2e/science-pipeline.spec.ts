@@ -40,7 +40,7 @@ for(const mode of ['pass','revise','blocked'] as const)test.describe(mode,()=>{
    if(evidence){mkdirSync(evidence,{recursive:true});await page.screenshot({path:join(evidence,'task-timeline-blocked.png')})}
   }
   if(mode==='pass'){
-   const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'docs/validation/collaboration-workbench-20261107/desktop');mkdirSync(evidence,{recursive:true})
+   const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'test-results/validation/collaboration-workbench-20261107/desktop');mkdirSync(evidence,{recursive:true})
    await page.getByRole('button',{name:'展开流程工作台',exact:true}).click()
    const dialog=page.getByRole('dialog',{name:'流程工作台',exact:true})
    await expect(dialog.locator('[data-workflow-edge]')).toHaveCount(2)

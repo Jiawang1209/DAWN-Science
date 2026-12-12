@@ -85,9 +85,9 @@ test.describe('original script revision', () => {
       await page.keyboard.press('Tab')
       expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
     }
-    await page.screenshot({ path: 'output/playwright/code-editor/ai-edit-diff-light.png' })
+    await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/ai-edit-diff-light.png' })
     await page.evaluate(() => document.documentElement.classList.add('dawn-dark'))
-    await page.screenshot({ path: 'output/playwright/code-editor/ai-edit-diff-dark.png' })
+    await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/ai-edit-diff-dark.png' })
     await page.setViewportSize({ width: 1000, height: 740 })
     const fit = await dialog.evaluate(el => {
       const bounds = el.getBoundingClientRect()
@@ -95,7 +95,7 @@ test.describe('original script revision', () => {
       return bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight && button.bottom <= innerHeight
     })
     expect(fit).toBe(true)
-    await page.screenshot({ path: 'output/playwright/code-editor/ai-edit-diff-narrow.png' })
+    await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/ai-edit-diff-narrow.png' })
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(review).toBeFocused()
@@ -229,6 +229,6 @@ test.describe('real R original-script execution', () => {
     await gallery.getByRole('button', { name: '图形列表', exact: true }).click()
     await expect(gallery.getByRole('combobox', { name: '选择历史图形', exact: true }).locator('option')).toHaveCount(2)
     await expect(pane.getByRole('alert')).toHaveCount(0)
-    await page.screenshot({ path: 'output/playwright/code-editor/ai-edit-r-result.png' })
+    await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/ai-edit-r-result.png' })
   })
 })

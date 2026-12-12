@@ -4,7 +4,7 @@ import {test,expect,在项目里开会话,进坞} from './fixtures.js'
 for(const mode of ['basic-error','numeric-error'] as const)test.describe(mode,()=>{
  test.use({dawnOptions:{scienceBatch:mode}})
  test('shows actual host acceptance and saves inspectable demonstration evidence',async({dawn})=>{
-  const {page,workspace}=dawn,dir=resolve(process.env.DAWN_SCIENCE_DEMO_DIR??'docs/validation/incremental-science-20261105/demo');mkdirSync(dir,{recursive:true});mkdirSync(join(workspace,'.dawn','agents'),{recursive:true});writeFileSync(join(workspace,'in.csv'),'x\n1\n2\n3\n4\n5\n')
+  const {page,workspace}=dawn,dir=resolve(process.env.DAWN_SCIENCE_DEMO_DIR??'test-results/validation/incremental-science-20261105/demo');mkdirSync(dir,{recursive:true});mkdirSync(join(workspace,'.dawn','agents'),{recursive:true});writeFileSync(join(workspace,'in.csv'),'x\n1\n2\n3\n4\n5\n')
   for(const stage of ['check','analyze','review'])writeFileSync(join(workspace,'.dawn','agents',`pipeline-${stage}.md`),`---\nname: pipeline-${stage}\ndescription: ${stage}\ntools: read, write, bash\n---\nUse frozen contract and submit_task_result.`)
   await 在项目里开会话(page);await page.getByPlaceholder(/输入问题/).fill('科研批量验收：按已确认的均值方法处理合成数据 x=1..5，单位m。');await page.getByRole('button',{name:'发送',exact:true}).click()
   let team:any

@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 调整方向（2026-09-25，学自 Codex；spec `2026-09-25-调整方向-design.md` §5）。**跑真实构建产物。**
  *
@@ -37,6 +38,7 @@ async function 说(区: Locator, 话: string, 键 = "Enter") {
 async function 忙起来(区: Locator) {
   await 说(区, "慢慢跑一下")
   await expect(区.locator(".turns")).toContainText("我先跑一段慢的。", { timeout: 30_000 })
+  await showProcessTools(区, false)
   await expect(区.locator(".tool").first()).toHaveAttribute("data-status", "running", { timeout: 30_000 })
 }
 
@@ -58,6 +60,7 @@ test.describe("调整方向 · 假模型", () => {
 
     await 一条(主区(page), "改成只打偶数").getByRole("button", { name: "调整方向", exact: true }).click()
 
+    await showProcessTools(主区(page))
     const 第一步 = 主区(page).locator(".tool").first()
     await expect(第一步).toHaveAttribute("data-interrupted", "true", { timeout: 10_000 })
     await expect(第一步.locator(".tool-status")).toHaveText("已中断")
@@ -65,6 +68,7 @@ test.describe("调整方向 · 假模型", () => {
     await expect(用户话).toHaveCount(2)
     await expect(用户话.nth(1)).toContainText("改成只打偶数")
     /** 新的一轮开始了：假模型又开口、又跑一段（第二条工具行在跑） */
+    await showProcessTools(主区(page), false)
     await expect(主区(page).locator(".tool")).toHaveCount(2, { timeout: 10_000 })
     await expect(主区(page).locator(".tool").nth(1)).toHaveAttribute("data-status", "running")
     /** 其余那条不动：仍排着，没有退回输入框（与「停止」不同） */
@@ -84,6 +88,7 @@ test.describe("调整方向 · 假模型", () => {
     /** 任何时候都不上待发条：按下去立刻看一次、中断之后再看、收尾再看 */
     await expect(待发条(主区(page))).toHaveCount(0)
 
+    await showProcessTools(主区(page))
     await expect(主区(page).locator(".tool").first()).toHaveAttribute("data-interrupted", "true", { timeout: 10_000 })
     await expect(待发条(主区(page))).toHaveCount(0)
     await expect(主区(page).locator(".turn.user").nth(1)).toContainText("直接换个做法")
@@ -194,6 +199,7 @@ test.describe("停止 · 真内核", () => {
     /** 修之前：pi 等着工具返回、工具等着内核跑完——胶囊要「运行中」整整 30 秒，停止键按下去这一轮也停不下来 */
     await expect(胶囊).toContainText("空闲", { timeout: 10_000 })
     await expect(page.locator(".nb-cell").first()).toContainText("（已中断）")
+    await showProcessTools(主区(page))
     await expect(主区(page).locator(".tool").first().locator(".tool-status")).toHaveText("已中断")
     await expect(主区(page).getByRole("button", { name: "发送", exact: true })).toBeVisible()
   })

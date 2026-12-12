@@ -49,10 +49,9 @@ test("**收起的过程中，里面的内容不被压窄**", async ({ dawn }) =>
  * 子元素仍按整列宽度铺，右边被裁——作者当天就报了「内容被覆盖」。
  *
  * **动画是锦上添花，日常渲染是本分。** 所以宽度只在收合期间钉，
- * 展开时那个类已经摘掉，会挤一下——这条用例因此改成**只守收起方向**。
- * 留着它是为了记住这个取舍，不是为了少测一半。
+ * 展开途中允许暂时变窄，动画结束后必须完全恢复。
  */
-test.skip("**展开的过程中同样不被压**（已按取舍放弃：见上）", async ({ dawn }) => {
+test("侧栏重新展开后，会话行恢复原宽并能点击", async ({ dawn }) => {
   const { page } = dawn
   await 开一段临时会话(page)
   await page.getByPlaceholder(/输入问题/).fill("量一下展开的动画")
@@ -63,12 +62,10 @@ test.skip("**展开的过程中同样不被压**（已按取舍放弃：见上�
   const 展开时 = Math.round((await 一行.boundingBox())!.width)
 
   await page.getByRole("button", { name: "收起侧边栏" }).click()
-  await page.waitForTimeout(400) // 收完
+  await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
   await page.getByRole("button", { name: "展开侧边栏" }).click()
-  await page.waitForTimeout(120)
-
-  const 展开中 = Math.round((await 一行.boundingBox())!.width)
-  expect(展开中, `展开途中内容被压窄了（${展开时} → ${展开中}）`).toBe(展开时)
+  await expect.poll(async () => Math.round((await 一行.boundingBox())?.width ?? 0)).toBe(展开时)
+  await 一行.click({ trial: true })
 })
 
 /** **收完就是收完**：还看得见一条的话，那条动画就白做了 */

@@ -36,5 +36,5 @@ test('composer tools stay beside model/send with the side editor open at normal 
   await expect(page.getByRole('menu', { name: '切换模型', exact: true })).toBeVisible()
   await footer.locator('.model-trigger').click()
   await expect(page.getByRole('menu', { name: '切换模型', exact: true })).toHaveCount(0)
-  await page.screenshot({ path: 'output/playwright/code-editor/composer-single-row.png' })
+  await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/composer-single-row.png' })
 })

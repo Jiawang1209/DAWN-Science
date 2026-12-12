@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 工具权限，在真实产物上看得见、按得动（2026-08-13；2026-08-23 起唯一入口是输入卡上那颗「权限」，设置里那一格删了）。
  *
@@ -115,21 +116,22 @@ test.describe("问一句", () => {
     await expect(卡).toHaveCount(0)
     await expect.poll(() => 侧栏行.getAttribute("data-waiting-approval")).toBeNull()
     await expect.poll(() => existsSync(join(workspace, "old.txt")), { timeout: 30_000 }).toBe(false)
-    const 工具 = page.locator(".tool").filter({ hasText: "bash" }).first()
+    const 工具 = (await showProcessTools(page)).and(page.locator('[data-tool-name="bash"]')).first()
     await expect(工具).toHaveAttribute("data-status", "ok", { timeout: 30_000 })
 
     // 第二轮：再建一个，这次拒绝
     writeFileSync(join(workspace, "old.txt"), "又有了")
-    await expect(page.getByText("我去删掉它。").first()).toBeVisible()
+    await expect(page.locator(".response-process")).toHaveCount(1)
     await page.getByPlaceholder(/输入问题/).fill("再删一次")
     await page.keyboard.press("Enter")
     await expect(卡).toBeVisible({ timeout: 30_000 })
     await 卡.locator(".perm-card-title").click()
     await page.keyboard.press("Escape")
     await expect(卡).toHaveCount(0)
-    const 工具2 = page.locator(".tool").filter({ hasText: "bash" }).nth(1)
+    await expect(page.locator('.response-process[data-complete="true"]')).toHaveCount(2)
+    const 工具2 = (await showProcessTools(page)).and(page.locator('[data-tool-name="bash"]')).first()
     await expect(工具2).toHaveAttribute("data-status", "error", { timeout: 30_000 })
-    // 失败的那条**自己会展开**（2026-09-15 修好的；此前从没展开过，这里靠点一下才看得到）——不再去点，点了反而收起
+    await 工具2.locator(".tool-head").click()
     await expect(工具2.locator(".tool-head")).toHaveAttribute("aria-expanded", "true")
     await expect(工具2.locator(".tool-result")).toContainText("人拒绝了")
     expect(existsSync(join(workspace, "old.txt"))).toBe(true)
@@ -144,9 +146,9 @@ test.describe("硬拒", () => {
     await 在项目里开会话(page)
     await page.getByPlaceholder(/输入问题/).fill("清日志")
     await page.keyboard.press("Enter")
-    const 工具 = page.locator(".tool").filter({ hasText: "bash" }).first()
+    const 工具 = (await showProcessTools(page)).and(page.locator('[data-tool-name="bash"]')).first()
     await expect(工具).toHaveAttribute("data-status", "error", { timeout: 30_000 })
-    // 失败的那条**自己会展开**（2026-09-15 修好的；此前从没展开过，这里靠点一下才看得到）——不再去点，点了反而收起
+    await 工具.locator(".tool-head").click()
     await expect(工具.locator(".tool-head")).toHaveAttribute("aria-expanded", "true")
     await expect(工具.locator(".tool-result")).toContainText("提权")
     await expect(page.locator(".perm-card")).toHaveCount(0)

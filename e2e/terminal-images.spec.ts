@@ -1,3 +1,4 @@
+import { readyPrompt } from '../src/terminal/commands.js'
 import { test, expect, 在项目里开会话, 等进了对话 } from './fixtures.js'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +13,7 @@ async function open(page: Page) {
   await expect(page.locator('.dock .term-host')).toBeVisible()
   await expect.poll(async () => {
     const tail = await page.locator('.dock .xterm-screen').innerText()
-    return stripVTControlCharacters(tail).trimEnd().endsWith('$')
+    return readyPrompt('shell', stripVTControlCharacters(tail), false)
   }).toBe(true)
   await page.getByRole('button', { name: 'DAWN 模式', exact: true }).click()
   await expect(page.getByRole('button', { name: 'DAWN 模式', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 })

@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 回退这一轮（2026-09-27，spec `2026-09-27-回退这一轮-design.md` §6）。**跑真实构建产物。**
  *
@@ -120,7 +121,7 @@ test.describe("非 git 工作区", () => {
     await 框(主区(page)).fill("慢慢跑")
     await 框(主区(page)).press("Enter")
     await expect(主区(page).locator(".turns")).toContainText("我先跑一段慢的。", { timeout: 30_000 })
-    await expect(主区(page).locator(".tool").first()).toHaveAttribute("data-status", "running", { timeout: 30_000 })
+    await expect((await showProcessTools(主区(page), false)).first()).toHaveAttribute("data-status", "running", { timeout: 30_000 })
     const 钮 = 这句的回退(主区(page), "慢慢跑")
     await expect(钮).toBeDisabled()
     /** 灰着也不藏：看得见，opacity 不是 0 */

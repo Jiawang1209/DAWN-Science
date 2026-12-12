@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 import { SIDEBAR_MIN } from "../src/ui/state/sidebar.js"
 /**
  * 远端连接（②-B · R3/R4）。**跑真实构建产物，对着那台假服务器。**
@@ -245,7 +246,7 @@ test("**命令跑在远端，`cd` 之后粘住**", async ({ dawn }) => {
    *   2. `cd` **粘住了**——头上那一条跟着变
    *   3. 内部标记**不出现在输出里**
    */
-  const tool = page.locator(".tool").first()
+  const tool = (await showProcessTools(page)).first()
   await expect(tool).toBeVisible()
   await tool.locator(".tool-head").click()
   await expect(tool.locator(".tool-result")).toContainText("/home/dawn/数据")
@@ -279,7 +280,7 @@ test("**断开 → 连接 → 同一段会话里的命令仍然打到远端**", 
   await page.getByPlaceholder(/输入问题/).fill("看看这儿有什么")
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator(".tool").first().locator(".tool-head")).toBeVisible()
+  await expect((await showProcessTools(page)).first().locator(".tool-head")).toBeVisible()
 
   // 断开、再连上——**中间要人按**，这一条纪律没变
   await 管理(row, "断开")
@@ -291,7 +292,7 @@ test("**断开 → 连接 → 同一段会话里的命令仍然打到远端**", 
   await page.getByPlaceholder(/输入问题/).fill("再看一眼")
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText(/假模型已应答/).nth(1)).toBeVisible({ timeout: 30_000 })
-  const tool = page.locator(".tool").nth(1)
+  const tool = (await showProcessTools(page)).first()
   await tool.locator(".tool-head").click()
   await expect(tool.locator(".tool-result"), "断线重连之后这段会话的命令没打到远端").toContainText("/home/dawn")
   await expect(tool.locator(".tool-result")).not.toContainText("远端不可用")

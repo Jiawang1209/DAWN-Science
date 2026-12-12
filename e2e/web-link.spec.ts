@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * **消息里的链接 → 右侧坞里渲染**（批 2，2026-08-18）。
  *
@@ -58,6 +59,7 @@ test.describe("本机链接", () => {
     await 开一段临时会话(page)
     await page.getByPlaceholder(/输入问题/).fill("起个服务")
     await page.getByRole("button", { name: "发送", exact: true }).click()
+    await showProcessTools(page)
 
     const 链 = page.locator("a[href^='http://127.0.0.1']").first()
     await expect(链).toBeVisible({ timeout: 30_000 })
@@ -73,6 +75,7 @@ test.describe("本机链接", () => {
     await 开一段临时会话(page)
     await page.getByPlaceholder(/输入问题/).fill("起个服务")
     await page.getByRole("button", { name: "发送", exact: true }).click()
+    await showProcessTools(page)
 
     const 卡 = page.locator(".weblink-card")
     await expect(卡).toBeVisible({ timeout: 30_000 })

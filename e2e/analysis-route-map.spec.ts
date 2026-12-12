@@ -25,7 +25,7 @@ test.describe('route map shared viewer',()=>{
     const pngData=await canvas.evaluate((el:HTMLCanvasElement)=>el.toDataURL('image/png'))
     writeFileSync(join(dawn.workspace,'figure.png'),Buffer.from(pngData.split(',')[1]!, 'base64'))
     await expect(pane.getByRole('region',{name:'分析路线图'})).toBeVisible()
-    expect((await pane.locator('.visual-preview-stage').boundingBox())!.height).toBeGreaterThan(180)
+    expect((await pane.locator('.pdf-reader-viewport').boundingBox())!.height).toBeGreaterThan(180)
     await page.getByRole('button',{name:'关闭面板',exact:true}).click()
     await page.locator('.analysis-route-summary').click()
     await expect(canvas).toHaveAttribute('data-rendered','true')

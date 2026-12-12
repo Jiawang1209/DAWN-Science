@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const out=resolve(process.env.DAWN_DELIVERY_GUIDANCE_EVIDENCE_DIR??'docs/validation/delivery-guidance-20261109/desktop')
+const out=resolve(process.env.DAWN_DELIVERY_GUIDANCE_EVIDENCE_DIR??'test-results/validation/delivery-guidance-20261109/desktop')
 test.use({dawnOptions:{gitInit:true}})
 test('clarification survives restart, creates a new proposal and executes only after approval',async({dawn})=>{
  let{page}=dawn;const{workspace}=dawn;mkdirSync(out,{recursive:true});writeFileSync(join(workspace,'input.csv'),'x\n1\n2\n3\n')

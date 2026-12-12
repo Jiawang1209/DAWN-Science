@@ -24,7 +24,7 @@ test('app quit drains an active delegated process before restart and retains the
  expect(states.children[0].state).toBe('cancelled')
  expect(readFileSync(join(dir,'handoff.json'),'utf8')).toBe(handoff)
  await expect.poll(()=>owned.filter(pid=>{try{process.kill(pid,0);return true}catch{return false}})).toEqual([])
- const evidence=resolve(process.env.DAWN_HANDOFF_EVIDENCE_DIR??'docs/validation/observable-handoff-review-20261106')
+ const evidence=resolve(process.env.DAWN_HANDOFF_EVIDENCE_DIR??'test-results/validation/observable-handoff-review-20261106')
  mkdirSync(evidence,{recursive:true});writeFileSync(join(evidence,'active-child-shutdown.json'),JSON.stringify({owned,allExited:true,meta,children:states.children},null,2))
  await restarted.getByRole('button',{name:/^保留原数据；启动一个慢子任务/}).click()
  await expect(restarted.locator('.chip-group .chip').first()).toHaveAttribute('data-status','error')

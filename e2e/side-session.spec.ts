@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 侧边对话（2026-09-24，spec `2026-09-24-侧边对话-design.md`）。**跑真实构建产物。**
  * 要证的是：两段真的同时跑、互不串台；坞里那段问进度时真调到 read_main_session、读到的是主对话此刻的。
@@ -76,7 +77,7 @@ test.describe("侧边对话 · native", () => {
 
     await test.step("坞里问进度：调到 read_main_session，结果里是主对话此刻的", async () => {
       await 说(坞(page), "主对话跑到哪了")
-      const 工具 = 坞(page).locator(".tool").filter({ hasText: "read_main_session" })
+      const 工具 = (await showProcessTools(坞(page))).and(page.locator('[data-tool-name="read_main_session"]'))
       await expect(工具).toHaveCount(1, { timeout: 30_000 })
       await expect(工具).toHaveAttribute("data-status", "ok", { timeout: 30_000 })
       await 工具.locator(".tool-head").click()
@@ -85,6 +86,7 @@ test.describe("侧边对话 · native", () => {
       await expect(结果).toContainText("正在跑：bash")
       /** 主区那一轮在这期间一直没停——读到「正在跑」本身就证明两段是同时的 */
       await expect(主区(page).getByRole("button", { name: "停止", exact: true })).toBeVisible()
+      await showProcessTools(主区(page), false)
       await expect(主区(page).locator(".tool")).toHaveCount(1)
       await expect(主区(page).locator(".tool").filter({ hasText: "read_main_session" })).toHaveCount(0)
     })
@@ -153,6 +155,7 @@ test.describe("侧边对话 · native", () => {
     })
 
     await test.step("B：刻度尺——坞默认宽放得下就画；压到 344px 以下收起，正文把留白要回去", async () => {
+      await page.setViewportSize({ width: 1440, height: 840 })
       await expect(格.locator(".turn-nav")).toBeVisible()
       await 坞(page).evaluate((el) => {
         ;(el as HTMLElement).style.width = "300px"
@@ -316,7 +319,7 @@ test.describe("侧边对话 · 团队 chip", () => {
     await 在项目里开会话(page)
     await 坞里另开一段(page)
     await 说(坞(page), "/team 审一遍这个仓库")
-    await expect(坞(page).locator(".tool").filter({ hasText: "team_create" }).first()).toHaveAttribute("data-status", "ok", {
+    await expect((await showProcessTools(坞(page))).and(page.locator('[data-tool-name="team_create"]')).first()).toHaveAttribute("data-status", "ok", {
       timeout: 60_000,
     })
 

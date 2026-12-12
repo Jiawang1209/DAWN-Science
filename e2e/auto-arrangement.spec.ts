@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const out=resolve(process.env.DAWN_AUTO_ARRANGEMENT_EVIDENCE_DIR??'docs/validation/auto-arrangement-20261108/desktop')
+const out=resolve(process.env.DAWN_AUTO_ARRANGEMENT_EVIDENCE_DIR??'test-results/validation/auto-arrangement-20261108/desktop')
 test.use({dawnOptions:{gitInit:true}})
 for(const [goal,count]of [['只计算 input.csv 的均值',1],['分别统计 east.csv 与 west.csv',2],['清洗、建模并独立审阅 input.csv',3]] as const){
  test(`automatically proposes ${count} task blocks for ${goal}`,async({dawn})=>{

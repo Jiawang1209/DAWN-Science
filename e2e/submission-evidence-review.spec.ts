@@ -10,7 +10,7 @@ test.use({dawnOptions:{reply,toolCall:[
  {duringTask:'交付预览报告',toolName:'write',args:{path:'reports/report.md',content:markdown}},
 ]}})
 test('opens report images and scripts in the same owner, closes previews, and returns from expansion',async({dawn})=>{
- const{page,workspace}=dawn,evidence=resolve(process.env.DAWN_SUBMISSION_EVIDENCE_DIR??'docs/validation/submission-rereview-20261107/desktop')
+ const{page,workspace}=dawn,evidence=resolve(process.env.DAWN_SUBMISSION_EVIDENCE_DIR??'test-results/validation/submission-rereview-20261107/desktop')
  for(const path of ['.dawn/agents','figures','scripts'])mkdirSync(join(workspace,path),{recursive:true})
  writeFileSync(join(workspace,'.dawn/agents/writer.md'),'---\nname: writer\ndescription: writer\ntools: read, write\n---\nOnly write the declared report.\n')
  writeFileSync(join(workspace,'figures/plot.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=','base64'))

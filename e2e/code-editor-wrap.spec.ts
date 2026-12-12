@@ -44,5 +44,5 @@ test('word wrap fits long script lines and can be toggled without editing the sc
     })
   })
   expect(controlsFit).toBe(true)
-  await page.screenshot({ path: 'output/playwright/code-editor/word-wrap.png' })
+  await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/word-wrap.png' })
 })

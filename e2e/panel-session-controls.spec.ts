@@ -19,6 +19,8 @@ test("面板与坞标签同尺寸，激活使用当前主题色，关闭恢复",
   expect(await trigger.evaluate(el => getComputedStyle(el).color)).toBe(await tab.evaluate(el => getComputedStyle(el).color))
 })
 
+test.use({ dawnOptions: { reply: CANNED_REPLY + "\n\n段落示例".repeat(12) } })
+
 test("查找导出直接属于主对话内容区，与面板分行，键盘返回正常且窄窗口不越界", async ({ dawn }, info) => {
   const { page } = dawn
   await 在项目里开会话(page)
@@ -66,7 +68,7 @@ test("查找导出直接属于主对话内容区，与面板分行，键盘返�
   for (const width of [900, 1512]) {
     await page.setViewportSize({ width, height: 480 })
     const scroll = main.locator(".turns > div").first()
-    await expect.poll(() => scroll.evaluate(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight)).toBe(true)
+    await expect.poll(() => scroll.evaluate(el => el.clientHeight >= 40 && el.scrollHeight > el.clientHeight)).toBe(true)
     const railLeft = await scroll.evaluate(el => el.getBoundingClientRect().right - ((el as HTMLElement).offsetWidth - el.clientWidth) / 2)
     for (const button of [find, download]) {
       const bounds = (await button.boundingBox())!
@@ -89,7 +91,8 @@ test("查找导出直接属于主对话内容区，与面板分行，键盘返�
     // 滚轮落在滚动条一侧时仍能向上滚动。
     await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
     const before = await scroll.evaluate(el => el.scrollTop)
-    await page.mouse.move(railLeft + 2, scroller.y + scroller.height / 2)
+    // macOS 覆盖式滚动条可能完全不占宽，+2 会落在相邻面板。
+    await page.mouse.move(Math.min(railLeft + 2, scroller.x + scroller.width - 2), scroller.y + scroller.height / 2)
     await page.mouse.wheel(0, -120)
     await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThan(before)
   }

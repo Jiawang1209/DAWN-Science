@@ -1,3 +1,4 @@
+import { showProcessTools } from "./response-actions.js"
 /**
  * 子 agent 端到端（①-B″ · S1）。**跑真实构建产物。**
  *
@@ -40,7 +41,7 @@ description: 踏勘员，只读不写
  */
 async function 展开工具(page: import("@playwright/test").Page) {
   // **先等工具行出现**：子 agent 要跑一会儿，急着去点会点在空处
-  await page.locator(".tool-head").first().waitFor({ timeout: 60_000 })
+  await showProcessTools(page)
   const 收着的 = page.locator('.tool-head[aria-expanded="false"]')
   for (let i = (await 收着的.count()) - 1; i >= 0; i--) await 收着的.nth(i).click()
 }

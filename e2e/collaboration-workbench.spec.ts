@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
-const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'docs/validation/collaboration-workbench-20261107/desktop')
+const evidence=resolve(process.env.DAWN_COLLABORATION_EVIDENCE_DIR??'test-results/validation/collaboration-workbench-20261107/desktop')
 test.use({dawnOptions:{gitInit:true,toolCall:[
  {when:'演示协作台锁等待',toolName:'subagent',args:{tasks:[{agent:'数据核查',task:'锁演示持有任务，等待工具完成。'},{agent:'统计复核',task:'锁演示等待任务，用一句话确认完成。'}]},once:true},
  {when:'锁演示持有任务',toolName:'bash',args:{command:'sleep 8'},once:true},

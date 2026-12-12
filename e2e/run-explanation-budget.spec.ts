@@ -1,8 +1,9 @@
+import { showProcessTools } from "./response-actions.js"
 import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
 import {collectTree} from '../src/runtime/process-tree.js'
-const evidence=resolve(process.env.DAWN_RUN_BUDGET_EVIDENCE_DIR??'docs/validation/run-explanation-budget-20261106')
+const evidence=resolve(process.env.DAWN_RUN_BUDGET_EVIDENCE_DIR??'test-results/validation/run-explanation-budget-20261106')
 const pipelinePrompt='科研流水线验收：演示审阅执行轮次预留，使用合成数据。'
 function preparePipeline(workspace:string){
  mkdirSync(join(workspace,'.dawn/agents'),{recursive:true});writeFileSync(join(workspace,'in.csv'),'x\n1\n2\n3\n4\n5\n')
@@ -178,10 +179,19 @@ await overview.getByText('调整预算限制',{exact:true}).click()
   await overview.getByLabel('累计执行轮次上限',{exact:true}).fill('2')
   await overview.getByRole('button',{name:'委派限额生效',exact:true}).click()
   await expect(overview).toContainText('当前限制：轮次 2')
-  const send=async()=>{const tools=page.locator('.tool').filter({hasText:'subagent'}),before=await tools.count();await page.locator('main.main .composer textarea').fill('演示委派预算');await page.getByRole('button',{name:'发送',exact:true}).click();await expect(tools).toHaveCount(before+1);await expect(tools.last()).toHaveAttribute('data-status',/^(ok|error)$/);await expect(page.locator('main.main').getByRole('button',{name:'停止',exact:true})).toHaveCount(0)}
+  const send=async()=>{
+    const turns=page.locator('.response-process[data-complete="true"]')
+    const before=await turns.count()
+    await page.locator('main.main .composer textarea').fill('演示委派预算')
+    await page.getByRole('button',{name:'发送',exact:true}).click()
+    await expect(turns).toHaveCount(before+1)
+    const tool=(await showProcessTools(page)).and(page.locator('[data-tool-name="subagent"]'))
+    await expect(tool).toHaveAttribute('data-status',/^(ok|error)$/)
+    await expect(page.locator('main.main').getByRole('button',{name:'停止',exact:true})).toHaveCount(0)
+  }
   await send();await expect(overview).toContainText('已准入 1 轮')
   await send();await expect(overview).toContainText('已准入 2 轮')
-  await send();await expect(page.locator('.tool').filter({hasText:'subagent'}).last()).toHaveAttribute('data-status','error')
+  await send();await expect(page.locator('[data-tool-name="subagent"]').last()).toHaveAttribute('data-status','error')
   await expect(overview).toContainText('已准入 2 轮')
   const sessions=join(workspace,'.dawn/sessions'),sid=readdirSync(sessions)[0]!,file=join(sessions,sid,'orchestration/state.json')
   const before=JSON.parse(readFileSync(file,'utf8'));expect(before.budget.consumedRuns).toBe(2);expect(before.children.reduce((n:number,c:{epoch:number})=>n+c.epoch,0)).toBe(2)

@@ -1,3 +1,4 @@
+import {Experiments} from './code-experiments.js'
 import {DebugPanel} from './code-debug.js'
 import {TableSample} from './code-table.js'
 import {Inspect} from './code-inspect.js'
@@ -333,8 +334,9 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         </details>
       })}
     </div>:null}
+    {tool==='experiments'?<Experiments key={doc.id} doc={doc} cells={cells} runs={runs} store={store}/>:null}
     {tool==='debug'?<DebugPanel key={doc.id} doc={doc} store={store} editor={editor}/>:null}
-    {tool==='inspect'?<Inspect doc={doc} docs={docs} store={store} editor={editor} go={(id,line)=>{setTool(undefined);navigate(id,line)}} review={(sources,changes)=>setPreview({sources,changes,title:t("检查跨文件改名")})}/>:null}
+    {tool==='inspect'?<Inspect key={doc.id} doc={doc} docs={docs} store={store} editor={editor} go={(id,line)=>{setTool(undefined);navigate(id,line)}} review={(sources,changes)=>setPreview({sources,changes,title:t("检查跨文件改名")})}/>:null}
     {tool==='files'?<ProjectSearch doc={doc} docs={docs} store={store} fail={fail} go={(id,line)=>{setTool(undefined);navigate(id,line)}}/>:null}
     {tool==='refs'?<>
       <div className="studio-row">

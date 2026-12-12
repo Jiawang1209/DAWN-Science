@@ -81,7 +81,7 @@ export function Inspect({
       clearTimeout(timer)
       live = false
     }
-  }, [doc.text, doc.selection, request])
+  }, [doc.id, doc.path, doc.draftPath, doc.text, doc.selection, request])
   async function visit(hit: AssistResult['definitions'][number]) {
     try {
       const id =

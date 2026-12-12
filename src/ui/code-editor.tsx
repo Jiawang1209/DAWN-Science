@@ -348,6 +348,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
           }}>{t("另起脚本")}</Button>
           <Button size="sm" variant="ghost" onClick={() => actions.current?.open('symbols')}>{t("代码大纲")}</Button>
           <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
+          {doc.scope.kind==='native'&&doc.scope.sessionId&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('experiments')}>{t("实验版本")}</Button>:null}
           <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('files')}>{t("项目速查")}</Button>
           {language && doc.scope.sessionId && !doc.scope.owner.connectionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('inspect')}>{t("解释器分析")}</Button> : null}
           {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}

@@ -29,6 +29,29 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('experiment snapshot persists and restores into a new draft',async({dawn},info)=>{
+    const {page}=dawn
+    const {editor,pane,click}=await open(dawn)
+    const show=async()=>{await click('编程工具');await click('实验版本')}
+    await editor.fill('print(116)')
+    await show()
+    await pane.getByPlaceholder('实验名称').fill('Baseline')
+    await click('标记实验')
+    await expect(pane.getByText(/Baseline/)).toBeVisible()
+    await page.reload()
+    if (!await page.getByRole('button',{name:'在旁边编辑',exact:true}).isVisible()) await page.getByText('编写科研脚本',{exact:true}).first().click()
+    await page.getByRole('button',{name:'在旁边编辑',exact:true}).click()
+    await show()
+    await pane.getByText(/Baseline/).click()
+    await pane.screenshot({path:info.outputPath('experiments.png')})
+    await click('从实验新建草稿')
+    await expect.poll(()=>content(editor)).toBe('print(116)')
+    if (!await pane.getByText(/Baseline/).isVisible()) await show()
+    await pane.getByText(/Baseline/).click()
+    await click('移除实验版本')
+    await click('确认移除此记录')
+    await expect(pane.getByText(/Baseline/)).toHaveCount(0)
+  })
   test('command palette scales only code and hides a draft without discarding edits',async({dawn},info)=>{
     const {editor,pane,click}=await open(dawn)
     await editor.fill('def example(x):\n    return (x+1)')
@@ -480,5 +503,45 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await expect(draft).not.toHaveValue(/56789/)
     await click('对照运行版本')
     await expect(dawn.page.getByRole('dialog')).toContainText('56789')
+  })
+})
+
+if (process.env.TEST_JEDI) test.describe('configured Python tools',()=>{
+  test.use({dawnOptions:{reply:reply('print(42)'),realKernels:true}})
+  test('analyzes and pauses the saved script using the selected Python',async({dawn},info)=>{
+    const {pane,click,editor}=await open(dawn)
+    expect((await dawn.page.evaluate(path=>window.dawn!.invoke('setInterpreter',{language:'python',path}),process.env.TEST_JEDI!)).ok).toBe(true)
+    await editor.fill('value = 319\nprint(value)')
+    await pane.getByRole('textbox',{name:'脚本保存路径',exact:true}).fill('breakpoint.py')
+    await click('保存脚本')
+    await expect(pane.getByRole('textbox',{name:'脚本保存路径',exact:true})).toHaveCount(0)
+    await click('编程工具')
+    await click('解释器分析')
+    await expect(pane.getByText(/^Jedi /)).toBeVisible({timeout:15000})
+    await click('关闭编程工具')
+    await start(editor)
+    await editor.press('ArrowDown')
+    await click('运行选项')
+    await click('断点调试')
+    await click('切换当前行断点')
+    await click('启动独立进程')
+    await expect(pane.locator('.studio-tools pre')).toContainText('value = 319',{timeout:15000})
+    await pane.screenshot({path:info.outputPath('debug.png')})
+    await click('继续调试')
+    await expect(pane.locator('.studio-tools pre')).toContainText('319')
+    await expect(pane.getByText(/finished/)).toBeVisible()
+  })
+})
+
+if (process.env.TEST_R) test.describe('configured R tools',()=>{
+  test.use({dawnOptions:{reply:reply('x <- 42','R'),realKernels:true}})
+  test('parses a draft using the selected R interpreter',async({dawn})=>{
+    const {pane,click,editor}=await open(dawn)
+    expect((await dawn.page.evaluate(path=>window.dawn!.invoke('setInterpreter',{language:'R',path}),process.env.TEST_R!)).ok).toBe(true)
+    await editor.fill('x <- )')
+    await click('编程工具')
+    await click('解释器分析')
+    await expect(pane.getByText(/^R parse/)).toBeVisible({timeout:15000})
+    await expect(pane.locator('.studio-tools button').filter({hasText:/^L1/})).toBeVisible()
   })
 })

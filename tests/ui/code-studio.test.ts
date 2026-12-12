@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { codeLanguage } from '../../src/ui/code-editor-extensions.js'
+import { delta } from '../../src/ui/code-experiments.js'
 import { nearNames, executionRange, outline } from '../../src/ui/code-navigation.js'
 import { acceptBlocks, projectRevisions } from '../../src/ui/code-revisions.js'
 import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
@@ -97,4 +98,10 @@ it('limits typo hints to nearby fields or valid variable names',()=>{
   expect(nearNames("KeyError: 'biomas'",rows)).toEqual(['biomass'])
   expect(nearNames("NameError: name 'biomas' is not defined",rows)).toEqual([])
   expect(nearNames("object ‘Samples’ not found",rows)).toEqual(['samples'])
+})
+
+it('only subtracts finite metrics on a shared evaluation split and data version',()=>{
+  const a={title:'a',params:'',dataset:'v1',split:'test',metric:'RMSE',value:'0.1'}
+  expect(delta({...a,value:'0.3'},a)).toBe(0.2)
+  for(const patch of [{split:'train'},{dataset:'v2'},{metric:'MAE'},{value:''},{value:'NaN'}])expect(delta({...a,...patch},a)).toBeUndefined()
 })

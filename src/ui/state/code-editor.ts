@@ -327,6 +327,13 @@ export function createCodeEditorStore(services: EditorServices) {
         patch(id, { path: result.path, version: result.version, savedText: before.text, saving: false, language: before.path ? get(id).language : pathLanguage(result.path) })
       } catch (error) { patch(id, { saving: false, error: message(error) }); throw error }
     },
+    async runObjectAction(id:string,language:'python'|'R',code:string){
+      const doc=get(id)
+      if(doc.running||doc.scope.kind!=='native'||!doc.scope.sessionId||$active.get()[doc.scope.key]!==id)
+        throw Error(t("脚本状态已改变，请重试"))
+      try{return await services.run(doc.scope,language,code)}
+      finally{metadata.delete(JSON.stringify([doc.scope.key,language]))}
+    },
     async run(id: string, selection?: CodeSelection) {
       const before = get(id)
       if (before.running) return

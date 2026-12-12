@@ -221,6 +221,7 @@ const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dum
     preview=p[:200], previewTruncated=len(p)>200, members=m)
   for k,v in list(globals().items())[:400]
   if not k.startswith('_') and k not in ('In','Out','exit','quit','get_ipython')
+  if not (k=='open' and type(v) is __import__('types').FunctionType and str(v.__module__).startswith('IPython.'))
   for lib in [type(v).__module__.split('.')[0]]
   for tab in [type(v).__name__ in ('DataFrame','GeoDataFrame') and lib in ('pandas','geopandas')]
   for arr in [type(v).__name__ in ('ndarray','Series') and type(v).__module__.split('.')[0] in ('numpy','pandas')]
@@ -233,8 +234,9 @@ const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dum
     'dims '+str(dict(v.sizes))[:140] if lib=='xarray' and type(v).__name__ in ('Dataset','DataArray') else
     'dimensions '+str(list(v.dimensions)[:8]) if lib=='netCDF4' and type(v).__name__=='Dataset' and v.isopen() else
     'axes '+str(len(v.axes)) if lib=='matplotlib' and type(v).__name__=='Figure' else
-    ', '.join(n[:40] for n in vars(v) if n.endswith('_') and not n.startswith('_'))[:201] if lib=='sklearn' and hasattr(v,'__dict__') else
-    ', '.join(m[:12]) if m else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
+    'sklearn · '+', '.join(n+'='+str(x)[:30] for n,x in __import__('itertools').islice(vars(v).items(),30) if not n.startswith('_') and type(x) in (str,int,bool,float))[:201] if lib=='sklearn' and hasattr(v,'__dict__') else
+    ', '.join(m[:12]) if m else
+    ', '.join(str(x)[:30] if type(x) in (float,int,bool,str) else type(x).__name__ for x in v[:6]) if type(v) in (list,tuple) else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
     '('+', '.join(v.__code__.co_varnames[:v.__code__.co_argcount])+')' if type(v) is __import__('types').FunctionType else type(v).__name__]
 ]).encode()).decode()`.replace(/\n\s*/g, ' ')
 
@@ -243,7 +245,7 @@ const rEditorProbe = String.raw`local({
   pack <- function(n,typ,dim,p,m) paste(clean(n),typ,dim,substr(clean(p),1,200),
     as.character(nchar(p)>200),paste(substr(clean(utils::head(m,500)),1,128),collapse="\035"),sep="\037")
   rows <- vapply(utils::head(ls(globalenv()),300), function(n) tryCatch({
-    if(bindingIsActive(n,globalenv())) return("")
+    if(grepl('[[:cntrl:]]',n) || bindingIsActive(n,globalenv())) return("")
     v <- get(n,globalenv(),inherits=FALSE)
     m <- if(is.data.frame(v) || is.list(v)) names(v) else NULL
     p <- if(is.function(v)) paste(deparse(args(v),nlines=1),collapse=" ") else
@@ -269,17 +271,47 @@ export function tableExpression(language:string,name:string){
  const hex=Buffer.from(name).toString('hex')
  if(language==='python')return `__import__('base64').b64encode(__import__('json').dumps([
  dict(name='sample',type='table',preview=__import__('json').dumps(dict(
- total=len(v),width=len(v.columns),columns=[str(c)[:100] for c in d.columns],
- types=[str(t)[:60] for t in d.dtypes],
- rows=[[None if x is None or type(x).__name__ in ('NAType','NaTType') or (type(x)==float and x!=x) else str(x)[:120] if type(x) in (int,bool,float,str) or type(x).__module__.split('.')[0] in ('numpy','pandas','datetime') else '<'+type(x).__name__+'>' for x in row] for row in d.itertuples(index=False,name=None)]
- ))) for v in [globals().get(bytes.fromhex('${hex}').decode())] if type(v).__name__ in ('DataFrame','GeoDataFrame') and type(v).__module__.split('.')[0] in ('pandas','geopandas') for d in [v.iloc[:200,:20]]
+ total=total,width=width,columns=cols,types=types,rows=[[value(x) for x in row] for row in rows]
+ )))
+ for v in [globals().get(bytes.fromhex('${hex}').decode())]
+ for lib,typ in [(type(v).__module__.split('.')[0],type(v).__name__)]
+ for value in [lambda x: None if x is None or type(x).__name__ in ('NAType','NaTType') or (type(x)==float and x!=x) else str(x)[:120] if type(x) in (int,bool,float,str) or type(x).__module__.split('.')[0] in ('numpy','pandas','datetime') else '<'+type(x).__name__+'>']
+ for frame in [v.to_frame() if lib=='pandas' and typ=='Series' else v if lib in ('pandas','geopandas') and typ in ('DataFrame','GeoDataFrame') else None]
+ for arr in [(v[:,None] if v.ndim==1 else v if v.ndim==2 else None) if lib=='numpy' and typ=='ndarray' else None]
+ for entries in [v if type(v) in (dict,list,tuple) else vars(v) if lib=='sklearn' and hasattr(v,'__dict__') else None]
+ for total,width,cols,types,rows in (
+ [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[:200,:20]]] if frame is not None else
+ [(arr.shape[0],arr.shape[1],[str(i) for i in range(min(arr.shape[1],20))],[str(arr.dtype)]*min(arr.shape[1],20),arr[:200,:20].tolist())] if arr is not None else
+ [(len(entries),3,['Key','Type','Value'],['','',''],[(value(k),type(x).__name__,x) for k,x in __import__('itertools').islice(entries.items() if type(entries) is dict else enumerate(entries),200)])] if entries is not None else []
+ )
  ]).encode()).decode()`.replace(/\n\s*/g,' ')
  return String.raw`local({
  key <- rawToChar(as.raw(c(${Array.from(Buffer.from(name),x=>'0x'+x.toString(16)).join(',')})))
  Encoding(key) <- "UTF-8"
  if (!exists(key,globalenv(),inherits=FALSE) || bindingIsActive(key,globalenv())) return("")
  v <- get(key,globalenv(),inherits=FALSE)
+ total <- width <- NULL
+ if(is.matrix(v)){
+   total <- nrow(v); width <- ncol(v)
+   v <- as.data.frame(v[seq_len(min(200,total)),seq_len(min(20,width)),drop=FALSE])
+ } else if(inherits(v,"lm")){
+   beta <- v$coefficients
+   total <- length(beta)
+   ix <- seq_len(min(200,total))
+   v <- data.frame(Term=names(beta)[ix], Estimate=unname(beta[ix]))
+ } else if(is.list(v) && !is.data.frame(v)){
+   total <- length(v)
+   ix <- seq_len(min(200,total))
+   v <- data.frame(Key=if(is.null(names(v))) ix else names(v)[ix],
+     Type=vapply(ix,function(i)class(v[[i]])[1],character(1)),
+     Value=vapply(ix,function(i){
+       x <- v[[i]]
+       if(is.atomic(x)&&!is.object(x)&&length(x)==1)as.character(x) else paste0("<",class(x)[1],">")
+     },character(1)))
+ }
  if (!is.data.frame(v)) return("")
+ if(is.null(total)) total <- nrow(v)
+ if(is.null(width)) width <- ncol(v)
  ix <- seq_len(min(nrow(v),200))
  jx <- seq_len(min(ncol(v),20))
  types <- vapply(jx,function(j) class(v[[j]])[1],character(1))
@@ -289,7 +321,7 @@ export function tableExpression(language:string,name:string){
    y <- col[ix]; a <- substr(as.character(y),1,120); a[is.na(y)] <- NA_character_;a
  })
  rows <- lapply(ix,function(i)unname(vapply(cols,function(x)x[i],character(1))))
- payload <- jsonlite::toJSON(list(total=jsonlite::unbox(nrow(v)),width=jsonlite::unbox(ncol(v)),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null")
+ payload <- jsonlite::toJSON(list(total=jsonlite::unbox(total),width=jsonlite::unbox(width),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null")
  rec <- paste("sample","table","",payload,"FALSE",sep="\037")
  paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(rec)))),collapse="")
 })`

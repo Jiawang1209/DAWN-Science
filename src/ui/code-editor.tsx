@@ -482,8 +482,8 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
-      {!runReason ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={!!dock}
-        onClick={()=>setDock(dock?undefined:'environment')}>{t("环境")}<下拉图标 /></Button> : null}
+      {!runReason && !dock ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={false}
+        onClick={()=>setDock('environment')}>{t("环境")}<下拉图标 /></Button> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
       <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}

@@ -13,7 +13,8 @@ import { 刷新图标, 关闭图标, 搜索图标 } from './icons.js'
 import { t } from './i18n/index.js'
 
 export type DockTab = 'environment' | 'plots' | 'history' | 'data'
-type Language = 'python' | 'R'
+import { SessionMenu } from './session-menu-items.js'
+import { objectCode, question, type Language } from './code-object-actions.js'
 const tables = new Set([
   'data.frame',
   'tbl_df',
@@ -22,13 +23,20 @@ const tables = new Set([
   'DataFrame',
   'GeoDataFrame',
   'matrix',
+  'list',
+  'dict',
+  'tuple',
+  'lm',
+  'glm',
   'ndarray',
   'Series',
   'SpatRaster',
 ])
+function inspectable(v: VariableRow) {
+  return tables.has(v.type) || v.preview.startsWith('sklearn · ')
+}
 function summary(v: VariableRow) {
-  if (v.members?.length && tables.has(v.type))
-    return v.members.slice(0, 8).join(', ') + (v.members.length > 8 ? ' …' : '')
+  if (v.members?.length && ['DataFrame','GeoDataFrame','data.frame','tbl_df','sf','data.table'].includes(v.type)) return v.members.slice(0, 8).join(', ') + (v.members.length > 8 ? ' …' : '')
   return v.preview + (v.previewTruncated ? '…' : '')
 }
 export function EnvironmentDock({
@@ -134,6 +142,86 @@ export function EnvironmentDock({
       if (tab === 'data') switchTab('environment')
     }
   }
+  const [menu, setMenu] = useState<{
+    row: VariableRow
+    stamp: string
+    left: number
+    top: number
+    origin: HTMLElement
+  }>()
+  const [remove, setRemove] = useState<{ row: VariableRow; stamp: string }>()
+  const [working, setWorking] = useState(false)
+  useEffect(() => {
+    setMenu(undefined)
+    setRemove(undefined)
+  }, [stamp, tab, doc.id, busy])
+  async function execute(row: VariableRow, kind: 'remove' | 'summary' | 'plot') {
+    if (working || pending) return
+    setWorking(true)
+    try {
+      await store.runObjectAction(doc.id, lang, objectCode(row, lang, kind))
+      update((n) => n + 1)
+      if (kind === 'plot') switchTab('plots')
+    } catch (e) {
+      if (store.current(doc.scope.key)?.id === doc.id) fail(e)
+    } finally {
+      setWorking(false)
+    }
+  }
+  function actionsFor(position: NonNullable<typeof menu>) {
+    const v = position.row
+    const close = () => setMenu(undefined)
+    const item = (label: string, fn: () => unknown) => (
+      <Button
+        variant="ghost"
+        size="sm"
+        role="menuitem"
+        onClick={() => {
+          close()
+          if (position.stamp !== stamp || pending || working) return
+          try {
+            void Promise.resolve(fn()).catch(fail)
+          } catch (e) {
+            fail(e)
+          }
+        }}
+      >
+        {label}
+      </Button>
+    )
+    const ask = (prompt: string) => askRun?.(question(v, lang, prompt))
+    return (
+      <SessionMenu
+        label={t("变量操作")}
+        position={position}
+        onClose={close}
+        restoreFocus={() => position.origin.focus()}
+      >
+        <div className="code-context-items">
+          {inspectable(v) ? item(t("打开数据标签"), () => openData(v.name)) : null}
+          {item(t("查看变量结构"), () => setDetail(v.name))}
+          {item(t("运行统计摘要"), () => execute(v, 'summary'))}
+          {['Figure', 'ggplot', 'ggplot2::ggplot'].includes(v.type)
+            ? item(t("显示此图形"), () => execute(v, 'plot'))
+            : null}
+          {askRun ? (
+            <>
+              <hr />
+              {item(t("询问此变量"), () => ask(t("请解释这个变量的类型和用途。")))}
+              {item(t("基于变量写代码"), () => ask(t("请使用当前内核的这个变量编写代码，不要重新加载数据。")))}
+              {item(t("基于变量绘图"), () => ask(t("请使用当前内核的这个变量生成绘图代码。")))}
+            </>
+          ) : null}
+          <hr />
+          {item(t("拷贝变量名"), () => navigator.clipboard.writeText(v.name))}
+          {item(t("生成导出脚本"), () =>
+            store.openSource(doc.scope, crypto.randomUUID(), objectCode(v, lang, 'export'), lang),
+          )}
+          {item(t("移出内核…"), () => setRemove({ row: v, stamp }))}
+        </div>
+      </SessionMenu>
+    )
+  }
   function resize(value: number) {
     setHeight(Math.max(120, Math.min(700, value)))
   }
@@ -199,14 +287,14 @@ export function EnvironmentDock({
           <>
             <select
               className="control"
-              aria-label={t("选择查看的内核")}
+              aria-label={t("选择查看的内核")} data-tooltip={chosen?t("选择查看的内核"):t("按脚本语言")}
               value={chosen ?? ''}
               onChange={(e) => {
                 setChosen((e.target.value || undefined) as Language | undefined)
                 switchTab('environment')
               }}
             >
-              <option value="">{(doc.language === 'R' ? 'R' : 'Python') + ' · ' + t("按脚本语言")}</option>
+              <option value="">{doc.language==='R'?'R':'Python'} ↻</option>
               <option value="python">Python</option>
               <option value="R">R</option>
             </select>
@@ -254,6 +342,26 @@ export function EnvironmentDock({
           }}
         />
       ) : null}
+      {menu && menu.stamp === stamp && !pending ? actionsFor(menu) : null}
+      {remove && remove.stamp === stamp && !pending ? (
+        <div className="studio-row">
+          <span>
+            {t("仅移除当前内核中的变量，无法撤销")} · {lang} · <strong>{remove.row.name}</strong> ({remove.row.type})
+          </span>
+          <Button size="sm" onClick={() => setRemove(undefined)}>
+            {t("保留变量")}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setRemove(undefined)
+              void execute(remove.row, 'remove')
+            }}
+          >
+            {t("确认移出")}
+          </Button>
+        </div>
+      ) : null}
       <div className="environment-content" key={tab}>
         {reading && waiting ? <p className="hint">{waiting}</p> : null}
         {!waiting && tab === 'environment' ? (
@@ -282,11 +390,25 @@ export function EnvironmentDock({
                 </tr>
               ) : null}
               {visible.map((v) => {
-                const table = tables.has(v.type)
+                const table = inspectable(v)
                 const show = () => (table ? openData(v.name) : setDetail(detail === v.name ? undefined : v.name))
                 return (
                   <Fragment key={v.name}>
                     <tr
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        const origin = e.currentTarget.querySelector('button')!
+                        setMenu({ row: v, stamp, left: e.clientX, top: e.clientY, origin })
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        const origin = e.currentTarget.querySelector('button')!,
+                          r = origin.getBoundingClientRect()
+                        setMenu({ row: v, stamp, left: r.left, top: r.bottom, origin })
+                      }}
                       onDoubleClick={() => {
                         if (table) openData(v.name)
                       }}
@@ -304,7 +426,8 @@ export function EnvironmentDock({
                       <tr>
                         <td colSpan={3}>
                           <pre className="code-object-preview">
-                            {v.preview}
+                            {[v.type, v.dimensions, v.preview].filter(Boolean).join(' · ')}
+                            {v.members?.length ? '\n' + v.members.join(', ') : ''}
                             {v.previewTruncated ? t("（预览已截断）") : ''}
                           </pre>
                         </td>
@@ -317,7 +440,7 @@ export function EnvironmentDock({
           </table>
         ) : null}
         {tab === 'data' && target && !waiting ? (
-          items.some((v) => v.name === target && tables.has(v.type)) ? (
+          items.some((v) => v.name === target && inspectable(v)) ? (
             <TableSample
               key={stamp + target}
               doc={{ ...doc, language: lang }}

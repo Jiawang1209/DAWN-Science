@@ -466,6 +466,7 @@ export const EN: Readonly<Record<string, string>> = {
   "内核对象 · {0}": "Kernel object · {0}",
   "无法写入本机恢复副本，请手动保存脚本": "Cannot write a local recovery copy. Save the script manually.",
   "导出当前草稿": "Export current draft",
+  "图形缩放比例": "Plot zoom level",
   "对比恢复副本": "Compare recovery copy",
   "草稿超出本机恢复上限，已有副本不会更新，请在草稿版本中导出当前草稿": "Draft exceeds the recovery limit. Previous copies are retained. Export the current draft from draft history.",
   "恢复为新草稿": "Recover as new draft",

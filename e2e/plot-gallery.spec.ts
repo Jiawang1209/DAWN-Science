@@ -73,6 +73,17 @@ test('real R plots keep session history, enlarge with keyboard access, and expor
   }
   await modal.getByRole('button', { name: '实际尺寸', exact: true }).click()
   await expect(modal.getByRole('button', { name: '适应窗口', exact: true })).toBeVisible()
+  const scale = modal.getByRole('slider',{name:'图形缩放比例'})
+  await scale.press('End')
+  await expect(scale).toHaveAttribute('aria-valuetext','400%')
+  const stage = modal.locator('.kernel-plot-stage')
+  const rect = (await stage.boundingBox())!
+  await page.mouse.move(rect.x+160,rect.y+140)
+  await page.mouse.down()
+  await page.mouse.move(rect.x+60,rect.y+70,{steps:5})
+  await page.mouse.up()
+  await expect.poll(()=>stage.evaluate(el=>el.scrollLeft)).toBeGreaterThan(50)
+  await expect.poll(()=>stage.evaluate(el=>el.scrollTop)).toBeGreaterThan(30)
   const pngPath = join(dawn.dir, 'original-plot.png')
   await saveNextImage(dawn, pngPath)
   await modal.getByRole('button', { name: '导出图片', exact: true }).click()

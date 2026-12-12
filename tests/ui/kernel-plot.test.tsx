@@ -44,6 +44,11 @@ describe('kernel image inspection', () => {
     expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledOnce()
     fireEvent.click(within(dialog).getByRole('button', { name: /^实际尺寸$/ }))
     expect(within(dialog).getByRole('button', { name: /^适应窗口$/ })).toBeTruthy()
+    const zoom=within(dialog).getByRole('slider',{name:'图形缩放比例'})
+    fireEvent.change(zoom,{target:{value:'200'}})
+    expect(within(dialog).getByRole('img').style.zoom).toBe('2')
+    fireEvent.click(within(dialog).getByRole('button',{name:'适应窗口'}))
+    expect(within(dialog).getByRole('img').style.zoom).toBe('')
     fireEvent(dialog, new Event('cancel', { cancelable: true }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
@@ -195,4 +200,23 @@ describe('conversation plot history', () => {
     expect(screen.getAllByRole('img')).toHaveLength(1)
     expect(screen.getByText('kept text')).toBeTruthy()
   })
+})
+
+it('does not decode a large offscreen plot until near and releases its observer',()=>{
+  let show!:()=>void
+  const disconnect=vi.fn()
+  vi.stubGlobal('IntersectionObserver',class {
+    constructor(callback:(entries:{isIntersecting:boolean}[])=>void){show=()=>callback([{isIntersecting:true}])}
+    observe() {}
+    disconnect=disconnect
+  })
+  try {
+    const data = png.repeat(18000)
+    const {container,unmount}=render(<KernelOutputRow item={rich('large','image/png',data)}/>)
+    expect(container.querySelector('img')?.hasAttribute('src')).toBe(false)
+    act(()=>show())
+    expect(container.querySelector('img')?.getAttribute('src')?.length).toBeGreaterThan(data.length)
+    unmount()
+    expect(disconnect).toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
 })

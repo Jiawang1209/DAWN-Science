@@ -34,6 +34,7 @@ export interface CodeDocument {
   lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  environment?: (sessionId:string, language:'python'|'R', instanceId:string) => Promise<import('../panels.js').EnvironmentState>
   sessionCells?: (sessionId: string) => readonly import('../../protocol/notebook-cells.js').Cell[]
   /** null while the session is inactive or the kernel is unavailable. */
   kernelRevision?: (sessionId:string,language:'python'|'R') => string | null
@@ -195,7 +196,7 @@ export function createCodeEditorStore(services: EditorServices) {
     disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
     debug:services.debug,progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
-    $diagnostic, $location, $runs, $versions, checkpoint, variables: services.variables,
+    environment:services.environment, $diagnostic, $location, $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))

@@ -390,3 +390,17 @@ describe('editor entry points', () => {
     expect(openFile).toHaveBeenCalledWith('/project/data.py')
   })
 })
+
+it('keeps an edited CSV in a separate draft without overwriting the source', async () => {
+  const save = vi.fn()
+  const store = createCodeEditorStore({read:async()=>({path:'/work/data.CSV',text:'a',version:'v1'}),save,run:vi.fn()})
+  await store.openFile(scope,'data.CSV')
+  store.edit(store.current(scope.key)!.id, 'b')
+  render(<CodeEditorPanel scopeKey={scope.key} cells={[]} store={store} onClose={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button',{name:'保存脚本'}))
+  expect(screen.getByRole('dialog',{name:'覆盖原始数据文件？'})).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button',{name:'转为副本草稿'}))
+  expect(store.current(scope.key)).toMatchObject({text:'b',draftPath:'copy-data.CSV',version:null})
+  expect(save).not.toHaveBeenCalled()
+})

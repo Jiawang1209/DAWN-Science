@@ -245,6 +245,17 @@ export class 对话内核 {
     return this.表.get(对话内核.键(对话, 语言))?.内核会话
   }
 
+  admissionEnvironment(session: SessionId, language: 内核语言, instanceId: string) {
+    const id = this.内核会话id(session, language)
+    const rt = this.opts.runtime as AgentRuntime & {
+      kernelInstanceId?: (id: SessionId) => string | undefined
+      environmentOf?: (id: SessionId) => import('./environment.js').EnvironmentSnapshot | undefined
+    }
+    if (!id || rt.kernelInstanceId?.(id) !== instanceId) return
+    const snapshot = rt.environmentOf?.(id)
+    return snapshot?.language === language ? snapshot : undefined
+  }
+
   /**
    * 问这台内核现在有哪些变量。
    *

@@ -42,7 +42,8 @@ function step(name, args, validate) {
 }
 step('types',[process.env.npm_execpath,'run','typecheck'])
 const focused = ['tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
-  'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary']
+  'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary', 'tests/protocol/operations.test.ts',
+  'tests/protocol/events.test.ts', 'tests/protocol/file-browser.test.ts', 'tests/files/code-document', 'tests/remote/code-document']
 const unit = join(root,'unit.json')
 step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter=json','--outputFile='+unit,
   ...(mode === '--full' ? [] : focused)], record => {
@@ -52,7 +53,7 @@ step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter
 })
 if (mode !== '--unit') {
   step('build',[process.env.npm_execpath,'run','build'])
-  const checks = ['compares matching','prepares independent','numerical warnings','only replays','generates, runs','executes just',
+  const checks = ['exports a research','compares matching','prepares independent','numerical warnings','only replays','generates, runs','executes just',
     'inventory, paging','auto repair and navigation']
   function desktop(name, files, grep, count) {
     const result = join(root,name+'.json')

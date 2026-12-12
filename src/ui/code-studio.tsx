@@ -3,7 +3,7 @@ import {DebugPanel} from './code-debug.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
 import { runtimeWarnings } from './code-analysis.js'
-import { scriptBundle } from './code-bundle.js'
+import { scriptBundle, type ProjectInput } from './code-bundle.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
 import { recoverable, discardRecovery } from './code-recovery.js'
 import { useLayoutEffect, useMemo, useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
@@ -21,7 +21,7 @@ import { missingName, nearNames, executionRange, kernelIssue, outline, type Symb
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
-type Tool = 'debug'|'experiments'|'disk'|'inspect'|'definition'|'refs'|'files'|'imports'|'format'|'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Tool = 'archive'|'debug'|'experiments'|'disk'|'inspect'|'definition'|'refs'|'files'|'imports'|'format'|'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { target?: ReviewRun | undefined; range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
 export type StudioActions = { bundle:()=>Promise<void>; review:(text:string,title:string)=>void; jump:(line:number)=>void; open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
@@ -112,6 +112,7 @@ export function StudioTools({ autoRepairing, commit, cells, navigate, actions, s
   function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
   function open(which: Tool) {
     stop()
+    setInputs([])
     if (tool !== which) setInstruction('')
     setBusy(false)
     report(undefined)
@@ -171,15 +172,22 @@ export function StudioTools({ autoRepairing, commit, cells, navigate, actions, s
     catch (error) { if (store.current(doc.scope.key)?.id === doc.id) fail(error) }
   }
   const sources = docs.filter(d => chosen.includes(d.id))
-  const packing = useRef(false)
-  async function bundle() {
-    if (packing.current) return
-    packing.current = true
+  const [inputs, setInputs] = useState<ProjectInput[]>([])
+  const [packing, setPacking] = useState(false)
+  async function bundle(project = false) {
+    if (packing) return
+    setPacking(true)
+    const ticket = token.current
     try {
-      const bytes = await scriptBundle(doc,runs,cells)
-      downloadBlob(new Blob([bytes.buffer as ArrayBuffer], {type:'application/zip'}), 'dawn-script-' + Date.now() + '.zip')
+      const bytes = await scriptBundle(doc,runs,cells,project ? {
+        sessionId:doc.scope.sessionId!, inputs, environment:store.environment,
+      } : undefined)
+      if (project && ticket !== token.current) return
+      if (project && store.current(doc.scope.key)?.text !== doc.text) throw Error(t("文件内容或状态已变，请重新生成建议"))
+      downloadBlob(new Blob([bytes.buffer as ArrayBuffer], {type:'application/zip'}), (project ? 'dawn-project-' : 'dawn-script-') + Date.now() + '.zip')
+      if (project) { setInputs([]); setTool(undefined) }
     } catch (e) { fail(e) }
-    finally { packing.current = false }
+    finally { setPacking(false) }
   }
   function download(text: string, at: number) {
     downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), at + '-' + scriptName(doc, docs.indexOf(doc)))
@@ -357,6 +365,24 @@ export function StudioTools({ autoRepairing, commit, cells, navigate, actions, s
   if ((!tool || (tool === 'repair' && (!issue || busy))) && !preview) return null
   return <div className={tool==='selection'&&anchor?'studio-tools studio-floating':'studio-tools'} style={tool==='selection'?anchor:undefined}>
     {tool && !preview ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
+    {tool === 'archive' && <div className="studio-list">
+      <span>{t("仅附所选文件的当前副本。分享前请检查数据和脚本。")}</span>
+      <div className="studio-row">
+        <input className="control" type="file" multiple disabled={packing} aria-label={t("选择项目附件")}
+          onChange={e => {
+            const added = Array.from(e.currentTarget.files ?? [], file => ({path:file.name,file}))
+            setInputs(old => [...old,...added])
+            e.currentTarget.value = ''
+          }} />
+        <Button size="sm" disabled={packing} onClick={()=>void bundle(true)}>{packing ? t("正在打包…") : t("生成项目包")}</Button>
+      </div>
+      {inputs.map(({path,file},index) => <div className="studio-row" key={index}>
+        <span>{file.name}</span>
+        <input className="control" aria-label={t("包内相对路径")} disabled={packing} value={path}
+          onChange={e=>setInputs(inputs.map((v,i)=>i===index ? {...v,path:e.target.value} : v))} />
+        <Button size="sm" disabled={packing} onClick={()=>setInputs(inputs.filter((_,i)=>i!==index))}>{t("移出项目包")}</Button>
+      </div>)}
+    </div>}
     {tool==='experiments'?<Experiments key={doc.id} doc={doc} cells={cells} runs={runs} store={store}/>:null}
     {tool==='debug'?<DebugPanel key={doc.id} doc={doc} store={store} editor={editor}/>:null}
     {tool==='inspect'?<Inspect key={doc.id} doc={doc} docs={docs} store={store} editor={editor} go={(id,line)=>{setTool(undefined);navigate(id,line)}} review={(sources,changes)=>setPreview({sources,changes,title:t("检查跨文件改名")})}/>:null}

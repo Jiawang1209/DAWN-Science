@@ -6,6 +6,8 @@ import { createCodeEditorStore, editorDocumentPath, type EditorScope } from './s
 
 export function createEditorClient(client: WorkbenchClient, onRun: (scope:EditorScope) => void) {
   return createCodeEditorStore({
+    environment: (sessionId, language, instanceId) =>
+      client.get<import('./panels.js').EnvironmentState>('getEnvironment', {sessionId, kernel:{language, instanceId}}),
     sessionCells: id => $activeSessionId.get() === id ? $笔记本cells.get() : [],
     kernelRevision(sessionId, language) {
       if ($activeSessionId.get() !== sessionId) return null

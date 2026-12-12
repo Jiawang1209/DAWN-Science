@@ -14,7 +14,7 @@ async function open({ page }: DawnFixture) {
   const pane = page.locator('.code-editor-panel')
   const press = (name: string) => pane.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
   const click = async (name: string) => {
-    if (['代码大纲', '运行结果', '草稿版本', '行内预测', '另起脚本', '内核对象', '多文件协作', '执行记录', '导出脚本与图形 ZIP', '准备独立验证'].includes(name)) await press('编程工具')
+    if (['代码大纲', '运行结果', '草稿版本', '行内预测', '另起脚本', '内核对象', '多文件协作', '执行记录', '导出科研项目', '导出脚本与图形 ZIP', '准备独立验证'].includes(name)) await press('编程工具')
     if (name.startsWith('执行') && name !== '执行记录') await press('运行选项')
     await press(name)
   }
@@ -492,6 +492,40 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await dawn.page.screenshot({ path: info.outputPath(language + '-tools.png') })
     await verify.click()
     await expect(dawn.page.getByRole('button', { name: '整理并准备验证' })).toBeVisible({ timeout: 5000 })
+  })
+  test('exports a research archive with selected data and a matching kernel environment', async ({dawn}, info) => {
+    const {editor,pane,click}=await openLive(dawn)
+    writeFileSync(join(dawn.workspace,'samples.csv'),'x\n1234\n')
+    await editor.fill(language === 'R' ? 'print(read.csv("samples.csv")$x)' :
+      'import csv\nwith open("samples.csv") as f:\n    print(next(csv.DictReader(f))["x"])')
+    await click('运行脚本')
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('1234')
+    await click('导出科研项目')
+    await pane.getByLabel('选择项目附件').setInputFiles(join(dawn.workspace,'samples.csv'))
+    await expect(pane.getByLabel('包内相对路径')).toHaveValue('samples.csv')
+    await dawn.page.screenshot({path:info.outputPath(language+'-archive.png')})
+    const path = info.outputPath(language+'-project.zip')
+    await dawn.app.evaluate(({BrowserWindow},target) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.session.once('will-download', (_,item) => item.setSavePath(target))
+    },path)
+    await click('生成项目包')
+    await expect.poll(()=>existsSync(path), {timeout:8000}).toBe(true)
+    const {default:JSZip} = await import('jszip')
+    const zip = await JSZip.loadAsync(readFileSync(path),{checkCRC32:true})
+    expect(await zip.file('samples.csv')!.async('string')).toBe('x\n1234\n')
+    const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'))
+    expect(manifest.executions).toHaveLength(1)
+    expect(manifest.executions[0].environment).toBeTruthy()
+    const env = JSON.parse(await zip.file(manifest.executions[0].environment)!.async('string'))
+    expect(env.language).toBe(language)
+    expect(env.version).toBeTruthy()
+    expect(env.packages.length).toBeGreaterThan(0)
+    expect(env.executable).toBeUndefined()
+    const { createHash } = await import('node:crypto')
+    const sums = await zip.file('SHA256SUMS')!.async('string')
+    for (const file of Object.values(zip.files)) if (!file.dir && file.name !== 'SHA256SUMS') {
+      expect(sums).toContain(createHash('sha256').update(await file.async('nodebuffer')).digest('hex')+'  '+file.name+'\n')
+    }
   })
   test('compares matching executions and both figures without replay', async ({ dawn }, info) => {
     const { pane, editor, click } = await openLive(dawn)

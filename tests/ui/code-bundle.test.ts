@@ -24,3 +24,14 @@ it('includes only matching executions and plots in order, excluding unrelated ou
   expect(await files.file(manifest.executions[0].plots[0])!.async('string')).toBe('abc')
   expect(await files.file(manifest.executions[0].source)!.async('string')).toBe(run.code)
 })
+
+import { checkedInputPaths } from '../../src/ui/code-bundle.js'
+it('rejects unsafe, ambiguous, reserved and oversized project inputs before reading them', () => {
+  const file = new File(['x'],'data.csv')
+  for (const path of ['../x','folder/.env','/etc/a','D:/temp','runs/a','SCRIPT.R','a\\b','a\nb','a/b/'])
+    expect(()=>checkedInputPaths([{path,file}])).toThrow()
+  expect(()=>checkedInputPaths([{path:'data/a',file},{path:'Data/A',file}])).toThrow()
+  expect(()=>checkedInputPaths([{path:'data',file},{path:'data/a',file}])).toThrow()
+  expect(()=>checkedInputPaths([{path:'data.csv',file:{size:70_000_000} as File}])).toThrow()
+  expect(checkedInputPaths([{path:'数据/样方.csv',file}])).toEqual(['数据/样方.csv'])
+})

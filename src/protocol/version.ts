@@ -625,7 +625,8 @@
 /** 8.69: bounded editor metadata and local project actions. */
 /** 8.70: interpreter analysis and interactive editor services. */
 /** 8.71: lightweight variable inventory for the editor. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.71"
+/** 8.72: getEnvironment can target an exact attached kernel instance. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.72"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

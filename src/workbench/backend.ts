@@ -4632,9 +4632,14 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * **返回冻结的那一份，不重新探。** 「现在装的是什么」与「当时装的是什么」
      * 是两个问题——拿前者回答后者就是用今天的环境伪造昨天的证据。
      */
-    getEnvironment: async ({ sessionId }) => {
+    getEnvironment: async ({ sessionId, kernel }) => {
       const rec = sessions.get(sessionId)
       if (!rec) throw fault("not_found", "没有这个会话：{0}", sessionId)
+      if (kernel) {
+        const snapshot = opts.kernels?.admissionEnvironment(sessionId, kernel.language, kernel.instanceId)
+        if (!snapshot) return { captured: false as const, reason: "未找到匹配的内核启动环境" }
+        return { captured: true as const, kind: "kernel" as const, id: fingerprintOf(snapshot), ...snapshot }
+      }
       const snap = sessions.environment(sessionId) as EnvironmentSnapshot | undefined
       if (!snap) {
         /**

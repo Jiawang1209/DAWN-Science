@@ -1,3 +1,4 @@
+import { ConfirmDialog, type ConfirmRequest } from './confirm.js'
 import { AnalysisMemory } from './analysis-memory.js'
 import { AutoRepair } from './code-auto-repair.js'
 import { environmentSummary } from './science-context.js'
@@ -215,6 +216,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
   onAsk?: ((text: string) => void) | undefined
   onInterrupt?: ((language: 'python' | 'R') => Promise<unknown>) | undefined
 }) {
+  const [overwrite, setOverwrite] = useState<ConfirmRequest>()
   const docs = useStore(store.$documents), active = useStore(store.$active)
   const wordWrap = useStore(store.$wordWrap)
   const runs=useStore(store.$runs)
@@ -288,6 +290,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
   const [editApplyError, setEditApplyError] = useState<string>()
   useEffect(() => { setEditApplyError(undefined) }, [editPreview?.request.id, editPreview?.code])
   useEffect(() => {
+    setOverwrite(undefined)
     setAutomatic('')
     setNotice(undefined); setLocalError(undefined)
   }, [doc?.id])
@@ -299,7 +302,28 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
   const language = doc.language === 'python' || doc.language === 'R' ? doc.language : undefined
   const runReason = doc.scope.kind !== 'native' || !doc.scope.sessionId ? t("当前会话不支持共享内核运行，可编辑和保存脚本") : !language ? t("选区运行支持 Python 和 R，其他脚本可编辑保存") : undefined
   const cell = doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) : undefined
-  const save = async () => {
+  const save = async (confirmed = false) => {
+    if (!confirmed && doc.path && doc.savedText !== doc.text &&
+        /\.(?:csv|tsv|xlsx?|ods|parquet|feather|rds|rdata|dta|sav|gpkg|shp|tiff?|nc|h5|hdf5|sqlite3?)(?:\.gz)?$/i.test(doc.path)) {
+      const original = doc.path
+      const valid = () => {
+        const current = store.current(scopeKey)
+        if (current?.id === doc.id && current.text === doc.text && current.version === doc.version && current.path === original) return true
+        setLocalError(t("文件内容或状态已变，请重新生成建议"))
+        return false
+      }
+      setOverwrite({
+        title: t("覆盖原始数据文件？"), detail: original,
+        safety: t("可将修改保留到新草稿，原文件保持不变。"),
+        confirmLabel: t("写回原数据文件"), onConfirm: () => { if (valid()) void save(true) },
+        altLabel: t("转为副本草稿"), onAlt: () => {
+          if (!valid()) return
+          const id = store.openSource(doc.scope, crypto.randomUUID(), doc.text, doc.language)
+          store.setDraftPath(id, 'copy-' + original.split(/[\\/]/).pop())
+        },
+      })
+      return
+    }
     setLocalError(undefined); setNotice(undefined)
     try { await store.save(doc.id, path); if (currentId.current === doc.id) setNotice(t("已保存脚本")) } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
   }
@@ -428,6 +452,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
               <Button size="sm" variant="ghost" onClick={()=>toggleDock('history')}>{t("执行记录")}</Button>
               <Button size="sm" variant="ghost" onClick={()=>void actions.current?.bundle()}
                 data-tooltip={t("仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。")}>{t("导出脚本与图形 ZIP")}</Button>
+              {!doc.scope.owner.connectionId && <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('archive')}>{t("导出科研项目")}</Button>}
               {onVerify && <Button size="sm" variant="ghost" disabled={!doc.path || doc.savedText !== doc.text || doc.saving || external}
                 data-tooltip={!doc.path || doc.savedText !== doc.text ? t("独立验证需先保存到本地项目") : external ? t("磁盘文件有变化或无法访问") : undefined}
                 onClick={()=>doc.path && onVerify([doc.path])}>{t("准备独立验证")}</Button>}
@@ -504,6 +529,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
     </div> : null}
     {repairId===doc.id ? <AutoRepair key={"repair-"+doc.id} doc={doc} store={store} cells={cells} commit={direct.commit} interrupt={interrupt}
       close={reason=>{setRepairId(undefined);setLocalError(reason)}} /> : null}
+    <ConfirmDialog request={overwrite} onCancel={()=>setOverwrite(undefined)} />
     <StudioTools autoRepairing={!!repairId} commit={direct.commit} cells={cells} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{

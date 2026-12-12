@@ -3835,7 +3835,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     analyze:q=>client.get('analyzeCode',q),
     searchScripts: (sessionId,query,content) => client.get('searchScripts',{sessionId,query,content}),
     formatScript: async (sessionId,language,text) => (await client.get<{text:string}>('formatScript',{sessionId,language,text})).text,
-    variables: (sessionId, language,sample,probe,sampleOffset) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: probe??true,...(sample?{sample}:{}),...(sampleOffset?{sampleOffset}:{}) }),
+    variables: (sessionId, language,sample,probe,sampleOffset,sampleColumn) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: probe??true,...(sample?{sample}:{}),...(sampleOffset?{sampleOffset}:{}),...(sampleColumn?{sampleColumn}:{}) }),
     progress:(sessionId,ticket,stop)=>client.get('codeProgress',{sessionId,ticket,stop}),
     suggest: async (sessionId, kind, context,ticket) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context,...(ticket?{ticket}:{}) })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),

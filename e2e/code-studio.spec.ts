@@ -570,8 +570,8 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     const {pane,editor,click}=await openLive(dawn)
     const chat=dawn.page.locator('.conversation .composer textarea')
     await editor.fill(language==='R'
-      ? 'samples <- data.frame(biomass=1:405)\nsecret <- "never_attach_me"\nprint(nrow(samples))\nplot(samples$biomass)'
-      : 'import pandas as pd\nimport matplotlib.pyplot as plt\nsamples = pd.DataFrame({"biomass":range(1,406)})\nsecret = "never_attach_me"\nprint(len(samples))\nplt.plot(samples.biomass)\nplt.show()')
+      ? 'samples <- data.frame(biomass=1:405)\nwide <- as.data.frame(matrix(1:(405*21), nrow=405))\nsecret <- "never_attach_me"\nprint(nrow(samples))\nplot(samples$biomass)'
+      : 'import pandas as pd\nimport matplotlib.pyplot as plt\nsamples = pd.DataFrame({"biomass":range(1,406)})\nwide = pd.DataFrame({f"V{i+1}": range(405*i+1,405*i+406) for i in range(21)})\nsecret = "never_attach_me"\nprint(len(samples))\nplt.plot(samples.biomass)\nplt.show()')
     await editor.press(mod+'+Enter')
     const plot=dawn.page.locator('.conversation .kout-img').last()
     await expect(plot).toBeVisible({timeout:45000})
@@ -581,6 +581,13 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await expect(chat).not.toHaveValue(/never_attach_me/)
     await chat.fill('')
     await click('切换环境面板')
+    await click('wide ↗')
+    await click('样本下页')
+    await click('下一组列')
+    await expect(pane.locator('.code-sample tbody tr').first()).toHaveText('8121')
+    await click('上一组列')
+    await expect(pane.locator('.code-sample tbody td').first()).toHaveText('21')
+    await click('对象列表')
     await click('samples ↗')
     await expect(pane.locator('.code-sample tbody tr').first()).toContainText('1')
     for(let i=0;i<10;i++)await click('样本下页')

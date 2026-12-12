@@ -37,7 +37,7 @@ export interface EditorServices {
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
-  variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string},offset?:number) => Promise<VariablesState>
+  variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string},offset?:number,column?:number) => Promise<VariablesState>
   suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
   debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>

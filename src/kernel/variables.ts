@@ -272,8 +272,10 @@ const rEditorProbe = (inventory:boolean,symbol?:string) => String.raw`local({
 })`
 
 // Encode the object key as bytes. A column name or variable name is never an expression.
-export function tableExpression(language:string,name:string,offset=0){
+export function tableExpression(language:string,name:string,offset=0,column=0){
  if(!Number.isSafeInteger(offset)||offset<0||offset>2_000_000_000)throw new RangeError('Invalid sample offset')
+ if(!Number.isSafeInteger(column)||column<0||column>2_000_000_000)throw new RangeError('Invalid sample column')
+ const last=column+20
  const end=offset+200
  const hex=Buffer.from(name).toString('hex')
  if(language==='python')return `__import__('base64').b64encode(__import__('json').dumps([
@@ -290,8 +292,8 @@ export function tableExpression(language:string,name:string,offset=0){
  for entries in [v if type(v) in (dict,list,tuple) else vars(v) if lib=='sklearn' and hasattr(v,'__dict__') else None]
  for total,width,cols,types,rows in (
  [(v.height,v.width,[str(i) for i in range(grid.shape[1])],[str(grid.dtype)]*grid.shape[1],grid.tolist()) for grid in [v.read(1,out_shape=(min(v.height,32),min(v.width,20)),masked=True)]] if raster else
- [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[${offset}:${end},:20]]] if frame is not None else
- [(arr.shape[0],arr.shape[1],[str(i) for i in range(min(arr.shape[1],20))],[str(arr.dtype)]*min(arr.shape[1],20),arr[${offset}:${end},:20].tolist())] if arr is not None else
+ [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[${offset}:${end},${column}:${last}]]] if frame is not None else
+ [(arr.shape[0],arr.shape[1],[str(i) for i in range(${column},min(arr.shape[1],${last}))],[str(arr.dtype)]*max(0,min(arr.shape[1]-${column},20)),arr[${offset}:${end},${column}:${last}].tolist())] if arr is not None else
  [(len(entries),3,['Key','Type','Value'],['','',''],[(value(k),type(x).__name__,x) for k,x in __import__('itertools').islice(entries.items() if type(entries) is dict else enumerate(entries),200)])] if entries is not None else []
  )
  ]).encode()).decode()`.replace(/\n\s*/g,' ')
@@ -319,10 +321,12 @@ export function tableExpression(language:string,name:string,offset=0){
  }
  paged <- is.null(spatial) && (is.data.frame(v) || is.matrix(v))
  start <- if(paged) ${offset} else 0
+ first <- if(paged) ${column} else 0
  if(is.matrix(v)){
    if(is.null(total)) total <- nrow(v)
    if(is.null(width)) width <- ncol(v)
-   v <- as.data.frame(v[start+seq_len(max(0,min(200,nrow(v)-start))),seq_len(min(20,ncol(v))),drop=FALSE])
+   v <- as.data.frame(v[start+seq_len(max(0,min(200,nrow(v)-start))),first+seq_len(max(0,min(20,ncol(v)-first))),drop=FALSE])
+   first <- 0
    start <- 0
  } else if(inherits(v,"lm")){
    beta <- v$coefficients
@@ -343,7 +347,7 @@ export function tableExpression(language:string,name:string,offset=0){
  if(is.null(total)) total <- nrow(v)
  if(is.null(width)) width <- ncol(v)
  ix <- start+seq_len(max(0,min(nrow(v)-start,200)))
- jx <- seq_len(min(ncol(v),20))
+ jx <- first+seq_len(max(0,min(ncol(v)-first,20)))
  types <- vapply(jx,function(j) class(v[[j]])[1],character(1))
  cols <- lapply(jx,function(j){
    col <- v[[j]]

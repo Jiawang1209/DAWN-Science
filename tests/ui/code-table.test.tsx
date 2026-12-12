@@ -28,3 +28,22 @@ it('keeps preview limits and missing data visible, paging only when needed', asy
   expect(screen.getAllByRole('cell')).toHaveLength(20)
   expect(screen.getByRole('button', { name: '筛选样本行' })).toBe(document.activeElement)
 })
+
+it('pages wide data in bounded groups, preserving the row page and guarding local sort', async () => {
+  const variables = vi.fn(async (_s: string, _l:string, _name?:string, _probe?:unknown, _offset=0, first=0) => {
+    const columns = Array.from({length:Math.min(20,21-first)},(_,i)=>'c'+(first+i))
+    const preview = JSON.stringify({ paged:true, total:21, width:21, columns, types:columns.map(()=>'int'),
+      rows:Array.from({length:21},(_,row)=>columns.map(c=>c+'-'+row)) })
+    return { supported:true as const, variables:[{name:'survey',type:'table',preview,previewTruncated:false}] }
+  })
+  const store=createCodeEditorStore({variables, read:vi.fn(),save:vi.fn(),run:vi.fn()})
+  const id=store.openSource({key:'test',owner:{},sessionId:'s',label:'test'},'script','print(survey)','python')
+  render(<TableSample doc={store.$documents.get()[id]!} store={store} name="survey" back={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button',{name:'样本下页'}))
+  fireEvent.click(screen.getByRole('button',{name:'下一组列'}))
+  expect(await screen.findByText('c20-20')).toBeTruthy()
+  expect(variables.mock.calls.at(-1)?.[5]).toBe(20)
+  expect((screen.getByRole('button',{name:'下一组列'}) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button',{name:/c20 int/}))
+  expect((screen.getByRole('button',{name:'上一组列'}) as HTMLButtonElement).disabled).toBe(true)
+})

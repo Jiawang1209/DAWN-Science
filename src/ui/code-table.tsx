@@ -33,6 +33,7 @@ export function TableSample({
   const [data, setData] = useState<z.infer<typeof sample>>()
   const [attributes, setAttributes] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [column,setColumn] = useState(0)
   const [offset,setOffset] = useState(0)
   const [page, setPage] = useState(0)
   const [searching, setSearching] = useState(false)
@@ -43,7 +44,7 @@ export function TableSample({
     let live = true
     setData(undefined)
     setFailed(false)
-    void store.variables!(doc.scope.sessionId!, doc.language as 'python' | 'R', name, undefined, offset)
+    void store.variables!(doc.scope.sessionId!, doc.language as 'python' | 'R', name, undefined, offset, column)
       .then((result) => {
         if (!live) return
         if (!result?.supported) throw Error()
@@ -55,7 +56,7 @@ export function TableSample({
     return () => {
       live = false
     }
-  }, [doc.id, doc.language, name, offset])
+  }, [doc.id, doc.language, name, offset, column])
   const query = filter.toLowerCase()
   const rows = (data?.rows ?? []).filter((row) => !query || row.some((x) => (x ?? 'NA').toLowerCase().includes(query)))
   const pages = Math.ceil(rows.length / 20)
@@ -63,7 +64,8 @@ export function TableSample({
   const partial = data && (data.rows.length < data.total || data.columns.length < data.width)
   const paged = data?.paged && !filter && sort.col<0 && (offset>0 || data.total>200)
   const next = !!paged && data && offset+data.rows.length<data.total && data.rows.length===200 && offset<2_000_000_000
-  const limits = data?.paged && data.total>200 ? tf("当前批次为第 {0} 至 {1} 行，筛选与排序仅适用于本批次",offset+1,offset+data.rows.length) : t("抽样范围为前 200 行、前 20 列，每格最多 120 字符")
+  const wide = data?.paged && (data.width > 20 || column > 0)
+  const limits = data && wide ? tf("第 {0} 至 {1} 行，第 {2} 至 {3} 列，共 {4} 列。筛选与排序仅适用于本批次，每格最多 120 字符",offset+1,offset+data.rows.length,column+1,column+data.columns.length,data.width) : data?.paged && data.total>200 ? tf("当前批次为第 {0} 至 {1} 行，筛选与排序仅适用于本批次",offset+1,offset+data.rows.length) : t("抽样范围为前 200 行、前 20 列，每格最多 120 字符")
   function closeFilter() {
     setFilter('')
     setPage(0)
@@ -156,6 +158,16 @@ export function TableSample({
                 >
                   <搜索图标 />
                 </Button>
+              </div>
+            ) : null}
+            {wide ? (
+              <div className="sample-pages">
+                <Button size="icon" variant="ghost" aria-label={t("上一组列")} data-tooltip={t("上一组列")}
+                  disabled={!column || !!filter || col >= 0} onClick={() => setColumn(column - 20)}><返回图标 /></Button>
+                <span data-tooltip={limits}>{column + 1}–{column + data.columns.length}/{data.width}</span>
+                <Button size="icon" variant="ghost" aria-label={t("下一组列")} data-tooltip={t("下一组列")}
+                  disabled={column + 20 >= data.width || column >= 2_000_000_000 || !!filter || col >= 0}
+                  onClick={() => setColumn(column + 20)}><返回图标 /></Button>
               </div>
             ) : null}
             {!map && (pages > 1 || paged) ? (

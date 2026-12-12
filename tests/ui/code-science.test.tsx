@@ -242,3 +242,24 @@ it('keeps scatter distinct from line plots and rejects changed data or executabl
     'plt.scatter(x,y,s=20,s=40)', 'plt.scatter(x,y,color="blue"); save()'])
     expect(plotSignature(script, 'python')).toBeUndefined()
 })
+
+import { runtimeWarnings } from '../../src/ui/code-analysis.js'
+
+it('only flags matching completed runs, joins split stderr and ignores stdout', () => {
+  const doc = { language: 'python' as const, text: cell.code,
+    lastRun: { language: 'python' as const, cellId: cell.id, snapshot: cell.code, code: cell.code, selection: false } }
+  const outputs = ['glm.fit: algorithm did not con', 'verge\n', 'Removed 3 rows containing missing values\n',
+    'NaNs produced\nNaNs produced\n'].map((text, i) => ({
+      ...cell.outputs[0]!, id: String(i), output: { kind: 'stream', stream: 'stderr', text } as const,
+    }))
+  const run = { ...cell, outputs }
+  const hints = runtimeWarnings(doc, run)
+  expect(hints).toHaveLength(3)
+  expect(hints.join()).toMatch(/未收敛/)
+  expect(hints.join()).toMatch(/缺失/)
+  expect(hints.join()).toMatch(/数值异常/)
+  expect(runtimeWarnings({ ...doc, text: 'changed' }, run)).toEqual([])
+  for (const change of [{ id: 'two' }, { language: 'R' }, { code: 'other' }, { status: 'running' }, { orphan: true }] as const)
+    expect(runtimeWarnings(doc, { ...run, ...change })).toEqual([])
+  expect(runtimeWarnings(doc, { ...run, outputs: outputs.map(o => ({ ...o, output: { ...o.output, stream: 'stdout' } })) })).toEqual([])
+})

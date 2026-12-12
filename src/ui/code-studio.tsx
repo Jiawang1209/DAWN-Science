@@ -3,7 +3,7 @@ import {DebugPanel} from './code-debug.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
 import { scriptBundle } from './code-bundle.js'
-import { auditScript } from './code-analysis.js'
+import { auditScript, runtimeWarnings } from './code-analysis.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
 import { recoverable, discardRecovery } from './code-recovery.js'
 import { useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
@@ -336,7 +336,8 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
       {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
     </div> : null}
     {audit?<div className="studio-list">
-      <span>{t("静态线索，未执行脚本。请核对依赖版本、输入文件和输出目录。")}</span>
+      {runtimeWarnings(doc, cell).map(note => <span key={note}>{note}</span>)}
+      <span>{t("请核对依赖版本、输入文件和输出目录。此检查不会运行脚本。")}</span>
       {audit.deps.length?<code>{audit.deps.join(', ')}</code>:null}
       {audit.notes.map(note=><span key={note}>{note}</span>)}
       <Button size="sm" variant="ghost" disabled={packing} onClick={bundle}

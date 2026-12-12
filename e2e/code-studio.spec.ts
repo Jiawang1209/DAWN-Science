@@ -473,6 +473,19 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
     return workspace
   }
+  test('shows numerical warnings only for the matching draft', async ({ dawn }, info) => {
+    const { pane, editor, click } = await openLive(dawn)
+    await editor.fill(language === 'R' ? 'log(-1)\nprint(42)' : 'import numpy as np\nnp.log(-1.0)\nprint(42)')
+    await click('运行脚本')
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('42', { timeout: 30000 })
+    await click('复现检查')
+    const audit = pane.locator('.studio-list')
+    await expect(audit).toContainText('数值异常')
+    await dawn.page.screenshot({ path: info.outputPath(language + '-warning.png') })
+    await editor.fill('print(1)')
+    await expect(audit).toBeVisible()
+    await expect(audit).not.toContainText('数值异常')
+  })
   for (const kind of language === 'R' ? ['plot'] : ['plot', 'scatter']) test.describe('style redraw ' + kind, () => {
     const updated = language === 'R' ? 'plot(x, col="blue")' : kind === 'scatter'
       ? 'plt.scatter(x, x, color="blue")\nplt.show()'

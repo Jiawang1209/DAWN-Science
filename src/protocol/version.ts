@@ -623,7 +623,8 @@
 /** 8.67: host-observed response timing and pre-tool progress markers on transcript items. */
 /** 8.68: session-scoped, tool-free code suggestions. */
 /** 8.69: bounded editor metadata and local project actions. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.69"
+/** 8.70: interpreter analysis and interactive editor services. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.70"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

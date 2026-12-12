@@ -33,6 +33,7 @@ export interface CodeDocument {
   lastRun?: { snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
+  analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
   variables?: (sessionId: string, language: 'python' | 'R') => Promise<VariablesState>
@@ -138,6 +139,7 @@ export function createCodeEditorStore(services: EditorServices) {
       metadata.set(key, { expires: Date.now() + 5000, rows })
       return rows
     },
+    analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
     $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown) {

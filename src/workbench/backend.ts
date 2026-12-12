@@ -5,6 +5,7 @@ import {PdfResearchService} from '../files/pdf-research-service.js'
 import {PdfReadingStore,PdfReadingConflict} from '../files/pdf-reading.js'
 import { CodeDocumentConflict, readLocalCodeDocument, saveLocalCodeDocument } from '../files/code-document.js'
 import { readRemoteCodeDocument, saveRemoteCodeDocument } from '../remote/code-document.js'
+import {analyzeCode} from '../files/code-assist.js'
 import { searchScripts, formatScript } from '../files/code-project.js'
 import { browseLocalDirectory, readLocalBrowserFile, resolveLocalBrowserFile, searchLocalBrowserFiles } from '../files/browser.js'
 import {projectAcceptedArtifacts,checkAcceptedArtifact} from '../orchestration/accepted-artifacts.js'
@@ -5233,6 +5234,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return { ...listing, path: canonical, parentPath: parentPath === canonical ? null : parentPath, projectPath }
     },
 
+    analyzeCode: async q=>analyzeCode(browserWorkspace({sessionId:q.sessionId}),q,settings?.interpreters()[q.language==='R'?'r':'python']),
     searchScripts: async ({ sessionId, query, content }) => searchScripts(browserWorkspace({sessionId}),query,content),
     formatScript: async ({ sessionId, language, text }) => {
       browserWorkspace({sessionId})

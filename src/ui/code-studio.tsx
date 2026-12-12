@@ -172,6 +172,7 @@ export function StudioTools({ autoRepairing, commit, cells, navigate, actions, s
     catch (error) { if (store.current(doc.scope.key)?.id === doc.id) fail(error) }
   }
   const sources = docs.filter(d => chosen.includes(d.id))
+  const filePicker = useRef<HTMLInputElement>(null)
   const [inputs, setInputs] = useState<ProjectInput[]>([])
   const [packing, setPacking] = useState(false)
   async function bundle(project = false) {
@@ -368,7 +369,8 @@ export function StudioTools({ autoRepairing, commit, cells, navigate, actions, s
     {tool === 'archive' && <div className="studio-list">
       <span>{t("仅附所选文件的当前副本。分享前请检查数据和脚本。")}</span>
       <div className="studio-row">
-        <input className="control" type="file" multiple disabled={packing} aria-label={t("选择项目附件")}
+        <Button size="sm" disabled={packing} onClick={()=>filePicker.current?.click()}>{t("选择项目附件")}</Button>
+        <input hidden ref={filePicker} className="control" type="file" multiple disabled={packing} aria-label={t("选择项目附件")}
           onChange={e => {
             const added = Array.from(e.currentTarget.files ?? [], file => ({path:file.name,file}))
             setInputs(old => [...old,...added])

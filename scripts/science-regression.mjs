@@ -66,6 +66,7 @@ if (mode !== '--unit') {
     })
   }
   desktop('status',['e2e/app-statusbar.spec.ts','e2e/turn-usage.spec.ts'],'',4)
+  desktop('workspace',['e2e/code-studio.spec.ts'],'keeps grouped tools|experiment snapshot persists',2)
   desktop('workflow',['e2e/code-studio.spec.ts'],checks.join('|'),checks.length*2)
   env.DAWN_STABILITY_MINUTES ||= '0'
   desktop('stability',['-c','playwright.perf.config.ts','e2e/workbench-stability.perf.ts'],'',1)

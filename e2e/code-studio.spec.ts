@@ -29,6 +29,25 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('keeps grouped tools reachable by keyboard in a narrow window', async ({dawn},info) => {
+    const {pane} = await open(dawn)
+    await dawn.page.setViewportSize({width:1000,height:700})
+    const tools = pane.getByRole('button',{name:'编程工具',exact:true})
+    await tools.focus()
+    await tools.press('ArrowDown')
+    await expect(pane.getByRole('button',{name:'脚本命令'})).toBeFocused()
+    const menu = pane.locator('.editor-tools')
+    await expect(menu.locator('.editor-tool-group')).toHaveCount(5)
+    expect(await menu.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+    await dawn.page.screenshot({path:info.outputPath('tools.png')})
+    await dawn.page.keyboard.press('End')
+    await expect(menu.locator('button:focus')).toBeInViewport()
+    await dawn.page.keyboard.press('Home')
+    await expect(pane.getByRole('button',{name:'脚本命令'})).toBeFocused()
+    await dawn.page.keyboard.press('Escape')
+    await expect(tools).toBeFocused()
+    await expect(menu).toBeHidden()
+  })
   test('experiment snapshot persists and restores into a new draft',async({dawn},info)=>{
     const {page}=dawn
     const {editor,pane,click}=await open(dawn)

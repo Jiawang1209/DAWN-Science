@@ -189,6 +189,22 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
     }
   }, [])
   return <details ref={root} className="editor-menu" onKeyDown={e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).matches('input,textarea,select')) return
+    if (['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
+      const menu = e.currentTarget
+      if (!menu.open && !e.key.startsWith('Arrow')) return
+      e.preventDefault()
+      e.stopPropagation()
+      menu.open = true
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.editor-options button:not(:disabled)'))
+        .filter(button => button.getClientRects().length)
+      const current = items.indexOf(e.target as HTMLButtonElement)
+      const last = items.length - 1
+      const index = e.key === 'Home' ? 0 : e.key === 'End' ? last :
+        e.key === 'ArrowUp' ? (current <= 0 ? last : current - 1) : (current >= last ? 0 : current + 1)
+      items[index]?.focus()
+      return
+    }
     if (e.key === 'Escape' && root.current?.open) {
       e.stopPropagation()
       root.current.open = false
@@ -419,7 +435,8 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
       </div>
       <div className="code-editor-actions">
         <EditorMenu label={t("编程工具")}>
-          <div className="editor-tool-group">
+          <div className="editor-tool-group" role="group" aria-label={t("脚本")}>
+            <span aria-hidden="true">{t("脚本")}</span>
             <Button size="sm" variant="ghost" onClick={()=>setPalette(p=>!p)}>{t("脚本命令")}</Button>
             <Button size="sm" variant="ghost" onClick={() => {
               const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
@@ -430,19 +447,22 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
             <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
             {doc.scope.kind==='native'&&doc.scope.sessionId&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('experiments')}>{t("实验版本")}</Button>:null}
           </div>
-          <div className="editor-tool-group">
+          <div className="editor-tool-group" role="group" aria-label={t("编辑")}>
+            <span aria-hidden="true">{t("编辑")}</span>
             {language && doc.scope.sessionId && !doc.scope.owner.connectionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('inspect')}>{t("解释器分析")}</Button> : null}
             {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}
             {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('imports')}>{t("导入建议")}</Button> : null}
             {language && !doc.scope.owner.connectionId && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('format')}>{t("规范排版")}</Button> : null}
             <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
             <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
-            {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
+          </div>
+          {doc.scope.kind === 'native' && doc.scope.sessionId && <div className="editor-tool-group" role="group" aria-label={t("AI 编程")}>
+            <span aria-hidden="true">{t("AI 编程")}</span>
               <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
               <Button size="sm" variant="ghost" onClick={() => actions.current?.open('project')}>{t("多文件协作")}</Button>
-            </> : null}
-          </div>
-          <div className="editor-tool-group">
+          </div>}
+          <div className="editor-tool-group" role="group" aria-label={t("结果与环境")}>
+            <span aria-hidden="true">{t("结果与环境")}</span>
             <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
             {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => toggleDock('environment')}>{t("内核对象")}</Button> : null}
             {!runReason ? <>
@@ -450,14 +470,17 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
               {onAsk ? <Button size="sm" variant="ghost" onClick={()=>setMemory(!memory)}>{t("分析进度")}</Button> : null}
               {onAsk && store.variables ? <Button size="sm" variant="ghost" disabled={doc.running || readingContext} onClick={() => void attachEnvironment()}>{t("带入环境摘要")}</Button> : null}
               <Button size="sm" variant="ghost" onClick={()=>toggleDock('history')}>{t("执行记录")}</Button>
+            </> : null}
+          </div>
+          {!runReason && <div className="editor-tool-group" role="group" aria-label={t("导出与复现")}>
+            <span aria-hidden="true">{t("导出与复现")}</span>
               <Button size="sm" variant="ghost" onClick={()=>void actions.current?.bundle()}
                 data-tooltip={t("仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。")}>{t("导出脚本与图形 ZIP")}</Button>
               {!doc.scope.owner.connectionId && <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('archive')}>{t("导出科研项目")}</Button>}
               {onVerify && <Button size="sm" variant="ghost" disabled={!doc.path || doc.savedText !== doc.text || doc.saving || external}
                 data-tooltip={!doc.path || doc.savedText !== doc.text ? t("独立验证需先保存到本地项目") : external ? t("磁盘文件有变化或无法访问") : undefined}
                 onClick={()=>doc.path && onVerify([doc.path])}>{t("准备独立验证")}</Button>}
-            </> : null}
-          </div>
+          </div>}
           <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
           {scriptContext}
         </EditorMenu>

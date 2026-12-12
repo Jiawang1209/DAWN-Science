@@ -796,7 +796,9 @@ async function launchKernelChannelOnce(
     )) as typeof kernel
   } catch (err) {
     const d = diagnose(message(err))
-    throw new UserFacingError(d ? d.message : `内核「${label}」起不来：${message(err)}`)
+    throw new UserFacingError(d
+      ? `${d.message}${"evidence" in d && d.evidence ? `\n${d.evidence}` : ""}`
+      : `内核「${label}」起不来：${message(err)}`)
   }
 
   /** 攒着，**只在真失败时才拿它做判据**——很多内核平时就往 stderr 打噪声 */

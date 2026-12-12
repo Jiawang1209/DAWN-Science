@@ -205,7 +205,7 @@ export function 看风险(
     const cmd = typeof 参数.command === "string" ? 参数.command : ""
     if (!cmd) return undefined
     // ── 硬拒：任何档都拒，谁也盖不过（学自 dsh-auto-mode 的 hardDenyShellReason）──
-    const 硬 = 硬拒理由(cmd)
+    const 硬 = 硬拒理由(cmd, 语境.remote ? undefined : 语境.workspace)
     if (硬) return { 类别: "硬拒", 说明: 远端补一句(硬) }
     // 写入 / 删除目标的路径风险（审查 debug A1/A2/A3/A5）：受保护 → 硬拒，工作区外 → 可问。
     // 带语境(相对按 workspace 解析、认 cd、远端语义),补上 bash 这条最常用工具此前完全不看「写到哪」的洞。
@@ -485,7 +485,7 @@ function bash路径风险(cmd: string, 语境: 语境): 风险 | undefined {
 
 const 凭据形状 = /(BEGIN (RSA |OPENSSH )?PRIVATE KEY|\b(sk|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}\b|Bearer\s+[A-Za-z0-9._~+/-]{8,}|\.ssh\/(id_|config)|\.aws\/credentials|\$\{?[A-Z_]*(TOKEN|SECRET|API_KEY|PASSWORD)[A-Z_]*\}?)/i
 
-export function 硬拒理由(原cmd: string): string | undefined {
+export function 硬拒理由(原cmd: string, workspace?: string): string | undefined {
   // 行续接先接回一行（2026-08-23 审查抓的）：`rm -rf \` + 换行 + `/` 被按行切开后目标成了 `\`，而 shell 执行的是 `rm -rf /`
   const cmd = 原cmd.replace(/\\\r?\n/g, " ")
   if (/(^|[\s;&|(])(sudo|doas|su)(\s|$)/.test(cmd)) return `拒绝执行 \`${cmd}\`：提权（sudo / su）任何档都不放。`
@@ -498,7 +498,9 @@ export function 硬拒理由(原cmd: string): string | undefined {
     const 目标 = 删除目标(cmd)
     if (目标 !== "看不清") {
       for (const t of 目标) {
-        const 理由 = 受保护路径理由(t.startsWith("~") ? join(HOME, t.slice(1)) : t)
+        // 本地相对目标属于会话目录，不能误用 Electron 的启动目录。
+        const 目标路径 = t.startsWith("~") ? join(HOME, t.slice(1)) : workspace ? resolve(workspace, t) : t
+        const 理由 = 受保护路径理由(目标路径)
         if (理由) return `拒绝执行 \`${cmd}\`：${理由}`
       }
     } else if (/\b(rm|rmdir|shred)\b.*(\$\{?HOME\}?|~(\/|\s|$)|\s\/(\s|$|\*)|\s\/(Users|home|etc|usr|var|bin|System|Library)(\/|\s|$)|\$\([^)]*\/[^)]*\))/.test(cmd)) {

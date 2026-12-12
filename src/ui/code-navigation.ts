@@ -85,17 +85,39 @@ export function kernelIssue(doc: CodeDocument, cell?: Cell) {
   return { message: stripAnsi(error.ename + ': ' + error.evalue).slice(0, 2000), line }
 }
 
-// Limit work to short identifiers and prefer a single insertion, substitution or deletion.
-export function nearNames(error:string,rows:readonly {name:string;members?:readonly string[]}[]){
-  const match=/(KeyError|NameError|object|对象)[^'“‘"]{0,35}['“‘"]([^'’”"\n]{2,64})['’”"]/i.exec(error)
-  if(!match)return []
-  const key=match[2]!.toLowerCase()
-  const names=match[1]==='NameError'?rows.map(r=>r.name):rows.flatMap(r=>[r.name,...r.members??[]])
-  return [...new Set(names)].filter(name=>{
-    if(name===match[2]||Math.abs(name.length-key.length)>1)return false
-    const s=name.toLowerCase()
-    let i=0
-    while(i<s.length&&s[i]===key[i])i++
-    return s.slice(i+Number(s.length>=key.length))===key.slice(i+Number(key.length>=s.length))
-  }).slice(0,3)
+// A single missing column in pandas or dplyr. Ignore ambiguous multi-column errors.
+export function missingName(error: string) {
+  const column = /KeyError:\s*["']?\[['"]([^'"\n]{1,64})['"]\] not in index/i.exec(error)
+    ?? /Column [`‘'"]([^`’'"\n]{1,64})[`’'"] (?:doesn['’]t exist|does not exist|not found)/i.exec(error)
+  if (column) return { key: column[1]!, kind: 'column' }
+  const match = /(KeyError|NameError|object|对象)[^'“‘"]{0,35}['“‘"]([^'’”"\n]{2,64})['’”"]/i.exec(error)
+  if (!match || match[2]!.startsWith('[')) return
+  const type = match[1]!.toLowerCase()
+  return { key: match[2]!, kind: type === 'keyerror' ? 'column' : type === 'nameerror' ? 'variable' : 'either' }
+}
+
+export function nearNames(error: string, rows: readonly { name: string; members?: readonly string[] }[]) {
+  const missing = missingName(error)
+  if (!missing) return []
+  const key = missing.key.toLowerCase()
+  const hints = new Set<string>()
+  function offer(name: string) {
+    if (name === missing!.key || Math.abs(name.length - key.length) > 1) return
+    const s = name.toLowerCase()
+    let i = 0
+    while (i < s.length && s[i] === key[i]) i++
+    const swapped = s.length === key.length && s[i] === key[i + 1] && s[i + 1] === key[i] &&
+      s.slice(i + 2) === key.slice(i + 2)
+    if (swapped || s.slice(i + Number(s.length >= key.length)) === key.slice(i + Number(key.length >= s.length)))
+      hints.add(name)
+  }
+  for (const row of rows) {
+    if (missing.kind !== 'column') offer(row.name)
+    if (hints.size === 3) break
+    if (missing.kind !== 'variable') for (const member of row.members ?? []) {
+      offer(member)
+      if (hints.size === 3) return [...hints]
+    }
+  }
+  return [...hints]
 }

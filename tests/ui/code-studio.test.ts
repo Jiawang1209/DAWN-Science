@@ -105,3 +105,12 @@ it('only subtracts finite metrics on a shared evaluation split and data version'
   expect(delta({...a,value:'0.3'},a)).toBe(0.2)
   for(const patch of [{split:'train'},{dataset:'v2'},{metric:'MAE'},{value:''},{value:'NaN'}])expect(delta({...a,...patch},a)).toBeUndefined()
 })
+
+it('suggests column names for pandas and dplyr without mixing in unrelated objects', () => {
+  const rows = [{name:'biomass2',members:['biomass','species']},{name:'biomas',members:['species']}]
+  expect(nearNames("KeyError: \"['biomass1'] not in index\"",rows)).toEqual(['biomass'])
+  expect(nearNames("Error: Column `specise` doesn't exist.",rows)).toEqual(['species'])
+  expect(nearNames("KeyError: 'biomass1'",rows)).toEqual(['biomass'])
+  expect(nearNames("Error: Column `species` doesn't exist.",rows)).toEqual([])
+  expect(nearNames("Error: Column `specise` has 2 values.",rows)).toEqual([])
+})

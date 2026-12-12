@@ -16,7 +16,7 @@ import { RevisionReview } from './code-editor-diff.js'
 import type { DirectChange } from './code-direct-edit.js'
 import { needsReview, reviewedRange, type ReviewRun, scriptEditDiff } from './code-editor-ai.js'
 import { projectRevisions, scriptName, unfence, type PreparedRevision, type Revision } from './code-revisions.js'
-import { nearNames, executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
+import { missingName, nearNames, executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
@@ -88,11 +88,11 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     let live=true
     setHints([])
     const msg=issue?.message
-    if(msg&&/KeyError|NameError|not found|找不到/.test(msg))void store.objects(doc.id).then(rows=>{
+    if(msg && missingName(msg))void store.objects(doc.id).then(rows=>{
       if(live)setHints(nearNames(msg,rows))
     })
     return ()=>{live=false}
-  },[issue?.message,doc.id,store])
+  },[issue?.message,doc.id,doc.running,cell?.id,store])
   function sectionStatus(s:SymbolRange){
     if(s.kind!=='section')return ''
     const match=(r:NonNullable<CodeDocument['lastRun']>)=>r.selection&&r.firstLine===s.line+1

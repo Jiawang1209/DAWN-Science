@@ -32,8 +32,9 @@ function step(name, args, validate) {
   steps.push(record)
   try {
     const child = spawnSync(process.execPath,args,{env,stdio:'inherit'})
-    if (child.status !== 0) throw child.error ?? Error(name + ' failed ' + (child.signal ?? child.status))
+    if (child.error) throw child.error
     validate?.(record)
+    if (child.status !== 0) throw Error(name + ' failed ' + (child.signal ?? child.status))
     record.passed = true
   } finally {
     record.ms = Date.now() - start
@@ -41,14 +42,18 @@ function step(name, args, validate) {
   }
 }
 step('types',[process.env.npm_execpath,'run','typecheck'])
-const focused = ['tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
+const focused = ['tests/policy/', 'tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
   'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary', 'tests/protocol/operations.test.ts',
   'tests/protocol/events.test.ts', 'tests/protocol/file-browser.test.ts', 'tests/files/code-document', 'tests/remote/code-document']
 const unit = join(root,'unit.json')
 step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter=json','--outputFile='+unit,
   ...(mode === '--full' ? [] : focused)], record => {
   const report = JSON.parse(readFileSync(unit,'utf8'))
-  Object.assign(record,{tests: report.numPassedTests, skipped: report.numPendingTests})
+  Object.assign(record,{tests: report.numPassedTests, skipped: report.numPendingTests, failed: report.numFailedTests})
+  console.log(record.tests, 'passed,', record.skipped, 'skipped,', record.failed, 'failed')
+  for (const file of report.testResults.filter(r => r.status === 'failed')) {
+    console.error(file.name, file.assertionResults.filter(t => t.status === 'failed').map(t => t.title))
+  }
   if (!record.tests || (record.skipped && mode !== '--full')) throw Error('Missing focused unit coverage')
 })
 if (mode !== '--unit') {

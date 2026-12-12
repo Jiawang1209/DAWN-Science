@@ -340,12 +340,12 @@ export function 造门(取档: (sessionId?: string) => 权限档) {
 // ── 硬拒清单与删除目标（2026-08-23，照 dsh-auto-mode 的 shell.ts / paths.ts 重写成我们的规则）──
 
 const HOME = homedir()
+// 本地写入目标会解析符号链接，主目录的两种路径都要保护。
+const 本地主目录 = [...new Set([HOME, realpath存在前缀(HOME)])]
 /** 受保护的根：删到、写到这些地方任何档都拒 */
 const 受保护前缀 = [
   "/", "/etc", "/usr", "/bin", "/sbin", "/var", "/System", "/Library", "/private/etc", "/Applications",
-  HOME,
-  join(HOME, ".ssh"), join(HOME, ".aws"), join(HOME, ".gnupg"), join(HOME, ".kube"), join(HOME, ".config"),
-  join(HOME, "Library"), join(HOME, "Desktop"), join(HOME, "Documents"),
+  ...本地主目录.flatMap(home => [home, ...[".ssh", ".aws", ".gnupg", ".kube", ".config", "Library", "Desktop", "Documents"].map(d => join(home,d))]),
 ]
 
 /**
@@ -393,9 +393,11 @@ export function 受保护路径理由(绝对: string, remote?: boolean): string 
   // `/var` 不整棵算（macOS 的临时目录在 /var/folders），只拦 /var 的顶层；`/Users` `/home` 拦到别人的主目录
   const 系统根 = ["/etc", "/usr", "/bin", "/sbin", "/System", "/Library", "/private/etc", "/Applications", "/Users", "/home"]
   if (系统根.some((r) => p === r || p.startsWith(`${r}/`)) && !p.startsWith(`${HOME}/`)) return `${p} 在系统目录里，不碰。`
-  if (p.startsWith(`${HOME}/`) && !p.slice(HOME.length + 1).includes("/") && /^\./.test(p.slice(HOME.length + 1))) return `${p} 是主目录顶层的点文件（shell / 工具的配置），不碰。`
-  const 凭据 = [".ssh", ".aws", ".gnupg", ".kube"].map((d) => join(HOME, d))
-  if (凭据.some((d) => p === d || p.startsWith(`${d}/`))) return `${p} 在凭据目录里，不碰。`
+  for (const home of 本地主目录) {
+    if (dirname(p) === home && basename(p).startsWith(".")) return `${p} 是主目录顶层的点文件（shell / 工具的配置），不碰。`
+    const 凭据 = [".ssh", ".aws", ".gnupg", ".kube"].map((d) => join(home, d))
+    if (凭据.some((d) => p === d || p.startsWith(d + sep))) return `${p} 在凭据目录里，不碰。`
+  }
   return undefined
 }
 

@@ -26,6 +26,13 @@ beforeAll(async () => {
 afterAll(() => server?.close())
 
 describe("问一句", () => {
+  it("streams text only and returns a complete result",async()=>{
+    const rt=new NativeRuntime({modelsPath})
+    let preview=""
+    const r=await rt.问一句({provider:"deepseek",model:"deepseek-flash"},{system:拼system(false),user:拼user("检查结果",[]),maxTokens:500,onText:s=>{preview+=s}})
+    expect(preview).toBe("改写：检查结果")
+    expect(r.text).toBe(preview)
+  })
   it("没会话：给 provider + model，拿到整段回答与模型名", { timeout: 30_000 }, async () => {
     const rt = new NativeRuntime({ modelsPath })
     const r = await rt.问一句(

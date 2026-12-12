@@ -46,9 +46,14 @@ export const fileBrowserOperations = {
     response: z.object({text:z.string()}).strict(),
     mutating: true,
   },
+  codeProgress: {
+    request:z.object({sessionId:z.string().min(1),ticket:z.string().uuid(),stop:z.boolean()}).strict(),
+    response:z.object({text:z.string().max(4000)}).strict(),mutating:true,
+  },
   suggestCode: {
     request: z.object({
       sessionId: z.string().min(1),
+      ticket:z.string().uuid().optional(),
       kind: z.enum(['inline', 'selection', 'project']),
       context: z.string().min(1).max(160_000),
     }).strict().refine(r => r.kind !== 'inline' || r.context.length <= 16_000),

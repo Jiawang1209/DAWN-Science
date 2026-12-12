@@ -369,6 +369,12 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
       if(event.nativeEvent.isComposing) return
+      if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&doc.scope.kind==='native'&&doc.scope.sessionId){
+        event.preventDefault();event.stopPropagation()
+        if(selected)actions.current?.open('selection')
+        else ask('insert')
+        return
+      }
       const which=event.key==='F12'?'definition':event.key==='F2'?'refs':(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='p'?'files':undefined
       if(which){event.preventDefault();event.stopPropagation();actions.current?.open(which)}
     }}>

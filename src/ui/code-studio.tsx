@@ -1,5 +1,5 @@
 import {Inspect} from './code-inspect.js'
-import { selectionContext } from './code-buffer.js'
+import { relatedDefinitions, selectionContext } from './code-buffer.js'
 import { auditScript, runSummary } from './code-analysis.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
@@ -50,6 +50,34 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
   const [variables, setVariables] = useState<VariablesState>()
   const [symbols, setSymbols] = useState<SymbolRange[]>([])
   const [busy, setBusy] = useState(false)
+  const [anchor,setAnchor]=useState<{left:number;top:number;width:number}>()
+  useEffect(()=>{
+    if(tool!=='selection')return
+    const view=editor.current
+    if(!view)return
+    const place=()=>{
+      const rect=view.dom.getBoundingClientRect()
+      if(!rect.width)return
+      const pos=view.coordsAtPos(view.state.selection.main.head)
+      const width=Math.min(480,rect.width)
+      setAnchor({left:Math.min(rect.right-width,Math.max(rect.left,pos?.left??rect.left)),width,
+        top:Math.max(rect.top,Math.min(rect.bottom-175,(pos?.bottom??rect.top)+4))})
+    }
+    place()
+    const observer=new ResizeObserver(place)
+    observer.observe(view.dom)
+    window.addEventListener('resize',place)
+    view.scrollDOM.addEventListener('scroll',place)
+    return ()=>{observer.disconnect();window.removeEventListener('resize',place);view.scrollDOM.removeEventListener('scroll',place)}
+  },[tool,editor,doc.selection])
+  const [partial,setPartial]=useState('')
+  const cancel=useRef<()=>void>(()=>{})
+  function stop(){
+    token.current++
+    cancel.current()
+    setPartial('')
+    setBusy(false)
+  }
   const token = useRef(0)
   const [expanded,setExpanded]=useState<string>()
   const runs=useStore(store.$runs).filter(r=>r.id===doc.id)
@@ -59,11 +87,11 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
   const native = doc.scope.kind === 'native' && !!doc.scope.sessionId
   const runnable = native && ['python', 'R'].includes(doc.language)
   const selected = !!doc.selection?.text
-  useEffect(() => () => { token.current++ }, [])
+  useEffect(() => () => { token.current++;cancel.current() }, [])
   useEffect(() => { if (tool === 'symbols'||tool==='refs') setTool(undefined) }, [doc.text])
   function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
   function open(which: Tool) {
-    token.current++
+    stop()
     if (tool !== which) setInstruction('')
     setBusy(false)
     report(undefined)
@@ -157,11 +185,23 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
     const view = editor.current
     if (!view || busy) return
     setBusy(true)
+    const id=crypto.randomUUID()
+    let pending=false
+    const poll=setInterval(()=>{
+      if(!store.progress||!doc.scope.sessionId||pending)return
+      pending=true
+      void store.progress(doc.scope.sessionId,id,false).then(r=>{if(ticket===token.current&&r.text)setPartial(r.text)}).catch(()=>{}).finally(()=>{pending=false})
+    },180)
+    cancel.current=()=>{
+      clearInterval(poll)
+      if(doc.scope.sessionId)void store.progress?.(doc.scope.sessionId,id,true).catch(()=>{})
+      cancel.current=()=>{}
+    }
     report(undefined)
     try {
       if (tool === 'project') {
         const files = sources.map((d, id) => ({ id, name: scriptName(d, docs.indexOf(d)), language: d.language, text: d.text }))
-        const raw = await store.suggest(doc.id, 'project', { instruction, files })
+        const raw = await store.suggest(doc.id, 'project', { instruction, files },id)
         if (ticket !== token.current) return
         const changes = projectRevisions(raw, sources)
         if (!changes.length) throw new Error(t("代码没有变化"))
@@ -177,8 +217,9 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         const raw = await store.suggest(doc.id, 'selection', {
           language: doc.language, instruction: repair ? instruction || 'Correct this kernel error and return the complete script.' : instruction,
           ...selectionContext(state,from,to),
+          ...(repair?{}:{related:relatedDefinitions(state,from,to,doc.language)}),
           ...(repair ? { diagnostic: issue?.message, line: issue?.line, executed: doc.lastRun?.selection ? doc.lastRun.code : undefined } : {}),
-        })
+        },id)
         if (ticket !== token.current) return
         if (view.state.doc !== state.doc) throw new Error(t("文件内容或状态已变，请重新生成建议"))
         let fragment = unfence(raw).replace(/\r\n/g, '\n')
@@ -199,7 +240,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         } else review(state.sliceDoc(0, from) + replacement + state.sliceDoc(to), t("审阅编辑建议"))
       }
     } catch (error) { if (ticket === token.current) fail(error) }
-    finally { if (ticket === token.current) setBusy(false) }
+    finally { clearInterval(poll);if (ticket === token.current){cancel.current=()=>{};setPartial('');setBusy(false)} }
   }
   function rename(){
     try{
@@ -228,7 +269,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
   }
   useImperativeHandle(actions, () => ({ open, run }))
   if (!tool && !issue && !preview) return null
-  return <div className="studio-tools">
+  return <div className={tool==='selection'&&anchor?'studio-tools studio-floating':'studio-tools'} style={tool==='selection'?anchor:undefined}>
     {tool ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
     {issue ? <div className="studio-row field-error">
       {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
@@ -318,15 +359,21 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         <label key={d.id}>
           <input type="checkbox" checked={chosen.includes(d.id)} onChange={e =>
           setChosen(e.target.checked ? [...chosen, d.id] : chosen.filter(id => id !== d.id))} />{d.path ?? scriptName(d, i)}</label>)}</div> : null}
-      <p className="hint">{tool === 'project' ? t("将向当前模型发送勾选的完整草稿") : tool === 'repair' ? t("将向当前模型发送完整草稿与报错") : t("发送选区及前后各最多 4,000 个字符，只替换选区")}</p>
+      <p className="hint">{tool === 'project' ? t("将向当前模型发送勾选的完整草稿") : tool === 'repair' ? t("将向当前模型发送完整草稿与报错") : t("发送选区、两侧各最多 4,000 字符和相关定义，只替换选区")}</p>
       <div className="studio-row">
-        <input className="control" aria-label={t("代码要求")} placeholder={t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
+        <input className="control" autoFocus onKeyDown={e=>{
+          if(e.nativeEvent.isComposing)return
+          if(e.key==='Enter'&&instruction.trim()&&!busy){e.preventDefault();void generate()}
+          if(e.key==='Escape'){if(busy)stop();else open(tool);editor.current?.focus()}
+        }} aria-label={t("代码要求")} placeholder={t("代码要求")} value={instruction} onChange={e => setInstruction(e.target.value)} />
         <Button size="sm" variant="primary" onClick={() => void generate()} disabled={busy || doc.running || doc.saving ||
           (tool !== 'repair' && !instruction.trim()) || (tool === 'selection' && !selected) || (tool === 'project' && !sources.length)}>
           {busy ? t("正在生成建议…") : t("请求代码建议")}
         </Button>
+        {busy?<Button size="sm" onClick={stop}>{t("终止建议")}</Button>:null}
       </div>
     </> : null}
+    {busy&&partial?<pre className="code-object-preview">{partial}</pre>:null}
     {preview ? <RevisionReview {...preview} close={() => setPreview(undefined)} apply={apply} /> : null}
   </div>
 }

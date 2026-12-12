@@ -37,7 +37,8 @@ export interface EditorServices {
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
   variables?: (sessionId: string, language: 'python' | 'R') => Promise<VariablesState>
-  suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string) => Promise<string>
+  suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
+  progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
   run: (scope: EditorScope, language: 'python' | 'R', code: string) => Promise<{ cellId: string }>
@@ -139,15 +140,15 @@ export function createCodeEditorStore(services: EditorServices) {
       metadata.set(key, { expires: Date.now() + 5000, rows })
       return rows
     },
-    analyze:services.analyze,
+    progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
     $runs, $versions, checkpoint, variables: services.variables,
-    async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown) {
+    async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))
       const context = JSON.stringify(payload)
       if (context.length > (kind === 'inline' ? 16000 : 160000)) throw new Error(t("代码上下文过大，请减少文件或缩小范围"))
-      return services.suggest(doc.scope.sessionId, kind, context)
+      return ticket?services.suggest(doc.scope.sessionId,kind,context,ticket):services.suggest(doc.scope.sessionId, kind, context)
     },
     setDraftPath(id: string, draftPath: string) {
       const doc = get(id)

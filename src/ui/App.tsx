@@ -3840,9 +3840,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     suggest: async (sessionId, kind, context,ticket) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context,...(ticket?{ticket}:{}) })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
     save: (scope, path, text, expectedVersion) => client.get('saveCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion }),
-    run: (scope, language, code) => {
+    run: (scope, language, code, expectedCellId) => {
       if (scope.key === editorScopeRef.current?.key) followEditorRun.current?.()
-      return client.get('runInKernel', { sessionId: scope.sessionId!, language, code })
+      return client.get('runInKernel', { sessionId: scope.sessionId!, language, code, ...(expectedCellId ? {expectedCellId} : {}) })
     },
   }), [client])
   useEffect(() => watchDrafts(codeEditor, message => fail(message)), [codeEditor])

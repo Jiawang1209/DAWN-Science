@@ -505,6 +505,24 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
       await expect(plots).toHaveCount(2,{timeout:12000})
       expect(await plots.first().getAttribute('src')).toBe(original)
       expect(await plots.last().getAttribute('src')).not.toBe(original)
+
+      // A second caller can mutate the same namespace without touching this editor.
+      await editor.fill(updated.replace('blue','red'))
+      await editor.press(mod+'+Enter')
+      await expect(plots).toHaveCount(3)
+      await plots.last().click({button:'right'})
+      await page.getByRole('menuitem',{name:'调整并自动重绘'}).click()
+      const changed = await page.evaluate(async language=>{
+        const tasks = (await window.dawn!.invoke('listTasks', {})).data as {sessionId:string}[]
+        return window.dawn!.invoke('runInKernel', { sessionId:tasks[0]!.sessionId,language,
+          code:language==='R'?'x <- 4:1':'x = [4,3,2,1]' })
+      },language)
+      expect(changed.ok).toBe(true)
+      await chat.fill('改为蓝色')
+      await page.getByRole('button',{name:'发送',exact:true}).click()
+      await expect(page.getByText(/内核状态已变化/).first()).toBeVisible()
+      expect(await content(editor)).toBe(updated)
+      await expect(plots).toHaveCount(3)
     })
   })
   test('science workflow auto repair and navigation', async ({dawn},info)=>{

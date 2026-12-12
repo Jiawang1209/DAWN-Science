@@ -182,6 +182,8 @@ interface 一台 {
 type 收核结果 = { 收了: 内核语言[]; 没收掉: { 语言: 内核语言; 原因: string }[] }
 
 export class 对话内核 {
+  // Identity follows the actual kernel, not the editor tab or notebook language label.
+  private lastCell = new WeakMap<object, string>()
   private evidenceKernels = new WeakMap<object, {id:string; sequence:number}>()
   /** key：`对话:语言` */
   private readonly 表 = new Map<string, 一台>()
@@ -520,6 +522,8 @@ export class 对话内核 {
        * 「中断」要知道此刻在内核上跑的是哪一段——排着的那些不该被它标上。
        */
       开始了?: () => void
+      cellId?: string
+      expectedCellId?: string | undefined
       /**
        * 这段还排着时被中止（停止 / 调整方向，2026-09-25）：轮到它时不写进内核，直接拒。
        * 已经在跑的那段归调用方去中断（`run_code` 收到中止信号时调 `中断`）——这里只管「还没开始的别开始」。
@@ -558,6 +562,12 @@ export class 对话内核 {
         if (一.排队中 === 0 && 一.状态 === "busy") this.置状态(一, "idle")
         return Promise.reject(new Error("这一轮已经停了，这段没有跑"))
       }
+      // Check only when this job reaches the head, after any intervening queued work.
+      if (opts?.expectedCellId !== undefined && this.lastCell.get(一) !== opts.expectedCellId) {
+        if (一.排队中 === 0 && 一.状态 === "busy") this.置状态(一, "idle")
+        throw new Error("内核状态已变化，已暂停自动重跑。请检查数据后手动运行。")
+      }
+      this.lastCell.delete(一)
       let identity = this.evidenceKernels.get(一)
       if (!identity) { identity={id:globalThis.crypto.randomUUID(),sequence:0};this.evidenceKernels.set(一,identity) }
       let capture: import('../artifacts/capture.js').CaptureHandle | undefined
@@ -568,6 +578,7 @@ export class 对话内核 {
       try {
         const result=await this.真执行(一,语言,代码,()=>{capture?.dispatched();opts?.开始了?.()})
         await capture?.finish({failed:result.输出.some(o=>typeof o==='object'&&o!==null&&(o as {kind?:string}).kind==='error'),ambiguous:true,logText:result.输出.flatMap(o=>{const x=o as {kind?:string;text?:string;ename?:string;evalue?:string;traceback?:string[]};return x.kind==='stream'?[x.text??'']:x.kind==='error'?[x.ename??'',x.evalue??'',...(x.traceback??[])]:[]}).join('\n')})
+        if (opts?.cellId) this.lastCell.set(一, opts.cellId)
         return result
       }catch(e){await capture?.finish({failed:true,ambiguous:true});throw e}
     })

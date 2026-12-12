@@ -256,6 +256,21 @@ describe("执行", () => {
     })
   }
 
+  it("自动重跑在队列中检查同一语言的最后执行，拒绝旧图和内核重启", async () => {
+    const { runtime, 收到 } = 假内核(发 => 发({kind:"kernel_output",entry:{kind:"status",state:"idle"}}))
+    const k = 挂上(runtime)
+    await k.执行(对话,"python","plt.plot(x)",{cellId:"a"})
+    await k.执行(对话,"R","x <- 0",{cellId:"r"})
+    await k.执行(对话,"python","plt.plot(x, color='red')",{cellId:"b",expectedCellId:"a"})
+    const change = k.执行(对话,"python","x = [0]")
+    await expect(k.执行(对话,"python","stale",{expectedCellId:"b"})).rejects.toThrow(/内核状态/)
+    await change
+    await k.执行(对话,"python","plot",{cellId:"c"})
+    await k.收(对话)
+    await expect(k.执行(对话,"python","restarted",{expectedCellId:"c"})).rejects.toThrow(/内核状态/)
+    expect(收到).toEqual(["plt.plot(x)","x <- 0","plt.plot(x, color='red')","x = [0]","plot"])
+  })
+
   it("**攒到 idle 才返回**，中途的输出一条不落", async () => {
     const { runtime, 收到 } = 假内核((发) => {
       发({ kind: "kernel_output", entry: { kind: "stream", text: "hello" } })

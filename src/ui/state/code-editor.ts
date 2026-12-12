@@ -43,7 +43,7 @@ export interface EditorServices {
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
-  run: (scope: EditorScope, language: 'python' | 'R', code: string) => Promise<{ cellId: string }>
+  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string) => Promise<{ cellId: string }>
 }
 
 export function codeLanguage(language: string): string {
@@ -363,7 +363,7 @@ export function createCodeEditorStore(services: EditorServices) {
       try{return await services.run(doc.scope,language,code)}
       finally{invalidate(doc.scope.key,language)}
     },
-    async run(id: string, selection?: CodeSelection) {
+    async run(id: string, selection?: CodeSelection, expectedCellId?:string) {
       const before = get(id)
       if (before.running) return
       if (before.scope.kind !== 'native' || !before.scope.sessionId) throw new Error(t("当前会话不支持共享内核运行，可编辑和保存脚本"))
@@ -375,7 +375,9 @@ export function createCodeEditorStore(services: EditorServices) {
       const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       patch(id, { running: true, error: undefined, lastRun })
       try {
-        const result = await services.run(before.scope, before.language, code)
+        const result = expectedCellId
+          ? await services.run(before.scope, before.language, code, expectedCellId)
+          : await services.run(before.scope, before.language, code)
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
         invalidate(before.scope.key,before.language)
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })

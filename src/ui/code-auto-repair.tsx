@@ -59,13 +59,13 @@ export function AutoRepair({
     j.cancelled = true
     if (j.ticket && doc.scope.sessionId) void store.progress?.(doc.scope.sessionId, j.ticket, true).catch(() => {})
   }
-  async function execute(attempt: number, selection?: CodeSelection) {
+  async function execute(attempt: number, selection?: CodeSelection, expectedCellId?: string) {
     const j = job.current
     if (j.cancelled) return
     setAttempts(attempt)
     j.running = true
     try {
-      const id = await store.run(doc.id, selection)
+      const id = await store.run(doc.id, selection, expectedCellId)
       if (!j.cancelled && id) setStep({ id, attempt })
       else if (!j.cancelled) close()
     } catch (e) {
@@ -162,7 +162,7 @@ export function AutoRepair({
         if (store.current(doc.scope.key)?.text !== after) return close(t("脚本状态已改变，请重试"))
         j.ticket = ''
         setStep(undefined)
-        void execute(step.attempt + 1, last.selection ? range : undefined)
+        void execute(step.attempt + 1, last.selection ? range : undefined, step.id)
       })
       .catch((e) => {
         if (!j.cancelled) close(String(e))

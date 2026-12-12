@@ -80,7 +80,7 @@ export function useDirectEdit(doc: CodeDocument | undefined, store: CodeEditorSt
             latest.current.report(t("已修改草稿，绘图范围或数据已改变，请手动运行"))
             return
           }
-          void store.run(live.id, target).catch(error => latest.current.report(String(error)))
+          void store.run(live.id, target, request.redrawCellId).catch(error => latest.current.report(String(error)))
         })
       } catch (error) { latest.current.report(error instanceof Error ? error.message : String(error)) }
     })

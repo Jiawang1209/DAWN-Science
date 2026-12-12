@@ -559,6 +559,8 @@ export const EN: Readonly<Record<string, string>> = {
   "打包内容超过 64 MiB，请分别导出脚本和图片": "Bundle exceeds 64 MiB. Export the script and images separately.",
   "导出脚本与图形 ZIP": "Export script and plots as ZIP",
   "仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。": "Contains the current draft, matching runs and plots only. Check for sensitive content before sharing.",
+  "代码建议请求过多，请稍后重试": "Too many code suggestion requests. Try again later.",
+  "需要本地内置会话": "A local session with the built-in agent is required.",
   "相近名称": "Similar names",
   "实验版本": "Experiment history",
   "已达本会话上限，请先移除旧版本": "Session limit reached. Remove an older snapshot first.",

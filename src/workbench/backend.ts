@@ -5245,7 +5245,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       }[kind]
       const job={sessionId,text:'',controller:new AbortController()}
       if(ticket){
-        if(suggestions.has(ticket)||suggestions.size>=8)throw fault('invalid_request','Too many code suggestions')
+        if(suggestions.has(ticket)||suggestions.size>=8)throw fault("invalid_request", "代码建议请求过多，请稍后重试")
         suggestions.set(ticket,job)
       }
       try{return await askOnce({ sessionId }, {

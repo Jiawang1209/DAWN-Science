@@ -1,7 +1,5 @@
 import { test, expect, 在项目里开会话 } from './fixtures.js'
 
-import { discoverKernelSpecs } from '../src/kernel/specs.js'
-
 const script = `from IPython.display import display, SVG
 for i in range(100):
     display(SVG(f'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><text x="8" y="40">Plot {i}</text></svg>'))`
@@ -10,8 +8,8 @@ test.use({ dawnOptions: { realKernels: true, reply: '完成\n\n```python\n' + sc
 test('100 sequential replies and 100 Python figures', async ({ dawn }, info) => {
   const { app, page } = dawn
   const memory = () => app.evaluate(({ app }) => app.getAppMetrics().map(m => ({ type:m.type, pid:m.pid, workingSetKiB:m.memory.workingSetSize })))
-  const path = process.env.DAWN_E2E_PYTHON ?? discoverKernelSpecs().specs.find(s => s.language?.toLowerCase() === 'python')?.executable
-  test.skip(!path, 'Requires a Python kernel')
+  const path = process.env.DAWN_E2E_PYTHON
+  test.skip(!path, 'Set DAWN_E2E_PYTHON to opt in with an isolated Python kernel')
   expect((await page.evaluate(path => window.dawn!.invoke('setInterpreter', { language:'python', path }), path!)).ok).toBe(true)
   await 在项目里开会话(page)
   const before = await memory()
@@ -37,7 +35,17 @@ test('100 sequential replies and 100 Python figures', async ({ dawn }, info) => 
   const gallery = pane.getByRole('region', { name:'会话图形历史' })
   if (!await gallery.locator('select').isVisible()) await click('图形列表')
   await expect(gallery.locator('option')).toHaveCount(100, { timeout:30000 })
-  const report = { turnsMs, figuresMs:Date.now()-run, before, afterChat, afterFigures:await memory() }
+  const figuresMs = Date.now() - run
+  const afterFigures = await memory()
+  const history = gallery.getByRole('combobox', {name:'选择历史图形'})
+  const image = gallery.locator('img.kout-img')
+  for (let index=0; index<100; index++) {
+    await history.selectOption({index})
+    await expect.poll(() => image.evaluate(el => decodeURIComponent((el as HTMLImageElement).src)), {timeout:3000})
+      .toContain('>Plot ' + index + '</text>')
+    await image.evaluate(el => (el as HTMLImageElement).decode())
+  }
+  const report = { turnsMs, figuresMs, verifiedPlots:100, before, afterChat, afterFigures, afterReview:await memory() }
   await info.attach('metrics', { body:JSON.stringify(report), contentType:'application/json' })
   console.log(JSON.stringify(report))
 })

@@ -77,7 +77,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   let alive=true,cleanup:(()=>Promise<void>)|undefined
   history.current=new PdfNavigationHistory();setShowOutline(false);setNavigationNumber(undefined)
   setShowTranslation(false);setShowLibrary(false)
-  intent.current++;setOcrPages(new Map());setOcrBusy(false);setDoc(undefined);setFingerprint('');setError('');setPage(1);setPageInput('1');setDimensions(new Map());setSelected(undefined);setRegion(undefined);setCrop(false);setRegionEvidence(undefined);setEvidence(undefined);setNotice('');setTop(0);textCache.current.clear();searchEpoch.current++;setSearching(false);setMatches([])
+  intent.current++;setOcrPages(new Map());setOcrBusy(false);setDoc(undefined);setFingerprint('');setError('');setPage(1);setPageInput('1');setDimensions(new Map());setSelected(undefined);setRegion(undefined);setCrop(false);setRegionEvidence(undefined);setEvidence(undefined);setNotice('');setTop(0);textCache.current.clear();setHitCount(0);setSearchAt(0);setSearched(0);searchEpoch.current++;setSearching(false);setMatches([])
   void import('./pdf-engine.js').then(async({loadPdf})=>{
    if(!alive)return
    if(pdfRange&&!context)throw Error('PDF 分块读取缺少本地阅读上下文');const loaded=loadPdf(base64,pdfRange&&context?{range:pdfRange,client:context.client,onProgress:bytes=>{if(alive&&reader.current)reader.current.dataset.rangeBytes=String(bytes)},onError:message=>{if(alive)setError(message)}}:undefined);cleanup=loaded.destroy
@@ -159,17 +159,30 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   if(!doc||!query.trim())return
   const epoch=++searchEpoch.current,wanted=query.trim(),found:number[]=[];setSearching(true);setSearched(0);setMatches([]);setSearchAt(0);setHitCount(0)
   try{
-   let hits=0
+   const needle=pdfText(wanted).toLocaleLowerCase()
+   let hits=0,lastUpdate=performance.now()
    for(let n=1;n<=doc.numPages;n++){
     if(epoch!==searchEpoch.current)return
     let text=textCache.current.get(n)
-    if(text===undefined){const pdfPage=await doc.getPage(n),content=await pdfPage.getTextContent();text=content.items.map(item=>'str'in item?item.str:'').join(' ');textCache.current.set(n,text);if(!visible.current.has(n))pdfPage.cleanup()}
-    if(epoch!==searchEpoch.current)return
-    if(pdfText(text).toLocaleLowerCase().includes(pdfText(wanted).toLocaleLowerCase())){hits++;if(found.length<100)found.push(n)}
-    setHitCount(hits)
-    setSearched(n);setMatches([...found]);await new Promise(resolve=>setTimeout(resolve,0))
+    if(text===undefined){
+     const pdfPage=await doc.getPage(n)
+     try{
+      if(epoch!==searchEpoch.current)return
+      const content=await pdfPage.getTextContent()
+      if(epoch!==searchEpoch.current)return
+      text=pdfText(content.items.map(item=>'str'in item?item.str:'').join(' ')).toLocaleLowerCase()
+      textCache.current.set(n,text)
+     }finally{if(!visible.current.has(n))pdfPage.cleanup()}
+    }
+    if(text.includes(needle)){hits++;if(found.length<100)found.push(n)}
+    // Keep cancellation responsive without a timer and a render per page.
+    if(n===doc.numPages||performance.now()-lastUpdate>=16){
+     setHitCount(hits);setSearched(n);setMatches([...found])
+     if(n<doc.numPages)await new Promise(resolve=>setTimeout(resolve,0))
+     lastUpdate=performance.now()
+    }
    }
-   if(found.length)go(found[0]!,wanted)
+   if(epoch===searchEpoch.current&&found.length)go(found[0]!,wanted)
   }catch(reason){if(epoch===searchEpoch.current)setNotice(reason instanceof Error?reason.message:String(reason))}
   finally{if(epoch===searchEpoch.current)setSearching(false)}
  }

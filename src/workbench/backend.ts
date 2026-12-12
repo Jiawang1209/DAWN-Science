@@ -4533,9 +4533,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 后者是「问了，确实一个都没有」。混成一个空列表，
      * 用户会以为自己的变量丢了。
      */
-    listVariables: async ({ sessionId, language, editor }) => {
+    listVariables: async ({ sessionId, language, editor,sample }) => {
       type 变量答复 = { supported: false; reason: string } | { supported: true; variables: unknown[] } | undefined
-      const v = (await sessions.variables(sessionId)) as 变量答复
+      const v = sample?undefined:(await sessions.variables(sessionId)) as 变量答复
       if (v) return v as never
       /**
        * 不是内核会话——那看它是不是**挂了内核的普通对话**（笔记本，2026-08-26）。
@@ -4548,7 +4548,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         if (!列.includes(lang)) {
           return { supported: false as const, reason: `这段对话没起过 ${lang} 内核，看不到它的变量` }
         }
-        const kv = (await opts.kernels!.变量(sessionId, lang, editor)) as 变量答复
+        const kv = (await opts.kernels!.变量(sessionId, lang, editor,...(sample?[sample] as const:[] as const))) as 变量答复
         if (kv) return kv as never
         return { supported: false as const, reason: `${lang} 内核的运行时不支持列变量` }
       }

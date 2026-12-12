@@ -592,7 +592,7 @@ function 说内存(kib: number): string {
   return gib >= 1 ? `${gib.toFixed(1)} GiB` : `${Math.round(kib / 1024)} MiB`
 }
 
-export function VariablesPanel({ state }: { state: VariablesState }) {
+export function VariablesPanel({ state,onTable }: { state: VariablesState;onTable?:(name:string)=>void }) {
   if (!state) {
     return (
       <Panel title={t("变量")}>
@@ -620,8 +620,9 @@ export function VariablesPanel({ state }: { state: VariablesState }) {
     <Panel title={t("变量")}>
       <ul className="var-list">
         {state.variables.map((v) => (
-          <li key={v.name} className="var">
-            <span className="name">{v.name}</span>
+          <li key={v.type+'-'+v.name} className="var">
+            {onTable && ['data.frame','tbl_df','data.table','sf','DataFrame','GeoDataFrame'].includes(v.type)?
+              <Button variant="ghost" size="sm" onClick={()=>onTable(v.name)}>{v.name} ↗</Button>:<span className="name">{v.name}</span>}
             <span className="sub">
               {v.type}
               {v.dimensions ? ` · ${v.dimensions}` : ""}

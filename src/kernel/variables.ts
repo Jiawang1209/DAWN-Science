@@ -229,6 +229,9 @@ const pythonEditorProbe = `__import__('base64').b64encode(__import__('json').dum
     [n for n in __import__('itertools').islice(v,300) if type(n)==str] if type(v) is dict else []]
   for p in ['CRS '+str(v.crs)[:60]+', '+', '.join(m[:8]) if tab and lib=='geopandas' else
     ', '.join(m[:8])+' | '+', '.join(str(x)[:24] for x in v.iloc[0,:4] if type(x) in (str,float,int,bool) or type(x).__module__=='numpy') if tab and len(v) else
+    'dtype '+str(v.dtype)+' · '+str(v.nbytes)+' bytes' if arr and lib=='numpy' else
+    'dims '+str(dict(v.sizes))[:140] if lib=='xarray' and type(v).__name__ in ('Dataset','DataArray') else
+    'dimensions '+str(list(v.dimensions)[:8]) if lib=='netCDF4' and type(v).__name__=='Dataset' and v.isopen() else
     'axes '+str(len(v.axes)) if lib=='matplotlib' and type(v).__name__=='Figure' else
     ', '.join(n[:40] for n in vars(v) if n.endswith('_') and not n.startswith('_'))[:201] if lib=='sklearn' and hasattr(v,'__dict__') else
     ', '.join(m[:12]) if m else str(v[:201]) if type(v)==str else str(v) if type(v) in (float,int,bool) else
@@ -247,7 +250,7 @@ const rEditorProbe = String.raw`local({
       if(inherits(v,"sf")) paste("sf",attr(v,"sf_column"),"EPSG",attr(v[[attr(v,"sf_column")]],"crs")$epsg) else
       if(inherits(v,"ggplot")) paste("ggplot · layers",length(v$layers)) else
       if(inherits(v,"SpatRaster") && "terra" %in% loadedNamespaces()) paste("layers",terra::nlyr(v),"resolution",paste(terra::res(v),collapse=" x ")) else
-      if(inherits(v,"lm")) paste("n =",length(v$residuals)," · coefficients:",paste(utils::head(names(v$coefficients)),collapse=", ")) else
+      if(inherits(v,"lm")) paste("n =",length(v$residuals)," · coefficients:",paste(utils::head(names(v$coefficients)),signif(utils::head(v$coefficients),4),collapse=", ")) else
       if(is.data.frame(v) && nrow(v)>0) paste(vapply(utils::head(m,6),function(col) {
         a <- v[[col]]
         paste0(col,"=",if(is.atomic(a) && !is.object(a)) substr(a[1],1,20) else class(a)[1])
@@ -260,3 +263,34 @@ const rEditorProbe = String.raw`local({
   packages <- vapply(pkgs,function(n) pack(n,"package","","",getNamespaceExports(n)),character(1))
   paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(paste(c(rows,packages),collapse="\036"))))),collapse="")
 })`
+
+// Encode the object key as bytes. A column name or variable name is never an expression.
+export function tableExpression(language:string,name:string){
+ const hex=Buffer.from(name).toString('hex')
+ if(language==='python')return `__import__('base64').b64encode(__import__('json').dumps([
+ dict(name='sample',type='table',preview=__import__('json').dumps(dict(
+ total=len(v),width=len(v.columns),columns=[str(c)[:100] for c in d.columns],
+ types=[str(t)[:60] for t in d.dtypes],
+ rows=[[None if x is None or type(x).__name__ in ('NAType','NaTType') or (type(x)==float and x!=x) else str(x)[:120] if type(x) in (int,bool,float,str) or type(x).__module__.split('.')[0] in ('numpy','pandas','datetime') else '<'+type(x).__name__+'>' for x in row] for row in d.itertuples(index=False,name=None)]
+ ))) for v in [globals().get(bytes.fromhex('${hex}').decode())] if type(v).__name__ in ('DataFrame','GeoDataFrame') and type(v).__module__.split('.')[0] in ('pandas','geopandas') for d in [v.iloc[:200,:20]]
+ ]).encode()).decode()`.replace(/\n\s*/g,' ')
+ return String.raw`local({
+ key <- rawToChar(as.raw(c(${Array.from(Buffer.from(name),x=>'0x'+x.toString(16)).join(',')})))
+ Encoding(key) <- "UTF-8"
+ if (!exists(key,globalenv(),inherits=FALSE) || bindingIsActive(key,globalenv())) return("")
+ v <- get(key,globalenv(),inherits=FALSE)
+ if (!is.data.frame(v)) return("")
+ ix <- seq_len(min(nrow(v),200))
+ jx <- seq_len(min(ncol(v),20))
+ types <- vapply(jx,function(j) class(v[[j]])[1],character(1))
+ cols <- lapply(jx,function(j){
+   col <- v[[j]]
+   if(is.list(col) || is.matrix(col)) return(rep(paste0("<",class(col)[1],">"),length(ix)))
+   y <- col[ix]; a <- substr(as.character(y),1,120); a[is.na(y)] <- NA_character_;a
+ })
+ rows <- lapply(ix,function(i)unname(vapply(cols,function(x)x[i],character(1))))
+ payload <- jsonlite::toJSON(list(total=jsonlite::unbox(nrow(v)),width=jsonlite::unbox(ncol(v)),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null")
+ rec <- paste("sample","table","",payload,"FALSE",sep="\037")
+ paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(rec)))),collapse="")
+})`
+}

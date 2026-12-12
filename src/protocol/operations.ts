@@ -2270,6 +2270,7 @@ export const OPERATIONS = {
     request: z
       .object({
         editor: z.boolean().optional(),
+        sample:z.string().min(1).max(256).optional(),
         sessionId: z.string().min(1),
         /**
          * 看哪台内核的变量（笔记本，2026-08-26）。普通对话可以同时挂 Python 与 R 两台，

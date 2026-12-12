@@ -22,6 +22,7 @@
  * **内核的粒度是会话，而会话属于项目**——人在 Console 里定义的变量，
  * agent 下一次执行必须读得到。做成「每次对话一个内核」就不成立了。
  */
+import { tableExpression } from "../kernel/variables.js"
 import { attachKernelChannel, launchKernelChannel, type KernelProcess } from "../kernel/channel.js"
 import { translateOutput } from "../kernel/outputs.js"
 import { discoverKernelSpecs, diagnoseInterpreter } from "../kernel/specs.js"
@@ -836,7 +837,7 @@ export class KernelRuntime implements AgentRuntime {
     return this.sessions.get(sessionId)===live?live?.environment:undefined
   }
 
-  async variables(sessionId: SessionId, editor = false): Promise<
+  async variables(sessionId: SessionId, editor = false,sample?:string): Promise<
     { supported: false; reason: string } | { supported: true; variables: VariableSummary[] } | undefined
   > {
     // 分离期间**不画空列表**（空会被读成「变量没了」，规格 §3）：说清是等接回
@@ -845,7 +846,7 @@ export class KernelRuntime implements AgentRuntime {
     }
     const live = this.sessions.get(sessionId)
     if (!live) return undefined
-    const expr = probeExpressionFor(live.language, editor)
+    const expr = sample && live.language ? tableExpression(live.language,sample) : probeExpressionFor(live.language, editor)
     if (!expr) {
       return {
         supported: false,

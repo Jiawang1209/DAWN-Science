@@ -1,3 +1,4 @@
+import {TableSample} from './code-table.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
 import { auditScript, runSummary } from './code-analysis.js'
@@ -47,6 +48,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
     return () => { live=false }
   }, [tool,doc.scope.key])
   const [preview, setPreview] = useState<Preview>()
+  const [table,setTable]=useState<string>()
   const [variables, setVariables] = useState<VariablesState>()
   const [symbols, setSymbols] = useState<SymbolRange[]>([])
   const [busy, setBusy] = useState(false)
@@ -92,6 +94,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
   function fail(e: unknown) { report(e instanceof Error ? e.message : String(e)) }
   function open(which: Tool) {
     stop()
+    setTable(undefined)
     if (tool !== which) setInstruction('')
     setBusy(false)
     report(undefined)
@@ -275,7 +278,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
       {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
       {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
     </div> : null}
-    {tool === 'variables' ? <VariablesPanel state={variables} /> : null}
+    {tool === 'variables' ? table?<TableSample doc={doc} name={table} store={store} back={()=>setTable(undefined)}/>:<VariablesPanel state={variables} onTable={setTable} /> : null}
     {audit?<div className="studio-list">
       <span>{t("静态线索，未执行脚本。请核对依赖版本、输入文件和输出目录。")}</span>
       {audit.deps.length?<code>{audit.deps.join(', ')}</code>:null}

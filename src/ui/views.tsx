@@ -110,7 +110,7 @@ import { 案例卡片们 } from "./case-cards-view.js"
 import type { ArtifactList } from "./state/catalog.js"
 import { ComposerInputSurface, useComposerCallback } from "./composer-input-surface.js"
 import { $workStepMode } from "./state/work-steps.js"
-import { responseProcesses, processToolFile } from "./response-process.js"
+import { responseProcesses, processToolCommand, processToolFile, processToolPurpose } from "./response-process.js"
 import { ResponseIdentity, ResponseProcessView, ResponseToolFiles, responseToolIcon, responseToolLabel } from "./response-process-view.js"
 import { 思考段落摘要 } from "./thinking-summary.js"
 import { BrainCircuitIcon } from "./brain-circuit.js"
@@ -5052,7 +5052,8 @@ export function ConversationView({
               const open = process ? 过程开着吗(process.turnId) : false
               const header = process ? <>
                 <ResponseIdentity provider={process.provider} label={process.provider ? (行回调.nameOf?.(process.provider) ?? process.provider) : agentLabel ? agentLabel(session.agentId) : session.agentId} model={process.model}/>
-                <ResponseProcessView process={process} open={open}
+                <ResponseProcessView key={`${session.sessionId}:${process.turnId}`} process={process} open={open}
+                  defaultPhaseOpen={workStepMode === "standard"} revealEntryId={搜索命中id}
                   workspace={session.remote?.cwd ?? processWorkspace ?? workspace}
                   waitingForPermission={process.latest && Boolean(待答权限)}
                   stopped={process.latest && (喊停过 || stoppedInputId === process.turnId)}
@@ -5060,8 +5061,13 @@ export function ConversationView({
                   renderTool={tool => {
                     const file = onOpenReference ? processToolFile(tool, session.remote?.cwd ?? processWorkspace ?? workspace) : undefined
                     const outputs = 过程产物.get(tool.id)
+                    const purpose = processToolPurpose(tool)
                     return <ToolRow item={tool} 在组里 展开={搜索命中id === tool.id}
-                      summary={{label: tool.name === "skill_read" && tool.skillRead ? t("技能说明") : responseToolLabel(tool.name), detail: file ? "" : summarize(tool.input).text}}
+                      summary={{
+                        label: tool.name === "skill_read" && tool.skillRead ? t("技能说明") : responseToolLabel(tool.name),
+                        detail: purpose ?? (file ? "" : summarize(tool.input).text),
+                        keepDetailOpen: Boolean(purpose),
+                      }}
                       headingIcon={responseToolIcon(tool.name)}
                       headingLinks={file || outputs?.length ? <ResponseToolFiles file={file} artifacts={outputs}
                         onOpenFile={onOpenReference} onOpenArtifact={onOpenArtifact}/> : undefined}/>
@@ -6937,7 +6943,7 @@ export function ToolRow({
 }: {
   item: Extract<TranscriptItem, { type: "tool" }>
   /** 窄子面板的可读摘要。真实名称、入参和结果在展开区保留；主区默认不变。 */
-  summary?: {label: string; detail: string} | undefined
+  summary?: {label: string; detail: string; keepDetailOpen?: boolean} | undefined
   headingLinks?: React.ReactNode
   headingIcon?: React.ReactNode
   /** 全文搜索跳到这一行（2026-09-27）：参数与输出都要看得见，输出也不折 */
@@ -6961,6 +6967,8 @@ export function ToolRow({
   const label = t(状态msgid)
   const 用时 = useElapsed(item)
   const input = summarize(item.input)
+  const command = summary ? processToolCommand(item) : undefined
+  const rawInput = typeof command === "string" ? { text: command, truncated: false } : input
   /**
    * **报错的默认展开。** 用 `item.status` 做初值而不是在 effect 里改——
    * 后者会让错误先折叠一帧再弹开，那一帧的闪动比不折叠更难受。
@@ -7003,9 +7011,8 @@ export function ToolRow({
       <span className="tool-name">
         {headingIcon ? null : mark} {summary?.label ?? (item.name === "skill_read" && skillRead ? t("技能说明") : item.name)}
       </span>
-      {/* **折叠时也要看得见做了什么**：命令本身就是最有信息量的那一行。
-          展开之后它在下面完整出现，这里就不重复了 */}
-      {!open && (summary ? summary.detail : input.text) ? <>
+      {/* 有用途时将它留在标题里。原命令和日志放在展开区。 */}
+      {(!open || summary?.keepDetailOpen) && (summary ? summary.detail : input.text) ? <>
         {headingIcon ? <span className="response-row-separator" aria-hidden="true">·</span> : null}
         <span className="tool-peek">{summary ? summary.detail : input.text}</span>
       </> : null}
@@ -7054,8 +7061,8 @@ export function ToolRow({
         <div className="tool-body">
           {skillRead ? <SkillReadDetails receipt={skillRead} /> : null}
           {summary ? <p className="hint">{item.name}</p> : null}
-          {input.text ? <pre className="tool-input">{input.text}</pre> : null}
-          {input.truncated ? <span className="hint">{t("入参已截断")}</span> : null}
+          {rawInput.text ? <pre className="tool-input">{rawInput.text}</pre> : null}
+          {rawInput.truncated ? <span className="hint">{t("入参已截断")}</span> : null}
 
           {item.resultTruncated ? (
             <p className="hint tool-spill">

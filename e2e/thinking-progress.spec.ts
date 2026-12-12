@@ -13,8 +13,10 @@ test.describe("思考按段落显示摘要", () => {
     await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
 
     const 块 = page.locator(".response-process").first()
-    await expect(块.locator(".response-process-title")).toHaveText("执行过程")
+    await expect(块.locator(".response-process-head .response-process-title")).toHaveText("执行过程")
     if(await 块.locator('.response-process-head').getAttribute('aria-expanded')==='false')await 块.locator('.response-process-head').click()
+    const phase = 块.locator('.response-phase-head')
+    if (await phase.getAttribute('aria-expanded') === 'false') await phase.click()
     await 块.locator('.response-thought summary').click()
     await expect(块.locator(".response-thought-text")).toHaveText(思考)
 

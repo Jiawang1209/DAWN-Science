@@ -8,6 +8,47 @@ export type ProcessEntry =
   | { kind: 'progress'; id: string; text: string }
   | { kind: 'thought'; id: string; turnId: string; text: string; active: boolean }
 
+export type PhaseEntry = Exclude<ProcessEntry, { kind: 'progress' }>
+export type ProcessSection = Extract<ProcessEntry, { kind: 'progress' }>
+  | { kind: 'phase'; id: string; entries: PhaseEntry[] }
+
+/** Progress prose closes one phase and introduces the next one. */
+export function responseSections(entries: readonly ProcessEntry[]): ProcessSection[] {
+  const sections: ProcessSection[] = []
+  let phaseId = 'initial'
+  for (const entry of entries) {
+    const previous = sections.at(-1)
+    if (entry.kind === 'progress') {
+      sections.push(entry)
+      phaseId = `after:${entry.id}`
+    } else if (previous?.kind === 'phase') {
+      previous.entries.push(entry)
+    } else {
+      sections.push({ kind: 'phase', id: phaseId, entries: [entry] })
+    }
+  }
+  return sections
+}
+
+export function processToolCommand(item: Tool): string | undefined {
+  if (item.name !== 'bash') return
+  if (typeof item.input === 'string') return item.input
+  if (!item.input || typeof item.input !== 'object') return
+  const command = (item.input as Record<string, unknown>).command
+  if (typeof command === 'string') return command
+}
+
+export function processToolPurpose(item: Tool): string | undefined {
+  if (item.name !== 'bash' && item.name !== 'run_code') return
+  if (!item.input || typeof item.input !== 'object') return
+  const input = item.input as Record<string, unknown>
+  for (const value of [input.description, input.title]) {
+    if (typeof value !== 'string' || !value.trim()) continue
+    const title = value.trim().replace(/\s+/g, ' ')
+    return title.length > 160 ? `${title.slice(0, 159)}…` : title
+  }
+}
+
 export interface ResponseProcess {
   turnId: string
   beforeIndex: number

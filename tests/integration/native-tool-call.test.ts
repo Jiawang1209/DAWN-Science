@@ -24,6 +24,7 @@ import { startMockInferenceServer, mockModelsJson } from "../../scripts/mock-inf
 
 const TOOL_NAME = "bash"
 const MARKER = "DAWN-TOOL-CHAIN-OK"
+const PURPOSE = "核对命令输出"
 
 let server: { url: string; requests: unknown[]; close: () => Promise<void> }
 let dir: string
@@ -35,7 +36,7 @@ let modelCalls = 0
 beforeAll(async () => {
   server = await startMockInferenceServer({
     toolCall: () =>
-      modelCalls++ === 0 ? { toolName: TOOL_NAME, args: { command: `echo ${MARKER}` } } : undefined,
+      modelCalls++ === 0 ? { toolName: TOOL_NAME, args: { command: `echo ${MARKER}`, description: PURPOSE } } : undefined,
   })
   dir = mkdtempSync(join(tmpdir(), "dawn-toolchain-"))
   workspace = join(dir, "workspace")
@@ -75,6 +76,15 @@ describe("R5 · 工具调用真的会走到 transcript", () => {
       //    第一次拿到工具调用，第二次拿到工具结果之后的收尾回复。
       //    没有这一条，一个什么都不做的实现也可能让下面的断言「碰巧」不被执行到。
       expect(server.requests.length).toBeGreaterThanOrEqual(2)
+      const request = server.requests[0] as { body: { tools: { function: {
+        name: string
+        parameters: { properties: Record<string, unknown>; required: string[] }
+      } }[] } }
+      const schema = request.body.tools.find(tool => tool.function.name === TOOL_NAME)?.function.parameters
+      expect(schema?.properties.description).toEqual(expect.objectContaining({
+        anyOf: expect.arrayContaining([expect.objectContaining({ type: "string" }), { type: "null" }]),
+      }))
+      expect(schema?.required).toContain("command")
 
       const snapshot = transcripts.subscribe(sessionId)
       const tools = toolItems(snapshot.items)
@@ -88,17 +98,18 @@ describe("R5 · 工具调用真的会走到 transcript", () => {
 
       // ② 名字要对得上模型点的那个
       expect(call.name).toBe(TOOL_NAME)
+      expect(call.input).toMatchObject({ command: `echo ${MARKER}`, description: PURPOSE })
 
       // ③ **必须走到终态。** 卡在 running 等于界面上一个永远转不完的圈——
       //    Hermes：重试要有界且以真实恢复动作收尾，never an infinite spinner
-      expect(call.status).not.toBe("running")
+      expect(call.status).toBe("ok")
 
       // ④ 有结果正文。没有正文的成功和没有原因的失败都是静默
       expect(typeof call.result).toBe("string")
       expect((call.result ?? "").length).toBeGreaterThan(0)
 
       // ⑤ 真的执行了：命令的输出应当出现在结果里
-      if (call.status === "ok") expect(call.result).toContain(MARKER)
+      expect(call.result).toContain(MARKER)
 
     await runtime.stop(sessionId)
     transcripts.dispose()

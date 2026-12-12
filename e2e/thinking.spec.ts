@@ -31,10 +31,11 @@ test.describe("思考", () => {
     if(await 块.locator('.response-process-head').getAttribute('aria-expanded')==='true')await 块.locator('.response-process-head').click()
     await expect(块.locator(".response-thought-text")).toHaveCount(0)
     // 标题固定，思考原文仍可展开
-    await expect(块.locator(".response-process-title")).toHaveText("执行过程")
+    await expect(块.locator(".response-process-head .response-process-title")).toHaveText("执行过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
 
     await 块.locator(".response-process-head").click()
+    await 块.locator(".response-phase-head").click()
     await expect(块.locator(".response-thought-text")).toContainText("用户问我是什么模型")
   })
 
@@ -84,7 +85,7 @@ test.describe("思考", () => {
     // 只有思考的块仍在，而且使用相同标题
     const 块 = page.locator(".response-process").first()
     await expect(块).toBeVisible()
-    await expect(块.locator(".response-process-title")).toHaveText("执行过程")
+    await expect(块.locator(".response-process-head .response-process-title")).toHaveText("执行过程")
     await expect(块.locator(".thought-secs")).toHaveCount(0)
   })
 

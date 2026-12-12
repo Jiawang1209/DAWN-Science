@@ -4178,15 +4178,18 @@ pre {
 .response-identity .service-mark { width: 22px; height: 22px; background: transparent; }
 .response-provider { font-weight: var(--dawn-weight-medium); }
 .response-model { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
-.response-process { padding-left: 0; margin-bottom: var(--dawn-space-3); }
-.response-process-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dawn-space-1); width: 100%; min-width: 0; color: var(--dawn-text-3); text-align: left; font-size: var(--dawn-fs-sub); border: 0; justify-content: flex-start; }
-.response-process-head:disabled { opacity: 1; }
-.response-process-head .caret { width: .42em; height: .42em; flex: 0 0 auto; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); margin: 0 var(--dawn-space-2) 0 var(--dawn-space-1); transition: transform .15s; }
-.response-process-head .caret.open { transform: rotate(135deg); }
+.response-process { --response-icon: 15px; --response-gap: var(--dawn-space-2); margin-bottom: var(--dawn-space-3); }
+.response-sections:not([hidden]) { display: flex; flex-direction: column; gap: var(--dawn-space-1); }
+.response-process-head[aria-expanded="true"] + .response-sections { margin-block-start: var(--dawn-space-1); }
+.response-phase { min-width: 0; }
+:is(.response-process-head, .response-phase-head, .response-process-state) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dawn-space-1); width: 100%; min-width: 0; color: var(--dawn-text-3); text-align: left; font-size: var(--dawn-fs-sub); border: 0; justify-content: flex-start; }
+:is(.response-process-head, .response-phase-head) .caret { width: .42em; height: .42em; flex: 0 0 auto; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); margin: 0 var(--dawn-space-2) 0 var(--dawn-space-1); transition: transform .15s; }
+:is(.response-process-head, .response-phase-head) .caret.open { transform: rotate(135deg); }
 .turn.agent.response-answer .turn-body { padding-left: calc(22px + var(--dawn-space-2)); }
 .response-process-title { color: var(--dawn-text-2); max-width: calc(100% - 2em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.response-process-head.btn-ghost:hover { background: transparent; }
-.response-process-head:hover .response-process-title { color: var(--dawn-text-1); }
+:is(.response-process-head, .response-phase-head).btn-ghost:hover { background: transparent; }
+:is(.response-process-head, .response-phase-head):hover .response-process-title { color: var(--dawn-text-1); }
+.response-process-title ~ span { margin-inline-start: var(--dawn-space-1); }
 .response-process-failed { color: var(--dawn-danger); }
 .response-process-waiting { color: var(--dawn-text-2); }
 .response-process-clock { display: flex; align-items: center; gap: var(--dawn-space-2); margin-top: var(--dawn-space-2); padding: var(--dawn-space-2) 0 0; border-top: 1px solid var(--dawn-stroke-4); color: var(--dawn-text-3); font-size: var(--dawn-fs-sub); font-variant-numeric: tabular-nums; }
@@ -4195,8 +4198,6 @@ pre {
 .response-process-jump button { color: var(--dawn-accent); font-size: var(--dawn-fs-meta); }
 .response-process-body { margin: var(--dawn-space-1) 0 0; }
 .response-process-list {
-  --response-icon: 15px;
-  --response-gap: var(--dawn-space-2);
   max-block-size: clamp(7rem, 24vh, 14rem);
   overflow: auto;
   overscroll-behavior-y: contain;
@@ -4221,6 +4222,7 @@ pre {
 .response-thought summary { display: flex; align-items: center; gap: var(--response-gap); cursor: pointer; list-style: none; padding: var(--dawn-space-1) 0; }
 .response-thought summary::-webkit-details-marker { display: none; }
 .response-thought summary:hover { color: var(--dawn-text-1); }
+.response-thought-label { flex: 0 0 auto; white-space: nowrap; }
 .response-thought-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .response-thought[open] summary .response-row-separator, .response-thought[open] .response-thought-preview { display: none; }
 .response-thought-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--dawn-space-1) 0 var(--dawn-space-2) calc(var(--response-icon) + var(--response-gap)); }

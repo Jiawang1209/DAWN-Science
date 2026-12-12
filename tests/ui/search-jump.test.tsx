@@ -38,12 +38,18 @@ describe("跳到那一处", () => {
 
   it("工具：所在的工具组展开、那一行展开，外壳带 data-item-id", async () => {
     const 工具 = (id: string, command: string): TranscriptItem => ({ type: "tool", id, name: "bash", input: { command }, status: "ok", result: "ok" })
-    const items = [话(0, "user", "跑"), 工具("t1", "ls"), 工具("t2", "echo coxph"), 工具("t3", "pwd")]
+    const items = [
+      话(0, "user", "跑"), 工具("t1", "ls"),
+      { ...话(1, "agent", "接下来检查模型"), progress: true } as TranscriptItem,
+      工具("t2", "echo coxph"), 工具("t3", "pwd"), 话(2, "agent", "做完了"),
+    ]
     const { container } = render(
       <ConversationView session={session} items={items} onSend={() => {}} 搜索跳到={{ sessionId: "s1", itemId: "t2", nth: 0, 词们: ["coxph"], 起: Date.now() }} />,
     )
     await waitFor(() => expect(container.querySelector('[data-item-id="t2"]')?.className).toMatch(/\bopen\b/))
     expect(container.querySelector(".response-process-head")?.getAttribute("aria-expanded")).toBe("true")
+    const phases = Array.from(container.querySelectorAll(".response-phase-head"))
+    expect(phases.map(head => head.getAttribute("aria-expanded"))).toEqual(["false", "true"])
   })
 
   it("找不到：到点出声一次（不假装跳到了）", async () => {

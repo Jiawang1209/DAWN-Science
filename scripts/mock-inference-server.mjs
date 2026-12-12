@@ -388,7 +388,7 @@ export const 塞满用量 = { prompt_tokens: 120000, completion_tokens: 8, total
  * @param {number} [opts.failStatus] 让所有请求以这个 HTTP 状态失败（验「失败要出声」）
  * @param {string} [opts.failMessage] 失败时的 message
  * @param {string} [opts.reply] 固定回复正文
- * @param {(body: any) => {toolName: string, args: object, say?: string} | undefined} [opts.toolCall]
+ * @param {(body: any) => {toolName: string, args: object, say?: string, thinking?: string} | undefined} [opts.toolCall]
  * @param {{toolCall: (body: any) => any, reply: (body: any) => string | undefined}} [opts.scenario] Explicit isolated demo; owns tools and prose without falling into another canned scenario.
  * @param {boolean} [opts.thinkingBeforeTools] Emit actual reasoning before tool calls for process-order inspection.
  * @param {number} [opts.thinkingHoldMs] 想完之后停多久再开口。**演的是 kimi 那段真空**
@@ -707,7 +707,7 @@ export function startMockInferenceServer(opts = {}) {
        */
       if (opts.firstChunkDelayMs) await new Promise((r) => setTimeout(r, opts.firstChunkDelayMs))
       const 慢 = !摘要 && !tool && 最后一句.includes("慢慢说")
-      for (const chunk of streamChunks(reply, tool, opts.thinking, 慢 ? 慢速.每段字数 : undefined, 用量, finishReason, opts.thinkingBeforeTools)) {
+      for (const chunk of streamChunks(reply, tool, tool?.thinking ?? opts.thinking, 慢 ? 慢速.每段字数 : undefined, 用量, finishReason, opts.thinkingBeforeTools)) {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`)
         /**
          * **想完之后停一会儿再说话**（2026-08-14，准入规则 1）。

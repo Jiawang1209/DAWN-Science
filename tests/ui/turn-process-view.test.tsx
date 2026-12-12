@@ -61,6 +61,8 @@ describe("完成回合的过程收纳", () => {
   it("展开后显示过程；答复仍在收纳区外", () => {
     const { container } = renderConversation()
     fireEvent.click(screen.getByRole("button", { name: /执行过程/ }))
+    expect(container.querySelector('[data-item-id="tool1"]')).toBeNull()
+    fireEvent.click(container.querySelector(".response-phase-head")!)
     expect(container.querySelector('[data-item-id="tool1"]')).toBeTruthy()
     expect(container.querySelector(".response-thought")).toBeTruthy()
     expect(screen.getByText(/最终答案/)).toBeTruthy()

@@ -331,6 +331,8 @@ export interface MockToolCallSpec {
    * 而那正是 `Agent is already processing` 发生的地方。
    */
   say?: string
+  /** Reasoning streamed before this tool call. */
+  thinking?: string
   /**
    * 只在第一次请求时触发。**默认 true，而且几乎总该是 true**——
    * 否则模型拿到工具结果后会再调一次，一路循环到撞上限，用例表现为超时。
@@ -581,7 +583,12 @@ function 一条的状态机(spec: MockToolCallSpec) {
     // **先判 `when`、再动状态机**：没对上的请求不许吃掉 `once` 那一次
     if (spec.when !== undefined && !(最后一句用户话(body) ?? "").includes(spec.when)) return undefined
     if(spec.duringTask!==undefined){const user=body.messages?.findLast(message=>message.role==='user');if(!(最后一句用户话({messages:user?[user]:[]})??'').includes(spec.duringTask))return undefined}
-    const call=()=>({toolName:spec.toolName,args:evidenceArguments(spec,body),...(spec.say?{say:spec.say}:{})})
+    const call = () => ({
+      toolName: spec.toolName,
+      args: evidenceArguments(spec, body),
+      ...(spec.say ? { say: spec.say } : {}),
+      ...(spec.thinking ? { thinking: spec.thinking } : {}),
+    })
     if (spec.perTurn) {
       const 最后 = body.messages?.at(-1)
       return 最后?.role === "user"

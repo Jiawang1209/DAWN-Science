@@ -73,6 +73,8 @@ agents:
     const process = dawn.page.locator(".response-process-head")
     if (await process.getAttribute("aria-expanded") === "false") await process.click()
     await expect(process).toHaveAttribute("aria-expanded", "true")
+    const phase = dawn.page.locator(".response-phase-head")
+    if (await phase.getAttribute("aria-expanded") === "false") await phase.click()
     await dawn.page.locator(".tool-head").click()
     await expect(dawn.page.locator(".tool-spill")).toContainText("已截断")
     await process.click()

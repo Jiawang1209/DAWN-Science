@@ -33,7 +33,7 @@ test.describe("连续三条命令", () => {
     const 组 = page.locator(".response-process")
     await expect(组).toHaveCount(1, { timeout: 60_000 })
     const 头 = 组.locator(".response-process-head")
-    await expect(头).toContainText("3 次工具调用", { timeout: 60_000 })
+    await expect(头).toContainText("执行过程", { timeout: 60_000 })
     if(await 头.getAttribute("aria-expanded")==="true")await 头.click()
     await expect(头).toHaveAttribute("aria-expanded", "false")
 
@@ -56,6 +56,10 @@ test.describe("连续三条命令", () => {
 
     await 头.click()
     await expect(头).toHaveAttribute("aria-expanded", "true")
+    const 阶段 = 组.locator(".response-phase-head")
+    await expect(阶段).toContainText("运行了命令")
+    await expect(阶段).toContainText("2 条失败")
+    await 阶段.click()
     await expect(组.locator(".tool")).toHaveCount(3)
     await expect(组.locator(".tool.error")).toHaveCount(2)
     // 点开组看到的是逐条一行：失败的那两条也收着（不是三段报错一起摊开）

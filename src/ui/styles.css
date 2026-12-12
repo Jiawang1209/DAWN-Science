@@ -10140,6 +10140,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 
 .code-editor-diff { width: min(1040px, calc(100vw - var(--dawn-space-6))); max-height: calc(100dvh - var(--dawn-space-6)); margin: auto; padding: var(--dawn-space-4); border: var(--dawn-hairline) solid var(--dawn-stroke-float); border-radius: var(--dawn-radius-lg); background: var(--dawn-surface-panel); color: var(--dawn-text-1); box-shadow: var(--dawn-shadow-float); }
 .code-editor-diff[open] { display: flex; flex-direction: column; gap: var(--dawn-space-3); }
+.code-editor-diff:has(.run-comparison) > .code-editor-diff-lines { max-height: 27vh; flex-shrink: 0; }
+.run-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--dawn-space-3); overflow: auto; }
+.run-comparison > section { min-width: 0; overflow-wrap: anywhere; }
+.run-comparison .code-object-preview { margin: 0; max-height: 18vh; overflow: auto; }
 .code-editor-diff::backdrop { background: var(--dawn-fill-3); }
 .code-editor-diff > header, .code-editor-diff > footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--dawn-space-2); flex-shrink: 0; }
 .code-editor-diff > footer { justify-content: flex-end; }

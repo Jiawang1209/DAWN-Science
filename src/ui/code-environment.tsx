@@ -1,3 +1,4 @@
+import { comparisonPair, RunComparison, type Pair } from './code-comparison.js'
 import { Fragment, useMemo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { Cell } from '../protocol/notebook-cells.js'
@@ -77,6 +78,8 @@ export function EnvironmentDock({
   const [target, setTarget] = useState<string>()
   const [onlyFrames, setOnlyFrames] = useState(false)
   const [limit, setLimit] = useState(50)
+  const [comparison, setComparison] = useState<Pair>()
+  useEffect(() => setComparison(undefined), [doc.id, tab])
   const [expanded, setExpanded] = useState<string>()
   const records = useStore(store.$runs)
   const session = doc.scope.sessionId!
@@ -500,11 +503,13 @@ export function EnvironmentDock({
         ) : null}
         {tab === 'history' ? (
           <div className="studio-list">
+            {comparison && comparison[1].run.id === doc.id && <RunComparison pair={comparison} close={() => setComparison(undefined)} />}
             {runs.length ? null : t("暂无本窗口执行快照")}
             {runs.map((run, i) => {
               const key = run.cellId ?? String(run.at) + '-' + i
               const result = run.cellId ? cells.find((c) => c.id === run.cellId) : undefined
               const summary = expanded !== key ? '' : result ? runSummary(result) : (run.error ?? t("暂未取得输出"))
+              const pair = expanded === key ? comparisonPair(runs, cells, run) : undefined
               const same = doc.text === run.snapshot
               const title = [
                 run.label,
@@ -547,6 +552,7 @@ export function EnvironmentDock({
                         >
                           {same ? t("定位执行行") : t("对照运行版本")}
                         </Button>
+                        {pair && <Button size="sm" onClick={() => setComparison(pair)}>{t("对比上次结果")}</Button>}
                         {askRun ? (
                           <Button
                             size="sm"

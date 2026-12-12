@@ -493,6 +493,28 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     await verify.click()
     await expect(dawn.page.getByRole('button', { name: '整理并准备验证' })).toBeVisible({ timeout: 5000 })
   })
+  test('compares matching executions and both figures without replay', async ({ dawn }, info) => {
+    const { pane, editor, click } = await openLive(dawn)
+    const plots = dawn.page.locator('.conversation .kout-img')
+    for (const n of [11, 22]) {
+      await editor.fill(language === 'R' ? `print(${n})\nplot(1:3,main="${n}")` :
+        `import matplotlib.pyplot as plt\nprint(${n})\nplt.plot([0,${n}])\nplt.show()`)
+      await click('运行脚本')
+      await expect(plots).toHaveCount(n / 11)
+    }
+    await click('执行记录')
+    await pane.locator('.studio-list details summary').first().click()
+    await click('对比上次结果')
+    const dialog = dawn.page.getByRole('dialog', {name:'运行结果对比'})
+    await expect(dialog.locator('.run-comparison img.kout-img')).toHaveCount(2)
+    await expect(dialog.locator('.code-object-preview').first()).toContainText('11')
+    await expect(dialog.locator('.code-object-preview').last()).toContainText('22')
+    await expect(dialog.locator('.code-editor-diff-lines')).toContainText('print(22)')
+    await dawn.page.screenshot({path:info.outputPath(language + '-comparison.png')})
+    await dawn.page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(plots).toHaveCount(2)
+  })
   test('shows numerical warnings only for the matching draft', async ({ dawn }, info) => {
     const { pane, editor, click } = await openLive(dawn)
     await editor.fill(language === 'R' ? 'log(-1)\nprint(42)' : 'import numpy as np\nnp.log(-1.0)\nprint(42)')

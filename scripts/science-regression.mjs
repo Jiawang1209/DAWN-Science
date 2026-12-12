@@ -52,7 +52,7 @@ step('unit',['node_modules/vitest/vitest.mjs','run','--maxWorkers=4','--reporter
 })
 if (mode !== '--unit') {
   step('build',[process.env.npm_execpath,'run','build'])
-  const checks = ['prepares independent','numerical warnings','only replays','generates, runs','executes just',
+  const checks = ['compares matching','prepares independent','numerical warnings','only replays','generates, runs','executes just',
     'inventory, paging','auto repair and navigation']
   function desktop(name, files, grep, count) {
     const result = join(root,name+'.json')

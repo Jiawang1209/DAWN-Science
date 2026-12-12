@@ -278,3 +278,15 @@ it('ranks explicit questions above selection and draft without sending raw code 
   expect(data.variables[0].columns).toContain('biomass')
   expect(summary).not.toMatch(/private row|confidential/)
 })
+
+import { comparisonPair } from '../../src/ui/code-comparison.js'
+it('pairs only the same document and execution scope, excluding stale and interrupted cells', () => {
+  const run = {id:'a', label:'a', snapshot:'x', code:'x', language:'python' as const,
+    at:1, selection:true, firstLine:1, from:0, cellId:'a'}
+  const prev = {...run,cellId:'b'}
+  const a = {...cell, id:'a', code:'x'}, b = {...a, id:'b'}
+  expect(comparisonPair([run,prev],[a,b],run)?.[0].cell.id).toBe('b')
+  for (const change of [{id:'other'}, {from:5}, {selection:false}, {firstLine:4}, {code:'z'}])
+    expect(comparisonPair([run,{...prev,...change}],[a,b],run)).toBeUndefined()
+  expect(comparisonPair([run,prev],[a,{...b,interrupted:true}],run)).toBeUndefined()
+})

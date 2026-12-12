@@ -227,6 +227,7 @@ Most docs are in Chinese.
 
 | Doc | Answers |
 |---|---|
+| [Feature map](docs/项目与功能地图.md) | Where a research task runs, how modules connect and what to test |
 | [CLAUDE.md](CLAUDE.md) | Where each feature's spec lives, the three admission rules, known pitfalls — **start here** |
 | [Design specs](docs/superpowers/specs/) | What to build, why, and what never to build |
 | [Master roadmap](docs/superpowers/plans/2026-08-08-master-roadmap.md) | Order of work, decision gates, risks |
@@ -496,6 +497,7 @@ Normal 就是原来的 Shell；输入 `dawn` 进入 Agent，`/exit` 返回。DAW
 
 | 文档 | 回答什么 |
 |---|---|
+| [项目与功能地图](docs/项目与功能地图.md) | 从科研任务定位实现模块、数据流和回归用例 |
 | [CLAUDE.md](CLAUDE.md) | 每个功能的规格在哪、三条准入规则、容易踩的坑——**先看这个** |
 | [设计规格](docs/superpowers/specs/) | 建什么、为什么、什么绝不做 |
 | [主开发规划](docs/superpowers/plans/2026-08-08-master-roadmap.md) | 按什么顺序、在哪停下判断、风险怎么应对 |

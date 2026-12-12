@@ -176,7 +176,7 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
     }
   }}>
     <summary role="button" aria-label={label} data-tooltip={label}>{iconOnly ? null : t("工具")}<下拉图标 /></summary>
-    <div className="editor-options" onClick={e => {
+    <div className={iconOnly ? "editor-options" : "editor-options editor-tools"} onClick={e => {
       if ((e.target as Element).closest('button') && root.current) root.current.open = false
     }}>{children}</div>
   </details>
@@ -246,6 +246,13 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
   const control = onRight ? rightControl : leftControl
   const path = doc?.draftPath ?? (doc?.language === 'R' ? 'analysis.R' : doc?.language === 'python' ? 'analysis.py' : 'script.txt')
   const [notice, setNotice] = useState<string>()
+  const savedNotice = notice === t("已保存脚本")
+  useEffect(() => {
+    if (!savedNotice) return
+    if (doc?.savedText !== doc?.text) { setNotice(undefined); return }
+    const timer = setTimeout(() => setNotice(undefined), 2500)
+    return () => clearTimeout(timer)
+  }, [savedNotice, doc?.savedText, doc?.text])
   const [localError, setLocalError] = useState<string>()
   const [editApplyError, setEditApplyError] = useState<string>()
   useEffect(() => { setEditApplyError(undefined) }, [editPreview?.request.id, editPreview?.code])
@@ -340,31 +347,37 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       </div>
       <div className="code-editor-actions">
         <EditorMenu label={t("编程工具")}>
-          <Button size="sm" variant="ghost" onClick={()=>setPalette(p=>!p)}>{t("脚本命令")}</Button>
-          <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => {
-            const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
-            store.activate(scopeKey, id)
-          }}>{t("另起脚本")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => actions.current?.open('symbols')}>{t("代码大纲")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
-          {doc.scope.kind==='native'&&doc.scope.sessionId&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('experiments')}>{t("实验版本")}</Button>:null}
-          <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('files')}>{t("项目速查")}</Button>
-          {language && doc.scope.sessionId && !doc.scope.owner.connectionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('inspect')}>{t("解释器分析")}</Button> : null}
-          {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}
-          {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('imports')}>{t("导入建议")}</Button> : null}
-          {language && !doc.scope.owner.connectionId && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('format')}>{t("规范排版")}</Button> : null}
-          {!runReason ? <>
-            <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('runs')}>{t("执行记录")}</Button>
-            <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
-          </> : null}
-          {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
-          {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
-            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
-            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('project')}>{t("多文件协作")}</Button>
-          </> : null}
-          <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
-          <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
+          <div className="editor-tool-group">
+            <Button size="sm" variant="ghost" onClick={()=>setPalette(p=>!p)}>{t("脚本命令")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => {
+              const id = store.openSource(doc.scope, crypto.randomUUID(), '', doc.language)
+              store.activate(scopeKey, id)
+            }}>{t("另起脚本")}</Button>
+            <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('files')}>{t("项目速查")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('symbols')}>{t("代码大纲")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => actions.current?.open('history')}>{t("草稿版本")}</Button>
+            {doc.scope.kind==='native'&&doc.scope.sessionId&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('experiments')}>{t("实验版本")}</Button>:null}
+          </div>
+          <div className="editor-tool-group">
+            {language && doc.scope.sessionId && !doc.scope.owner.connectionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('inspect')}>{t("解释器分析")}</Button> : null}
+            {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('refs')}>{t("符号引用")}</Button> : null}
+            {language ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('imports')}>{t("导入建议")}</Button> : null}
+            {language && !doc.scope.owner.connectionId && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('format')}>{t("规范排版")}</Button> : null}
+            <Button size="sm" variant="ghost" className="code-editor-wrap" aria-pressed={wordWrap} onClick={() => store.$wordWrap.set(!wordWrap)}>{t("自动换行")}</Button>
+            <Button size="sm" variant="ghost" disabled={!language} aria-description={t("按语法整理选中行或整个脚本的缩进（Mod+Shift+F）")} onClick={() => { if (editor.current) tidyCodeIndentation(editor.current) }}>{t("整理缩进")}</Button>
+            {doc.scope.kind === 'native' && doc.scope.sessionId ? <>
+              <Button size="sm" variant="ghost" onClick={() => actions.current?.open('inline')}>{t("行内预测")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => actions.current?.open('project')}>{t("多文件协作")}</Button>
+            </> : null}
+          </div>
+          <div className="editor-tool-group">
+            <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
+            {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
+            {!runReason ? <>
+              <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('runs')}>{t("执行记录")}</Button>
+              <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
+            </> : null}
+          </div>
           <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
           {scriptContext}
         </EditorMenu>
@@ -464,11 +477,12 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
+      {savedNotice ? <span role="status">{notice}</span> : null}
       <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
       </span>
     </footer>
-    {notice ? <p className="code-editor-note" role="status">{notice}</p> : null}
+    {notice && !savedNotice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
     {doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
     {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}

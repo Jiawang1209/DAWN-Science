@@ -4100,6 +4100,11 @@ pre {
 .turn-body { display: flex; flex-direction: column; min-width: 0; }
 
 /* 笔记本（2026-08-26）：对话里那一行 cell 痕迹 */
+.kernel-local-start, .kernel-local-ready { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); margin-block: var(--dawn-space-1); }
+.kernel-local-start:has(+ .kernel-local-ready) { display: none; }
+.kernel-local-ready summary { cursor: pointer; width: fit-content; }
+.kernel-local-ready summary:hover { color: var(--dawn-accent); }
+.kernel-local-ready code { overflow-wrap: anywhere; }
 .turn-cellnote { font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); margin: var(--dawn-space-1) 0; }
 /**
  * 自己说的话靠右：包裹层占满这一段，子项（气泡、动作行）**各自按内容收缩、各自靠右**。
@@ -10392,7 +10397,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .editor-options { position: absolute; z-index: var(--z-dock); right: var(--dawn-space-2); top: 100%; width: min(17rem, 96%); max-height: 55vh; overflow: auto; display: grid; padding: var(--dawn-space-1); border: var(--dawn-hairline) solid var(--dawn-stroke-2); border-radius: var(--dawn-radius-sm); background: var(--dawn-surface-panel); box-shadow: var(--dawn-shadow-float); }
 .editor-menu:last-of-type .editor-options { width: min(11rem, 96%); }
 .editor-options > button { justify-content: flex-start; }
-.editor-options .code-editor-wrap { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
+.editor-menu .editor-options.editor-tools { width: min(21rem, 96%); }
+.editor-tool-group { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding-block: var(--dawn-space-1); }
+.editor-tool-group + .editor-tool-group, .editor-tools .code-editor-location { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
+.editor-tool-group > button { justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.code-editor-name .control:not(:hover, :focus), .studio-pair .control:not(:hover, :focus) { border-color: transparent; background-color: transparent; }
+.code-editor-footer [role=status] { color: var(--dawn-accent); }
 .studio-dismiss { float: right; }
 .studio-split { display: flex; align-items: center; gap: var(--dawn-space-1); margin-left: auto; white-space: nowrap; font-size: var(--dawn-fs-meta); color: var(--dawn-text-2); }
 .studio-split .control { width: auto; max-width: 9rem; font: inherit; color: inherit; padding: var(--dawn-space-1); }
@@ -10410,6 +10420,23 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-syntax-warning { text-decoration: underline wavy var(--dawn-warning); text-underline-offset: .25em; }
 .code-object-preview { padding: var(--dawn-space-2); white-space: pre-wrap; max-width: 28rem; overflow-wrap: anywhere; }
 .studio-tools.studio-floating { position: fixed; z-index: var(--z-dock); box-shadow: var(--dawn-shadow-float); border: var(--dawn-hairline) solid var(--dawn-stroke-2); border-radius: var(--dawn-radius-sm); max-height: 170px; }
+.sample-bar, .sample-search, .sample-pages {
+  display: flex; align-items: center; gap: var(--dawn-space-1);
+  color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); font-variant-numeric: tabular-nums;
+}
+.sample-bar { flex-wrap: wrap; padding-inline: var(--dawn-space-1); }
+.sample-bar strong { color: var(--dawn-text-1); max-width: 35%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sample-bar span { white-space: nowrap; }
+.sample-bar .btn-icon { width: 1.75rem; height: 1.75rem; min-height: 0; padding: var(--dawn-space-1); }
+.sample-bar svg { width: 1em; height: 1em; }
+.sample-search { margin-left: auto; }
+.sample-search .control { width: 8rem; max-width: 100%; padding: var(--dawn-space-1); font: inherit; }
+.sample-search [aria-pressed=true] { color: var(--dawn-accent); background: var(--dawn-accent-soft); }
+.sample-pages button:last-child svg { transform: rotate(180deg); }
+.code-sample table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.code-sample th .btn { padding: var(--dawn-space-1) var(--dawn-space-2); min-height: 0; font: inherit; white-space: nowrap; }
+.code-sample th span { color: var(--dawn-text-2); font-weight: normal; }
+.code-sample tbody tr:hover { background: var(--dawn-accent-soft); }
 .code-sample { max-height: 18vh; overflow: auto; font-size: var(--dawn-fs-meta); }
 .code-sample th { position: sticky; top: 0; background: var(--dawn-surface-panel); }
 .code-sample td { padding: var(--dawn-space-1) var(--dawn-space-2); white-space: nowrap; border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3); }

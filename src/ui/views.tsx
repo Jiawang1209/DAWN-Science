@@ -6210,6 +6210,15 @@ function TranscriptRowImpl({
   useStore($lang)
   if (item.type === "notice") {
     if (item.failed) return <FailedNotice text={item.text} {...(item.rawError ? { rawError: item.rawError } : {})} />
+    // Collapse only a successful local startup. Keep search hits, remote targets and failures visible.
+    if (!搜索命中) {
+      if (/^正在起 (Python|R) 内核…$/.test(item.text)) return <p className="kernel-local-start">{item.text}</p>
+      const ready = /^内核已起来（(.+)）$/.exec(item.text)
+      if (ready) return <details className="kernel-local-ready">
+        <summary>{t("本机内核已就绪")}</summary>
+        <code>{ready[1]}</code>
+      </details>
+    }
     return <p className="caveat">{item.text}</p>
   }
   if (item.type === "tool") {

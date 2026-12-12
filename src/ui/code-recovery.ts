@@ -6,38 +6,53 @@ const owner = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.random
 const ttl = 7 * 86400000
 let database: Promise<IDBDatabase> | undefined
 function open() {
-  return database ??= new Promise<IDBDatabase>((resolve,reject) => {
-    const request = indexedDB.open('dawn-code-recovery',1)
+  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('dawn-code-recovery', 1)
     request.onupgradeneeded = () => {
-      const drafts = request.result.createObjectStore('drafts',{keyPath:'key'})
-      drafts.createIndex('scope','scope')
-      drafts.createIndex('at','at')
+      const drafts = request.result.createObjectStore('drafts', { keyPath: 'key' })
+      drafts.createIndex('scope', 'scope')
+      drafts.createIndex('at', 'at')
     }
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const db = request.result
-      const old = db.transaction('drafts','readwrite').objectStore('drafts').index('at').openCursor(IDBKeyRange.upperBound(Date.now()-ttl))
-      old.onsuccess = () => { const c=old.result; if(c){c.delete();c.continue()} }
+      const old = db
+        .transaction('drafts', 'readwrite')
+        .objectStore('drafts')
+        .index('at')
+        .openCursor(IDBKeyRange.upperBound(Date.now() - ttl))
+      old.onsuccess = () => {
+        const c = old.result
+        if (c) {
+          c.delete()
+          c.continue()
+        }
+      }
       resolve(db)
     }
-  })
+  }))
 }
 
 export async function recoverable(scope: string): Promise<Draft[]> {
   const db = await open()
-  return new Promise((resolve,reject) => {
+  return new Promise((resolve, reject) => {
     const read = db.transaction('drafts').objectStore('drafts').index('scope').getAll(scope)
-    read.onsuccess = () => resolve((read.result as Draft[]).filter(r => r.at > Date.now()-ttl && !r.key.startsWith(owner+':')).sort((a,b)=>b.at-a.at))
+    read.onsuccess = () =>
+      resolve(
+        (read.result as Draft[])
+          .filter((r) => r.at > Date.now() - ttl && !r.key.startsWith(owner + ':'))
+          .sort((a, b) => b.at - a.at),
+      )
     read.onerror = () => reject(read.error)
   })
 }
 export async function discardRecovery(key: string) {
   const db = await open()
-  return new Promise<void>((resolve,reject)=>{
-    const tx=db.transaction('drafts','readwrite')
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('drafts', 'readwrite')
     tx.objectStore('drafts').delete(key)
-    tx.oncomplete=()=>resolve()
-    tx.onabort=()=>reject(tx.error)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
   })
 }
 
@@ -45,40 +60,64 @@ export async function discardRecovery(key: string) {
 export function watchDrafts(store: CodeEditorStore, fail: (why: string) => void) {
   if (typeof indexedDB === 'undefined' || !owner) return
   const pending = new Map<string, CodeDocument>()
-  const warned=new Set<string>()
+  const warned = new Set<string>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const failure = () => fail(t("无法写入本机恢复副本，请手动保存脚本"))
   let previous = store.$documents.get()
   function flush(id: string) {
-    clearTimeout(timers.get(id)); timers.delete(id)
+    clearTimeout(timers.get(id))
+    timers.delete(id)
     const d = pending.get(id)
     pending.delete(id)
     if (!d) return
-    const key = owner+':'+id
-    void open().then(db=>{
-      const tx = db.transaction('drafts','readwrite')
-      tx.onabort = failure
-      const drafts = tx.objectStore('drafts')
-      if (d.text === d.savedText || d.text.length > 1048576) {
-        drafts.delete(key)
-        if (d.text.length > 1048576 && d.text !== d.savedText && !warned.has(id)) {warned.add(id);failure()}
-      } else drafts.put({key,scope:d.scope.key,name:d.path ?? d.draftPath ?? "",language:d.language,text:d.text,at:Date.now()} satisfies Draft)
-    }).catch(failure)
+    const key = owner + ':' + id
+    void open()
+      .then((db) => {
+        const tx = db.transaction('drafts', 'readwrite')
+        tx.onabort = failure
+        const drafts = tx.objectStore('drafts')
+        if (d.text === d.savedText || d.text.length > 1048576) {
+          drafts.delete(key)
+          if (d.text.length > 1048576 && d.text !== d.savedText && !warned.has(id)) {
+            warned.add(id)
+            failure()
+          }
+        } else
+          drafts.put({
+            key,
+            scope: d.scope.key,
+            name: d.path ?? d.draftPath ?? '',
+            language: d.language,
+            text: d.text,
+            at: Date.now(),
+          } satisfies Draft)
+      })
+      .catch(failure)
   }
-  const stop = store.$documents.listen(docs=>{
+  const stop = store.$documents.listen((docs) => {
     for (const d of Object.values(docs)) {
       if (d.scope.owner.connectionId || !d.scope.sessionId || d.scope.kind !== 'native') continue
       const old = previous[d.id]
-      if (!old || (old.text===d.text && old.savedText===d.savedText && old.draftPath===d.draftPath)) continue
-      if (d.text.length<=1048576) warned.delete(d.id)
-      if (warned.has(d.id) && d.text!==d.savedText) continue
-      pending.set(d.id,d)
-      if (d.text===d.savedText) flush(d.id)
-      else if (!timers.has(d.id)) timers.set(d.id,setTimeout(()=>flush(d.id),600))
+      if (!old || (old.text === d.text && old.savedText === d.savedText && old.draftPath === d.draftPath)) continue
+      if (d.text.length <= 1048576) warned.delete(d.id)
+      if (warned.has(d.id) && d.text !== d.savedText) continue
+      pending.set(d.id, d)
+      if (d.text === d.savedText) flush(d.id)
+      else if (!timers.has(d.id))
+        timers.set(
+          d.id,
+          setTimeout(() => flush(d.id), 600),
+        )
     }
     previous = docs
   })
-  const all = () => { for (const id of pending.keys()) flush(id) }
-  window.addEventListener('pagehide',all)
-  return () => {stop();all();window.removeEventListener('pagehide',all)}
+  const all = () => {
+    for (const id of pending.keys()) flush(id)
+  }
+  window.addEventListener('pagehide', all)
+  return () => {
+    stop()
+    all()
+    window.removeEventListener('pagehide', all)
+  }
 }

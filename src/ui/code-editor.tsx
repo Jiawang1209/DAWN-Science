@@ -124,8 +124,9 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
       let total=0
       for(const [id,entry] of [...undoCache].reverse()){
         total+=entry.text.length
-        if(total>6000000 || (undoCache.size>8 && id===undoCache.keys().next().value)) undoCache.delete(id)
+        if(total>6000000) undoCache.delete(id)
       }
+      if(undoCache.size>8) undoCache.delete(undoCache.keys().next().value!)
       editor.current = null
       view.destroy()
     }
@@ -249,6 +250,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
   }
   const ask = (action: 'edit' | 'insert') => {
     if (!onAsk) return
+    if(chatDraft?.().includes('<!-- dawn-run:')) return setLocalError(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
     if (editor.current && editor.current.state.selection.ranges.length!==1) return setLocalError(t("请先保留一个光标或选区"))
     try {
       if (chatDraft && hasScriptEditContext(chatDraft())) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))

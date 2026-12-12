@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, expect, 在项目里开会话, type DawnFixture } from './fixtures.js'
@@ -29,6 +29,60 @@ async function start(editor: Locator) {
 }
 
 test.describe('workspace', () => {
+  test('searches the project and reviews only the affected range of a large draft',async({dawn})=>{
+    const path=join(dawn.workspace,'long-script.py')
+    const prefix='# measurements\n'.repeat(12000)
+    const original=prefix+'print(1)'
+    writeFileSync(path,original)
+    const {editor,pane,click}=await open(dawn)
+    await editor.press(mod+'+p')
+    await pane.getByPlaceholder('项目文件名或脚本内容').fill('print(1)')
+    await pane.getByLabel('查找正文').check()
+    await pane.getByRole('button',{name:/long-script.py.*L12001/}).click()
+    await expect(pane.locator('.code-editor-footer')).toContainText('L12001')
+    await editor.press(process.platform==='darwin'?'Control+l':'Alt+l')
+    await editor.press('Shift+F10')
+    await dawn.page.getByRole('menuitem',{name:'局部改写'}).click()
+    await pane.getByLabel('代码要求').fill('输出 42')
+    await click('请求代码建议')
+    const dialog=dawn.page.getByRole('dialog',{name:'审阅编辑建议'})
+    await expect(dialog).toContainText('print(42)')
+    await dialog.getByText('采用勾选的变更').click()
+    await expect.poll(async()=>await content(editor)===prefix+'print(42)').toBe(true)
+    await editor.press(mod+'+z')
+    await expect.poll(async()=>await content(editor)===original).toBe(true)
+    expect(readFileSync(path,'utf8')===original).toBe(true)
+  })
+  test('English project tools keep the conversation visible',async({dawn},info)=>{
+    const {page}=dawn
+    const {pane,editor}=await open(dawn)
+    await page.addInitScript(()=>localStorage.setItem('dawn.global.lang','en'))
+    await page.reload()
+    await page.getByText('编写科研脚本',{exact:true}).first().click()
+    await page.getByRole('button',{name:'Open beside chat',exact:true}).click()
+    await editor.fill('import numpy as np\nprint(np.random.rand(3))')
+    await pane.getByRole('button',{name:'Coding tools',exact:true}).click()
+    await pane.getByRole('button',{name:'Reproducibility check',exact:true}).click()
+    await expect(pane).toContainText('Random operation')
+    await expect(page.locator('.conversation .composer textarea')).toBeVisible()
+    await page.screenshot({path:info.outputPath('audit-en.png')})
+  })
+  test('previews imports and supports multiple cursors',async({dawn})=>{
+    const {editor,pane,click}=await open(dawn)
+    await editor.fill('df = pd.read_csv("samples.csv")\nprint(df)')
+    await click('编程工具')
+    await click('导入建议')
+    await expect(dawn.page.getByRole('dialog')).toContainText('import pandas as pd')
+    await dawn.page.getByText('暂不应用').click()
+    await start(editor)
+    await editor.press('Shift+ArrowRight')
+    await editor.press('Shift+ArrowRight')
+    await editor.press(mod+'+d')
+    await editor.press(mod+'+Enter')
+    await expect(pane).toContainText('请先保留一个光标或选区')
+    await editor.press('x')
+    await expect.poll(()=>content(editor)).toBe('x = pd.read_csv("samples.csv")\nprint(x)')
+  })
   test('looks up draft contents, jumps to a definition and reviews occurrences',async({dawn},info)=>{
     const {editor,pane}=await open(dawn)
     await editor.fill('x=12\nprint(x)\n# x')
@@ -69,10 +123,20 @@ test.describe('workspace', () => {
       }
       })
     }))).toBe(true)
+    await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+      const request=indexedDB.open('dawn-code-recovery')
+      request.onsuccess=()=>{
+        const tx=request.result.transaction('drafts','readwrite')
+        tx.objectStore('drafts').put({key:'other-window',scope:'unrelated',at:Date.now(),language:'python',name:'unrelated.py',text:'print(999)'})
+        tx.oncomplete=()=>resolve()
+        tx.onabort=()=>reject(tx.error)
+      }
+    }))
     await page.reload()
     if (!await page.getByRole('button',{name:'在旁边编辑',exact:true}).isVisible()) await page.getByText('编写科研脚本',{exact:true}).first().click()
     await page.getByRole('button',{name:'在旁边编辑',exact:true}).click()
     await click('草稿版本')
+    await expect(page.getByText(/unrelated\.py/)).toHaveCount(0)
     await click('恢复为新草稿')
     await expect.poll(()=>content(editor)).toBe('print(87654)')
     await click('草稿版本')
@@ -351,7 +415,7 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
     await expect(dawn.page.getByRole('option',{name:/biomass/})).toBeVisible({timeout:8000})
     await dawn.page.screenshot({path:info.outputPath(language+'-columns.png')})
     await editor.press('Tab')
-    await expect.poll(()=>content(editor)).toContain('biomass')
+    await expect.poll(()=>content(editor)).toBe(language==='R'?'df$biomass':'df["biomass"]')
     await editor.fill('print(\n   95 + 2\n)\nprint(998)')
     await start(editor)
     await editor.press('Shift+Enter')

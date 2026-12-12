@@ -64,10 +64,10 @@ export function runtimeWarnings(
   const text = stripAnsi(stderr)
   const hints: string[] = []
   if (/did not converge|failed to converge|未收敛|没有收敛/i.test(text))
-    hints.push(t("上次运行提示未收敛，请检查模型设定和迭代记录"))
+    hints.push(t("模型未收敛，请检查迭代记录"))
   if (/removed [\d,]+ rows? containing (?:missing|non-finite)|observations? deleted due to missingness/i.test(text))
-    hints.push(t("上次运行剔除了缺失或非有限值所在行，请核对有效样本量"))
+    hints.push(t("已剔除缺失或非有限值，请核对样本量"))
   if (/NaNs produced|产生了?NaNs?|invalid value encountered in|divide by zero encountered in|overflow encountered in/i.test(text))
-    hints.push(t("上次运行提示数值异常，请检查输入范围和非有限值"))
+    hints.push(t("数值异常，请检查输入范围"))
   return hints
 }

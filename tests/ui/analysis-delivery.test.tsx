@@ -281,6 +281,20 @@ it("normalizes workspace-owned Bot absolute paths while keeping route paths and 
   ).toThrow();
 });
 
+it("accepts macOS realpath aliases only inside the same workspace", async () => {
+  const { deliverySelectionPaths } = await import("../../src/ui/state/delivery.js");
+  const platform = vi.spyOn(navigator, "platform", "get");
+  try {
+    platform.mockReturnValue("MacIntel");
+    expect(deliverySelectionPaths(["/private/var/example/a.R"], "/var/example")).toEqual(["a.R"]);
+    expect(() => deliverySelectionPaths(["/private/var/other/a.R"], "/var/example")).toThrow();
+    platform.mockReturnValue("Linux");
+    expect(() => deliverySelectionPaths(["/private/var/example/a.R"], "/var/example")).toThrow();
+  } finally {
+    platform.mockRestore();
+  }
+});
+
 it("recovers a stale pending request without an endless spinner when no backend record exists", async () => {
   const p = props();
   setDeliveryView(p.scopeKey, {

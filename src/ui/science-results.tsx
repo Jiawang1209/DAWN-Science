@@ -124,6 +124,9 @@ function LinkedOutput({
       [store, run],
     ),
   )
+  const diagnostic = useStore(useMemo(() => computed(store.$diagnostic, action =>
+    action?.scope === scope.key && action.cellId === cell.id && action.outputId === id ? action : undefined
+  ), [store, scope.key, cell.id, id]))
   const output = cell.outputs.find((o) => o.id === id)
   const plot = output && isKernelPlotOutput(output)
   const [menu, setMenu] = useState<{ top: number; left: number }>()
@@ -158,6 +161,15 @@ function LinkedOutput({
       }}
     >
       {children}
+      {diagnostic && <div className="science-diagnostic">
+        {diagnostic.warnings.map(message => <span key={message}>{message}</span>)}
+        {diagnostic.line && <Button size="sm" variant="ghost" onClick={locate}>L{diagnostic.line}</Button>}
+        {diagnostic.hints.length > 0 && <span>{t("相近名称")} · {diagnostic.hints.join(', ')}</span>}
+        {diagnostic.busy
+          ? <Button size="sm" onClick={diagnostic.stop}>{t("终止建议")}</Button>
+          : <Button size="sm" disabled={diagnostic.disabled} data-tooltip={t("将向当前模型发送完整草稿与报错")}
+              onClick={() => diagnostic.repair(false)}>{t("AI 修复")}</Button>}
+      </div>}
       <div className="science-result-actions">
         {stale ? <span className="hint">{t("历史稿")}</span> : null}
         <Button variant="ghost" size="sm" onClick={locate}>
@@ -173,6 +185,8 @@ function LinkedOutput({
           restoreFocus={() => root.current?.querySelector('button')?.focus()}
         >
           <div className="result-menu-items">
+            {diagnostic && <Button size="sm" variant="ghost" role="menuitem" disabled={diagnostic.disabled}
+              onClick={() => { setMenu(undefined); diagnostic.repair(true) }}>{t("补充修复要求")}</Button>}
 
             <Button
               size="sm"

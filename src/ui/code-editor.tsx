@@ -424,7 +424,11 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
               {onAsk ? <Button size="sm" variant="ghost" onClick={()=>setMemory(!memory)}>{t("分析进度")}</Button> : null}
               {onAsk && store.variables ? <Button size="sm" variant="ghost" disabled={doc.running || readingContext} onClick={() => void attachEnvironment()}>{t("带入环境摘要")}</Button> : null}
               <Button size="sm" variant="ghost" onClick={()=>toggleDock('history')}>{t("执行记录")}</Button>
-              <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
+              <Button size="sm" variant="ghost" onClick={()=>void actions.current?.bundle()}
+                data-tooltip={t("仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。")}>{t("导出脚本与图形 ZIP")}</Button>
+              {onVerify && <Button size="sm" variant="ghost" disabled={!doc.path || doc.savedText !== doc.text || doc.saving || external}
+                data-tooltip={!doc.path || doc.savedText !== doc.text ? t("独立验证需先保存到本地项目") : external ? t("磁盘文件有变化或无法访问") : undefined}
+                onClick={()=>doc.path && onVerify([doc.path])}>{t("准备独立验证")}</Button>}
             </> : null}
           </div>
           <div className="code-editor-location"><span>{doc.scope.label}</span><span title={doc.path}>{doc.path ?? t("来自当前对话")}</span><span>{doc.text === doc.savedText ? t("已保存") : t("未保存修改")}</span></div>
@@ -498,7 +502,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
     </div> : null}
     {repairId===doc.id ? <AutoRepair key={"repair-"+doc.id} doc={doc} store={store} cells={cells} commit={direct.commit} interrupt={interrupt}
       close={reason=>{setRepairId(undefined);setLocalError(reason)}} /> : null}
-    <StudioTools commit={direct.commit} cells={cells} verify={onVerify} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+    <StudioTools autoRepairing={!!repairId} commit={direct.commit} cells={cells} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
       if(event.nativeEvent.isComposing) return

@@ -1448,10 +1448,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [读产物, 当前工作区路径, 文件所在])
 
   const botOwnerScope = JSON.stringify([sessionId, 当前工作区路径, session?.projectId, session?.remote?.connectionId, session?.remote?.cwd])
-  const prepareAnalysisDelivery = !sessionId || session?.remote ? undefined : (paths:string[]) => {
+  const prepareAnalysisDelivery = !sessionId || session?.remote ? undefined : (paths:string[], verify = false) => {
     if($activeSessionId.get()!==sessionId)return
     try {
-      beginDelivery(botOwnerScope,deliverySelectionPaths(paths,当前工作区路径))
+      beginDelivery(botOwnerScope,deliverySelectionPaths(paths,当前工作区路径), verify)
       坞上位();setRightDockTenant('artifacts');setRightDockOpen(true)
     } catch(error) { fail(error) }
   }
@@ -6316,7 +6316,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           >
             {rightDockTenant === "code" ? (
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
-              <CodeEditorPanel results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+              <CodeEditorPanel results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {

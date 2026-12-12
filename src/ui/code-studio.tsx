@@ -2,11 +2,11 @@ import {Experiments} from './code-experiments.js'
 import {DebugPanel} from './code-debug.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
+import { runtimeWarnings } from './code-analysis.js'
 import { scriptBundle } from './code-bundle.js'
-import { auditScript, runtimeWarnings } from './code-analysis.js'
 import { ProjectSearch, imports, identifiers } from './code-project.js'
 import { recoverable, discardRecovery } from './code-recovery.js'
-import { useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useImperativeHandle, useEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { EditorView } from '@codemirror/view'
 import { isolateHistory } from '@codemirror/commands'
@@ -21,15 +21,15 @@ import { missingName, nearNames, executionRange, kernelIssue, outline, type Symb
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
-type Tool = 'debug'|'experiments'|'disk'|'inspect'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Tool = 'debug'|'experiments'|'disk'|'inspect'|'definition'|'refs'|'files'|'imports'|'format'|'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { target?: ReviewRun | undefined; range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
-export type StudioActions = { review:(text:string,title:string)=>void; jump:(line:number)=>void; open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
+export type StudioActions = { bundle:()=>Promise<void>; review:(text:string,title:string)=>void; jump:(line:number)=>void; open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
 
-export function StudioTools({ commit, cells, verify, navigate, actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+export function StudioTools({ autoRepairing, commit, cells, navigate, actions, store, doc, docs, editor, cell, inline, auto, setAuto, report }: {
+  autoRepairing: boolean
   commit: (change: DirectChange) => void
   cells:readonly Cell[]
-  verify:((paths:string[])=>void)|undefined
   navigate:(id:string,line:number)=>void
   actions: RefObject<StudioActions | null>
   store: CodeEditorStore; doc: CodeDocument; docs: CodeDocument[]; editor: RefObject<EditorView | null>
@@ -81,9 +81,11 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
   }
   const token = useRef(0)
   const runs=useStore(store.$runs).filter(r=>r.id===doc.id)
-  const audit=tool==='audit'?auditScript(doc.text,doc.language):undefined
   const versions = useStore(store.$versions)[doc.id] ?? []
-  const issue = kernelIssue(doc, cell)
+  const warnings = useMemo(() => runtimeWarnings(doc, cell), [doc.lastRun, doc.text, doc.language, cell])
+  const error = kernelIssue(doc, cell)
+  const issue = error ?? (warnings.length ? { message: warnings.join('\n'), line: undefined } : undefined)
+  const outputId = error ? cell?.outputs.find(o => o.output.kind === 'error')?.id : cell?.outputs.findLast(o => o.output.kind === 'stream' && o.output.stream === 'stderr')?.id
   const [hints,setHints]=useState<string[]>([])
   useEffect(()=>{
     let live=true
@@ -169,14 +171,15 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     catch (error) { if (store.current(doc.scope.key)?.id === doc.id) fail(error) }
   }
   const sources = docs.filter(d => chosen.includes(d.id))
-  const [packing,setPacking] = useState(false)
+  const packing = useRef(false)
   async function bundle() {
-    setPacking(true)
+    if (packing.current) return
+    packing.current = true
     try {
       const bytes = await scriptBundle(doc,runs,cells)
       downloadBlob(new Blob([bytes.buffer as ArrayBuffer], {type:'application/zip'}), 'dawn-script-' + Date.now() + '.zip')
     } catch (e) { fail(e) }
-    finally { setPacking(false) }
+    finally { packing.current = false }
   }
   function download(text: string, at: number) {
     downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), at + '-' + scriptName(doc, docs.indexOf(doc)))
@@ -207,7 +210,7 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     const lines = scriptEditDiff(doc.text, after)
     setPreview({ target, sources: [doc], changes: [{ lines, id: doc.id, before: doc.text, after, label: doc.path ?? scriptName(doc, docs.indexOf(doc)) }], title })
   }
-  async function generate() {
+  async function generate(mode = tool, requirement = instruction) {
     const ticket = ++token.current
     const view = editor.current
     if (!view || busy) return
@@ -226,7 +229,7 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     }
     report(undefined)
     try {
-      if (tool === 'project') {
+      if (mode === 'project') {
         const files = sources.map((d, id) => ({ id, name: scriptName(d, docs.indexOf(d)), language: d.language, text: d.text }))
         const raw = await store.suggest(doc.id, 'project', { instruction, files },id)
         if (ticket !== token.current) return
@@ -234,7 +237,7 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
         if (!changes.length) throw new Error(t("代码没有变化"))
         setPreview({ sources, changes, title: t("审阅多文件变更") })
       } else {
-        const repair = tool === 'repair'
+        const repair = mode === 'repair'
         if (repair && !issue) return
         const state = view.state
         const selection = state.selection.main
@@ -242,12 +245,14 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
         if (!repair && selection.empty) throw new Error(t("请先选择要修改的代码"))
         const from = repair ? 0 : selection.from, to = repair ? state.doc.length : selection.to
         const raw = await store.suggest(doc.id, 'selection', {
-          language: doc.language, instruction: repair ? instruction || 'Correct this kernel error and return the complete script.' : instruction,
+          language: doc.language, instruction: repair ? requirement || 'Correct this kernel error or warning and return the complete script. Preserve the analysis intent. Do not suppress warnings or silently drop data.' : requirement,
           ...selectionContext(state,from,to),
           ...(repair?{}:{related:relatedDefinitions(state,from,to,doc.language)}),
           ...(repair ? { diagnostic: issue?.message, line: issue?.line, executed: doc.lastRun?.selection ? doc.lastRun.code : undefined } : {}),
         },id)
         if (ticket !== token.current) return
+        if (repair && (store.current(doc.scope.key)?.id !== doc.id || store.current(doc.scope.key)?.lastRun !== doc.lastRun))
+          throw new Error(t("文件内容或状态已变，请重新生成建议"))
         if (view.state.doc !== state.doc) throw new Error(t("文件内容或状态已变，请重新生成建议"))
         const fence = raw.trim().match(/^```([^\n]*)\n/)
         const ambiguous = raw.includes('```') && (!fence || !raw.trim().endsWith('```') ||
@@ -326,24 +331,32 @@ export function StudioTools({ commit, cells, verify, navigate, actions, store, d
     setInstruction('')
     report(undefined)
   }
-  useImperativeHandle(actions, () => ({ open, run, review, jump }))
-  if (!tool && !issue && !preview) return null
+  useImperativeHandle(actions, () => ({ open, run, review, jump, bundle }))
+  useLayoutEffect(() => {
+    if (!issue || !cell || !outputId || cell.status === 'running' || cell.interrupted || cell.orphan ||
+        !cell.languageKnown || cell.language !== doc.language || cell.language !== doc.lastRun?.language ||
+        cell.code !== doc.lastRun.code || doc.running || autoRepairing) return
+    const action = {
+      scope: doc.scope.key, cellId: cell.id, outputId, warnings, hints, line: issue.line,
+      busy: busy && tool === 'repair', disabled: busy || doc.saving || !!preview,
+      repair(custom: boolean) {
+        const current = store.current(doc.scope.key)
+        if (store.$diagnostic.get() !== action || action.disabled || current?.id !== doc.id ||
+            current.lastRun !== doc.lastRun || current.text !== doc.text || current.running || current.saving ||
+            editor.current?.state.sliceDoc() !== doc.text) return
+        if (custom) { open('repair'); return }
+        setTool('repair')
+        setInstruction('')
+        void generate('repair', '')
+      },
+      stop,
+    }
+    store.$diagnostic.set(action)
+    return () => { if (store.$diagnostic.get() === action) store.$diagnostic.set(undefined) }
+  }, [store, doc, cell, outputId, warnings, hints, busy, tool, preview, autoRepairing])
+  if ((!tool || (tool === 'repair' && (!issue || busy))) && !preview) return null
   return <div className={tool==='selection'&&anchor?'studio-tools studio-floating':'studio-tools'} style={tool==='selection'?anchor:undefined}>
-    {tool ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
-    {issue ? <div className="studio-row field-error">
-      {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
-      {hints.length?<span>{t("相近名称")} · {hints.join(', ')}</span>:null}
-      {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
-    </div> : null}
-    {audit?<div className="studio-list">
-      {runtimeWarnings(doc, cell).map(note => <span key={note}>{note}</span>)}
-      <span>{t("请核对依赖版本、输入文件和输出目录。此检查不会运行脚本。")}</span>
-      {audit.deps.length?<code>{audit.deps.join(', ')}</code>:null}
-      {audit.notes.map(note=><span key={note}>{note}</span>)}
-      <Button size="sm" variant="ghost" disabled={packing} onClick={bundle}
-        data-tooltip={t("仅含当前草稿、匹配的执行代码和图形。分享前请检查敏感内容。")}>{t("导出脚本与图形 ZIP")}</Button>
-      {verify && doc.path && doc.savedText===doc.text?<Button size="sm" onClick={()=>verify([doc.path!])}>{t("准备独立验证")}</Button>:<span>{t("独立验证需先保存到本地项目")}</span>}
-    </div>:null}
+    {tool && !preview ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
     {tool==='experiments'?<Experiments key={doc.id} doc={doc} cells={cells} runs={runs} store={store}/>:null}
     {tool==='debug'?<DebugPanel key={doc.id} doc={doc} store={store} editor={editor}/>:null}
     {tool==='inspect'?<Inspect key={doc.id} doc={doc} docs={docs} store={store} editor={editor} go={(id,line)=>{setTool(undefined);navigate(id,line)}} review={(sources,changes)=>setPreview({sources,changes,title:t("检查跨文件改名")})}/>:null}

@@ -122,6 +122,12 @@ export function createCodeEditorStore(services: EditorServices) {
     }) })
   }
   type Execution = NonNullable<CodeDocument['lastRun']> & {id:string;at:number;label:string}
+  // Only the mounted editor can offer repairs for its exact, current run.
+  const $diagnostic = atom<{
+    scope: string; cellId: string; outputId: string
+    warnings: string[]; hints: string[]; line: number | undefined
+    busy: boolean; disabled: boolean; repair: (custom: boolean) => void; stop: () => void
+  } | undefined>()
   const $location=atom<{id:string;line:number}|undefined>()
   const $runs=atom<Execution[]>([])
   function remember(doc:CodeDocument,run:NonNullable<CodeDocument['lastRun']>){
@@ -188,7 +194,7 @@ export function createCodeEditorStore(services: EditorServices) {
     disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
     debug:services.debug,progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
-    $location, $runs, $versions, checkpoint, variables: services.variables,
+    $diagnostic, $location, $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))

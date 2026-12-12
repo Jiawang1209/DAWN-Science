@@ -67,9 +67,11 @@ export function setDeliveryView(
 export function beginDelivery(
   scope: string,
   paths: readonly string[] = [],
+  prepareVerification = false,
 ): void {
   setDeliveryView(scope, {
-    page: "select",
+    page: prepareVerification ? "options" : "select",
+    ...(prepareVerification ? { mode: "validate" as const } : {}),
     selected: [...new Set(paths)],
     candidates: [...new Set(paths)],
     retained: [],
@@ -83,11 +85,18 @@ export function deliverySelectionPaths(
   paths: readonly string[],
   workspace: string | undefined,
 ): string[] {
-  const root = workspace?.replace(/\\/g, "/").replace(/\/+$/, "");
+  // macOS realpath resolves /var and /tmp to their /private counterparts.
+  const normalize = (value: string) => {
+    const path = value.replace(/\\/g, "/");
+    return /^Mac/.test(globalThis.navigator?.platform ?? "")
+      ? path.replace(/^\/private(?=\/(?:var|tmp)\/)/, "")
+      : path;
+  };
+  const root = workspace && normalize(workspace).replace(/\/+$/, "");
   return [
     ...new Set(
       paths.map((value) => {
-        const path = value.replace(/\\/g, "/");
+        const path = normalize(value);
         return DeliveryPathSchema.parse(
           root && path.startsWith(root + "/")
             ? path.slice(root.length + 1)

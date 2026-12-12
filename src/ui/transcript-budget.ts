@@ -10,3 +10,38 @@
  * Node 直接 import 会当场报 `Unknown file extension ".css"`。
  */
 export const 默认转录预算 = 40
+
+import type { 转录块 } from './tool-group.js'
+
+// Count heavy completed messages once. Streaming updates should not move the
+// boundary with each token, nor repeatedly scan all markdown in the session.
+const costs = new WeakMap<object, number>()
+function renderCost(block: 转录块): number {
+  if (block.kind !== 'item') return 1
+  const {item} = block
+  if (item.type === 'kernelOutput') {
+    const output = item.output
+    return (output.kind === 'display' || output.kind === 'result') && output.mediaType.startsWith('image/') ? 4 : 1
+  }
+  if (item.type !== 'turn' || !item.final || item.who !== 'agent') return 1
+  const known = costs.get(item)
+  if (known) return known
+  const fences = item.text.slice(0, 16384).match(/^ {0,3}(?:```|~~~)/gm)?.length ?? 0
+  const cost = 1 + Math.min(6, Math.floor(fences / 2) + Math.floor(item.text.length / 4096))
+  costs.set(item, cost)
+  return cost
+}
+
+export function transcriptStart(blocks: readonly 转录块[], expanded?: number) {
+  if (expanded !== undefined) return Math.max(0, blocks.length - expanded)
+  let start = blocks.length
+  let remaining = 默认转录预算
+  while (start > 0 && (remaining > 0 || blocks.length - start < 10)) {
+    remaining -= renderCost(blocks[--start]!)
+  }
+  const first = blocks[start]
+  const prior = blocks[start - 1]
+  if (first?.kind === 'item' && first.item.type === 'turn' && first.item.who === 'agent' &&
+      prior?.kind === 'item' && prior.item.type === 'turn' && prior.item.who === 'user') start--
+  return start
+}

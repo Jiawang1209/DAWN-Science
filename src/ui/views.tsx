@@ -78,7 +78,7 @@ import { 剥掉粘贴标记 } from "../files/mentions.js"
 import { ComposerHighlight } from "./composer-highlight.js"
 import { 在打艾特, 艾特选完, 抠掉引用 } from "./at-file.js"
 import { TurnNavigator } from "./turn-navigator.js"
-import { 默认转录预算 } from "./transcript-budget.js"
+import { 默认转录预算, transcriptStart } from "./transcript-budget.js"
 import { 是回显 } from "./state/transcript-slot.js"
 import { 定位命中, type 跳转目标 } from "../protocol/search-match.js"
 import { 滚到并高亮, 清高亮 } from "./search-jump.js"
@@ -4597,7 +4597,7 @@ export function ConversationView({
     确保可见: (id) => {
       const 块序 = 块们.findIndex((块) => (块.kind === "group" ? 块.tools.some((t) => t.id === id) : 块.item.id === id))
       if (块序 < 0) return
-      设预算((旧) => Math.max(旧, 块们.length - 块序 + 4))
+      if (块序 < 起点) 设预算((旧) => Math.max(旧 ?? 0, 块们.length - 块序 + 4))
     },
   }
   const 行回调 = useMemo(
@@ -4622,11 +4622,11 @@ export function ConversationView({
    *
    * 单位是「转录块」（一条发言 / 一次工具调用 / 一组折叠起来的工具），不是轮。
    */
-  const [预算, 设预算] = useState(默认转录预算)
+  const [预算, 设预算] = useState<number>()
   // 换会话就回到默认：上一段翻开过多少，与这一段无关
-  useEffect(() => 设预算(默认转录预算), [session.sessionId])
+  useEffect(() => 设预算(undefined), [session.sessionId])
   const 块们 = useMemo(() => 分组转录(items), [items])
-  const 起点 = Math.max(0, 块们.length - 预算)
+  const 起点 = transcriptStart(块们, 预算)
   const 可见块 = 起点 > 0 ? 块们.slice(起点) : 块们
   const 可收过程 = useMemo(() => responseProcesses(items), [items])
   const 当前过程计时 = 可收过程.at(-1)?.timing
@@ -5041,7 +5041,7 @@ export function ConversationView({
           {起点 > 0 ? (
             <div className="earlier-bar">
               <span className="hint">{tf("更早的 {0} 条没有显示", 起点)}</span>
-              <Button variant="ghost" size="sm" onClick={() => 设预算((旧) => 旧 + 默认转录预算)}>
+              <Button variant="ghost" size="sm" onClick={() => 设预算((旧) => (旧 ?? 可见块.length) + 默认转录预算)}>
                 {tf("显示更早的 {0} 条", Math.min(起点, 默认转录预算))}
               </Button>
               {起点 > 默认转录预算 ? (

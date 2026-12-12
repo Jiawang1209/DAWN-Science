@@ -19,11 +19,13 @@ export function question(v: VariableRow, language: Language, request: string) {
 }
 
 // Use literal keys, even for objects whose names contain quotes, spaces or newlines.
-export function objectCode(v: VariableRow, lang: Language, action: 'remove' | 'summary' | 'plot' | 'export') {
+export function objectCode(v: VariableRow, lang: Language, action: 'memory' | 'remove' | 'summary' | 'plot' | 'export') {
   const key = JSON.stringify(v.name)
   if (lang === 'R') {
     const ref = 'base::get(' + key + ', envir=base::globalenv(), inherits=FALSE)'
     switch (action) {
+      case 'memory':
+        return 'base::print(utils::object.size(' + ref + '), units="auto")'
       case 'remove':
         return 'base::rm(list=' + key + ', envir=base::globalenv(), inherits=FALSE)'
       case 'plot':
@@ -38,6 +40,8 @@ export function objectCode(v: VariableRow, lang: Language, action: 'remove' | 's
   switch (action) {
     case 'remove':
       return 'del ' + ref
+    case 'memory':
+      return 'print("Approx. bytes:", __import__("sys").getsizeof(' + ref + '))'
     case 'plot':
       return 'from IPython.display import display\ndisplay(' + ref + ')'
     case 'summary':

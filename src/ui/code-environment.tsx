@@ -6,7 +6,7 @@ import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { StudioActions } from './code-studio.js'
 import { TableSample } from './code-table.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
-import { collectKernelPlots } from './kernel-plot-model.js'
+import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { runSummary } from './code-analysis.js'
 import { Button } from './primitives.js'
 import { 刷新图标, 关闭图标, 搜索图标 } from './icons.js'
@@ -44,6 +44,7 @@ function summary(v: VariableRow) {
   return v.preview + (v.previewTruncated ? '…' : '')
 }
 export function EnvironmentDock({
+  results,
   tab,
   switchTab,
   doc,
@@ -53,6 +54,7 @@ export function EnvironmentDock({
   report,
   askRun,
 }: {
+  results?: import('./science-results.js').ResultLinks | undefined
   tab: DockTab | undefined
   switchTab: (tab: DockTab | undefined) => void
   doc: CodeDocument
@@ -78,7 +80,7 @@ export function EnvironmentDock({
   const [expanded, setExpanded] = useState<string>()
   const records = useStore(store.$runs)
   const session = doc.scope.sessionId!
-  const execution = useMemo(() => cells.filter((c) => c.language === lang).at(-1), [cells, lang])
+  const execution = useMemo(() => cells.findLast((c) => c.language === lang), [cells, lang])
   const busy = execution?.status === 'running' || (doc.running && doc.language === lang)
   const stamp = [lang, execution?.id, execution?.status, records.find((r) => r.language === lang)?.at, refresh].join(
     ':',
@@ -106,7 +108,18 @@ export function EnvironmentDock({
       void store.variables!(session, lang, undefined, 'inventory')
         .then((result) => {
           if (live) {
-            setState(result)
+            setState(previous => {
+              if (!previous?.supported || !result?.supported) return result
+              const known = new Map(previous.variables.map(v=>[v.name,v]))
+              const variables=result.variables.map(v=>{
+                const old=known.get(v.name)
+                return old && old.type===v.type && old.preview===v.preview && old.previewTruncated===v.previewTruncated &&
+                  old.dimensions===v.dimensions && old.members?.length===v.members?.length &&
+                  !old.members?.some((m,i)=>v.members?.[i]!==m) ? old : v
+              })
+              return variables.length===previous.variables.length && variables.every((v,i)=>previous.variables[i]===v)
+                ? previous : {supported:true,variables}
+            })
             setLoaded(stamp)
           }
         })
@@ -164,7 +177,7 @@ export function EnvironmentDock({
   useLayoutEffect(() => () => {
     showPlot.current = false
   }, [tab, doc.id, lang])
-  async function execute(row: VariableRow, kind: 'remove' | 'summary' | 'plot') {
+  async function execute(row: VariableRow, kind: 'memory' | 'remove' | 'summary' | 'plot') {
     if (working || pending) return
     showPlot.current = kind === 'plot'
     setWorking(true)
@@ -210,6 +223,7 @@ export function EnvironmentDock({
         <div className="code-context-items">
           {inspectable(v) ? item(t("预览变量内容"), () => openData(v.name)) : null}
           {item(t("查看变量结构"), () => setDetail(v.name))}
+          {item(t("估算对象内存"), () => execute(v, 'memory'))}
           {item(t("运行统计摘要"), () => execute(v, 'summary'))}
           {['Figure', 'ggplot', 'ggplot2::ggplot'].includes(v.type)
             ? item(t("显示此图形"), () => execute(v, 'plot'))
@@ -478,8 +492,8 @@ export function EnvironmentDock({
           )
         ) : null}
         {tab === 'plots' ? (
-          collectKernelPlots(cells).length ? (
-            <KernelPlotGallery cells={cells} />
+          cells.some(c=>c.outputs.some(isKernelPlotOutput)) ? (
+            <KernelPlotGallery cells={cells} results={results} />
           ) : (
             <p className="hint">{t("会话中还没有图形")}</p>
           )

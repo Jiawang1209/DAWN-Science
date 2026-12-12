@@ -1,0 +1,182 @@
+import { computed } from 'nanostores'
+import { useMemo, useContext, useState, useRef, type ReactNode } from 'react'
+import { useStore } from '@nanostores/react'
+import type { Cell } from '../protocol/notebook-cells.js'
+import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
+import { CodeEditingContext } from './code-editing-context.js'
+import { isKernelPlotOutput } from './kernel-plot-model.js'
+import { contextDraft } from './science-context.js'
+import { runSummary } from './code-analysis.js'
+import { kernelIssue } from './code-navigation.js'
+import { SessionMenu } from './session-menu-items.js'
+import { Button } from './primitives.js'
+import { t, tf } from './i18n/index.js'
+
+export interface ResultLinks {
+  scope: EditorScope
+  store: CodeEditorStore
+  outputs: Map<string, Cell>
+  show: () => void
+  ask: (cell: Cell, outputId: string) => void
+}
+
+export function outputIndex(cells: readonly Cell[]) {
+  const map = new Map<string, Cell>()
+  for (const cell of cells)
+    if (cell.languageKnown && !cell.orphan && cell.code)
+      for (const output of cell.outputs) map.set(output.id, cell)
+  return map
+}
+
+export function plotRequest(cell: Cell, outputId: string) {
+  const images = cell.outputs.filter(isKernelPlotOutput)
+  const index = images.findIndex((o) => o.id === outputId)
+  const plot = images[index]?.output
+  const image =
+    plot && plot.mediaType !== 'image/svg+xml' && plot.data.length <= 4 * 1024 * 1024
+      ? { from: 'bytes' as const, mimeType: plot.mediaType, data: plot.data }
+      : undefined
+  const title = plot
+    ? tf("修改第 {0} 次执行的第 {1} 张图，保留数据处理步骤", cell.n, index + 1)
+    : tf("继续分析第 {0} 次执行的结果", cell.n)
+  const hint = plot && !image ? t("仅附绘图代码，未附图片") : ''
+  return { image, title: [title, hint].filter(Boolean).join('\n') }
+}
+
+export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Cell, outputId: string) {
+  const { image, title } = plotRequest(cell, outputId)
+  const output = cell.outputs.find((o) => o.id === outputId)
+  const plot = output && isKernelPlotOutput(output)
+  const prompt =
+    output && !plot
+      ? title +
+        '\n' +
+        JSON.stringify({ output: runSummary({ ...cell, outputs: [output] }) }).replaceAll('<', '\\u003c')
+      : title
+  const run = store.$runs
+    .get()
+    .find((r) => r.cellId === cell.id && store.$documents.get()[r.id]?.scope.key === scope.key)
+  const original = run && store.$documents.get()[run.id]
+  if (
+    run &&
+    original &&
+    run.snapshot === original.text &&
+    run.code === cell.code &&
+    original.language === cell.language &&
+    original.text.length <= 32000
+  ) {
+    const from = run.from ?? 0
+    const selection = { from, to: from + run.code.replace(/\r\n/g, '\n').length, text: run.code }
+    const request = store.prepareEdit(original.id, run.label, plot ? 'plot' : 'edit', selection)
+    return { image, text: prompt + '\n\n' + request.prompt }
+  }
+  if (cell.code.length > 32000) throw new Error(t("代码上下文过大，请减少文件或缩小范围"))
+  return {
+    image,
+    text: contextDraft(
+      prompt +
+        '\n' +
+        t("以下是历史执行代码，不代表当前草稿。") +
+        '\n' +
+        JSON.stringify({ language: cell.language, code: cell.code }).replaceAll('<', '\\u003c'),
+    ),
+  }
+}
+
+export function ResultActions({ id, children }: { id: string; children: ReactNode }) {
+  const links = useContext(CodeEditingContext)?.results
+  const cell = links?.outputs.get(id)
+  if (!links || !cell) return children
+  return (
+    <LinkedOutput links={links} cell={cell} id={id}>
+      {children}
+    </LinkedOutput>
+  )
+}
+
+function LinkedOutput({
+  links,
+  cell,
+  id,
+  children,
+}: {
+  links: ResultLinks
+  cell: Cell
+  id: string
+  children: ReactNode
+}) {
+  const { store, scope } = links
+  const runs = useStore(store.$runs)
+  const run = runs.find((r) => r.cellId === cell.id && store.$documents.get()[r.id]?.scope.key === scope.key)
+  const stale = useStore(
+    useMemo(
+      () => computed(store.$documents, (docs) => !!run && docs[run.id]?.text !== run.snapshot),
+      [store, run],
+    ),
+  )
+  const output = cell.outputs.find((o) => o.id === id)
+  const plot = output && isKernelPlotOutput(output)
+  const [menu, setMenu] = useState<{ top: number; left: number }>()
+  const root = useRef<HTMLDivElement>(null)
+  function locate() {
+    const current = run && store.$documents.get()[run.id]
+    const exact = run && current && current.text === run.snapshot
+    const target = exact
+      ? run.id
+      : store.openSource(scope, crypto.randomUUID(), run?.snapshot ?? cell.code, cell.language!)
+    const line =
+      run && current
+        ? (kernelIssue({ ...current, text: run.snapshot, lastRun: run }, cell)?.line ?? run.firstLine)
+        : undefined
+    store.activate(scope.key, target)
+    store.$location.set({ id: target, line: line ?? 1 })
+    links.show()
+    setMenu(undefined)
+  }
+  const label = stale || !run ? t("打开执行快照") : t("定位源代码")
+  return (
+    <div
+      className="science-output"
+      ref={root}
+      onContextMenu={(e) => {
+        if (window.getSelection()?.toString() || e.shiftKey) return
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu({ left: e.clientX, top: e.clientY })
+      }}
+    >
+      {children}
+      <div className="science-result-actions">
+        {stale ? <span className="hint">{t("历史稿")}</span> : null}
+        <Button variant="ghost" size="sm" onClick={locate}>
+          {label}
+        </Button>
+      </div>
+      {menu ? (
+        <SessionMenu
+          label={t("结果操作")}
+          position={menu}
+          onClose={() => setMenu(undefined)}
+          restoreFocus={() => root.current?.querySelector('button')?.focus()}
+        >
+          <div className="code-context-items">
+            <Button size="sm" variant="ghost" role="menuitem" onClick={locate}>
+              {label}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              role="menuitem"
+              onClick={() => {
+                setMenu(undefined)
+                links.ask(cell, id)
+              }}
+            >
+              {plot ? t("请 AI 调整图形") : t("询问这条结果")}
+            </Button>
+          </div>
+        </SessionMenu>
+      ) : null}
+    </div>
+  )
+}

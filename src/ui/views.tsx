@@ -5,6 +5,7 @@ import { type SelectionQuote } from '../protocol/selection-quotes.js'
 import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
 import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
+import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
 export { KernelOutputRow }
 import {autoArrangementRequestPrefix} from '../protocol/task-arrangement.js'
@@ -6229,7 +6230,7 @@ function TranscriptRowImpl({
     return <SubagentChips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
   }
   if (item.type === "kernelOutput") {
-    return <KernelOutputRow item={item} currentKernel={currentKernel} currentKernels={currentKernels} />
+    return <ResultActions id={item.id}><KernelOutputRow item={item} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
   }
   // 笔记本（2026-08-26）：笔记本里有完整 cell，对话里只留一行痕迹（没有不可见的行动）
   if (item.type === "cell") {

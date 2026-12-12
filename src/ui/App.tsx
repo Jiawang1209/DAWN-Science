@@ -14,6 +14,7 @@ import { setTempSessions, setProjects } from './state/catalog.js'
 import { 导航图标 } from './icons.js'
 import { LinkedScript, followEditorScript, openEditorFile } from "./linked-script.js"
 import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrangement-request.js'
+import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
 import { watchDrafts } from './code-recovery.js'
@@ -3827,7 +3828,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     analyze:q=>client.get('analyzeCode',q),
     searchScripts: (sessionId,query,content) => client.get('searchScripts',{sessionId,query,content}),
     formatScript: async (sessionId,language,text) => (await client.get<{text:string}>('formatScript',{sessionId,language,text})).text,
-    variables: (sessionId, language,sample,probe) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: probe??true,...(sample?{sample}:{}) }),
+    variables: (sessionId, language,sample,probe,sampleOffset) => client.get<Exclude<VariablesState, undefined>>('listVariables', { sessionId, language, editor: probe??true,...(sample?{sample}:{}),...(sampleOffset?{sampleOffset}:{}) }),
     progress:(sessionId,ticket,stop)=>client.get('codeProgress',{sessionId,ticket,stop}),
     suggest: async (sessionId, kind, context,ticket) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context,...(ticket?{ticket}:{}) })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
@@ -3852,7 +3853,23 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     坞上位(); setRightDockTenant('code'); setRightDockOpen(true)
   }
   const closeCodeEditor = () => { codeEditor.closeEditReview(); setRightDockOpen(false); setRightDockTenant(editorReturnTenant.current) }
+  const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
+  const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
+    scope:editorScope,store:codeEditor,outputs:resultOutputs,
+    show:()=>{followEditorScript(codeEditor,editorScope.key);showCodeEditor()},
+    ask:(cell,id)=>{
+      if(editorScopeRef.current?.key!==editorScope.key || resultOutputs.get(id)!==cell)return
+      try {
+        const draft=draftOf(sessionId)
+        if(/<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+        const {image,text}=resultDraft(codeEditor,editorScope,cell,id)
+        退回输入框(sessionId,[{text,images:image?[image]:[]}])
+        focusQuotedComposer('main.main textarea.composer-field',sessionId,()=>$activeSessionId.get()===sessionId,draft.length)
+      }catch(e){fail(e)}
+    }
+  } : undefined
   const codeEditing = editorScope ? {
+    results,
     editReply: (replyId: string) => {
       const items = 主槽.$items.get()
       const pending = scriptEditForReply(scriptEditRequests, items, editorScope.key, replyId)
@@ -6294,7 +6311,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           >
             {rightDockTenant === "code" ? (
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
-              <CodeEditorPanel stream={主槽.$items} onVerify={prepareAnalysisDelivery} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+              <CodeEditorPanel results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {

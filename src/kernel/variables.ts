@@ -272,11 +272,13 @@ const rEditorProbe = (inventory:boolean,symbol?:string) => String.raw`local({
 })`
 
 // Encode the object key as bytes. A column name or variable name is never an expression.
-export function tableExpression(language:string,name:string){
+export function tableExpression(language:string,name:string,offset=0){
+ if(!Number.isSafeInteger(offset)||offset<0||offset>2_000_000_000)throw new RangeError('Invalid sample offset')
+ const end=offset+200
  const hex=Buffer.from(name).toString('hex')
  if(language==='python')return `__import__('base64').b64encode(__import__('json').dumps([
  dict(name='sample',type='table',preview=__import__('json').dumps(dict(
- spatial=spatial,total=total,width=width,columns=cols,types=types,rows=[[value(x) for x in row] for row in rows]
+ paged=(frame is not None and spatial is None) or arr is not None,spatial=spatial,total=total,width=width,columns=cols,types=types,rows=[[value(x) for x in row] for row in rows]
  )))
  for v in [globals().get(bytes.fromhex('${hex}').decode())]
  for lib,typ in [(type(v).__module__.split('.')[0],type(v).__name__)]
@@ -288,8 +290,8 @@ export function tableExpression(language:string,name:string){
  for entries in [v if type(v) in (dict,list,tuple) else vars(v) if lib=='sklearn' and hasattr(v,'__dict__') else None]
  for total,width,cols,types,rows in (
  [(v.height,v.width,[str(i) for i in range(grid.shape[1])],[str(grid.dtype)]*grid.shape[1],grid.tolist()) for grid in [v.read(1,out_shape=(min(v.height,32),min(v.width,20)),masked=True)]] if raster else
- [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[:200,:20]]] if frame is not None else
- [(arr.shape[0],arr.shape[1],[str(i) for i in range(min(arr.shape[1],20))],[str(arr.dtype)]*min(arr.shape[1],20),arr[:200,:20].tolist())] if arr is not None else
+ [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[${offset}:${end},:20]]] if frame is not None else
+ [(arr.shape[0],arr.shape[1],[str(i) for i in range(min(arr.shape[1],20))],[str(arr.dtype)]*min(arr.shape[1],20),arr[${offset}:${end},:20].tolist())] if arr is not None else
  [(len(entries),3,['Key','Type','Value'],['','',''],[(value(k),type(x).__name__,x) for k,x in __import__('itertools').islice(entries.items() if type(entries) is dict else enumerate(entries),200)])] if entries is not None else []
  )
  ]).encode()).decode()`.replace(/\n\s*/g,' ')
@@ -315,10 +317,13 @@ export function tableExpression(language:string,name:string){
    spatial <- list(kind=jsonlite::unbox('raster'),boxes=list(),crs=jsonlite::unbox(substr(terra::crs(layer,proj=TRUE),1,80)))
    v <- matrix(vals,nrow=length(ri))
  }
+ paged <- is.null(spatial) && (is.data.frame(v) || is.matrix(v))
+ start <- if(paged) ${offset} else 0
  if(is.matrix(v)){
    if(is.null(total)) total <- nrow(v)
    if(is.null(width)) width <- ncol(v)
-   v <- as.data.frame(v[seq_len(min(200,nrow(v))),seq_len(min(20,ncol(v))),drop=FALSE])
+   v <- as.data.frame(v[start+seq_len(max(0,min(200,nrow(v)-start))),seq_len(min(20,ncol(v))),drop=FALSE])
+   start <- 0
  } else if(inherits(v,"lm")){
    beta <- v$coefficients
    total <- length(beta)
@@ -337,7 +342,7 @@ export function tableExpression(language:string,name:string){
  if (!is.data.frame(v)) return("")
  if(is.null(total)) total <- nrow(v)
  if(is.null(width)) width <- ncol(v)
- ix <- seq_len(min(nrow(v),200))
+ ix <- start+seq_len(max(0,min(nrow(v)-start,200)))
  jx <- seq_len(min(ncol(v),20))
  types <- vapply(jx,function(j) class(v[[j]])[1],character(1))
  cols <- lapply(jx,function(j){
@@ -345,8 +350,8 @@ export function tableExpression(language:string,name:string){
    if(is.list(col) || is.matrix(col)) return(rep(paste0("<",class(col)[1],">"),length(ix)))
    y <- col[ix]; a <- substr(as.character(y),1,120); a[is.na(y)] <- NA_character_;a
  })
- rows <- lapply(ix,function(i)unname(vapply(cols,function(x)x[i],character(1))))
- payload <- jsonlite::toJSON(list(spatial=spatial,total=jsonlite::unbox(total),width=jsonlite::unbox(width),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null",null="null",digits=12)
+ rows <- lapply(seq_along(ix),function(i)unname(vapply(cols,function(x)x[i],character(1))))
+ payload <- jsonlite::toJSON(list(paged=jsonlite::unbox(paged),spatial=spatial,total=jsonlite::unbox(total),width=jsonlite::unbox(width),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null",null="null",digits=12)
  rec <- paste("sample","table","",payload,"FALSE",sep="\037")
  paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(rec)))),collapse="")
 })`

@@ -2272,6 +2272,7 @@ export const OPERATIONS = {
         // A compact inventory is distinct from a completion probe and a single table sample.
         editor: z.union([z.boolean(), z.literal("inventory"),z.object({symbol:z.string().min(1).max(256)}).strict()]).optional(),
         sample:z.string().min(1).max(256).optional(),
+        sampleOffset:z.number().int().min(0).max(2_000_000_000).optional(),
         sessionId: z.string().min(1),
         /**
          * 看哪台内核的变量（笔记本，2026-08-26）。普通对话可以同时挂 Python 与 R 两台，

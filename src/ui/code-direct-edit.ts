@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { isolateHistory, undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import type { TranscriptItem } from '../protocol/index.js'
-import { scriptEditForReply, type ReviewRun, type ScriptDiffLine } from './code-editor-ai.js'
+import { reviewedRange, scriptEditForReply, type ReviewRun, type ScriptDiffLine } from './code-editor-ai.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import { t } from './i18n/index.js'
 
@@ -68,7 +68,8 @@ export function useDirectEdit(doc: CodeDocument | undefined, store: CodeEditorSt
         if (user?.type !== 'turn' || user.text.replace(/\r\n/g, '\n') !== request.prompt.replace(/\r\n/g, '\n')) return
       }
       try {
-        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => latest.current.commit({ after, lines }))
+        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => latest.current.commit({ after, lines,
+          target:request.source==='plot' ? reviewedRange(request.baseline,after,request.selection.from,request.selection.text) : undefined }))
       } catch (error) { latest.current.report(error instanceof Error ? error.message : String(error)) }
     })
   }, [stream, store, doc?.id, doc?.scope.key])

@@ -2,7 +2,7 @@ import { 返回图标, 搜索图标 } from './icons.js'
 import { useState, useEffect, useRef } from 'react'
 import { z } from 'zod'
 import { Button } from './primitives.js'
-import { t } from './i18n/index.js'
+import { t, tf } from './i18n/index.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 const sample = z.object({
   spatial: z
@@ -12,6 +12,7 @@ const sample = z.object({
       boxes: z.array(z.array(z.number().nullable()).length(4)).max(200),
     })
     .nullish(),
+  paged: z.boolean().optional(),
   total: z.number(),
   width: z.number(),
   columns: z.array(z.string()).max(20),
@@ -32,6 +33,7 @@ export function TableSample({
   const [data, setData] = useState<z.infer<typeof sample>>()
   const [attributes, setAttributes] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [offset,setOffset] = useState(0)
   const [page, setPage] = useState(0)
   const [searching, setSearching] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -39,7 +41,9 @@ export function TableSample({
   const [sort, setSort] = useState({ col: -1, dir: 1 })
   useEffect(() => {
     let live = true
-    void store.variables!(doc.scope.sessionId!, doc.language as 'python' | 'R', name)
+    setData(undefined)
+    setFailed(false)
+    void store.variables!(doc.scope.sessionId!, doc.language as 'python' | 'R', name, undefined, offset)
       .then((result) => {
         if (!live) return
         if (!result?.supported) throw Error()
@@ -51,13 +55,15 @@ export function TableSample({
     return () => {
       live = false
     }
-  }, [doc.id, doc.language, name])
+  }, [doc.id, doc.language, name, offset])
   const query = filter.toLowerCase()
   const rows = (data?.rows ?? []).filter((row) => !query || row.some((x) => (x ?? 'NA').toLowerCase().includes(query)))
   const pages = Math.ceil(rows.length / 20)
   const missing = data?.rows.reduce((n, row) => n + row.filter((x) => x === null).length, 0) ?? 0
   const partial = data && (data.rows.length < data.total || data.columns.length < data.width)
-  const limits = t("抽样范围为前 200 行、前 20 列，每格最多 120 字符")
+  const paged = data?.paged && !filter && sort.col<0 && (offset>0 || data.total>200)
+  const next = !!paged && data && offset+data.rows.length<data.total && data.rows.length===200 && offset<2_000_000_000
+  const limits = data?.paged && data.total>200 ? tf("当前批次为第 {0} 至 {1} 行，筛选与排序仅适用于本批次",offset+1,offset+data.rows.length) : t("抽样范围为前 200 行、前 20 列，每格最多 120 字符")
   function closeFilter() {
     setFilter('')
     setPage(0)
@@ -152,24 +158,24 @@ export function TableSample({
                 </Button>
               </div>
             ) : null}
-            {!map && pages > 1 ? (
+            {!map && (pages > 1 || paged) ? (
               <div className="sample-pages">
                 <Button
                   size="icon"
                   variant="ghost"
                   aria-label={t("样本上页")}
-                  disabled={!page}
-                  onClick={() => setPage(page - 1)}
+                  disabled={!page && !(paged && offset)}
+                  onClick={() => { if(page)setPage(page-1);else {setOffset(offset-200);setPage(9)} }}
                 >
                   <返回图标 />
                 </Button>
-                {page + 1}/{pages}
+                {(paged?offset/20:0)+page+1}/{paged?Math.ceil(data.total/20):pages}
                 <Button
                   size="icon"
                   variant="ghost"
                   aria-label={t("样本下页")}
-                  disabled={page + 1 >= pages}
-                  onClick={() => setPage(page + 1)}
+                  disabled={page + 1 >= pages && !next}
+                  onClick={() => { if(page+1<pages)setPage(page+1);else {setOffset(offset+200);setPage(0)} }}
                 >
                   <返回图标 />
                 </Button>
@@ -196,7 +202,7 @@ export function TableSample({
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          setSort({ col: i, dir: col === i ? -dir : 1 })
+                          setSort({ col: col === i && dir < 0 ? -1 : i, dir: col === i ? -dir : 1 })
                           setPage(0)
                         }}
                       >

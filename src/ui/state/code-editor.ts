@@ -37,7 +37,7 @@ export interface EditorServices {
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
-  variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string}) => Promise<VariablesState>
+  variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string},offset?:number) => Promise<VariablesState>
   suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
   debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
@@ -120,6 +120,7 @@ export function createCodeEditorStore(services: EditorServices) {
     }) })
   }
   type Execution = NonNullable<CodeDocument['lastRun']> & {id:string;at:number;label:string}
+  const $location=atom<{id:string;line:number}|undefined>()
   const $runs=atom<Execution[]>([])
   function remember(doc:CodeDocument,run:NonNullable<CodeDocument['lastRun']>){
     const record={...run,id:doc.id,at:Date.now(),label:doc.path??doc.draftPath??doc.language}
@@ -153,7 +154,7 @@ export function createCodeEditorStore(services: EditorServices) {
     disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
     debug:services.debug,progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
-    $runs, $versions, checkpoint, variables: services.variables,
+    $location, $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))
@@ -240,11 +241,12 @@ export function createCodeEditorStore(services: EditorServices) {
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },
-    prepareEdit(id: string, label: string, action: 'edit' | 'insert' = 'edit') {
+    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' = 'edit', selection?:CodeSelection) {
       const doc = get(id)
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
       const create = action === 'insert' ? createScriptInsertRequest : createScriptEditRequest
-      const request = create(doc, doc.path ?? label)
+      const request = create(selection?{...doc,selection}:doc, doc.path ?? label)
+      if(action==='plot')request.source='plot'
       $editRequests.set([...$editRequests.get().filter(r => r.documentId !== id || r.source === 'linked').slice(-31), request])
       $editPreview.set(undefined)
       return request
@@ -366,6 +368,7 @@ export function createCodeEditorStore(services: EditorServices) {
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
         invalidate(before.scope.key,before.language)
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
+        return result.cellId
       } catch (error) {
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),error:message(error)})
         patch(id, { running: false, error: message(error), lastRun: { ...lastRun, error: message(error) } })

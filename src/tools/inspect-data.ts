@@ -45,6 +45,7 @@ export interface 看数据参数 {
   path?: string
   variable?: string
   sheet?: string
+  quick?: boolean
   rows: number
 }
 
@@ -75,12 +76,15 @@ const PY = (b64: string) => `def __dawn_inspect_data(__a):
         if not _o.path.exists(p):
             print(f"找不到文件：{p}（相对内核的工作目录 {_o.getcwd()}）")
             return
+        cap = 1000 if a.get("quick") else None
+        if cap and ext in (".csv",".txt",".tsv",".xlsx",".xls"):
+            print("快速预览：以下形状、缺失与分布仅基于前 1000 行，非全表统计")
         if ext in (".csv", ".txt"):
-            df = pd.read_csv(p)
+            df = pd.read_csv(p, nrows=cap)
         elif ext == ".tsv":
-            df = pd.read_csv(p, sep="\\t")
+            df = pd.read_csv(p, nrows=cap, sep="\\t")
         elif ext in (".xlsx", ".xls"):
-            df = pd.read_excel(p, sheet_name=a.get("sheet") or 0)
+            df = pd.read_excel(p, nrows=cap, sheet_name=a.get("sheet") or 0)
         elif ext == ".parquet":
             df = pd.read_parquet(p)
         else:
@@ -107,7 +111,7 @@ finally:
     del __dawn_inspect_data
 `
 
-const R = (路径: string, 变量: string, 表: string, n: number) => `(function() {
+const R = (路径: string, 变量: string, 表: string, n: number, quick:boolean) => `(function() {
   .h <- function(x) {
     if (nchar(x) == 0) return("")
     s <- rawToChar(as.raw(strtoi(substring(x, seq(1, nchar(x), 2), seq(2, nchar(x), 2)), 16L)))
@@ -121,11 +125,13 @@ const R = (路径: string, 变量: string, 表: string, n: number) => `(function
   } else {
     if (!file.exists(path)) { cat("找不到文件：", path, "（相对内核的工作目录", getwd(), "）\\n"); return(invisible()) }
     ext <- tolower(tools::file_ext(path))
-    if (ext %in% c("csv", "txt")) df <- utils::read.csv(path, check.names = FALSE)
-    else if (ext == "tsv") df <- utils::read.delim(path, check.names = FALSE)
+    quick <- ${quick?'TRUE':'FALSE'}
+    if(quick && ext %in% c("csv","txt","tsv","xlsx","xls")) cat("快速预览：以下形状、缺失与分布仅基于前 1000 行，非全表统计\\n")
+    if (ext %in% c("csv", "txt")) df <- utils::read.csv(path, nrows=if(quick) 1000L else -1L, check.names = FALSE)
+    else if (ext == "tsv") df <- utils::read.delim(path, nrows=if(quick) 1000L else -1L, check.names = FALSE)
     else if (ext %in% c("xlsx", "xls")) {
       if (!requireNamespace("readxl", quietly = TRUE)) { cat("这个 R 里没有 readxl，读不了 excel。\\n"); return(invisible()) }
-      df <- readxl::read_excel(path, sheet = if (nzchar(sheet)) sheet else 1)
+      df <- readxl::read_excel(path, n_max=if(quick) 1000L else Inf, sheet = if (nzchar(sheet)) sheet else 1)
     } else if (ext == "rds") df <- readRDS(path)
     else { cat("不认识的格式：", ext, "（认得 csv / tsv / txt / xlsx / xls / rds）\\n"); return(invisible()) }
   }
@@ -146,7 +152,7 @@ export function 看数据代码(语言: 内核语言, 参: 看数据参数): str
     return PY(Buffer.from(JSON.stringify(规整), "utf8").toString("base64"))
   }
   const hex = (s: string | undefined) => Buffer.from(s ?? "", "utf8").toString("hex")
-  return R(hex(规整.path), hex(规整.variable), hex(规整.sheet), 规整.rows)
+  return R(hex(规整.path), hex(规整.variable), hex(规整.sheet), 规整.rows, 参.quick===true)
 }
 
 /** Python 标识符（ASCII）；R 的语法名（字母或「点后不跟数字」开头）。**两门分开判**：`df.x` 在 R 是名字，在 Python 不是 */
@@ -198,11 +204,12 @@ export function createInspectDataTool(opts: {
       path: Type.Optional(Type.String({ description: "数据文件，相对工作区" })),
       variable: Type.Optional(Type.String({ description: "内核里已有的变量名" })),
       sheet: Type.Optional(Type.String({ description: "excel 的工作表名" })),
+      quick: Type.Optional(Type.Boolean({ description: "大型 CSV、TSV 或 Excel 只看结构时设为 true，限制为前 1000 行，不能作为全表统计" })),
       rows: Type.Optional(Type.Number({ description: "看前几行，默认 5，最多 20" })),
     }),
     async execute(
       toolCallId: string,
-      params: { language?: unknown; path?: unknown; variable?: unknown; sheet?: unknown; rows?: unknown },
+      params: { language?: unknown; path?: unknown; variable?: unknown; sheet?: unknown; quick?:unknown; rows?: unknown },
       signal?: AbortSignal,
     ): Promise<ToolResult> {
       const 语言 = params.language
@@ -219,6 +226,7 @@ export function createInspectDataTool(opts: {
         ...(path ? { path } : {}),
         ...(variable ? { variable } : {}),
         ...(sheet ? { sheet } : {}),
+        ...(params.quick===true?{quick:true}:{}),
         rows: 行数(params.rows),
       })
       const r = await 跑.execute(toolCallId, { language: 语言, code: 代码 }, signal)

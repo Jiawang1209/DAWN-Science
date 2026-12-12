@@ -1,0 +1,172 @@
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { retryable } from '../../src/ui/code-auto-repair.js'
+import { environmentSummary } from '../../src/ui/science-context.js'
+import { analysisSummary, AnalysisMemory } from '../../src/ui/analysis-memory.js'
+import { outputIndex, plotRequest } from '../../src/ui/science-results.js'
+import type { Cell } from '../../src/protocol/notebook-cells.js'
+import { useStore } from '@nanostores/react'
+import { waitFor, act } from '@testing-library/react'
+import { AutoRepair } from '../../src/ui/code-auto-repair.js'
+import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
+import { resultDraft } from '../../src/ui/science-results.js'
+import { directReply } from '../../src/ui/code-editor-ai.js'
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+const cell = {
+  id: 'one',
+  languageKnown: true,
+  language: 'python',
+  code: 'read_csv("/private/a.csv")\nprint(secret)',
+  status: 'ok',
+  n: 7,
+  outputs: ['a', 'b'].map((id) => ({
+    id,
+    type: 'kernelOutput',
+    output: { kind: 'display', mediaType: 'image/png', data: id },
+  })),
+} as Cell
+it('prioritizes fields and names without leaking cell values', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => ({
+    name: 'table' + i,
+    type: 'DataFrame',
+    preview: 'NEVER',
+    previewTruncated: false,
+    members: ['column' + i],
+  }))
+  const summary = environmentSummary(rows, 'python', 'table1999 column1888', [cell])
+  expect(summary).toContain('table1999')
+  expect(summary).toContain('table1888')
+  expect(summary).not.toMatch(/NEVER|private|secret/)
+  expect(summary.length).toBeLessThan(5400)
+})
+it('accepts only the arithmetic subset for unattended retries', () => {
+  for (const language of ['R', 'python']) {
+    expect(retryable('value = 40\nprint(value + 2)', language)).toBe(true)
+    for (const code of [
+      'import os',
+      '!pip install x',
+      'open(x)',
+      'print(f())',
+      'a.b()',
+      'unlink(x)',
+      'rm(x)',
+      'print(x); quit()',
+      'x = 2 ** 300',
+      'x = "data"',
+      'x = 2\nwrite.csv(x)',
+    ])
+      expect(retryable(code, language)).toBe(false)
+  }
+})
+it('identifies the requested image even in a single multi-output cell', () => {
+  expect(outputIndex([cell]).get('b')).toBe(cell)
+  expect(plotRequest(cell, 'b').image?.data).toBe('b')
+  expect(plotRequest(cell, 'missing').image).toBeUndefined()
+})
+it('keeps progress across remounts, separated by session, clearable and bounded', () => {
+  const cells = Array(100).fill(cell)
+  const summary = analysisSummary(cells, new Map())
+  expect(summary).not.toMatch(/private|secret/)
+  expect(summary).toContain('a.csv')
+  expect(summary.length).toBeLessThanOrEqual(4096)
+  const view = (session: string) =>
+    render(<AnalysisMemory session={session} cells={[]} labels={new Map()} ask={vi.fn()} />)
+  const notes = () => screen.getByRole('textbox') as HTMLTextAreaElement
+  view('a')
+  fireEvent.change(notes(), { target: { value: 'sample' } })
+  fireEvent.click(screen.getByText('记住本次进度'))
+  cleanup()
+  view('b')
+  expect(notes().value).toBe('')
+  cleanup()
+  view('a')
+  expect(notes().value).toBe('sample')
+  fireEvent.click(screen.getByText('清除本机笔记'))
+  cleanup()
+  view('a')
+  expect(notes().value).toBe('')
+})
+
+function repairHarness(reply: () => Promise<string>) {
+  const run = vi.fn(async () => ({ cellId: 'run' + ++count }))
+  let count = 0
+  const suggest = vi.fn(reply)
+  const store = createCodeEditorStore({ run, suggest, read: vi.fn(), save: vi.fn() })
+  const id = store.openSource(
+    { kind: 'native', sessionId: 's', owner: { sessionId: 's' }, label: 's', key: 's' },
+    'a',
+    'print(missing)',
+    'python',
+  )
+  const close = vi.fn()
+  function Harness() {
+    const doc = useStore(store.$documents)[id]!
+    const failed = {
+      ...cell,
+      id: doc.lastRun?.cellId,
+      code: doc.text,
+      status: 'error',
+      outputs: [{ output: { kind: 'error', ename: 'NameError', evalue: 'missing', traceback: [] } }],
+    } as unknown as Cell
+    return (
+      <AutoRepair
+        doc={doc}
+        cells={[failed]}
+        interrupt={undefined}
+        close={close}
+        store={store}
+        commit={(change) => store.edit(id, change.after)}
+      />
+    )
+  }
+  render(<Harness />)
+  return { run, suggest, store, id, close }
+}
+it('stops after three unsuccessful fixes', async () => {
+  let i = 0
+  const h = repairHarness(async () => 'print(missing' + ++i + ')')
+  await waitFor(() => expect(h.close).toHaveBeenCalled())
+  expect(h.suggest).toHaveBeenCalledTimes(3)
+  expect(h.run).toHaveBeenCalledTimes(4)
+})
+it('does not run a proposed file operation', async () => {
+  const h = repairHarness(async () => 'open("file","w")')
+  await waitFor(() => expect(h.close).toHaveBeenCalled())
+  expect(h.run).toHaveBeenCalledOnce()
+  expect(h.store.current('s')?.text).toBe('print(missing)')
+})
+it('drops a delayed response after stopping', async () => {
+  let finish!: (text: string) => void
+  const h = repairHarness(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  await waitFor(() => expect(h.suggest).toHaveBeenCalled())
+  fireEvent.click(screen.getByText('结束自动调试'))
+  await act(async () => finish('print(42)'))
+  expect(h.run).toHaveBeenCalledOnce()
+  expect(h.store.current('s')?.text).toBe('print(missing)')
+})
+
+it('pins a plot request to the executed range without touching a later draft', async () => {
+  const scope = { kind: 'native' as const, sessionId: 's', key: 's', owner: { sessionId: 's' }, label: 's' }
+  const store = createCodeEditorStore({ run: async () => ({ cellId: cell.id }), save: vi.fn(), read: vi.fn() })
+  const id = store.openSource(scope, 'a', 'a = 1\nplot(a)', 'python')
+  await store.run(id, { from: 6, to: 13, text: 'plot(a)' })
+  const plot = { ...cell, code: 'plot(a)' }
+  const draft = resultDraft(store, scope, plot, 'b')
+  expect(draft.image?.data).toBe('b')
+  const request = store.$editRequests.get()[0]!
+  expect(request.source).toBe('plot')
+  expect(directReply(request, '```python\na = 1\nplot(a, color="red")\n```')?.after).toContain('red')
+  expect(directReply(request, '```python\na = 3\nplot(a, color="red")\n```')).toBeUndefined()
+  store.edit(id, 'newer()')
+  expect(resultDraft(store, scope, plot, 'a').text).toContain('dawn-run:')
+  expect(store.current('s')?.text).toBe('newer()')
+})

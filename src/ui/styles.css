@@ -10491,3 +10491,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   .environment-bar, .inventory-search { gap: var(--dawn-space-1); padding-inline: var(--dawn-space-1); }
   .environment-bar .btn, .inventory-search .btn { padding-inline: var(--dawn-space-1); }
 }
+.science-output { position: relative; }
+.science-result-actions { position: absolute; inset-inline-end: 0; top: 0; display: flex; align-items: center; background: var(--dawn-surface-panel); border-radius: var(--dawn-radius-sm); }
+.science-output:not(:hover):not(:focus-within) .science-result-actions button { opacity: 0; pointer-events: none; width: 0; padding: 0; overflow: hidden; }

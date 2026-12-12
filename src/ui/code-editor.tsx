@@ -1,3 +1,6 @@
+import { AnalysisMemory } from './analysis-memory.js'
+import { AutoRepair } from './code-auto-repair.js'
+import { environmentSummary } from './science-context.js'
 import { EnvironmentDock, type DockTab } from './code-environment.js'
 import { updateBuffer } from './code-buffer.js'
 import {displayGuides} from './code-display.js'
@@ -161,6 +164,16 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
   return <div className="code-editor-code" ref={host} />
 }
 
+function RunTimer() {
+  const [elapsed,setElapsed]=useState(0)
+  useEffect(()=>{
+    const start=performance.now()
+    const timer=setInterval(()=>setElapsed(Math.floor((performance.now()-start)/1000)),1000)
+    return ()=>clearInterval(timer)
+  },[])
+  return elapsed ? <span>{elapsed} s</span> : null
+}
+
 function EditorMenu({ label, children, iconOnly = false }: { label: string; children: ReactNode; iconOnly?: boolean }) {
   const root = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -188,8 +201,10 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
   </details>
 }
 
-export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
+  results?: import('./science-results.js').ResultLinks | undefined
+  revealOutput?: (id:string)=>void
   stream?: ReplyStream
   scopeKey: string
   cells: readonly Cell[]
@@ -214,6 +229,11 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
   const actions = useRef<StudioActions | null>(null)
   const [pair, setPair] = useState<[string, string]>()
   const [automatic, setAutomatic] = useState('')
+  const [memory,setMemory] = useState(false)
+  useEffect(()=>setMemory(false),[scopeKey])
+  const [repairId,setRepairId] = useState<string>()
+  useEffect(()=>setRepairId(undefined),[doc?.id])
+  const [readingContext,setReadingContext] = useState(false)
   const [palette,setPalette]=useState(false)
   const [zoom,setZoom]=useState(0)
   const [pins,setPins]=useState<string[]>([])
@@ -240,7 +260,8 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
     return Object.values(docs).filter(d=>d.scope.key===scopeKey&&(!hidden.includes(d.id)||d.id===doc?.id))
       .sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))||rank(a.id)-rank(b.id))
   },[docs,scopeKey,order,pins,hidden,doc?.id])
-  const [location,setLocation]=useState<{id:string;line:number}>()
+  const location=useStore(store.$location)
+  const setLocation=store.$location.set
   useEffect(()=>{
     if (!location) return
     setLocation(undefined)
@@ -331,6 +352,20 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
       queueMicrotask(() => editor.current?.focus())
     } catch (error) { setEditApplyError(error instanceof Error ? error.message : String(error)) }
   }
+  async function attachEnvironment() {
+    if (!doc || !language || !doc.scope.sessionId || !onAsk || !store.variables || readingContext) return
+    const question = chatDraft?.() ?? ''
+    setReadingContext(true)
+    try {
+      const data = await store.variables(doc.scope.sessionId, language, undefined, 'inventory')
+      if (store.current(scopeKey)?.id !== doc.id || currentId.current !== doc.id || (chatDraft?.() ?? '') !== question) return
+      if (!data?.supported) throw new Error(data?.reason ?? t("尚未记录"))
+      if (hasScriptEditContext(question) || question.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+      onAsk(environmentSummary(data.variables, language, question, cells))
+      setLocalError(undefined)
+    } catch (e) { if (currentId.current === doc.id) setLocalError(e instanceof Error ? e.message : String(e)) }
+    finally { setReadingContext(false) }
+  }
   const commands:[string,()=>void][]=[
     [t("放大编辑字体"),()=>setZoom(z=>Math.min(10,z+1))],
     [t("缩小编辑字体"),()=>setZoom(z=>Math.max(-3,z-1))],
@@ -385,6 +420,9 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
             <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
             {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => toggleDock('environment')}>{t("内核对象")}</Button> : null}
             {!runReason ? <>
+              {cell && revealOutput ? <Button size="sm" variant="ghost" onClick={()=>revealOutput(cell.outputs.at(-1)?.id??cell.id)}>{t("定位对话结果")}</Button> : null}
+              {onAsk ? <Button size="sm" variant="ghost" onClick={()=>setMemory(!memory)}>{t("分析进度")}</Button> : null}
+              {onAsk && store.variables ? <Button size="sm" variant="ghost" disabled={doc.running || readingContext} onClick={() => void attachEnvironment()}>{t("带入环境摘要")}</Button> : null}
               <Button size="sm" variant="ghost" onClick={()=>toggleDock('history')}>{t("执行记录")}</Button>
               <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
             </> : null}
@@ -393,11 +431,14 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
           {scriptContext}
         </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
-        <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
+        <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={!!repairId || doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
         {!runReason ? <EditorMenu label={t("运行选项")} iconOnly>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
+          {!doc.scope.owner.connectionId && <Button size="sm" variant="ghost" disabled={doc.running || doc.saving || !!repairId}
+            data-tooltip={t("仅本次运行。出错时向模型发送执行片段和错误，最多重试三次")}
+            onClick={()=>{setLocalError(undefined);setRepairId(doc.id)}}>{t("运行并自动修复")}</Button>}
           {doc.language==='python'&&doc.scope.kind==='native'&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('debug')}>{t("断点调试")}</Button>:null}
         </EditorMenu> : null}
         <Button size="icon" variant="ghost" aria-label={t("收起代码编辑区")} onClick={onClose}><关闭图标 /></Button>
@@ -445,6 +486,18 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
+    {memory && doc.scope.sessionId && onAsk ? <div className="studio-tools">
+      <Button size="icon" variant="ghost" className="studio-dismiss" aria-label={t("关闭编程工具")} onClick={()=>setMemory(false)}><关闭图标 /></Button>
+      <AnalysisMemory key={doc.scope.sessionId} session={doc.scope.sessionId} cells={cells}
+        labels={new Map(runs.filter(r=>r.cellId && docs[r.id]?.scope.key===scopeKey).map(r=>[r.cellId!,r.label]))}
+        ask={text=>{
+          const draft=chatDraft?.()??''
+          if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:'))return setLocalError(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+          onAsk(text);setMemory(false)
+        }} />
+    </div> : null}
+    {repairId===doc.id ? <AutoRepair key={"repair-"+doc.id} doc={doc} store={store} cells={cells} commit={direct.commit} interrupt={interrupt}
+      close={reason=>{setRepairId(undefined);setLocalError(reason)}} /> : null}
     <StudioTools commit={direct.commit} cells={cells} verify={onVerify} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
@@ -481,7 +534,7 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
         </div>
       })}
     </div>
-    {!runReason ? <EnvironmentDock key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
+    {!runReason ? <EnvironmentDock results={results} key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
       cells={cells} actions={actions} report={setLocalError} askRun={onAsk?text=>{
         const draft=chatDraft?.()??''
         if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
@@ -497,6 +550,7 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
         <Button variant="ghost" size="sm" onClick={() => direct.setOpen(true)}>{t("AI 变更")}</Button>
         <Button variant="ghost" size="sm" onClick={direct.revert}>{t("撤销")}</Button>
       </> : null}
+      {doc.running ? <RunTimer /> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
       {!direct.current ? <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
@@ -510,7 +564,7 @@ export function CodeEditorPanel({ stream, store, scopeKey, cells, onClose, onAsk
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
       {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
       {!doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
-      <KernelPlotGallery key={scopeKey} cells={cells} source={cellId=>{
+      <KernelPlotGallery results={results} key={scopeKey} cells={cells} source={cellId=>{
         const run=runs.find(r=>r.cellId===cellId && docs[r.id]?.scope.key===scopeKey)
         if (!run) return
         return ()=>{

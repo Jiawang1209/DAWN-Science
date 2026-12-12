@@ -27,7 +27,7 @@ export function reviewedRange(before: string, after: string, from: number | unde
 }
 
 export interface ScriptEditRequest {
-  source?: 'linked' | 'insert'
+  source?: 'linked' | 'insert' | 'plot'
   id: string
   documentId: string
   scopeKey: string
@@ -274,15 +274,16 @@ export function directReply(request: ScriptEditRequest, text: string) {
     const instruction = splitLinkedScriptPrompt(request.prompt)?.instruction.trim() ?? ''
     if (!/^(?:请)?直接(?:修改|改写|修复|替换|新增|添加|删除|重构)|^(?:please )?directly (?:edit|fix|replace|update|refactor)\b/i.test(instruction)
         || /[?？]|不要|别改|仅解释|只解释|示例|能否|如何|怎么|do not|don't|explain|example/i.test(instruction)) return
-  } else if (request.source !== 'insert') return
+  } else if (request.source !== 'insert' && request.source !== 'plot') return
   const match = /^```(python3?|py|r)[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text.trim())
   if (!match || !match[2]!.trim() || match[2]!.includes('```')) return
   if ((/^r$/i.test(match[1]!) ? 'R' : 'python') !== request.language) return
   const baseline = request.baseline.replace(/\r\n/g, '\n').trim()
   if (request.source === 'insert' && baseline && match[2]!.replace(/\r\n/g, '\n').trim() === baseline) return
-  const code = request.source === 'linked' && request.baseline.endsWith('\n') ? match[2]! + '\n' : match[2]!
+  const code = request.source !== 'insert' && request.baseline.endsWith('\n') ? match[2]! + '\n' : match[2]!
   const after = scriptEditResult(request, code, 'document')
   if (after === request.baseline) return
+  if (request.source === 'plot' && !reviewedRange(request.baseline,after,request.selection.from,request.selection.text)) return
   const lines = scriptEditDiff(request.baseline, after)
   if (!needsReview(lines)) return { after, lines }
 }

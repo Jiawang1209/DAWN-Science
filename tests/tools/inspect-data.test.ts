@@ -165,6 +165,19 @@ describe("真解释器：不留名字、注入的那半句不执行", () => {
   }
   const 收 = () => rmSync(目录, { recursive: true, force: true })
 
+  it.skipIf(!有R)("快速预览只统计前 1000 行，完整读取仍为默认", () => {
+    const cwd = 进目录()
+    try {
+      writeFileSync(join(cwd, "rows.csv"), "a,b\n" + "1,2\n".repeat(1200))
+      for (const quick of [true, false]) {
+        writeFileSync(join(cwd, "sample.R"), 看数据代码("R", { path: "rows.csv", rows: 3, quick }))
+        const out = execFileSync("Rscript", ["--vanilla", "sample.R"], { cwd, encoding: "utf8" })
+        expect(out.includes("快速预览")).toBe(quick)
+        expect(out).toContain(quick ? "1000 行" : "1200 行")
+      }
+    } finally { 收() }
+  })
+
   it.skipIf(!有R)("R：看得到文件与变量，全局环境前后一样，PWNED 没被建", () => {
     const cwd = 进目录()
     try {

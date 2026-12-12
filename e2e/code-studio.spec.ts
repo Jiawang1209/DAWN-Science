@@ -632,3 +632,39 @@ if (process.env.TEST_R) test.describe('configured R tools',()=>{
     await expect(pane.locator('.studio-tools button').filter({hasText:/^L1/})).toBeVisible()
   })
 })
+
+for(const lang of ['python','R'] as const){
+ const path=lang==='R'?process.env.TEST_GEO_R:process.env.TEST_GEO_PYTHON
+ if(path)test.describe('spatial preview '+lang,()=>{
+  test.use({dawnOptions:{reply:reply('print(42)',lang),realKernels:true}})
+  test('draws bounded vector and first-band previews',async({dawn},info)=>{
+    test.setTimeout(90000)
+    const {pane,editor,click}=await open(dawn)
+    expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language:lang,path})).ok).toBe(true)
+    await editor.fill(lang==='R'?[
+     'library(sf)','library(terra)',
+     'sites <- st_as_sf(data.frame(x=c(2,4,5),y=c(6,3,5),id=1:3), coords=c("x","y"),crs=4326)',
+     'grid <- rast(nrows=10,ncols=16,vals=1:160)',
+     'print(9314)'
+    ].join('\n'):[
+      'import geopandas as gpd','import numpy as np','from rasterio.io import MemoryFile',
+      'sites = gpd.GeoDataFrame({"id":[1,2,3]}, geometry=gpd.points_from_xy([2,4,5],[6,3,5]),crs=4326)',
+      'mem = MemoryFile()',
+      'with mem.open(driver="GTiff",width=16,height=10,count=1,dtype="uint8",crs="EPSG:4326") as sink:',
+      '    sink.write(np.arange(160,dtype="uint8").reshape(10,16),1)',
+      'grid = mem.open()','print(9314)'
+    ].join('\n'))
+    await editor.press(mod+'+Enter')
+    await expect(dawn.page.locator('.conversation')).toContainText('9314',{timeout:55000})
+    await click('切换环境面板')
+    await click('sites ↗')
+    await expect(pane.locator('.object-map circle')).toHaveCount(3)
+    await click('属性数据')
+    await expect(pane.locator('.code-sample tbody tr')).toHaveCount(3)
+    await click('对象列表')
+    await click('grid ↗')
+    await expect(pane.locator('.object-map rect')).toHaveCount(160)
+    await dawn.page.screenshot({path:info.outputPath(lang+'-raster.png')})
+  })
+ })
+}

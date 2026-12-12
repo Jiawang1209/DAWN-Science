@@ -10475,3 +10475,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .variable-grid td:nth-child(2) { padding-left: var(--dawn-space-2); }
 .variable-grid td .btn { display: block; font-family: var(--dawn-font-mono); color: var(--dawn-text-1); max-width: 100%; text-overflow: ellipsis; overflow: hidden; }
 .variable-grid tr:hover td { background: var(--dawn-accent-soft); }
+.object-map { margin: var(--dawn-space-1) var(--dawn-space-3); text-align: center; color: var(--dawn-accent); }
+.object-map svg { width: 100%; height: 7rem; background: var(--dawn-surface-input); }
+.object-map figcaption { color: var(--dawn-text-2); overflow-wrap: anywhere; }

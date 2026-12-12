@@ -1,10 +1,17 @@
-import { 返回图标, 搜索图标 } from "./icons.js"
+import { 返回图标, 搜索图标 } from './icons.js'
 import { useState, useEffect, useRef } from 'react'
 import { z } from 'zod'
 import { Button } from './primitives.js'
 import { t } from './i18n/index.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 const sample = z.object({
+  spatial: z
+    .object({
+      kind: z.enum(['raster', 'extent']),
+      crs: z.string(),
+      boxes: z.array(z.array(z.number().nullable()).length(4)).max(200),
+    })
+    .nullish(),
   total: z.number(),
   width: z.number(),
   columns: z.array(z.string()).max(20),
@@ -23,6 +30,7 @@ export function TableSample({
   back: () => void
 }) {
   const [data, setData] = useState<z.infer<typeof sample>>()
+  const [attributes, setAttributes] = useState(false)
   const [failed, setFailed] = useState(false)
   const [page, setPage] = useState(0)
   const [searching, setSearching] = useState(false)
@@ -45,11 +53,9 @@ export function TableSample({
     }
   }, [doc.id, doc.language, name])
   const query = filter.toLowerCase()
-  const rows = (data?.rows ?? []).filter(row =>
-    !query || row.some(x => (x ?? 'NA').toLowerCase().includes(query)),
-  )
+  const rows = (data?.rows ?? []).filter((row) => !query || row.some((x) => (x ?? 'NA').toLowerCase().includes(query)))
   const pages = Math.ceil(rows.length / 20)
-  const missing = data?.rows.reduce((n, row) => n + row.filter(x => x === null).length, 0) ?? 0
+  const missing = data?.rows.reduce((n, row) => n + row.filter((x) => x === null).length, 0) ?? 0
   const partial = data && (data.rows.length < data.total || data.columns.length < data.width)
   const limits = t("抽样范围为前 200 行、前 20 列，每格最多 120 字符")
   function closeFilter() {
@@ -58,6 +64,7 @@ export function TableSample({
     setSearching(false)
     trigger.current?.focus()
   }
+  const map = !!data?.spatial && !attributes
   const { col, dir } = sort
   if (col >= 0)
     rows.sort((a, b) => {
@@ -74,45 +81,99 @@ export function TableSample({
   return (
     <>
       <div className="sample-bar">
-        <Button variant="ghost" size="icon" aria-label={t("对象列表")} data-tooltip={t("对象列表") + " · " + limits} onClick={back}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("对象列表")}
+          data-tooltip={t("对象列表") + ' · ' + limits}
+          onClick={back}
+        >
           <返回图标 />
         </Button>
 
         {data ? (
           <>
-            {partial ? <span tabIndex={0} data-tooltip={limits} aria-description={limits}>
-              {t("仅预览")} {data.rows.length} × {data.columns.length}
-            </span> : null}
-            {missing > 0 ? <span>{t("样本缺失")} {missing}</span> : null}
-            <div className="sample-search">
-              {searching ? <>
-                <input className="control" type="search" autoFocus value={filter}
-                  aria-label={t("筛选样本行")} placeholder={t("筛选样本行")}
-                  onChange={e => {setFilter(e.target.value); setPage(0)}}
-                  onKeyDown={e => {
-                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-                      e.stopPropagation()
-                      e.preventDefault()
-                      closeFilter()
-                    }
-                  }} />
-                {filter ? <span aria-live="polite">{rows.length}/{data.rows.length}</span> : null}
-              </> : null}
-              <Button ref={trigger} size="icon" variant="ghost" aria-pressed={searching}
-                aria-label={t("筛选样本行")} data-tooltip={t("筛选样本行")}
-                onClick={() => searching ? closeFilter() : setSearching(true)}>
-                <搜索图标 />
+            {partial ? (
+              <span tabIndex={0} data-tooltip={limits} aria-description={limits}>
+                {t("仅预览")} {data.rows.length} × {data.columns.length}
+              </span>
+            ) : null}
+            {missing > 0 ? (
+              <span>
+                {t("样本缺失")} {missing}
+              </span>
+            ) : null}
+            {data.spatial ? (
+              <Button variant="ghost" size="sm" onClick={() => setAttributes(!attributes)}>
+                {map ? t("属性数据") : t("查看空间分布")}
               </Button>
-            </div>
-            {pages > 1 ? <div className="sample-pages">
-              <Button size="icon" variant="ghost" aria-label={t("样本上页")} disabled={!page} onClick={() => setPage(page - 1)}>
-                <返回图标 />
-              </Button>
-              {page + 1}/{pages}
-              <Button size="icon" variant="ghost" aria-label={t("样本下页")} disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-                <返回图标 />
-              </Button>
-            </div> : null}
+            ) : null}
+            {!map ? (
+              <div className="sample-search">
+                {searching ? (
+                  <>
+                    <input
+                      className="control"
+                      type="search"
+                      autoFocus
+                      value={filter}
+                      aria-label={t("筛选样本行")}
+                      placeholder={t("筛选样本行")}
+                      onChange={(e) => {
+                        setFilter(e.target.value)
+                        setPage(0)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                          e.stopPropagation()
+                          e.preventDefault()
+                          closeFilter()
+                        }
+                      }}
+                    />
+                    {filter ? (
+                      <span aria-live="polite">
+                        {rows.length}/{data.rows.length}
+                      </span>
+                    ) : null}
+                  </>
+                ) : null}
+                <Button
+                  ref={trigger}
+                  size="icon"
+                  variant="ghost"
+                  aria-pressed={searching}
+                  aria-label={t("筛选样本行")}
+                  data-tooltip={t("筛选样本行")}
+                  onClick={() => (searching ? closeFilter() : setSearching(true))}
+                >
+                  <搜索图标 />
+                </Button>
+              </div>
+            ) : null}
+            {!map && pages > 1 ? (
+              <div className="sample-pages">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("样本上页")}
+                  disabled={!page}
+                  onClick={() => setPage(page - 1)}
+                >
+                  <返回图标 />
+                </Button>
+                {page + 1}/{pages}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("样本下页")}
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage(page + 1)}
+                >
+                  <返回图标 />
+                </Button>
+              </div>
+            ) : null}
           </>
         ) : failed ? (
           t("样本不可用，请确认对象、内核及依赖")
@@ -120,14 +181,16 @@ export function TableSample({
           t("正在读取样本…")
         )}
       </div>
-      {data ? (
+      {map && data ? (
+        <ObjectMap data={data} />
+      ) : data ? (
         <>
           <div className="code-sample">
             <table>
               <thead>
                 <tr>
                   {data.columns.map((label, i) => (
-                    <th key={i} aria-sort={i !== col ? undefined : dir > 0 ? "ascending" : "descending"}>
+                    <th key={i} aria-sort={i !== col ? undefined : dir > 0 ? 'ascending' : 'descending'}>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -143,7 +206,11 @@ export function TableSample({
                 </tr>
               </thead>
               <tbody>
-                {!rows.length ? <tr><td colSpan={data.width || 1}>{filter ? t("没有匹配内容") : t("空数据表")}</td></tr> : null}
+                {!rows.length ? (
+                  <tr>
+                    <td colSpan={data.width || 1}>{filter ? t("没有匹配内容") : t("空数据表")}</td>
+                  </tr>
+                ) : null}
                 {rows.slice(page * 20, page * 20 + 20).map((row, i) => (
                   <tr key={i}>
                     {row.map((value, j) => (
@@ -157,5 +224,91 @@ export function TableSample({
         </>
       ) : null}
     </>
+  )
+}
+
+// Coordinates stay in the source CRS. Raster swatches are in pixel order, never a basemap.
+function ObjectMap({ data }: { data: z.infer<typeof sample> }) {
+  const geo = data.spatial!
+  if (geo.kind === 'raster') {
+    const values = data.rows.flat().map((v) => (v === null ? NaN : Number(v)))
+    const finite = values.filter(Number.isFinite)
+    if (!finite.length) return <p className="hint">{t("没有有效空间值")}</p>
+    const min = Math.min(...finite),
+      max = Math.max(...finite),
+      w = data.columns.length
+    return (
+      <figure className="object-map">
+        <svg
+          role="img"
+          aria-label={t("首波段抽样")}
+          viewBox={`0 0 ${w} ${data.rows.length}`}
+          shapeRendering="crispEdges"
+        >
+          {values.map((n, i) =>
+            Number.isFinite(n) ? (
+              <rect
+                key={i}
+                x={i % w}
+                y={Math.floor(i / w)}
+                width={1}
+                height={1}
+                fill="currentColor"
+                opacity={min === max ? 1 : 0.14 + (0.86 * (n - min)) / (max - min)}
+              >
+                <title>{n}</title>
+              </rect>
+            ) : null,
+          )}
+        </svg>
+        <figcaption>
+          {t("首波段抽样")} · {min} – {max} · {geo.crs}
+        </figcaption>
+      </figure>
+    )
+  }
+  const boxes = geo.boxes.flatMap((b, i) =>
+    b.every(Number.isFinite) ? [{ i, x: b[0]!, y: b[1]!, right: b[2]!, top: b[3]! }] : [],
+  )
+  if (!boxes.length) return <p className="hint">{t("没有有效空间值")}</p>
+  const x0 = Math.min(...boxes.map((b) => b.x)),
+    y1 = Math.max(...boxes.map((b) => b.top))
+  const width = Math.max(...boxes.map((b) => b.right)) - x0,
+    height = y1 - Math.min(...boxes.map((b) => b.y))
+  const scale = Math.min(width ? 300 / width : Infinity, height ? 120 / height : Infinity, 1e12)
+  return (
+    <figure className="object-map">
+      <svg role="img" aria-label={t("样本要素范围")} viewBox="0 0 320 140">
+        {boxes.map((b) => {
+          const x = (b.x - x0 - width / 2) * scale + 160,
+            y = (y1 - b.top - height / 2) * scale + 70
+          const w = (b.right - b.x) * scale,
+            h = (b.top - b.y) * scale
+          return w || h ? (
+            <rect
+              key={b.i}
+              x={x}
+              y={y}
+              width={Math.max(w, 1)}
+              height={Math.max(h, 1)}
+              stroke="currentColor"
+              fill="currentColor"
+              fillOpacity=".12"
+            >
+              <title>{geo.boxes[b.i]!.join(', ')}</title>
+            </rect>
+          ) : (
+            <circle key={b.i} cx={x} cy={y} r="3" fill="currentColor">
+              <title>
+                {b.x}, {b.y}
+              </title>
+            </circle>
+          )
+        })}
+      </svg>
+      <figcaption>
+        {t("样本要素范围")} · {boxes.length} · {geo.crs}
+      </figcaption>
+    </figure>
   )
 }

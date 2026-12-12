@@ -30,7 +30,7 @@ const tables = new Set([
   'glm',
   'ndarray',
   'Series',
-  'SpatRaster',
+  'SpatRaster','DatasetReader',
 ])
 function inspectable(v: VariableRow) {
   return tables.has(v.type) || v.preview.startsWith('sklearn · ')

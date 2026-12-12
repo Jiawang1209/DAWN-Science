@@ -271,15 +271,18 @@ export function tableExpression(language:string,name:string){
  const hex=Buffer.from(name).toString('hex')
  if(language==='python')return `__import__('base64').b64encode(__import__('json').dumps([
  dict(name='sample',type='table',preview=__import__('json').dumps(dict(
- total=total,width=width,columns=cols,types=types,rows=[[value(x) for x in row] for row in rows]
+ spatial=spatial,total=total,width=width,columns=cols,types=types,rows=[[value(x) for x in row] for row in rows]
  )))
  for v in [globals().get(bytes.fromhex('${hex}').decode())]
  for lib,typ in [(type(v).__module__.split('.')[0],type(v).__name__)]
  for value in [lambda x: None if x is None or type(x).__name__ in ('NAType','NaTType') or (type(x)==float and x!=x) else str(x)[:120] if type(x) in (int,bool,float,str) or type(x).__module__.split('.')[0] in ('numpy','pandas','datetime') else '<'+type(x).__name__+'>']
  for frame in [v.to_frame() if lib=='pandas' and typ=='Series' else v if lib in ('pandas','geopandas') and typ in ('DataFrame','GeoDataFrame') else None]
+ for raster in [lib=='rasterio' and typ=='DatasetReader' and not v.closed and v.count>0]
+ for spatial in [dict(kind='extent',crs=str(v.crs)[:80],boxes=[[float(x) if __import__('math').isfinite(x) else None for x in row] for row in v.geometry.iloc[:200].bounds.to_numpy()]) if lib=='geopandas' and typ=='GeoDataFrame' else dict(kind='raster',crs=str(v.crs)[:80],boxes=[]) if raster else None]
  for arr in [(v[:,None] if v.ndim==1 else v if v.ndim==2 else None) if lib=='numpy' and typ=='ndarray' else None]
  for entries in [v if type(v) in (dict,list,tuple) else vars(v) if lib=='sklearn' and hasattr(v,'__dict__') else None]
  for total,width,cols,types,rows in (
+ [(v.height,v.width,[str(i) for i in range(grid.shape[1])],[str(grid.dtype)]*grid.shape[1],grid.tolist()) for grid in [v.read(1,out_shape=(min(v.height,32),min(v.width,20)),masked=True)]] if raster else
  [(len(frame),len(frame.columns),[str(c)[:100] for c in d.columns],[str(t)[:60] for t in d.dtypes],d.itertuples(index=False,name=None)) for d in [frame.iloc[:200,:20]]] if frame is not None else
  [(arr.shape[0],arr.shape[1],[str(i) for i in range(min(arr.shape[1],20))],[str(arr.dtype)]*min(arr.shape[1],20),arr[:200,:20].tolist())] if arr is not None else
  [(len(entries),3,['Key','Type','Value'],['','',''],[(value(k),type(x).__name__,x) for k,x in __import__('itertools').islice(entries.items() if type(entries) is dict else enumerate(entries),200)])] if entries is not None else []
@@ -291,9 +294,26 @@ export function tableExpression(language:string,name:string){
  if (!exists(key,globalenv(),inherits=FALSE) || bindingIsActive(key,globalenv())) return("")
  v <- get(key,globalenv(),inherits=FALSE)
  total <- width <- NULL
+ spatial <- NULL
+ if(inherits(v,'sf') && 'sf' %in% loadedNamespaces()){
+   g <- sf::st_geometry(v)
+   boxes <- lapply(seq_len(min(length(g),200)),function(i)unname(as.numeric(sf::st_bbox(g[[i]]))))
+   crs <- sf::st_crs(v)$input
+   spatial <- list(kind=jsonlite::unbox('extent'),boxes=boxes,crs=jsonlite::unbox(if(is.na(crs)) '' else substr(crs,1,80)))
+ } else if(inherits(v,'SpatRaster') && 'terra' %in% loadedNamespaces()){
+   layer <- v[[1]]
+   total <- terra::nrow(layer); width <- terra::ncol(layer)
+   ri <- round(seq(1,total,length.out=min(32,total)))
+   ci <- round(seq(1,width,length.out=min(20,width)))
+   cells <- as.vector(outer(ri-1,ci,function(r,c)r*width+c))
+   vals <- terra::extract(layer,cells)[[1]]
+   spatial <- list(kind=jsonlite::unbox('raster'),boxes=list(),crs=jsonlite::unbox(substr(terra::crs(layer,proj=TRUE),1,80)))
+   v <- matrix(vals,nrow=length(ri))
+ }
  if(is.matrix(v)){
-   total <- nrow(v); width <- ncol(v)
-   v <- as.data.frame(v[seq_len(min(200,total)),seq_len(min(20,width)),drop=FALSE])
+   if(is.null(total)) total <- nrow(v)
+   if(is.null(width)) width <- ncol(v)
+   v <- as.data.frame(v[seq_len(min(200,nrow(v))),seq_len(min(20,ncol(v))),drop=FALSE])
  } else if(inherits(v,"lm")){
    beta <- v$coefficients
    total <- length(beta)
@@ -321,7 +341,7 @@ export function tableExpression(language:string,name:string){
    y <- col[ix]; a <- substr(as.character(y),1,120); a[is.na(y)] <- NA_character_;a
  })
  rows <- lapply(ix,function(i)unname(vapply(cols,function(x)x[i],character(1))))
- payload <- jsonlite::toJSON(list(total=jsonlite::unbox(total),width=jsonlite::unbox(width),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null")
+ payload <- jsonlite::toJSON(list(spatial=spatial,total=jsonlite::unbox(total),width=jsonlite::unbox(width),columns=substr(names(v)[jx],1,100),types=types,rows=rows),na="null",null="null",digits=12)
  rec <- paste("sample","table","",payload,"FALSE",sep="\037")
  paste(sprintf("%02x",as.integer(charToRaw(enc2utf8(rec)))),collapse="")
 })`

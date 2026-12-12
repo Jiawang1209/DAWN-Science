@@ -31,7 +31,7 @@ export interface CodeDocument {
   outputOpen: boolean
   lastEdit?:number
   reloadRevision?: number
-  lastRun?: { snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
+  lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
   analyze?: (q:import('../../protocol/code-assist.js').AssistInput)=>Promise<import('../../protocol/code-assist.js').AssistResult>
@@ -39,6 +39,7 @@ export interface EditorServices {
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
   variables?: (sessionId: string, language: 'python' | 'R',sample?:string) => Promise<VariablesState>
   suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
+  debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
@@ -142,7 +143,7 @@ export function createCodeEditorStore(services: EditorServices) {
       return rows
     },
     disk(id:string){const d=get(id);return services.read(d.scope,d.path!)},
-    progress:services.progress,analyze:services.analyze,
+    debug:services.debug,progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
     $runs, $versions, checkpoint, variables: services.variables,
     async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
@@ -334,15 +335,16 @@ export function createCodeEditorStore(services: EditorServices) {
       const selected = Boolean(selection && selection.to > selection.from)
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
+      const started=performance.now()
       const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       patch(id, { running: true, error: undefined, lastRun })
       try {
         const result = await services.run(before.scope, before.language, code)
-        remember(before,{...lastRun,cellId:result.cellId})
+        remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
         metadata.delete(metadataKey(before))
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })
       } catch (error) {
-        remember(before,{...lastRun,error:message(error)})
+        remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),error:message(error)})
         patch(id, { running: false, error: message(error), lastRun: { ...lastRun, error: message(error) } })
         throw error
       }

@@ -373,6 +373,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
+          {doc.language==='python'&&doc.scope.kind==='native'&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('debug')}>{t("断点调试")}</Button>:null}
         </EditorMenu> : null}
         <Button size="icon" variant="ghost" aria-label={t("收起代码编辑区")} onClick={onClose}><关闭图标 /></Button>
       </div>

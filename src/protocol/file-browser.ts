@@ -1,4 +1,4 @@
-import {assistInput,assistResult} from './code-assist.js'
+import {debugInput,debugResult,assistInput,assistResult} from './code-assist.js'
 import { z } from 'zod'
 import { FileContentSchema } from './file-content.js'
 
@@ -35,6 +35,7 @@ export const BrowserSearchSchema = z.object({
 
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
+  debugCode:{request:debugInput,response:debugResult,mutating:true},
   analyzeCode:{request:assistInput,response:assistResult,mutating:true},
   searchScripts: {
     request: z.object({ sessionId: z.string().min(1), query: z.string().trim().min(1).max(160), content: z.boolean() }).strict(),

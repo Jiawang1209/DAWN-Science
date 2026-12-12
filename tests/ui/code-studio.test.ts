@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { codeLanguage } from '../../src/ui/code-editor-extensions.js'
-import { executionRange, outline } from '../../src/ui/code-navigation.js'
+import { nearNames, executionRange, outline } from '../../src/ui/code-navigation.js'
 import { acceptBlocks, projectRevisions } from '../../src/ui/code-revisions.js'
 import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
 import { OPERATIONS, 只读模式该拦 } from '../../src/protocol/operations.js'
@@ -90,4 +90,11 @@ import {auditScript} from '../../src/ui/code-analysis.js'
 it('distinguishes reproducibility warnings and dependencies',()=>{
   expect(auditScript('import numpy as np\nnp.random.rand(3)\nopen("/data/file")','python')).toMatchObject({deps:['numpy'],notes:[expect.any(String),expect.any(String)]})
   expect(auditScript('library(sf)\nset.seed(7)\nrnorm(10)','R')).toEqual({deps:['sf'],notes:[]})
+})
+
+it('limits typo hints to nearby fields or valid variable names',()=>{
+  const rows=[{name:'samples',members:['biomass','date','mass']}]
+  expect(nearNames("KeyError: 'biomas'",rows)).toEqual(['biomass'])
+  expect(nearNames("NameError: name 'biomas' is not defined",rows)).toEqual([])
+  expect(nearNames("object ‘Samples’ not found",rows)).toEqual(['samples'])
 })

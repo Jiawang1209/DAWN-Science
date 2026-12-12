@@ -5,6 +5,7 @@ import {PdfResearchService} from '../files/pdf-research-service.js'
 import {PdfReadingStore,PdfReadingConflict} from '../files/pdf-reading.js'
 import { CodeDocumentConflict, readLocalCodeDocument, saveLocalCodeDocument } from '../files/code-document.js'
 import { readRemoteCodeDocument, saveRemoteCodeDocument } from '../remote/code-document.js'
+import {debugSessions} from '../files/code-debug.js'
 import {analyzeCode} from '../files/code-assist.js'
 import { searchScripts, formatScript } from '../files/code-project.js'
 import { browseLocalDirectory, readLocalBrowserFile, resolveLocalBrowserFile, searchLocalBrowserFiles } from '../files/browser.js'
@@ -512,6 +513,7 @@ const 诊断图PNG =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mO4Y6NBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKMMAExsYKfaAAAAAElFTkSuQmCC"
 
 export function createWorkbenchBackend(opts: WorkbenchBackendOptions): WorkbenchBackend {
+  const debugCode=debugSessions()
   const suggestions = new Map<string,{sessionId:string;text:string;controller:AbortController}>()
   const terminalRequest = <T>(f: () => T): T => {
     const failed = (error: unknown): never => {
@@ -5235,11 +5237,16 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return { ...listing, path: canonical, parentPath: parentPath === canonical ? null : parentPath, projectPath }
     },
 
+    debugCode: async q=>{
+      const rec=sessions.get(q.sessionId)
+      if(!rec||rec.connectionId||registry.agents[rec.agentId]?.kind!=='native')throw fault("invalid_request","需要本地内置会话")
+      return debugCode(browserWorkspace({sessionId:q.sessionId}),settings?.interpreters().python,q)
+    },
     analyzeCode: async q=>analyzeCode(browserWorkspace({sessionId:q.sessionId}),q,settings?.interpreters()[q.language==='R'?'r':'python']),
     searchScripts: async ({ sessionId, query, content }) => searchScripts(browserWorkspace({sessionId}),query,content),
     formatScript: async ({ sessionId, language, text }) => {
       browserWorkspace({sessionId})
-      return {text:await formatScript(language,text)}
+      return {text:await formatScript(language,text,settings?.interpreters()[language==='R'?'r':'python'])}
     },
     codeProgress: async ({sessionId,ticket,stop})=>{
       const job=suggestions.get(ticket)

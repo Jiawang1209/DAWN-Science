@@ -84,3 +84,18 @@ export function kernelIssue(doc: CodeDocument, cell?: Cell) {
   const line = relative > 0 && relative <= run.code.split('\n').length ? relative + (run.firstLine ?? 1) - 1 : undefined
   return { message: stripAnsi(error.ename + ': ' + error.evalue).slice(0, 2000), line }
 }
+
+// Limit work to short identifiers and prefer a single insertion, substitution or deletion.
+export function nearNames(error:string,rows:readonly {name:string;members?:readonly string[]}[]){
+  const match=/(KeyError|NameError|object|对象)[^'“‘"]{0,35}['“‘"]([^'’”"\n]{2,64})['’”"]/i.exec(error)
+  if(!match)return []
+  const key=match[2]!.toLowerCase()
+  const names=match[1]==='NameError'?rows.map(r=>r.name):rows.flatMap(r=>[r.name,...r.members??[]])
+  return [...new Set(names)].filter(name=>{
+    if(name===match[2]||Math.abs(name.length-key.length)>1)return false
+    const s=name.toLowerCase()
+    let i=0
+    while(i<s.length&&s[i]===key[i])i++
+    return s.slice(i+Number(s.length>=key.length))===key.slice(i+Number(key.length>=s.length))
+  }).slice(0,3)
+}

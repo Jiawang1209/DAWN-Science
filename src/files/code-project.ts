@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import { opendir, realpath, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, join, sep } from 'node:path'
 import { UserFacingError } from '../errors.js'
 import { readLocalCodeDocument } from './code-document.js'
 
@@ -83,11 +84,12 @@ export async function searchScripts(workspace: string, query: string, content: b
 }
 
 // Never interpolate script text into arguments, run project hooks or use the project as cwd.
-export function formatScript(language: 'python' | 'R', text: string): Promise<string> {
+export function formatScript(language: 'python' | 'R', text: string, exe?: string): Promise<string> {
   const r = language === 'R'
-  const bin = r ? (process.platform === 'darwin' ? '/usr/local/bin/Rscript' : 'Rscript') : 'ruff'
+  const ruff = exe && join(dirname(exe), process.platform === 'win32' ? 'Scripts/ruff.exe' : 'ruff')
+  const bin = r ? exe || (process.platform === 'darwin' ? '/usr/local/bin/Rscript' : 'Rscript') : ruff && existsSync(ruff) ? ruff : 'ruff'
   const args = r
-    ? ['--vanilla', '-e', 'cat(styler::style_text(readLines(file("stdin"),warn=FALSE)),sep="\\n")']
+    ? ['--vanilla', ...(exe ? ['--slave'] : []), '-e', 'cat(styler::style_text(readLines(file("stdin"),warn=FALSE)),sep="\\n")']
     : ['format', '--isolated', '--no-cache', '-']
   return new Promise((resolve, reject) => {
     const child = execFile(

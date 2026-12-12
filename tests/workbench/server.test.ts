@@ -60,6 +60,7 @@ function backend(over: Partial<WorkbenchBackend> = {}): WorkbenchBackend {
     putPdfReading: async ({revision,content}) => ({...content,revision:revision+1}),
     createProject: async () => project,
     updateProject: async () => project,
+    debugCode: async()=>{throw Error()},
     analyzeCode: async()=>{throw Error()},
     searchScripts: async () => ({ matches:[], truncated:false }),
     formatScript: async ({text}) => ({text}),

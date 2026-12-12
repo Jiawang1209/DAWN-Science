@@ -23,6 +23,7 @@ function backend(): WorkbenchBackend {
     getRunOverview:async({sessionId})=>({ownerSessionId:sessionId,source:"disk",runs:[]}),
     getToolRecord:async()=>({state:'unavailable'}),
     setRunBudget:async()=>{throw new Error('Budget unavailable in this fixture')},
+    debugCode: async()=>{throw Error()},
     analyzeCode: async()=>{throw Error()},
     searchScripts: async () => ({ matches:[], truncated:false }),
     formatScript: async ({text}) => ({text}),

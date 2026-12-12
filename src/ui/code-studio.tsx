@@ -1,3 +1,4 @@
+import {DebugPanel} from './code-debug.js'
 import {TableSample} from './code-table.js'
 import {Inspect} from './code-inspect.js'
 import { relatedDefinitions, selectionContext } from './code-buffer.js'
@@ -16,11 +17,11 @@ import { t, tf } from './i18n/index.js'
 import { RevisionReview } from './code-editor-diff.js'
 import { scriptEditDiff } from './code-editor-ai.js'
 import { projectRevisions, scriptName, unfence, type PreparedRevision, type Revision } from './code-revisions.js'
-import { executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
+import { nearNames, executionRange, kernelIssue, outline, type SymbolRange } from './code-navigation.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 
-type Tool = 'disk'|'inspect'|'runs'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
+type Tool = 'debug'|'experiments'|'disk'|'inspect'|'runs'|'audit'|'definition'|'refs'|'files'|'imports'|'format'|'variables' | 'symbols' | 'selection' | 'project' | 'history' | 'inline' | 'repair'
 type Preview = { range?: {from:number;to:number}; changes: PreparedRevision[]; sources: CodeDocument[]; title: string }
 
 export type StudioActions = { open: (tool: Tool) => void; run: (kind: 'line' | 'function' | 'section') => void }
@@ -86,6 +87,26 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
   const audit=tool==='audit'?auditScript(doc.text,doc.language):undefined
   const versions = useStore(store.$versions)[doc.id] ?? []
   const issue = kernelIssue(doc, cell)
+  const [hints,setHints]=useState<string[]>([])
+  useEffect(()=>{
+    let live=true
+    setHints([])
+    const msg=issue?.message
+    if(msg&&/KeyError|NameError|not found|找不到/.test(msg))void store.objects(doc.id).then(rows=>{
+      if(live)setHints(nearNames(msg,rows))
+    })
+    return ()=>{live=false}
+  },[issue?.message,doc.id,store])
+  function sectionStatus(s:SymbolRange){
+    if(s.kind!=='section')return ''
+    const match=(r:NonNullable<CodeDocument['lastRun']>)=>r.selection&&r.firstLine===s.line+1
+    if(doc.running&&doc.lastRun&&match(doc.lastRun))return ' …'
+    const run=runs.find(match)
+    if(!run)return ''
+    if(run.snapshot!==doc.text)return ' · '+t("历史稿")
+    const result=cells.find(c=>c.id===run.cellId)
+    return ' · '+(run.error?'×':result?.status??'–')+' · '+run.elapsedMs+' ms'
+  }
   const native = doc.scope.kind === 'native' && !!doc.scope.sessionId
   const runnable = native && ['python', 'R'].includes(doc.language)
   const selected = !!doc.selection?.text
@@ -281,6 +302,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
     {tool ? <Button className="studio-dismiss" size="icon" variant="ghost" aria-label={t("关闭编程工具")} onClick={() => open(tool)}><关闭图标 /></Button> : null}
     {issue ? <div className="studio-row field-error">
       {issue.line ? <Button size="sm" variant="ghost" onClick={() => jump(issue.line!)}>L{issue.line}</Button> : null}
+      {hints.length?<span>{t("相近名称")} · {hints.join(', ')}</span>:null}
       {!doc.outputOpen ? <span>{issue.message}</span> : null}<Button size="sm" onClick={() => open('repair')}>{t("诊断并修复")}</Button>
     </div> : null}
     {tool === 'variables' ? table?<TableSample doc={doc} name={table} store={store} back={()=>setTable(undefined)}/>:<VariablesPanel state={variables} onTable={setTable} /> : null}
@@ -297,7 +319,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         const result=run.cellId?cells.find(c=>c.id===run.cellId):undefined
         const summary=expanded!==key?"":result?runSummary(result):run.error??t("暂未取得输出")
         const same=doc.text===run.snapshot
-        const title=[run.label,run.language,new Date(run.at).toLocaleTimeString(),'L'+run.firstLine,result?.status, same?t("与当前稿一致"):t("历史稿")].join(' · ')
+        const title=[run.label,run.language,new Date(run.at).toLocaleTimeString(),'L'+run.firstLine,run.elapsedMs+' ms',result?.status, same?t("与当前稿一致"):t("历史稿")].join(' · ')
         return <details key={key} open={expanded===key}>
           <summary onClick={e=>{e.preventDefault();setExpanded(expanded===key?undefined:key)}}>{title}</summary>
           {expanded===key?<>
@@ -311,6 +333,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
         </details>
       })}
     </div>:null}
+    {tool==='debug'?<DebugPanel key={doc.id} doc={doc} store={store} editor={editor}/>:null}
     {tool==='inspect'?<Inspect doc={doc} docs={docs} store={store} editor={editor} go={(id,line)=>{setTool(undefined);navigate(id,line)}} review={(sources,changes)=>setPreview({sources,changes,title:t("检查跨文件改名")})}/>:null}
     {tool==='files'?<ProjectSearch doc={doc} docs={docs} store={store} fail={fail} go={(id,line)=>{setTool(undefined);navigate(id,line)}}/>:null}
     {tool==='refs'?<>
@@ -329,7 +352,7 @@ export function StudioTools({ cells, askRun, verify, navigate, actions, store, d
     </>:null}
     {tool === 'symbols' ? <div className="studio-list">
       {!symbols.length ? t("未找到函数、变量或代码段") : symbols.map((s, i) =>
-        <Button size="sm" variant="ghost" key={i} onClick={() => jump(s.line)}>L{s.line} · {s.kind === 'function' ? 'ƒ ' : ''}{s.name}</Button>)}
+        <Button size="sm" variant="ghost" key={i} onClick={() => jump(s.line)}>L{s.line} · {s.kind === 'function' ? 'ƒ ' : ''}{s.name}{sectionStatus(s)}</Button>)}
     </div> : null}
     {tool === 'history' ? <div className="studio-list">
       <Button size="sm" onClick={() => store.checkpoint(doc.id)}>{t("记录当前版本")}</Button>

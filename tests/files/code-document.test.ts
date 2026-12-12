@@ -77,5 +77,5 @@ it('searches project code only and skips symlinks and environments',async()=>{
 })
 it.runIf(process.env.DAWN_TEST_FORMATTERS==='1')('formats stdin with real Ruff and styler',async()=>{
   expect(await formatScript('python','x=2')).toContain('x = 2')
-  expect(await formatScript('R','x<-2')).toContain('x <- 2')
+  expect(await formatScript('R','x<-2',process.env.TEST_R)).toContain('x <- 2')
 },30000)

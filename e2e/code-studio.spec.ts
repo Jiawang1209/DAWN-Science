@@ -458,6 +458,61 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
 
 for (const language of ['python','R'] as const) test.describe('intelligence '+language,()=>{
   test.use({dawnOptions:{reply:reply('print(42)',language),realKernels:true}})
+  test('keeps named tables, scalars and containers together in Environment',async({dawn},info)=>{
+    test.setTimeout(85000)
+    const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    test.skip(!path||!existsSync(path),'Requires local kernel')
+    const {pane,editor,click}=await open(dawn)
+    expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
+    const source=language==='R'?[
+      'samples <- data.frame(',
+      '  site = c("A", "A", "B", "B"),',
+      '  biomass = c(12, 18, 20, 24)',
+      ')',
+      'by_site <- aggregate(biomass ~ site, samples, mean)',
+      'mean_mass <- mean(samples$biomass)',
+      'settings <- list(seed = 42, year = 2026)',
+      'unit <- "g/m²"',
+      'print(by_site)'
+    ]:[
+      'import pandas as pd',
+      '',
+      'samples = pd.DataFrame({',
+      '    "site": ["A", "A", "B", "B"],',
+      '    "biomass": [12, 18, 20, 24]',
+      '})',
+      'by_site = samples.groupby("site", as_index=False).mean()',
+      'mean_mass = float(samples.biomass.mean())',
+      'settings = {"seed": 42, "year": 2026}',
+      'unit = "g/m²"',
+      'print(by_site)'
+    ]
+    await editor.fill(source.join('\n'))
+    await editor.press(mod+'+Enter')
+    await expect(dawn.page.locator('.conversation .kout-text').last()).toContainText('22',{timeout:45000})
+    await click('切换环境面板')
+    const dock=pane.locator('.environment-dock')
+    await dock.getByRole('separator').press('ArrowUp')
+    const list=dock.locator('.variable-grid')
+    await expect(list.locator('tbody tr')).toHaveCount(5)
+    await expect(list).toContainText('18.5')
+    await expect(list).toContainText('g/m²')
+    await expect(dock.locator('.environment-tabs button')).toHaveCount(3)
+    await expect(dock.locator('.sample-bar')).toHaveCount(0)
+    await dock.screenshot({path:info.outputPath(language+'-variables.png')})
+    await dawn.page.screenshot({path:info.outputPath(language+'-workspace.png')})
+    await click('samples ↗')
+    await expect(dock.locator('.code-sample tbody tr')).toHaveCount(4)
+    await dock.getByRole('button',{name:'环境',exact:true}).click()
+    await expect(list).toBeVisible()
+    await click('by_site ↗')
+    await expect(dock.locator('.code-sample tbody tr')).toHaveCount(2)
+    await click('收起内核面板')
+    await click('切换环境面板')
+    await expect(list.locator('tbody tr')).toHaveCount(5)
+    await expect.poll(()=>content(editor)).toBe(source.join('\n'))
+  })
   test('finds the 200th named data frame among 620 objects without opening a tab per object',async({dawn},info)=>{
     test.setTimeout(90000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')

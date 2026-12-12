@@ -1,3 +1,4 @@
+import { CodeContext } from './code-context-menu.js'
 import { StudioTools, type StudioActions } from './code-studio.js'
 import { inlineExtension, requestInline } from './code-inline.js'
 import { scriptName } from './code-revisions.js'
@@ -314,17 +315,19 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, chatDr
         const activePane = id === doc.id
         const activate = () => { if (store.current(scopeKey)?.id !== id) store.activate(scopeKey, id) }
         return <div key={index} className={index ? 'studio-secondary' : 'studio-primary'} data-active={activePane} onFocusCapture={activate}>
-          <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
-            editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
-            errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}
-            auto={automatic === id && activePane} report={setLocalError}
-            onSave={() => { if (activePane) void save() }} onRun={() => { if (activePane) void run() }} />
+          <CodeContext key={id} editor={index ? rightView : leftView}
+            label={(split ? (index ? t("右栏") : t("左栏")) + ' · ' : '') + scriptName(file, scoped.indexOf(file))}
+            report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}
+            rewrite={activePane && file.scope.kind === 'native' && file.scope.sessionId ? () => actions.current?.open('selection') : undefined}>
+            <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
+              editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
+              errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}
+              auto={automatic === id && activePane} report={setLocalError}
+              onSave={() => { if (activePane) void save() }} onRun={() => { if (activePane) void run() }} />
+          </CodeContext>
         </div>
       })}
     </div>
-    {selected && onAsk ? <div className="code-editor-selection">{split ? <span title={doc.path ?? path}>{onRight ? t("右栏") : t("左栏")} · {scriptName(doc, scoped.indexOf(doc))} · L{doc.selection!.fromLine}–{doc.selection!.toLine}</span> : null}<span>{tf("已选 {0} 个字符", doc.selection!.text.length)}</span>
-      {doc.scope.kind === 'native' && doc.scope.sessionId ? <Button size="sm" variant="ghost" onClick={() => actions.current?.open('selection')}>{t("局部改写")}</Button> : null}
-      <Button variant="ghost" size="sm" onClick={() => ask('edit')}>{t("带入对话")}</Button></div> : null}
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ''}

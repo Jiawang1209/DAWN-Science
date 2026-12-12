@@ -30,6 +30,56 @@ async function start(editor: Locator) {
 
 test.describe('workspace', () => {
   test.use({ dawnOptions: { reply: reply('print(42)') } })
+  test('context actions keep the editor height and operate on the selected text', async ({ dawn }, info) => {
+    const { pane, editor } = await open(dawn)
+    const { page } = dawn
+    // Exercise the editor without touching the user's system clipboard.
+    await page.evaluate(() => {
+      let value = ''
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async (text: string) => { value = text },
+        readText: async () => value,
+      } })
+    })
+    const source = 'sample = 21\nprint(sample * 2)'
+    await editor.fill(source)
+    await start(editor)
+    const height = (await pane.locator('.cm-editor').boundingBox())!.height
+    const menu = page.getByRole('menu', {name: '代码操作'})
+    const item = (name: string) => menu.getByRole('menuitem', {name, exact: true})
+    const choose = async (name: string) => {
+      await editor.press('Shift+F10')
+      await item(name).click()
+      await expect(menu).toHaveCount(0)
+    }
+    await editor.locator('.cm-line').first().click({ button: 'right', position: {x: 20, y: 10} })
+    await expect(item('复制')).toBeDisabled()
+    await expect(item('局部改写')).toHaveCount(0)
+    await expect(item('向 AI 提问')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeFocused()
+    await choose('全选')
+    expect((await pane.locator('.cm-editor').boundingBox())!.height).toBe(height)
+    await expect(pane.getByRole('button', { name: /局部改写|带入对话|向 AI 提问/ })).toHaveCount(0)
+    await editor.locator('.cm-line').last().click({ button: 'right', position: {x: 22, y: 10} })
+    await expect(item('局部改写')).toBeVisible()
+    await page.screenshot({path: info.outputPath('selection-menu.png'), animations: 'disabled'})
+    await item('复制').click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source)
+    await choose('删除')
+    expect(await content(editor)).toBe('')
+    await choose('撤销')
+    expect(await content(editor)).toBe(source)
+    await choose('重做')
+    expect(await content(editor)).toBe('')
+    await choose('粘贴')
+    await expect.poll(() => content(editor)).toBe(source)
+    await choose('全选')
+    await choose('剪切')
+    await expect.poll(() => content(editor)).toBe('')
+    await choose('撤销')
+    expect(await content(editor)).toBe(source)
+  })
   test('ghost code accepts Tab, dismisses Esc, and local rewrite preserves context', async ({ dawn }, info) => {
     const { pane, click, editor } = await open(dawn)
     await editor.fill('x = 40\n')
@@ -57,7 +107,8 @@ test.describe('workspace', () => {
     await editor.press(mod + '+a')
     await editor.press('ArrowRight')
     await editor.press(process.platform === 'darwin' ? 'Control+l' : 'Alt+l')
-    await click('局部改写')
+    await editor.locator('.cm-line').last().click({button: 'right', position: {x: 22, y: 10}})
+    await dawn.page.getByRole('menuitem', {name: '局部改写'}).click()
     await pane.getByLabel('代码要求').fill('直接输出 42')
     await click('请求代码建议')
     const dialog = dawn.page.getByRole('dialog', { name: '审阅编辑建议' })
@@ -123,12 +174,15 @@ test.describe('workspace', () => {
     await expect.poll(() => content(side)).toBe(script)
     await editor.press(mod + '+a')
     await side.press(mod + '+a')
-    await expect(pane.locator('.code-editor-selection')).toContainText('右栏 · analysis.py')
-    await click('带入对话')
+    await editor.focus()
+    await side.locator('.cm-line').first().click({button: 'right', position: {x: 35, y: 10}})
+    await expect(dawn.page.getByRole('menu', { name: '代码操作' })).toContainText('右栏 · analysis.py')
+    await dawn.page.screenshot({ path: info.outputPath('context.png'), animations: 'disabled' })
+    await dawn.page.getByRole('menuitem', {name: '向 AI 提问'}).click()
     await expect(chat).toHaveValue(/prepare observations/i)
     expect(await chat.inputValue()).not.toContain('from analysis import measurements')
-    await editor.focus()
-    await click('带入对话')
+    await editor.press('Shift+F10')
+    await dawn.page.getByRole('menuitem', {name: '向 AI 提问'}).click()
     await expect(pane.getByRole('alert')).toContainText('已有脚本请求')
     await expect(dawn.page.locator('.conv-head .linked-script')).toContainText('analysis.py · L1')
     expect(await chat.inputValue()).not.toContain('from analysis import measurements')
@@ -138,8 +192,9 @@ test.describe('workspace', () => {
     await expect.poll(() => content(side)).toBe('print(42)')
     expect(await content(editor)).toContain('from analysis import measurements')
     await editor.focus()
-    await expect(pane.locator('.code-editor-selection')).toContainText('左栏 · draft-2.py')
-    await click('带入对话')
+    await editor.press('Shift+F10')
+    await expect(dawn.page.getByRole('menu', { name: '代码操作' })).toContainText('左栏 · draft-2.py')
+    await dawn.page.getByRole('menuitem', {name: '向 AI 提问'}).click()
     expect(await chat.inputValue()).toContain('from analysis import measurements')
     expect(await chat.inputValue()).not.toContain('Prepare observations')
     await pane.getByRole('combobox', { name: '左栏', exact: true }).selectOption('')

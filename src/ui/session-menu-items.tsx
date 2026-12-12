@@ -72,7 +72,7 @@ export function SessionMenu({ label, position, onClose, restoreFocus, onContextM
     return () => window.removeEventListener("resize", place)
   }, [position.top, position.left])
   useEffect(() => {
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault()

@@ -31,8 +31,11 @@ describe('chat-first editor', () => {
   it('selection handoff keeps this script connected for subsequent plain chat messages', () => {
     const { store, id } = setup()
     render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} onAsk={() => {}} />)
-    act(() => store.setSelection(id, { from: 6, to: 14, text: 'print(x)' }))
-    fireEvent.click(screen.getByRole('button', { name: /^带入对话$/ }))
+    const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: '脚本代码编辑器' }))!
+    act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
+    expect(screen.queryByRole('button', { name: '局部改写' })).toBeNull()
+    fireEvent.contextMenu(view.contentDOM)
+    fireEvent.click(screen.getByRole('menuitem', { name: '向 AI 提问' }))
     expect(store.linkedScript('s')?.document.id).toBe(id)
     expect(screen.queryByRole('button', { name: /^关联当前会话$/ })).toBeNull()
   })
@@ -283,9 +286,33 @@ describe('chat-first editor', () => {
     expect(screen.queryByRole('button', { name: '带入对话' })).toBeNull()
     const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: '脚本代码编辑器' }))!
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
-    fireEvent.click(screen.getByRole('button', { name: '带入对话' }))
+    expect(screen.queryByRole('button', { name: '局部改写' })).toBeNull()
+    fireEvent.contextMenu(view.contentDOM)
+    fireEvent.click(screen.getByRole('menuitem', { name: '向 AI 提问' }))
     expect(ask).toHaveBeenCalledWith(expect.stringContaining('print(x)'))
     expect(ask.mock.calls[0]?.[0]).toContain('L2')
+  })
+
+  it('focuses the first enabled command and discards a late paste after the caret moves', async () => {
+    const { store, id } = setup()
+    let finish!: (text: string) => void
+    const pending = new Promise<string>(resolve => { finish = resolve })
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: () => pending } })
+    try {
+      render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} />)
+      const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: '脚本代码编辑器' }))!
+      fireEvent.keyDown(view.contentDOM, { key: 'F10', shiftKey: true })
+      const paste = screen.getByRole('menuitem', { name: '粘贴' })
+      expect(document.activeElement).toBe(paste)
+      fireEvent.click(paste)
+      act(() => view.dispatch({ selection: { anchor: 3 } }))
+      await act(async () => { finish('wrong target'); await pending })
+      expect(store.$documents.get()[id]!.text).toBe('x = 1\nprint(x)')
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
   it('shows only the matching execution output and keeps errors visible', async () => {

@@ -10073,7 +10073,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-code .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--dawn-accent-soft); color: var(--dawn-text-1); }
 .code-editor-code .cm-completionMatchedText { color: var(--dawn-accent); text-decoration: none; font-weight: var(--dawn-weight-semibold); }
 .code-editor-code .cm-completionDetail { color: var(--dawn-text-3); }
-.code-editor-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); color: var(--dawn-accent); background: var(--dawn-accent-soft); font-size: var(--dawn-fs-meta); }
 .code-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
 .code-editor-note { margin: 0; padding: var(--dawn-space-2) var(--dawn-space-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
 .code-editor-output { flex: 0 1 auto; max-height: 40%; overflow: auto; padding: var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
@@ -10377,7 +10376,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .revision-files { overflow: auto; min-height: 0; }
 .revision-files section { margin-block: var(--dawn-space-2); overflow-wrap: anywhere; }
 .revision-files .code-editor-diff-lines { max-height: 45vh; }
-.code-editor-selection span { overflow-wrap: anywhere; }
 .studio-primary { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .code-editor-panel .studio-tabs { border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3); }
 .studio-tools label, .revision-files label, .code-editor-diff-nav label { display: inline-flex; align-items: center; gap: var(--dawn-space-1); }
@@ -10400,3 +10398,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .studio-pair label { display: flex; align-items: center; white-space: nowrap; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-2); }
 .studio-pair .control { padding: var(--dawn-space-1); min-width: 0; font: inherit; text-overflow: ellipsis; }
 .studio-pair label[data-active=true] { background: var(--dawn-accent-soft); color: var(--dawn-accent); }
+
+.code-context { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.code-context-items { min-width: 12rem; }
+.code-context-items .btn { justify-content: space-between; }
+.code-context-items .btn span, .code-context-source { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
+.code-context-source { overflow-wrap: anywhere; max-width: 18rem; padding: var(--dawn-space-2); }
+.code-context-items hr { border: 0; border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); margin: var(--dawn-space-1); }

@@ -74,16 +74,15 @@ export function TableSample({
   return (
     <>
       <div className="sample-bar">
-        <Button variant="ghost" size="icon" aria-label={t("对象列表")} data-tooltip={t("对象列表")} onClick={back}>
+        <Button variant="ghost" size="icon" aria-label={t("对象列表")} data-tooltip={t("对象列表") + " · " + limits} onClick={back}>
           <返回图标 />
         </Button>
-        <strong title={name}>{name}</strong>
+
         {data ? (
           <>
-            <span tabIndex={0} data-tooltip={limits} aria-description={limits}>
-              {data.total} × {data.width}
-              {partial ? ' · ' + t("仅预览") + ' ' + data.rows.length + ' × ' + data.columns.length : ''}
-            </span>
+            {partial ? <span tabIndex={0} data-tooltip={limits} aria-description={limits}>
+              {t("仅预览")} {data.rows.length} × {data.columns.length}
+            </span> : null}
             {missing > 0 ? <span>{t("样本缺失")} {missing}</span> : null}
             <div className="sample-search">
               {searching ? <>

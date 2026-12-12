@@ -1,3 +1,4 @@
+import { EnvironmentDock, type DockTab } from './code-environment.js'
 import { updateBuffer } from './code-buffer.js'
 import {displayGuides} from './code-display.js'
 import {Commands} from './code-commands.js'
@@ -211,6 +212,8 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
   const [zoom,setZoom]=useState(0)
   const [pins,setPins]=useState<string[]>([])
   const [order,setOrder]=useState<string[]>([])
+  const [dock,setDock] = useState<DockTab>()
+  function toggleDock(tab:DockTab){setDock(current=>current===tab?undefined:tab)}
   const [hidden,setHidden]=useState<string[]>([])
   const [external,setExternal]=useState(false)
   const sourceTab=useRef('')
@@ -372,9 +375,9 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
           </div>
           <div className="editor-tool-group">
             <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
-            {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.open('variables')}>{t("内核对象")}</Button> : null}
+            {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => toggleDock('environment')}>{t("内核对象")}</Button> : null}
             {!runReason ? <>
-              <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('runs')}>{t("执行记录")}</Button>
+              <Button size="sm" variant="ghost" onClick={()=>toggleDock('history')}>{t("执行记录")}</Button>
               <Button size="sm" variant="ghost" onClick={()=>actions.current?.open('audit')}>{t("复现检查")}</Button>
             </> : null}
           </div>
@@ -434,11 +437,7 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
-    <StudioTools cells={cells} verify={onVerify} askRun={onAsk?text=>{
-        const draft=chatDraft?.()??''
-        if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
-        onAsk(text)
-      }:undefined} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
+    <StudioTools cells={cells} verify={onVerify} navigate={(id,line)=>setLocation({id,line})} actions={actions} key={doc.id} doc={doc} docs={scoped} store={store} editor={editor} cell={cell}
       inline={() => control.current?.()} auto={automatic === doc.id} setAuto={enabled => setAutomatic(enabled ? doc.id : '')} report={setLocalError} />
     <div className="studio-panes" onKeyDownCapture={event=>{
       if(event.nativeEvent.isComposing) return
@@ -473,10 +472,18 @@ export function CodeEditorPanel({ store, scopeKey, cells, onClose, onAsk, onVeri
         </div>
       })}
     </div>
+    {!runReason && dock ? <EnvironmentDock key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
+      cells={cells} actions={actions} report={setLocalError} askRun={onAsk?text=>{
+        const draft=chatDraft?.()??''
+        if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+        onAsk(text)
+      }:undefined} /> : null}
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
+      {!runReason ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={!!dock}
+        onClick={()=>setDock(dock?undefined:'environment')}>{t("环境")}<下拉图标 /></Button> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
       <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}

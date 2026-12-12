@@ -4,7 +4,6 @@ import type { InterpreterCandidate, KernelState } from '../protocol/index.js'
 import { Button } from './primitives.js'
 import { 插件图标, 技能图标, 设置图标, 对话图标, 导航图标 } from './icons.js'
 import { ServiceMark } from './service-mark.js'
-import { SessionMenu } from './session-menu-items.js'
 import { t, tf } from './i18n/index.js'
 
 type ProbeResult = { python: readonly InterpreterCandidate[]; r: readonly InterpreterCandidate[] }
@@ -64,11 +63,9 @@ function StatusDetails({ label, anchor, onClose, children }: {
 
 export function AppStatusBar({ model, environment, counts, scopeLabel, version, onOpenSettings, onOpenGuide, alerts }: AppStatusBarProps) {
   const [detail, setDetail] = useState<'model' | 'R' | 'python'>()
-  const [extensionsOpen, setExtensionsOpen] = useState(false)
   const modelButton = useRef<HTMLButtonElement>(null)
   const rButton = useRef<HTMLButtonElement>(null)
   const pythonButton = useRef<HTMLButtonElement>(null)
-  const extensionsButton = useRef<HTMLButtonElement>(null)
   const scope = JSON.stringify([environment.scopeId, environment.paths?.r, environment.paths?.python])
   const currentScope = useRef(scope); currentScope.current = scope
   const [probe, setProbe] = useState<{ scope: string; busy?: boolean; result?: ProbeResult; error?: string }>()
@@ -112,9 +109,9 @@ export function AppStatusBar({ model, environment, counts, scopeLabel, version, 
     { id: 'mcp' as const, label: 'MCP', icon: <设置图标 /> },
     { id: 'subagents' as const, label: t("子 Agent"), icon: <对话图标 /> },
   ]
-  const openSettings = (id: string) => { setDetail(undefined); setExtensionsOpen(false); onOpenSettings(id) }
+  const openSettings = (id: string) => { setDetail(undefined); onOpenSettings(id) }
   const extensionLabel = (item: typeof definitions[number]) => `${item.label} ${counts[item.id] ?? '—'}`
-  const toggleDetail = (id: typeof detail) => { setExtensionsOpen(false); setDetail(detail === id ? undefined : id) }
+  const toggleDetail = (id: typeof detail) => { setDetail(detail === id ? undefined : id) }
   const interpreter = detail === 'R' || detail === 'python' ? state(detail) : undefined
   const detected = detail === 'R' ? currentProbe?.result?.r : detail === 'python' ? currentProbe?.result?.python : undefined
   const modelName = model?.name ?? t("未配置模型")
@@ -138,11 +135,7 @@ export function AppStatusBar({ model, environment, counts, scopeLabel, version, 
         <div className="app-status-counts">{definitions.map(item => <Button key={item.id} variant="ghost" size="status"
           aria-label={extensionLabel(item)} aria-description={tf("当前启用数量 · {0}", item.id === 'plugins' ? t("全局") : scopeLabel)}
           onClick={() => openSettings(item.id)}>{item.icon}<span>{item.label}</span><span className="app-status-number">{counts[item.id] ?? '—'}</span></Button>)}</div>
-        <Button ref={extensionsButton} variant="ghost" size="status" className="app-status-compact" aria-label={t("扩展数量")}
-          aria-haspopup="menu" aria-expanded={extensionsOpen} onClick={() => { setDetail(undefined); setExtensionsOpen(!extensionsOpen) }}>
-          <插件图标 /><span>{t("扩展")}</span>
-        </Button>
-        {onOpenGuide ? <Button variant="ghost" size="status" onClick={() => { setDetail(undefined); setExtensionsOpen(false); onOpenGuide() }}><导航图标 /><span>{t("导航栏")}</span></Button> : null}
+        {onOpenGuide ? <Button variant="ghost" size="status" onClick={() => { setDetail(undefined); onOpenGuide() }}><导航图标 /><span>{t("导航栏")}</span></Button> : null}
         <Button variant="ghost" size="status" className="app-status-version" aria-label={tf("版本 {0}", version ? `v${version.replace(/^v/, '')}` : '—')}
           onClick={() => openSettings('about')}>{version ? `v${version.replace(/^v/, '')}` : '—'}</Button>
       </div>
@@ -167,9 +160,5 @@ export function AppStatusBar({ model, environment, counts, scopeLabel, version, 
         </div>
       </> : null}
     </StatusDetails> : null}
-    {extensionsOpen ? <SessionMenu label={t("扩展数量")} position={{ left: extensionsButton.current?.getBoundingClientRect().left ?? 12, top: (extensionsButton.current?.getBoundingClientRect().top ?? window.innerHeight) - 200 }}
-      onClose={() => setExtensionsOpen(false)} restoreFocus={() => extensionsButton.current?.focus()}>
-      {definitions.map(item => <Button key={item.id} variant="ghost" size="menu-row" role="menuitem" onClick={() => openSettings(item.id)}>{item.icon}<span>{extensionLabel(item)}</span></Button>)}
-    </SessionMenu> : null}
   </footer>
 }

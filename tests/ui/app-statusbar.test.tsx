@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppStatusBar, type AppStatusBarProps } from '../../src/ui/app-statusbar.js'
 
@@ -130,19 +130,14 @@ describe('App 底部状态栏', () => {
     }
   })
 
-  it('模型详情保留完整名称，扩展菜单入口可通过键盘关闭', async () => {
+  it('模型详情保留完整名称，子 Agent 直接进入设置', async () => {
     const p = props(); render(<AppStatusBar {...p} />)
     fireEvent.click(screen.getByRole('button', { name: '当前模型：Analysis Model' }))
     expect(screen.getByRole('dialog').textContent).toContain('Research')
     fireEvent.click(screen.getByRole('button', { name: '模型与服务设置' }))
     expect(p.onOpenSettings).toHaveBeenCalledWith('models')
-    const trigger = screen.getByRole('button', { name: '扩展数量' })
-    fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitem', { name: '子 Agent 4' }))
+    expect(screen.queryByRole('button', { name: '扩展数量' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '子 Agent 4' }))
     expect(p.onOpenSettings).toHaveBeenCalledWith('subagents')
-    fireEvent.click(trigger)
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    expect(document.activeElement).toBe(trigger)
   })
 })

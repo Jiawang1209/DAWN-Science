@@ -1168,7 +1168,6 @@ export const EN: Readonly<Record<string, string>> = {
   "当前启用数量 · {0}": "Currently enabled \u00b7 {0}",
   "当前模型": "Current model",
   "当前模型：{0}": "Current model: {0}",
-  "扩展数量": "Extension counts",
   "未配置": "Not configured",
   "未配置模型": "No model configured",
   "检测中": "Checking",

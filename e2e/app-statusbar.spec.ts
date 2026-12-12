@@ -1,4 +1,4 @@
-import { test, expect, 开一段临时会话 } from './fixtures.js'
+import { test, expect, 开一段临时会话, 进设置 } from './fixtures.js'
 import type { Page } from '@playwright/test'
 
 async function invoke(page: Page, op: string) {
@@ -57,18 +57,29 @@ test('底部数量来自实际名册，模型切换同步，详情及设置入�
   await expect(page.locator('.settings-column')).toContainText('关于')
 })
 
-test('窄窗口折叠扩展数量，版本留在末尾，状态栏与详情不溢出', async ({ dawn }, info) => {
+test('窄窗口独立展示扩展数量，版本留在末尾，状态栏与详情不溢出', async ({ dawn }, info) => {
   const { page, app } = dawn
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 640))
-  const bar = page.getByRole('contentinfo', { name: '应用状态' })
-  const extensions = bar.getByRole('button', { name: '扩展数量' })
-  await expect(extensions).toBeVisible()
-  await expect(bar.locator('.app-status-counts')).toBeHidden()
-  await extensions.click()
-  const menu = page.getByRole('menu', { name: '扩展数量' })
-  await expect(menu.getByRole('menuitem')).toHaveCount(4)
-  await page.keyboard.press('Escape')
-  await expect(extensions).toBeFocused()
+  const bar = page.locator('.app-statusbar')
+  const check = async (width: number) => {
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setSize(w, 640), width)
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    await expect(bar.locator('.app-status-counts button:visible')).toHaveCount(4, { timeout:3000 })
+    const composer = page.locator('.welcome .composer-controls')
+    await expect(composer).toBeInViewport({ ratio:1 })
+    expect((await composer.boundingBox())!.y + (await composer.boundingBox())!.height).toBeLessThanOrEqual((await bar.boundingBox())!.y)
+    const buttons = bar.locator('.app-status-main button:visible')
+    await expect(buttons).toHaveCount(9)
+    for (const button of await buttons.all()) await button.click({ trial:true, timeout:3000 })
+    expect(await buttons.evaluateAll(nodes => nodes.every((node, index) => {
+      const r = node.getBoundingClientRect()
+      return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !nodes.slice(0,index).some(other => {
+        const o = other.getBoundingClientRect()
+        return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top
+      })
+    }))).toBe(true)
+  }
+  for (const width of [1440, 1080, 900]) await check(width)
   await bar.getByRole('button', { name: /^R：/ }).click()
   const dialog = page.getByRole('dialog', { name: 'R 解释器状态' })
   await expect(dialog).toBeVisible()
@@ -82,4 +93,12 @@ test('窄窗口折叠扩展数量，版本留在末尾，状态栏与详情不�
   })
   expect(geometry).toEqual({ fit: true, last: true })
   await page.screenshot({ path: info.outputPath('statusbar-narrow.png') })
+  await page.keyboard.press('Escape')
+  await 进设置(page, '外观')
+  await page.getByRole('radio', { name:'暗色', exact:true }).click()
+  await page.getByRole('radio', { name:'English', exact:true }).click()
+  await page.getByRole('button', { name:'Back', exact:true }).click()
+  await expect(page.locator('html.dawn-dark')).toHaveCount(1)
+  for (const width of [1440, 1080, 900]) await check(width)
+  await page.screenshot({ path: info.outputPath('statusbar-english-dark.png') })
 })

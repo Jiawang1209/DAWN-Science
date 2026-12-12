@@ -22,6 +22,7 @@ test("**这一句花了多少 token 显示在回合下面**", async ({ dawn }) =
   await 开一段临时会话(page)
   const box = page.getByPlaceholder(/输入问题/)
   await expect(box).toBeVisible()
+  await dawn.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 640))
   await box.fill("请说一句话")
   await box.press("Enter")
 
@@ -30,6 +31,10 @@ test("**这一句花了多少 token 显示在回合下面**", async ({ dawn }) =
   // 假后端报的是 prompt 12 / completion 8——**必须是真的那两个数**
   await expect(usage).toContainText("输入 12")
   await expect(usage).toContainText("输出 8")
+  const total = page.locator(".composer-session-usage .session-usage").last()
+  await expect(total).toBeInViewport()
+  await expect(total).toContainText("输入 12 · 输出 8 · 缓存 0 · 命中 0%")
+  await expect(page.locator(".response-process-clock").last()).toContainText("总用时")
 })
 
 test("**回复到了，思考记号不能还在转**", async ({ dawn }) => {

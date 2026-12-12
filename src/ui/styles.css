@@ -1264,6 +1264,15 @@ pre {
 .abort { margin-left: auto; }
 .empty-conv { align-items: center; justify-content: center; }
 .empty-conv .empty { margin: auto; }
+.empty-conv:has(> .welcome) { justify-content: safe center; overflow-y: auto; }
+@media (max-height: 720px) {
+  .empty-conv .welcome { gap: var(--dawn-space-1); padding-block: var(--dawn-space-2); }
+  .empty-conv .welcome-mark { width: 36px; height: 36px; }
+  .empty-conv .welcome .openers { margin-block: var(--dawn-space-1); }
+}
+@container (min-width: 23rem) and (max-width: 43rem) {
+  .welcome .openers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /**
  * transcript 里的工具调用 —— 看得见 agent 在干什么。
@@ -9634,7 +9643,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .app-status-interpreter[data-tone="danger"] .app-status-state { color: var(--dawn-danger); }
 .app-status-number { font-variant-numeric: tabular-nums; font-weight: var(--dawn-weight-medium); }
 .app-status-main .app-status-version { font-family: var(--dawn-font-mono); margin-left: var(--dawn-space-2); color: var(--dawn-text-3); }
-.app-status-compact { display: none; }
+/* Allow the groups to wrap at high zoom or with long translated labels. */
+.app-status-main, .app-status-environment, .app-status-extensions, .app-status-counts { flex-wrap: wrap; row-gap: 0; }
+.app-status-extensions { max-width: 100%; }
+.app-status-counts .btn-status, .app-status-extensions > .btn-status { flex: none; }
+.app-status-main .app-status-model { min-width: 96px; }
 .app-status-alerts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dawn-space-2); padding: var(--dawn-space-1) var(--dawn-space-4); max-height: 96px; overflow: auto; border-bottom: 1px solid var(--dawn-stroke-4); }
 .app-status-alerts:empty { display: none; }
 .app-status-alerts .status-notice { min-width: 0; max-width: 100%; }
@@ -9647,8 +9660,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .app-status-main .btn-status[aria-description]:not([aria-expanded="true"]):hover::after { content: attr(aria-description); position: absolute; bottom: calc(100% + 8px); left: 0; z-index: var(--z-tooltip); width: max-content; max-width: 260px; white-space: normal; text-align: left; padding: var(--dawn-space-2); border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-sm); background: var(--dawn-surface-elevated); color: var(--dawn-text-1); box-shadow: var(--dawn-shadow-float); pointer-events: none; }
 .app-status-extensions .btn-status[aria-description]:not([aria-expanded="true"]):hover::after { left: auto; right: 0; }
 @media (max-width: 1050px) {
-  .app-status-counts { display: none; }
-  .app-status-compact { display: inline-flex; }
+  .app-status-main { gap: 0; padding-inline: var(--dawn-space-2); }
+  .app-status-main .btn-status { padding-inline: var(--dawn-space-1); gap: var(--dawn-space-1); }
+  .app-status-environment, .app-status-extensions, .app-status-counts { column-gap: 0; }
 }
 @media (max-width: 650px) {
   .app-status-main { gap: var(--dawn-space-1); padding-inline: var(--dawn-space-1); }

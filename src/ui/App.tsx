@@ -403,6 +403,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       : { ...workbenchProportions, [column]: width / 视口宽 }
     rememberProportions(next, remember)
   }
+  const resetColumn = (column: keyof typeof workbenchProportions) => {
+    const next = { ...workbenchProportions }
+    delete next[column]
+    rememberProportions(next)
+  }
   const resetWorkbenchDock = () => rememberProportions({ ...workbenchProportions, dock: workbenchLayout.dockDefaultRatio })
   /** 语言变更重渲染界面，保留工作台局部草稿；有独立 memo 边界的翻译组件自行订阅语言。 */
   const lang = useStore($lang)
@@ -5515,7 +5520,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         <div className="brand-stack">
           <HomeButton onClick={() => { 设快捷键开着(false); 设搜索开着(false); closePalette(); showHome() }} />
           <Button variant="text" size="inline" className="brand" aria-label="DAWN Science" data-tooltip={t("新建任务")} onClick={回到初始画面}>
-            <img className="brand-mark" src={rpIcon} alt="" aria-hidden="true" /><span className="brand-name">DAWN Science</span>
+            <img className="brand-mark" src={rpIcon} alt="" aria-hidden="true" /><span className="brand-name">{sidebarWidth < 300 ? 'DAWN' : 'DAWN Science'}</span>
           </Button>
 
         </div>
@@ -5948,6 +5953,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             width={sidebarWidth}
             min={workbenchLayout.sidebarMin}
             max={workbenchLayout.sidebarMax}
+            onReset={() => resetColumn('sidebar')}
             onResize={(px, phase) => resizeWorkbench('sidebar', px, phase === "commit")}
           />
         ) : null}
@@ -6305,6 +6311,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         ) : rightDockOpen ? (
           <RightDock
             tenant={rightDockTenant}
+            onResetWidth={editing ? () => resetColumn('editor') : resetWorkbenchDock}
             width={rightDockWidth}
             minWidth={workbenchLayout.dockMin}
             maxWidth={workbenchLayout.dockMax}

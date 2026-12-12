@@ -1169,6 +1169,7 @@ export function RightDock({
   minWidth = RIGHT_DOCK_MIN,
   maxWidth = RIGHT_DOCK_MAX,
   onWidth,
+  onResetWidth,
   onClose,
   onPick,
   children,
@@ -1178,6 +1179,7 @@ export function RightDock({
   minWidth?: number
   maxWidth?: number
   onWidth: (px: number, 记住: boolean) => void
+  onResetWidth?: () => void
   onClose: () => void
   /** 点标签条上的某一格。**只换房客，不开合**——那件事归顶右角那颗 */
   onPick: (who: 坞房客) => void
@@ -1227,6 +1229,7 @@ export function RightDock({
         /* 贴坞的真实左缘，不按 `width` 算偏移——坞被窗口压窄时两者不相等（2026-08-21） */
         attach="edge"
         label={t("调整面板宽度")}
+        onReset={onResetWidth}
       />
       {/* 只调整入口数量；所有标签保留真实尺寸用于测量，溢出项由更多菜单承接。 */}
       {tenant !== 'code' ? <header ref={head} className="dock-head">

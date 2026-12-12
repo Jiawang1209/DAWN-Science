@@ -22,14 +22,16 @@ export function resolveWorkbenchLayout({ viewportWidth, sidebarWidth = SIDEBAR_D
   const sidebarRatio = validRatio(proportions.sidebar) ? proportions.sidebar : clampWidth(sidebarWidth) / referenceWidth
   const dockRatio = validRatio(proportions.dock) ? proportions.dock : clampDockWidth(dockWidth) / referenceWidth
   const sidebarMax = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.floor(viewport - 280 - RIGHT_DOCK_MIN - gridChrome)))
-  const sidebar = clamp(viewport * sidebarRatio, SIDEBAR_MIN, sidebarMax)
+  const sidebarMin = editing ? 240 : SIDEBAR_MIN
+  const sidebar = clamp(viewport * sidebarRatio, validRatio(proportions.sidebar) ? sidebarMin : SIDEBAR_MIN, sidebarMax)
   const contentSpace = viewport - (sidebarCollapsed ? 0 : sidebar) - gridChrome
   // At the 900px desktop minimum, share the constraint rather than crushing the file panel.
-  const mainMin = Math.min(420, Math.max(280, contentSpace - RIGHT_DOCK_MIN))
+  const mainMin = editing ? clamp(contentSpace * .35, 280, 420)
+    : Math.min(420, Math.max(280, contentSpace - RIGHT_DOCK_MIN))
   const available = Math.max(0, Math.floor(contentSpace - mainMin))
   const dockMax = editing ? available : Math.min(1440, Math.max(RIGHT_DOCK_MAX, Math.floor(viewport / 2)), available)
   const dockMin = Math.min(RIGHT_DOCK_MIN, dockMax)
-  return { sidebarWidth: sidebar, sidebarMin: SIDEBAR_MIN, sidebarMax, mainMin,
+  return { sidebarWidth: sidebar, sidebarMin, sidebarMax, mainMin,
     dockWidth: clamp(editing ? contentSpace * (validRatio(proportions.editor) ? proportions.editor : 0.5) : viewport * dockRatio, dockMin, dockMax), dockMin, dockMax,
     dockDefault: clamp(viewport * RIGHT_DOCK_DEFAULT / referenceWidth, dockMin, dockMax),
     dockDefaultRatio: RIGHT_DOCK_DEFAULT / referenceWidth }

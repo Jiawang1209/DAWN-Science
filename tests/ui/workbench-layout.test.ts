@@ -85,3 +85,11 @@ it('splits the available space evenly by default without replacing a saved edito
   expect(resolveWorkbenchLayout({ viewportWidth: 1440, editing: true }).dockWidth).toBe(558)
   expect(resolveWorkbenchLayout({ viewportWidth: 1440, editing: true, proportions: { editor: .6 } }).dockWidth).toBe(670)
 })
+
+it('leaves room to drag both sides in a narrow editing window', () => {
+  const layout = resolveWorkbenchLayout({viewportWidth:1000,editing:true})
+  expect(layout.sidebarMin).toBeLessThan(layout.sidebarWidth)
+  expect(layout.dockMin).toBeLessThan(layout.dockWidth)
+  expect(layout.dockMax).toBeGreaterThan(layout.dockWidth)
+  expect(resolveWorkbenchLayout({viewportWidth:1000,editing:true,proportions:{editor:.6}}).dockWidth).toBe(396)
+})

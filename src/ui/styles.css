@@ -454,6 +454,17 @@ pre {
   /* 触摸板/触屏上拖它时别把整页也跟着滚了 */
   touch-action: none;
 }
+/* Expand the hit area into the workbench gutters without widening the hairline. */
+.body > .side-sash, .body > .right-dock > .side-sash.edge.lead {
+  width: 10px;
+  margin-left: 1px;
+}
+.body > .right-dock > .side-sash.edge.lead { margin-left: -7px; }
+.body:has(> .side-sash.dragging, > .right-dock > .side-sash.dragging) {
+  transition: none;
+  user-select: none;
+  cursor: col-resize;
+}
 .side-sash::before {
   content: "";
   position: absolute;

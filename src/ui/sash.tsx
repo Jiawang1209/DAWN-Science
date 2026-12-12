@@ -3,6 +3,7 @@
  * 并加了横向——坞里「文件树 ↔ 预览」要用，而 `files.tsx` 不该为一条缝去 import 整个 `views.tsx`）。
  */
 import { useEffect, useRef, useState } from "react"
+import { 在组词 } from "./ime.js"
 import { t } from "./i18n/index.js"
 
 /**
@@ -32,6 +33,7 @@ export function SideSash({
   min,
   max,
   onResize,
+  onReset,
   side = "left",
   label,
   orientation = "vertical",
@@ -70,6 +72,7 @@ export function SideSash({
    * 两边真正的差别只有两处：**贴哪一边**，以及**往哪个方向拖是变宽**。
    */
   side?: "left" | "right"
+  onReset?: (() => void) | undefined
   label?: string
 }) {
   const [dragging, setDragging] = useState(false)
@@ -117,11 +120,14 @@ export function SideSash({
       role="separator"
       aria-orientation={横 ? "horizontal" : "vertical"}
       aria-label={label ?? t("调整侧栏宽度")}
+      title={onReset ? t("左右拖动调整宽度，双击恢复默认") : undefined}
+      onDoubleClick={onReset}
       aria-valuenow={width}
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
       onPointerDown={(e) => {
+        if (e.button > 0 || (e.pointerType === "touch" && !e.isPrimary)) return
         锚.current = { x: 读(e), w: width }
         setDragging(true)
         // **抓住指针**：不抓的话手一滑出这 4px，拖动就断在半路
@@ -141,20 +147,23 @@ export function SideSash({
         }
       }}
       onPointerUp={(e) => {
-        if (dragging) {
-          const 走了 = 读(e) - 锚.current.x
-          if (走了 !== 0) 最后.current = 锚.current.w + (side === "left" ? 走了 : -走了)
-        }
+        if (!dragging) return
+        const 走了 = 读(e) - 锚.current.x
+        if (走了 !== 0 || 最后.current !== undefined) 最后.current = 锚.current.w + (side === "left" ? 走了 : -走了)
         提交()
         e.currentTarget.releasePointerCapture(e.pointerId)
       }}
       onPointerCancel={提交}
       onKeyDown={(e) => {
+        if (在组词(e)) return
         // 一步 16px：够看得出来，又不至于两下就撞到界
         const 变 = (d: number) => onResize(width + (side === "left" ? d : -d), "commit")
         const 减 = 横 ? "ArrowUp" : "ArrowLeft"
         const 加 = 横 ? "ArrowDown" : "ArrowRight"
-        if (e.key === 减) {
+        if (e.key === "Enter" && onReset) {
+          onReset()
+          e.preventDefault()
+        } else if (e.key === 减) {
           变(-16)
           e.preventDefault()
         } else if (e.key === 加) {

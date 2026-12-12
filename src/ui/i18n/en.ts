@@ -427,6 +427,7 @@ export const EN: Readonly<Record<string, string>> = {
   "结果操作": "Result actions",
   "执行 {0} 的绘图代码": "Plot code from run {0}",
   "绘图附件已失效，请移除后重新选择图形": "Plot attachment expired. Remove it and select the plot again.",
+  "左右拖动调整宽度，双击恢复默认": "Drag to resize. Double-click to restore the default width.",
   "当前图形": "Current plot",
   "移除绘图附件": "Remove plot attachment",
   "请先移除绘图附件，再发送命令或其他脚本请求": "Remove the plot attachment before sending commands or other script requests",

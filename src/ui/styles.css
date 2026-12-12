@@ -10522,7 +10522,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .science-output { position: relative; }
 .science-result-actions { position: absolute; inset-inline-end: 0; top: 0; display: flex; align-items: center; background: var(--dawn-surface-panel); border-radius: var(--dawn-radius-sm); }
-.science-output:not(:hover):not(:focus-within) .science-result-actions button { opacity: 0; pointer-events: none; width: 0; padding: 0; overflow: hidden; }
+/* Export and source use opposite sides of the same row. Keep keyboard targets in place. */
+.science-output .kernel-plot-actions { justify-content: flex-start; }
+@media (hover: hover) and (pointer: fine) {
+  .science-output:not(:hover):not(:focus-within) .science-result-actions button,
+  .science-output:not(:hover):not(:focus-within) .kernel-plot-actions { opacity: 0; pointer-events: none; }
+  .science-output:not(:hover):not(:focus-within) .science-result-actions { background: transparent; pointer-events: none; }
+}
 
 /* Keep the plot, its source and the user's instruction visible together. */
 .session-context-menu:has(> .result-menu-items) { width: max-content; }

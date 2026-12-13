@@ -357,6 +357,7 @@ export const EN: Readonly<Record<string, string>> = {
   "按语法整理选中行或整个脚本的缩进（Mod+Shift+F）": "Use syntax-aware indentation for selected lines or the whole script (Mod+Shift+F)",
   "4 空格": "4 spaces",
   "2 空格": "2 spaces",
+  "切换 IDE": "Toggle IDE",
   "代码编辑": "Code workspace",
   "收起代码编辑区": "Close source pane",
   "从当前对话或脚本预览打开代码": "Open code from this conversation or a script preview",

@@ -27,6 +27,7 @@ export function ShortcutPanel({ onClose, returnFocusRef }: {
   const groups = [
     { title: t("通用导航"), rows: [
       { title: t("命令面板"), keys: `${mod} K` },
+      { title: t("切换 IDE"), keys: mac ? "⌘ ⇧ L" : "Ctrl Shift L" },
       { title: t("文件面板"), keys: `${mod} P` },
       { title: t("审阅面板"), keys: mac ? "⌃ ⇧ G" : "Ctrl Shift G" },
     ] },

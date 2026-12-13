@@ -6140,7 +6140,8 @@ pre {
 .settings-column .usage-pie-col { flex-direction: column; align-items: center; gap: var(--dawn-space-3); }
 
 /* 顶栏最右那颗切换按钮。**开着关着都在同一个位置** */
-.dock-switch { position: relative; margin-left: auto; }
+.dock-switch { position: relative; margin-left: auto; display: flex; align-items: center; }
+.dock-switch [aria-pressed="true"] { color: var(--dawn-accent); background: var(--dawn-row-hover); }
 .dock-switch-trigger { color: var(--dawn-text-2); white-space: nowrap; }
 .dock-switch-menu {
   position: absolute;

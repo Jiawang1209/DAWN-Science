@@ -3849,6 +3849,25 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     坞上位(); setRightDockTenant('code'); setRightDockOpen(true)
   }
   const closeCodeEditor = () => { codeEditor.closeEditReview(); setRightDockOpen(false); setRightDockTenant(editorReturnTenant.current) }
+  const toggleIDE = () => {
+    if (!editorScope) return
+    if (editing) { closeCodeEditor(); return }
+    showWorkbench()
+    if (!codeEditor.current(editorScope.key)) codeEditor.openSource(editorScope, crypto.randomUUID(), '', 'python')
+    showCodeEditor()
+  }
+  useEffect(() => {
+    if (!editorScope) return
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey ||
+          !(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== 'l' ||
+          (event.target as Element)?.closest?.('.term-host, [role="dialog"]') || document.querySelector('[aria-modal="true"]')) return
+      event.preventDefault()
+      toggleIDE()
+    }
+    document.addEventListener('keydown', shortcut)
+    return () => document.removeEventListener('keydown', shortcut)
+  }, [editorScope?.key, editing])
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,
@@ -5573,6 +5592,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           * 顶栏横跨整个窗口，**开着关着都在同一个位置**。
           */}
         <DockSwitch
+          onIDE={editorScope ? toggleIDE : undefined}
+          editing={editing}
           open={rightDockOpen}
           tenant={rightDockTenant}
           onToggle={() => {

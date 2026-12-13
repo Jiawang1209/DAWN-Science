@@ -1079,7 +1079,7 @@ export function 房客名(who: 坞房客): string {
 /** Mac 用 ⌘，其余用 Ctrl。**打包成三平台的软件，符号不能写死** */
 const 是Mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent)
 export function 房客快捷键(who: 坞房客): string {
-  if (who === 'code') return ''
+  if (who === 'code') return 是Mac ? '⌘⇧L' : 'Ctrl+Shift+L'
   if (who === "review") return 是Mac ? "⌃⇧G" : "Ctrl+Shift+G"
   // **网页、概览、产物、笔记本、对话暂时不给快捷键**：给一个记不住的组合键，等于多一条没人走的路
   if (who === "route" || who === "bot" || who === "web" || who === "overview" || who === "artifacts" || who === "notebook" || who === "chat" || who === "subagent") return ""
@@ -1099,12 +1099,15 @@ export function 房客快捷键(who: 坞房客): string {
  * 没标签的 `＋`、`opacity: 0` 的删除键，两次作者的话都是「没有这个功能」）。
  */
 export function DockSwitch({
+  onIDE, editing,
   open,
   tenant,
   onToggle,
 }: {
   open: boolean
   tenant: 坞房客
+  onIDE?: (() => void) | undefined
+  editing?: boolean
   /** 开 / 收。**它不再切换房客**——那件事归坞头部那条标签条 */
   onToggle: () => void
 }) {
@@ -1142,6 +1145,13 @@ export function DockSwitch({
    */
   return (
     <div className="dock-switch">
+      {onIDE && <Button variant="ghost" size="icon" aria-label={t("切换 IDE")} aria-pressed={!!editing}
+        aria-keyshortcuts="Meta+Shift+L Control+Shift+L" data-tooltip={t("切换 IDE") + "  " + 房客快捷键("code")} onClick={onIDE}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 7-5 5 5 5m12-10 5 5-5 5M15 4 9 20"/>
+        </svg>
+      </Button>}
+
       <Button
         variant="ghost"
         size="sm"

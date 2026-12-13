@@ -16,7 +16,8 @@ import type { DirectoryNavigation } from "./state/file-navigation.js"
  * agent 写了哪些文件，那是最短的路径。这里的目录树是**补充**：
  * agent 没碰过的数据文件、上一次会话留下的东西，那些只能靠翻。
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { CodeEditingContext } from './code-editing-context.js'
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { 在组词 } from "./ime.js"
 import type { ResponseOf } from "../protocol/index.js"
@@ -238,6 +239,7 @@ const 所在目录 = (path: string) => {
 
 /** 文件那一行。拆出来是因为每一行要有自己的菜单状态 */
 function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { path: string; entry: Listing["entries"][number]; depth: number; selected: string | undefined; onSelect: (path: string) => void; 操作?: 行操作; 浮?: ((x: 悬停浮层 | undefined) => void) | undefined }) {
+  const editing = useContext(CodeEditingContext)
   const [菜单, 设菜单] = useState<TreeMenuPosition | undefined>(undefined)
   /**
    * 悬停卡（2026-08-21 作者要的：*「鼠标悬浮在文件/文件夹上的时候，弹出文件信息，模仿左边侧边栏」*）。
@@ -256,6 +258,7 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                     active={selected === path}
                     style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth + 1} * var(--dawn-space-3))` }}
                     onClick={() => onSelect(path)}
+                    onDoubleClick={editing && /\.(py|pyw|r)$/i.test(e.name) ? () => editing.openFile(path) : undefined}
                     {...浮层事件(浮, e.name, undefined, 详情, "文件", 树上的卡)}
                     onContextMenu={
                       操作

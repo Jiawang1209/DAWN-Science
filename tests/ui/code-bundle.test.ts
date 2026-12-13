@@ -35,3 +35,17 @@ it('rejects unsafe, ambiguous, reserved and oversized project inputs before read
   expect(()=>checkedInputPaths([{path:'data.csv',file:{size:70_000_000} as File}])).toThrow()
   expect(checkedInputPaths([{path:'数据/样方.csv',file}])).toEqual(['数据/样方.csv'])
 })
+
+it('records only explicitly requested execution outputs and distinguishes reproduction from replay',async()=>{
+ const doc={id:'x',language:'python',text:'print(42)'}
+ const cell={id:'c',language:'python',languageKnown:true,code:doc.text,n:2,status:'ok',who:'agent',outputs:[
+   {output:{kind:'stream',stream:'stdout',text:'42\n'}},
+ ]} as Cell
+ const run={id:'x',cellId:'c',snapshot:doc.text,code:doc.text,language:'python' as const,selection:false,at:1}
+ const project={inputs:[],sessionId:'local',environment:undefined}
+ const pack=await JSZip.loadAsync(await scriptBundle(doc,[run],[cell],{...project,recordOutputs:true}))
+ const path='runs/001/record.json'
+ expect(JSON.parse(await pack.file(path)!.async('string'))).toMatchObject({independentVerification:'not_run',environment:null,outputs:[{text:'42\n'}]})
+ expect(await pack.file('SHA256SUMS')!.async('string')).toContain(path)
+ expect((await JSZip.loadAsync(await scriptBundle(doc,[run],[cell],project))).file(path)).toBeNull()
+})

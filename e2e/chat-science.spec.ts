@@ -1,3 +1,7 @@
+import {readFileSync,existsSync} from 'node:fs'
+import {join} from 'node:path'
+import {createHash} from 'node:crypto'
+import JSZip from 'jszip'
 import { test, expect, 在项目里开会话, type DawnFixture } from './fixtures.js'
 import type { Page } from '@playwright/test'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -33,6 +37,27 @@ for (const language of ['python', 'R'] as const)
       await page.screenshot({ path: info.outputPath('block.png') })
       await button(page,'关闭结果工具').click()
       await page.locator('.conversation .science-output').last().hover(); await button(page,'结果操作').click({timeout:4000})
+      await page.getByRole('menuitem',{name:'打包本次执行'}).click()
+      const archive=join(dawn.workspace,'run.zip')
+      await dawn.app.evaluate(({BrowserWindow},path)=>{
+        BrowserWindow.getAllWindows()[0]!.webContents.session.once('will-download',(_event,item)=>item.setSavePath(path))
+      },archive)
+      await page.screenshot({path:info.outputPath('pack.png')})
+      await button(page,'生成复现 ZIP').click()
+      await expect.poll(()=>existsSync(archive)).toBe(true)
+      const zip=await JSZip.loadAsync(readFileSync(archive))
+      const manifest=JSON.parse(await zip.file('manifest.json')!.async('string'))
+      const record=JSON.parse(await zip.file(manifest.executions[0].record)!.async('string'))
+      expect(record.status).toBe('ok')
+      expect(JSON.stringify(record.outputs)).toContain('42')
+      expect(await zip.file(manifest.script)!.async('string')).toContain('print(42)')
+      for(const entry of (await zip.file('SHA256SUMS')!.async('string')).trim().split('\n')){
+        const [hash,path]=entry.split('  ')
+        expect(createHash('sha256').update(await zip.file(path!)!.async('nodebuffer')).digest('hex')).toBe(hash)
+      }
+      await button(page,'关闭结果工具').click()
+      await page.locator('.conversation .science-output').last().hover()
+      await button(page,'结果操作').click({timeout:4000})
       await page.getByRole('menuitem',{name:'解释本次输出'}).click()
       await expect(page.locator('.conversation .composer textarea')).toHaveValue(/42/)
       await expect(page.locator('.code-editor-panel')).toHaveCount(0)

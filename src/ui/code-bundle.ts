@@ -6,6 +6,7 @@ import { t } from './i18n/index.js'
 
 export type ProjectInput = { path: string; file: File }
 type Project = {
+  recordOutputs?: boolean
   inputs: ProjectInput[]
   environment: import('./state/code-editor.js').EditorServices['environment']
   sessionId: string
@@ -79,7 +80,19 @@ export async function scriptBundle(doc: Pick<CodeDocument,'id'|'language'|'text'
       }
       environment = snapshots.get(instance) ?? null
     }
-    executions.push({...(project ? {environment} : {}),number:cell.n, source, firstLine:run.firstLine, status:cell.status, recordedAt:run.at, elapsedMs:run.elapsedMs, plots})
+    let record: string | undefined
+    if (project?.recordOutputs) {
+      record=dir+'record.json'
+      const outputs=cell.outputs.map(({output:o})=>{
+        if(o.kind==='stream')return {stream:o.stream,text:o.text}
+        if(o.kind==='error')return {error:o.ename,message:o.evalue,traceback:o.traceback}
+        if(o.mediaType==='text/plain'&&!o.tooLarge)return {mediaType:o.mediaType,text:o.data}
+        return {mediaType:o.mediaType,omitted:!!o.tooLarge||!o.mediaType.startsWith('image/')}
+      })
+      add(record,JSON.stringify({number:cell.n,who:cell.who,startedAt:cell.startedAt??null,status:cell.status,
+        source,outputs,plots,environment,independentVerification:'not_run',inputProvenance:'user_selected_at_export'},null,2))
+    }
+    executions.push({...(record?{record}:{}),...(project ? {environment} : {}),number:cell.n, source, firstLine:run.firstLine, status:cell.status, recordedAt:run.at, elapsedMs:run.elapsedMs, plots})
   }
   const inputs = project ? checkedInputPaths(project.inputs) : []
   if (project) {

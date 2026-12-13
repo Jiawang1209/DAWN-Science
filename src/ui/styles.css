@@ -10599,3 +10599,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .result-inspector .science-diagnostic:first-child { justify-content: space-between; }
 .result-inspector input.control { width: 9ch; }
+.project-notes {
+  width: min(34rem, 92vw);
+  padding: var(--dawn-space-4);
+  color: var(--dawn-text-1);
+  background: var(--dawn-surface-panel);
+  border: none;
+  border-radius: var(--dawn-radius-lg);
+  box-shadow: var(--dawn-shadow-float);
+}
+.project-notes .studio-list { max-height: 66vh; }
+.project-notes .studio-row { justify-content: space-between; }
+.project-notes textarea.control { min-height: 8rem; resize: vertical; }

@@ -90,6 +90,7 @@ import { 能进坞 } from "./state/side-chat.js"
 export type { 会话额外动作 } from "./session-menu-items.js"
 import { $待批准的会话, $跑着的会话, $未读, $artifacts, $cellCount, $projects, 是散的任务 } from "./state/catalog.js"
 import { 读收起的组, 记收起的组, 读项目展开, 记项目展开 } from "./state/sidebar.js"
+import { ProjectNotes } from './project-notes.js'
 import { AgentMarkdown } from "./markdown.js"
 import { AnsiText } from "./ansi-text.js"
 import { stripAnsi } from "./ansi.js"
@@ -829,6 +830,7 @@ function AttachButton({ workspace, onInsert, onAttachImages, ready, plan, enhanc
               <span>{t(item.名)}</span>
             </Button>
           ))}
+          <ProjectNotes closeMenu={收起}/>
           {enhanceControl || plan ? <div className="composer-menu-divider" role="separator" /> : null}
           {enhanceControl?.(收起, 开着)}
           {plan ? (

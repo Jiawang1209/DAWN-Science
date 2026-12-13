@@ -1,4 +1,4 @@
-import { outputText } from './result-check.js'
+import { outputText, outputExtension, downloadResult } from './result-check.js'
 import { ResultCheck } from './result-tools.js'
 import { ChatRepair } from './chat-repair.js'
 import { plotSignature } from './plot-redraw.js'
@@ -22,6 +22,9 @@ export interface ResultLinks {
   store: CodeEditorStore
   outputs: Map<string, Cell>
   current?: (cell:Cell)=>boolean
+  projectKey?: string|undefined
+  cells?: readonly Cell[]
+  insertNote?: (text:string)=>boolean
   editing?: boolean
   reveal?: (output:string)=>void
   runBlock?: (source:string,language:string,code:string)=>Promise<void>
@@ -56,6 +59,7 @@ export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Ce
   const { image, title } = plotRequest(cell, outputId)
   const output = cell.outputs.find((o) => o.id === outputId)
   const plot = output && isKernelPlotOutput(output)
+  if (!plot && output && mode==='explain')return {text:contextDraft(t("请解释本次输出及其局限，不要修改或执行代码。")+'\n'+JSON.stringify({execution:cell.n,language:cell.language,output:runSummary({...cell,outputs:[output]})}).replaceAll('<','\\u003c'))}
   if (plot && mode === 'explain') {
     const index = cell.outputs.filter(isKernelPlotOutput).findIndex(o => o.id === outputId)
     const question = tf("请解释第 {0} 次执行的第 {1} 张图，不要修改代码或运行工具。", cell.n, index + 1)
@@ -186,6 +190,11 @@ function LinkedOutput({
         <Button variant="ghost" size="sm" onClick={locate}>
           {label}
         </Button>
+        <Button variant="ghost" size="sm" aria-label={t("结果操作")} aria-haspopup="menu" aria-expanded={!!menu}
+          onClick={event=>{
+            const rect=event.currentTarget.getBoundingClientRect()
+            setMenu({left:rect.left,top:rect.bottom})
+          }}>⋯</Button>
       </div>
       {checking && text && <ResultCheck text={text} cell={cell} close={()=>setChecking(false)}/>}
       {notice ? <span role="status" className="hint">{notice}</span> : null}
@@ -194,9 +203,20 @@ function LinkedOutput({
           label={t("结果操作")}
           position={menu}
           onClose={() => setMenu(undefined)}
-          restoreFocus={() => root.current?.querySelector('button')?.focus()}
+          restoreFocus={() => root.current?.querySelector<HTMLButtonElement>('.science-result-actions [aria-haspopup]')?.focus()}
         >
           <div className="result-menu-items">
+            {text && <>
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'explain')}}>{t("解释本次输出")}</Button>
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{
+                setMenu(undefined)
+                void navigator.clipboard.writeText(text).then(()=>setNotice(t("已复制输出文本")),()=>setNotice(t("复制失败，请导出文本")))
+              }}>{t("复制输出文本")}</Button>
+              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{
+                setMenu(undefined)
+                downloadResult(new Blob([text],{type:'text/plain;charset=utf-8'}),'result-'+cell.n+'.'+outputExtension(text))
+              }}>{t("导出当前输出")}</Button>
+            </>}
             {text && cell.status==='ok' && !cell.interrupted && <Button size="sm" variant="ghost" role="menuitem"
               onClick={()=>{setMenu(undefined);setChecking(true)}}>{t("核对本次输出")}</Button>}
             {diagnostic && <Button size="sm" variant="ghost" role="menuitem" disabled={diagnostic.disabled}

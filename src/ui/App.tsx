@@ -3894,6 +3894,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,editing,
+    projectKey:文件所在?.cwd || 当前工作区路径 ? JSON.stringify([文件所在?.connectionId??null,文件所在?.cwd??当前工作区路径]) : undefined,
+    cells:笔记本cells,
+    insertNote:text=>{
+      const draft=draftOf(sessionId)
+      if(editorScopeRef.current?.key!==editorScope.key || $plotAttachments.get()[sessionId] || /<!-- dawn-(?:run|script-edit):/.test(draft))return false
+      setDraft(sessionId,[draft,text].filter(Boolean).join('\n\n'))
+      return true
+    },
     reveal:id=>设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()}),
     runBlock:async(source,language,code)=>{
       if(editorScopeRef.current?.key!==editorScope.key)return
@@ -3913,7 +3921,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         const draft=draftOf(sessionId)
         if($plotAttachments.get()[sessionId] || /<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
         const {image,text,documentId}=resultDraft(codeEditor,editorScope,cell,id,mode)
-        if(documentId){codeEditor.activate(editorScope.key,documentId);showCodeEditor()}
+        if(documentId){codeEditor.activate(editorScope.key,documentId);if(editing)showCodeEditor()}
         if (cell.outputs.some(o => o.id === id && isKernelPlotOutput(o))) {
           const run = codeEditor.$runs.get().find(r => r.cellId === cell.id && codeEditor.$documents.get()[r.id]?.scope.key === editorScope.key)
           const label = run?.label.split(/[\\/]/).pop() || tf("执行 {0} 的绘图代码", cell.n)

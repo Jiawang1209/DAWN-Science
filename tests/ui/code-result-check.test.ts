@@ -20,3 +20,11 @@ it('counts markers and malformed rows without silently sampling', () => {
   expect(checkText('a,b\n"x,y",1', 'R').kind).toBe('unknown')
   expect(checkText('a,b\n' + '1,2\n'.repeat(1000000), 'R').kind).toBe('unavailable')
 })
+
+import {outputExtension} from '../../src/ui/result-check.js'
+it('exports unambiguous tables and falls back to text for spreadsheet expressions',()=>{
+  expect(outputExtension('a,b\n1,2')).toBe('csv')
+  expect(outputExtension('a\tb\n1\t2')).toBe('tsv')
+  expect(outputExtension('a,b\n1, =1+1')).toBe('txt')
+  expect(outputExtension('a,b\n1,2,3')).toBe('txt')
+})

@@ -54,7 +54,7 @@ test('real R plots keep session history, enlarge with keyboard access, and expor
   await chatPlot.hover()
   await expect(exportTools).toHaveCSS('opacity', '1')
   await exportTools.getByRole('button', {name:'导出图片'}).click({ trial:true, timeout:3000 })
-  await output.locator('.science-result-actions button').click({ trial:true, timeout:3000 })
+  await output.getByRole('button',{name:'定位源代码',exact:true}).click({ trial:true, timeout:3000 })
   await page.mouse.move(1, 1)
   await exportTools.getByRole('button').focus()
   await expect(exportTools).toHaveCSS('opacity', '1')

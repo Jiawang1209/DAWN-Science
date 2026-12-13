@@ -40,16 +40,18 @@ export function analysisSummary(cells: readonly Cell[], labels: Map<string, stri
 
 export function AnalysisMemory({
   session,
+  project=false,
   cells,
   labels,
   ask,
 }: {
+  project?:boolean
   session: string
   cells: readonly Cell[]
   labels: Map<string, string>
   ask: (text: string) => void
 }) {
-  const key = 'dawn.analysis.v1.' + session
+  const key = (project?'dawn.research.project.v1.':'dawn.analysis.v1.') + session
   const [text, setText] = useState(() => {
     try {
       return localStorage.getItem(key)?.slice(0, limit) ?? analysisSummary(cells, labels)

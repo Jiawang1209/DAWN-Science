@@ -186,6 +186,7 @@ export {
 
 export {
   $rightDockOpen,
+  $pinnedEditorScope,
   $rightDockTenant,
   $rightDockWidth,
   $待开网址,

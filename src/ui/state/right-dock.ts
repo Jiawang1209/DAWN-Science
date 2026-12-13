@@ -91,6 +91,8 @@ export const RIGHT_DOCK_MAX = 720
 export const RIGHT_DOCK_两栏起点 = 560
 
 export const $rightDockOpen = atom(false)
+// A pin belongs to a live workspace. Never restore it from a different session.
+export const $pinnedEditorScope = atom<string | undefined>()
 export const $rightDockTenant = atom<坞房客>("files")
 export const $rightDockWidth = atom<number>(RIGHT_DOCK_DEFAULT)
 
@@ -205,7 +207,10 @@ export function setRightDockTenant(who: 坞房客): void {
   }
 }
 
-export const setRightDockOpen = (v: boolean) => setValue($rightDockOpen, v)
+export function setRightDockOpen(v: boolean) {
+  if (!v) $pinnedEditorScope.set(undefined)
+  setValue($rightDockOpen, v)
+}
 
 /**
  * 点某个房客：**没开就开并切过去；开着且已经是它，就收起来**。
@@ -215,7 +220,8 @@ export const setRightDockOpen = (v: boolean) => setValue($rightDockOpen, v)
  */
 export function 点开房客(who: 坞房客): void {
   if ($rightDockOpen.get() && $rightDockTenant.get() === who) {
-    setRightDockOpen(false)
+    if ($pinnedEditorScope.get() && who !== "code") setRightDockTenant("code")
+    else setRightDockOpen(false)
     return
   }
   setRightDockTenant(who)

@@ -5951,6 +5951,16 @@ pre {
   /** 那条能拖的缝按它定位 */
   position: relative;
 }
+.right-dock.ide-floating {
+  position: absolute;
+  grid-column: 2;
+  inset-block: 0 var(--dawn-space-2);
+  right: 0;
+  width: min(420px, 100%);
+  z-index: var(--z-dock);
+  border-left: none;
+  box-shadow: var(--dawn-shadow-float);
+}
 .right-dock .dock-head {
   display: flex;
   align-items: center;

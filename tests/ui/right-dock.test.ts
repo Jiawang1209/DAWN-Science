@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  $pinnedEditorScope, setRightDockOpen,
   $rightDockOpen,
   $rightDockTenant,
   $rightDockWidth,
@@ -245,4 +246,17 @@ describe("坞房客「子 agent」（2026-09-27）", () => {
     expect(全部房客.indexOf("subagent")).toBe(全部房客.indexOf("team") - 1)
     expect(房客名("subagent")).toBe("子 agent")
   })
+})
+
+it("固定时重复切换工具回到代码，关闭坞清除固定", () => {
+  setRightDockTenant("code")
+  setRightDockOpen(true)
+  $pinnedEditorScope.set("workspace")
+  点开房客("files")
+  expect($rightDockTenant.get()).toBe("files")
+  点开房客("files")
+  expect($rightDockTenant.get()).toBe("code")
+  expect($rightDockOpen.get()).toBe(true)
+  setRightDockOpen(false)
+  expect($pinnedEditorScope.get()).toBeUndefined()
 })

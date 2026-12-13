@@ -1099,7 +1099,7 @@ export function 房客快捷键(who: 坞房客): string {
  * 没标签的 `＋`、`opacity: 0` 的删除键，两次作者的话都是「没有这个功能」）。
  */
 export function DockSwitch({
-  onIDE, editing,
+  onIDE, editing, pinned, onPin,
   open,
   tenant,
   onToggle,
@@ -1108,6 +1108,8 @@ export function DockSwitch({
   tenant: 坞房客
   onIDE?: (() => void) | undefined
   editing?: boolean
+  pinned?: boolean
+  onPin?: () => void
   /** 开 / 收。**它不再切换房客**——那件事归坞头部那条标签条 */
   onToggle: () => void
 }) {
@@ -1152,15 +1154,21 @@ export function DockSwitch({
         </svg>
       </Button>}
 
+      {editing && onPin && <Button variant="ghost" size="icon" aria-label={t("固定 IDE")} aria-pressed={!!pinned}
+        data-tooltip={pinned ? t("取消固定 IDE") : t("固定 IDE")} onClick={onPin}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M7 3h10m-9 0v7l-4 5h16l-4-5V3m-4 12v7"/>
+        </svg>
+      </Button>}
       <Button
         variant="ghost"
         size="sm"
         className="dock-switch-trigger"
-        data-tooltip={open ? t("收起右侧面板") : t("打开右侧面板")}
-        aria-expanded={open}
+        data-tooltip={open && tenant !== 'code' ? t("收起右侧面板") : t("打开右侧面板")}
+        aria-expanded={open && tenant !== 'code'}
         onClick={onToggle}
       >
-        {open ? tf("面板：{0}", 房客名(tenant)) : t("面板")}
+        {open && tenant !== "code" ? tf("面板：{0}", 房客名(tenant)) : t("面板")}
       </Button>
     </div>
   )
@@ -1173,6 +1181,7 @@ export function DockSwitch({
  * 右边这一栏还在。「一边看设置一边看图」是成立的动线。
  */
 export function RightDock({
+  floating = false,
   tenant,
   width,
   minWidth = RIGHT_DOCK_MIN,
@@ -1183,6 +1192,7 @@ export function RightDock({
   onPick,
   children,
 }: {
+  floating?: boolean
   tenant: 坞房客
   width: number
   minWidth?: number
@@ -1228,8 +1238,15 @@ export function RightDock({
       * 列宽由 `.body` 的 `--dawn-dock-w` 定，`minmax(0, …)` 让它宁可被压窄也不越界；
       * 坞占满那一列，窗口一变按钮跟着变。`width` 这个 prop 现在只喂给那条缝的 `aria-valuenow`。
       */
-    <aside className="right-dock" aria-label={房客名(tenant)}>
-      <SideSash
+    <aside className={floating ? "right-dock ide-floating" : "right-dock"} aria-label={房客名(tenant)}
+      onKeyDown={event => {
+        if (floating && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && !more &&
+            !(event.target as Element).closest?.('[role="dialog"], [role="menu"], .term-host')) {
+          event.stopPropagation()
+          onClose()
+        }
+      }}>
+      {!floating && <SideSash
         width={width}
         min={minWidth}
         max={maxWidth}
@@ -1239,7 +1256,7 @@ export function RightDock({
         attach="edge"
         label={t("调整面板宽度")}
         onReset={onResetWidth}
-      />
+      />}
       {/* 只调整入口数量；所有标签保留真实尺寸用于测量，溢出项由更多菜单承接。 */}
       {tenant !== 'code' ? <header ref={head} className="dock-head">
         <div className="dock-tabs-row" role="tablist" aria-label={t("面板")}>

@@ -1,3 +1,4 @@
+import { ChatRepair } from './chat-repair.js'
 import { plotSignature } from './plot-redraw.js'
 import { exportPlot, copyPlot } from './kernel-plot-image.js'
 import { computed } from 'nanostores'
@@ -18,6 +19,8 @@ export interface ResultLinks {
   scope: EditorScope
   store: CodeEditorStore
   outputs: Map<string, Cell>
+  current?: (cell:Cell)=>boolean
+  editing?: boolean
   show: () => void
   ask: (cell: Cell, outputId: string, mode?: 'edit' | 'explain' | 'redraw') => void
 }
@@ -161,6 +164,8 @@ function LinkedOutput({
       }}
     >
       {children}
+      {!diagnostic && links.current?.(cell) && (!links.editing || !run) && output?.output.kind==='error' &&
+        <ChatRepair key={cell.id} links={links} cell={cell} documentId={run?.id}/>}
       {diagnostic && <div className="science-diagnostic">
         {diagnostic.warnings.map(message => <span key={message}>{message}</span>)}
         {diagnostic.line && <Button size="sm" variant="ghost" onClick={locate}>L{diagnostic.line}</Button>}

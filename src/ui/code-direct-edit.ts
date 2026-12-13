@@ -1,9 +1,9 @@
-import { plotSignature } from './plot-redraw.js'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { bindEditor } from './chat-edits.js'
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
 import { isolateHistory, undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import type { TranscriptItem } from '../protocol/index.js'
-import { reviewedRange, scriptEditForReply, type ReviewRun, type ScriptDiffLine } from './code-editor-ai.js'
+import { type ReviewRun, type ScriptDiffLine } from './code-editor-ai.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import { t } from './i18n/index.js'
 
@@ -19,7 +19,7 @@ export type DirectChange = {
 }
 
 export function useDirectEdit(doc: CodeDocument | undefined, store: CodeEditorStore, editor: RefObject<EditorView | null>,
-  stream: ReplyStream | undefined, clear: () => void, report: (message: string) => void) {
+  clear: () => void, report: (message: string) => void) {
   const [recent, setRecent] = useState<{ id: string; lines: ScriptDiffLine[]; added: number[]; snapshot: EditorView['state']['doc'] }>()
   const [open, setOpen] = useState(false)
   const current = recent && recent.id === doc?.id && recent.snapshot === editor.current?.state.doc ? recent : undefined
@@ -53,38 +53,12 @@ export function useDirectEdit(doc: CodeDocument | undefined, store: CodeEditorSt
     setRecent({ id: doc.id, lines, added, snapshot: view.state.doc })
   }
 
-  // Listen only to new final replies, without re-rendering the editor on streaming tokens.
-  const latest = useRef({ commit, report })
-  latest.current = { commit, report }
-  useEffect(() => {
-    if (!doc || !stream) return
-    return stream.listen((items, previous) => {
-      const reply = items.at(-1)
-      if (!previous?.length || reply?.type !== 'turn' || reply.who !== 'agent' || !reply.final) return
-      if (previous.some(item => item.id === reply.id && item.type === 'turn' && item.final)) return
-      const request = scriptEditForReply(store.$editRequests.get(), items, doc.scope.key, reply.id)
-      if (!request?.source || request.documentId !== doc.id) return
-      if (request.source === 'linked') {
-        const user = items.findLast(item => item.type === 'turn' && item.who === 'user')
-        if (user?.type !== 'turn' || user.text.replace(/\r\n/g, '\n') !== request.prompt.replace(/\r\n/g, '\n')) return
-      }
-      try {
-        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => {
-          const target = request.source === 'plot' ? reviewedRange(request.baseline, after, request.selection.from, request.selection.text) : undefined
-          latest.current.commit({ after, lines, target })
-          if (!target || !request.redrawCellId) return
-          const live = store.current(doc.scope.key)
-          const data = plotSignature(request.selection.text, request.language)
-          if (!data || plotSignature(target.text, request.language) !== data || live?.id !== request.documentId ||
-              live.lastRun?.cellId !== request.redrawCellId || live.text !== after) {
-            latest.current.report(t("已修改草稿，绘图范围或数据已改变，请手动运行"))
-            return
-          }
-          void store.run(live.id, target, request.redrawCellId).catch(error => latest.current.report(String(error)))
-        })
-      } catch (error) { latest.current.report(error instanceof Error ? error.message : String(error)) }
-    })
-  }, [stream, store, doc?.id, doc?.scope.key])
+  useLayoutEffect(() => {
+    if (!doc) return
+    const binding = { id:doc.id, commit, report }
+    bindEditor(store, binding)
+    return () => bindEditor(store, undefined)
+  })
 
   function revert() {
     const view = editor.current

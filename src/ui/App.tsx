@@ -18,6 +18,7 @@ import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
+import { watchChatEdits } from './chat-edits.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
 import { watchDrafts } from './code-recovery.js'
 import { createEditorClient } from './editor-client.js'
@@ -3858,6 +3859,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
   }, [pinnedScope, editorScope?.key])
   const editorScopeRef = useRef(editorScope); editorScopeRef.current = editorScope
+  useEffect(() => {
+    if (editorScope?.kind !== 'native') return
+    return watchChatEdits(codeEditor, editorScope.key, 主槽.$items, message => {
+      if (editorScopeRef.current?.key === editorScope.key) fail(message)
+    })
+  }, [codeEditor, editorScope?.key, editorScope?.kind, 主槽.$items])
   const editorReturnTenant = useRef<import('./state/right-dock.js').坞房客>('files')
   const showCodeEditor = () => {
     if ($rightDockTenant.get() !== 'code') editorReturnTenant.current = $rightDockTenant.get()
@@ -3886,7 +3893,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [editorScope?.key, editing, floatingTool])
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
-    scope:editorScope,store:codeEditor,outputs:resultOutputs,
+    scope:editorScope,store:codeEditor,outputs:resultOutputs,editing,
+    current:cell=>editorScopeRef.current?.key===editorScope.key &&
+      $笔记本cells.get().findLast(c=>c.language===cell.language)?.id===cell.id,
     show:()=>{followEditorScript(codeEditor,editorScope.key);showCodeEditor()},
     ask:(cell,id,mode)=>{
       if(editorScopeRef.current?.key!==editorScope.key || resultOutputs.get(id)!==cell)return
@@ -6348,7 +6357,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onWidth={(px, remember) => resizeWorkbench('dock', px, remember)}
             onClose={closeCodeEditor} onPick={setRightDockTenant}>
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
-              <CodeEditorPanel key={editorScope?.key} results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+              <CodeEditorPanel key={editorScope?.key} results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {

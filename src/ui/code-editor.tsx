@@ -30,7 +30,7 @@ import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { hasScriptEditContext } from './code-editor-ai.js'
 import type { ReviewRun } from './code-editor-ai.js'
-import { useDirectEdit, type ReplyStream } from './code-direct-edit.js'
+import { useDirectEdit } from './code-direct-edit.js'
 import { AppliedDiff, CodeEditorDiff } from './code-editor-diff.js'
 import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
@@ -235,11 +235,10 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
   </details>
 }
 
-export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   results?: import('./science-results.js').ResultLinks | undefined
   revealOutput?: (id:string)=>void
-  stream?: ReplyStream
   scopeKey: string
   cells: readonly Cell[]
   onClose: () => void
@@ -324,7 +323,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
     return () => clearTimeout(timer)
   }, [savedNotice, doc?.savedText, doc?.text])
   const [localError, setLocalError] = useState<string>()
-  const direct = useDirectEdit(doc, store, editor, stream, () => { setNotice(undefined); setLocalError(undefined) }, setLocalError)
+  const direct = useDirectEdit(doc, store, editor, () => { setNotice(undefined); setLocalError(undefined) }, setLocalError)
   const [editApplyError, setEditApplyError] = useState<string>()
   useEffect(() => { setEditApplyError(undefined) }, [editPreview?.request.id, editPreview?.code])
   useEffect(() => {

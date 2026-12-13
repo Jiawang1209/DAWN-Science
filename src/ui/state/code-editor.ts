@@ -343,6 +343,16 @@ export function createCodeEditorStore(services: EditorServices) {
       $editPreview.set(undefined)
     },
     current(scope: string) { const id = $active.get()[scope]; return id ? $documents.get()[id] : undefined },
+    adoptFailure(scope:EditorScope,cell:import('../../protocol/notebook-cells.js').Cell) {
+      if(!cell.language || !cell.languageKnown || cell.orphan || cell.interrupted || cell.status!=='error' || cell.who!=='agent')
+        throw new Error(t("脚本状态已改变，请重试"))
+      const id=this.openSource(scope,'failed-'+cell.id,cell.code,cell.language)
+      const doc=get(id)
+      if(doc.text!==cell.code || doc.running || doc.saving || (doc.lastRun && doc.lastRun.cellId!==cell.id))
+        throw new Error(t("脚本状态已改变，请重试"))
+      patch(id,{lastRun:{cellId:cell.id,snapshot:cell.code,code:cell.code,language:cell.language,selection:false,firstLine:1}})
+      return get(id)
+    },
     openSource(scope: EditorScope, source: string, text: string, language: string) {
       ticket(scope.key)
       const id = JSON.stringify([scope.key, 'source', source])

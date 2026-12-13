@@ -10611,3 +10611,5 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .project-notes .studio-list { max-height: 66vh; }
 .project-notes .studio-row { justify-content: space-between; }
 .project-notes textarea.control { min-height: 8rem; resize: vertical; }
+.repair-source { max-width: 100%; font-size: var(--dawn-fs-meta); }
+.repair-source pre { overflow: auto; max-height: 14rem; }

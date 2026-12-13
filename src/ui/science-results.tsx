@@ -5,7 +5,7 @@ import { ChatRepair } from './chat-repair.js'
 import { plotSignature } from './plot-redraw.js'
 import { exportPlot, copyPlot } from './kernel-plot-image.js'
 import { computed } from 'nanostores'
-import { useMemo, useContext, useState, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useContext, useState, useRef, type ReactNode } from 'react'
 import { useStore } from '@nanostores/react'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
@@ -25,9 +25,11 @@ export interface ResultLinks {
   current?: (cell:Cell)=>boolean
   projectKey?: string|undefined
   cells?: readonly Cell[]
+  cellIndex?: ReadonlyMap<string,Cell>
   insertNote?: (text:string)=>boolean
   editing?: boolean
   reveal?: (output:string)=>void
+  executed?: (replyId:string,language:string,code:string)=>Cell|undefined
   runBlock?: (source:string,language:string,code:string)=>Promise<void>
   show: () => void
   ask: (cell: Cell, outputId: string, mode?: 'edit' | 'explain' | 'redraw') => void
@@ -146,6 +148,11 @@ function LinkedOutput({
   const [menu, setMenu] = useState<{ top: number; left: number }>()
   const [notice, setNotice] = useState('')
   const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{
+    if(!tool)return
+    const frame=requestAnimationFrame(()=>root.current?.querySelector('.result-inspector')?.scrollIntoView?.({block:'nearest'}))
+    return ()=>cancelAnimationFrame(frame)
+  },[tool])
   function locate() {
     const current = run && store.$documents.get()[run.id]
     const exact = run && current && current.text === run.snapshot
@@ -175,7 +182,7 @@ function LinkedOutput({
       }}
     >
       {children}
-      {!diagnostic && links.current?.(cell) && (!links.editing || !run || store.$documents.get()[run.id]?.chatOnly) && output?.output.kind==='error' &&
+      {!diagnostic && output?.output.kind==='error' && links.current?.(cell) && !cell.code.startsWith('# inspect_data') && (!links.editing || !run || store.$documents.get()[run.id]?.chatOnly) &&
         <ChatRepair key={cell.id} links={links} cell={cell} documentId={run?.id}/>}
       {diagnostic && <div className="science-diagnostic">
         {diagnostic.warnings.map(message => <span key={message}>{message}</span>)}

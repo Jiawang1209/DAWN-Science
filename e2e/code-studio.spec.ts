@@ -557,7 +557,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
   test.use({ dawnOptions: { reply: reply('print(42)', language), realKernels: true } })
   async function openLive(dawn: DawnFixture) {
     const entry = join(homedir(), 'Library/Jupyter/kernels/dawn-spike/kernel.json')
-    const path = language === 'R' ? process.env.DAWN_E2E_R ?? '/usr/local/bin/R' : existsSync(entry) ? JSON.parse(readFileSync(entry, 'utf8')).argv[0] as string : ''
+    const path = language === 'R' ? process.env.DAWN_E2E_R ?? '/usr/local/bin/R' : process.env.DAWN_E2E_PYTHON ?? (existsSync(entry) ? JSON.parse(readFileSync(entry, 'utf8')).argv[0] as string : '')
     test.skip(!path || !existsSync(path), 'Requires local kernel')
     const workspace = await open(dawn)
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
@@ -664,7 +664,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
       ? 'plt.scatter(x, x, color="blue")\nplt.show()'
       : 'plt.plot(x, color="blue")\nplt.show()'
     test.use({ dawnOptions: {reply:reply(updated,language), plotReply:true, realKernels:true} })
-    test('separates questions from edits and retains the first plot', async ({dawn})=>{
+    test('separates questions from edits and retains the first plot', async ({dawn}, info)=>{
       const {editor}=await openLive(dawn)
       const {page}=dawn
       await editor.fill(language==='R' ? 'x <- 1:4\nprint(1234)' : 'import matplotlib.pyplot as plt\nx = [1,2,3,4]\nprint(1234)')
@@ -685,6 +685,7 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
       await page.getByRole('button',{name:'发送',exact:true}).click()
       await expect(page.locator('.conversation').getByText(/我收到了 1 张图/).last()).toBeVisible()
       expect(await content(editor)).toBe(updated.replace('blue','red'))
+      if(language==='R') await page.getByRole('button',{name:'收起代码编辑区',exact:true}).click()
       await plots.first().click({button:'right'})
       await page.getByRole('menuitem',{name:'调整并自动重绘'}).click()
       await expect(chip.locator('summary')).toContainText('调整并自动重绘')
@@ -695,8 +696,15 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
         await page.getByRole('button',{name:'发送',exact:true}).click({trial:true,timeout:4000})
       }
       await page.getByRole('button',{name:'发送',exact:true}).click()
-      await expect.poll(()=>content(editor),{timeout:10000}).toBe(updated)
       await expect(plots).toHaveCount(2,{timeout:12000})
+      if(language==='R'){
+        await expect(editor).toHaveCount(0)
+        await page.setViewportSize({width:1440,height:1340})
+        await expect(plots.last()).toBeInViewport({ratio:0.99})
+        await page.screenshot({path:info.outputPath('chat-redraw.png')})
+        await page.getByRole('button',{name:'切换 IDE',exact:true}).click()
+      }
+      await expect.poll(()=>content(editor),{timeout:10000}).toBe(updated)
       expect(await plots.first().getAttribute('src')).toBe(original)
       expect(await plots.last().getAttribute('src')).not.toBe(original)
 
@@ -910,7 +918,7 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
   test('keeps named tables, scalars and containers together in Environment',async({dawn},info)=>{
     test.setTimeout(85000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
-    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':process.env.DAWN_E2E_PYTHON ?? (existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:'')
     test.skip(!path||!existsSync(path),'Requires local kernel')
     const {pane,editor,click}=await open(dawn)
     expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
@@ -983,7 +991,7 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
   test('finds the 200th named data frame among 620 objects without opening a tab per object',async({dawn},info)=>{
     test.setTimeout(90000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
-    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':process.env.DAWN_E2E_PYTHON ?? (existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:'')
     test.skip(!path||!existsSync(path),'Requires local kernel')
     const {pane,editor,click}=await open(dawn)
     expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
@@ -1043,7 +1051,7 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
   test('explores variables, refreshes after runs and only drafts metadata for AI', async({dawn},info)=>{
     test.setTimeout(90000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
-    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':process.env.DAWN_E2E_PYTHON ?? (existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:'')
     test.skip(!path||!existsSync(path),'Requires local kernel')
     const {pane,editor,click}=await open(dawn)
     expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)
@@ -1102,7 +1110,7 @@ for (const language of ['python','R'] as const) test.describe('intelligence '+la
   test('completes a real column and advances past a multiline statement',async({dawn},info)=>{
     test.setTimeout(90000)
     const entry=join(homedir(),'Library/Jupyter/kernels/dawn-spike/kernel.json')
-    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:''
+    const path=language==='R'?process.env.DAWN_E2E_R ?? '/usr/local/bin/R':process.env.DAWN_E2E_PYTHON ?? (existsSync(entry)?JSON.parse(readFileSync(entry,'utf8')).argv[0] as string:'')
     test.skip(!path || !existsSync(path),'Requires local kernel')
     const {pane,editor,click}=await open(dawn)
     expect((await dawn.page.evaluate(req=>window.dawn!.invoke('setInterpreter',req),{language,path})).ok).toBe(true)

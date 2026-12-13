@@ -87,3 +87,27 @@ export function watchChatEdits(
     }
   })
 }
+
+// Repeated code in a later question must never inherit a previous turn's result.
+export function executedInTurn(
+  items: readonly import("../protocol/index.js").TranscriptItem[],
+  index: ReadonlyMap<string, import("../protocol/notebook-cells.js").Cell>,
+  replyId: string,
+  language: string,
+  code: string,
+) {
+  const end = items.findLastIndex((item) => item.id === replyId && item.type === "turn" && item.who === "agent")
+  const lang = language === "r" ? "R" : "python"
+  for (let i = end - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.type === "turn" && item.who === "user") break
+    if (item.type !== "tool" || item.name !== "run_code") continue
+    const cell = index.get(item.id)
+    if (
+      cell?.languageKnown &&
+      cell.language === lang &&
+      cell.code.replace(/\r\n/g, "\n").trimEnd() === code.trimEnd()
+    )
+      return cell
+  }
+}

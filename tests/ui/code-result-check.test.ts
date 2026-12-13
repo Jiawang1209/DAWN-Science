@@ -1,30 +1,30 @@
-import { it, expect } from 'vitest'
-import { checkText, withinTolerance } from '../../src/ui/result-check.js'
-it('accepts exactly one finite scalar and handles the R index', () => {
-  expect(checkText('[1] 3\n', 'R')).toEqual({ kind: 'number', value: 3 })
-  for (const s of ['[1] 3', '3 5', 'x = 3', '1e-900', '9007199254740993', '1e999', '0x20', '3\n5'])
-    expect(checkText(s, 'python').kind).not.toBe('number')
-  expect(withinTolerance(3, '3.01', '0.02')).toBe(true)
-  expect(withinTolerance(999, '3', '0')).toBe(false)
-  for (const t of ['-1', 'Infinity', '', 'NaN']) expect(withinTolerance(3, '3', t)).toBeUndefined()
+import { it, expect } from "vitest"
+import { checkText, withinTolerance } from "../../src/ui/result-check.js"
+it("accepts exactly one finite scalar and handles the R index", () => {
+  expect(checkText("[1] 3\n", "R")).toEqual({ kind: "number", value: 3 })
+  for (const s of ["[1] 3", "3 5", "x = 3", "1e-900", "9007199254740993", "1e999", "0x20", "3\n5"])
+    expect(checkText(s, "python").kind).not.toBe("number")
+  expect(withinTolerance(3, "3.01", "0.02")).toBe(true)
+  expect(withinTolerance(999, "3", "0")).toBe(false)
+  for (const t of ["-1", "Infinity", "", "NaN"]) expect(withinTolerance(3, "3", t)).toBeUndefined()
 })
-it('counts markers and malformed rows without silently sampling', () => {
-  expect(checkText('id,x\r\na,NA\r\na,NA\r\nb,Inf\r\nc\r\n', 'R')).toMatchObject({
+it("counts markers and malformed rows without silently sampling", () => {
+  expect(checkText("id,x\r\na,NA\r\na,NA\r\nb,Inf\r\nc\r\n", "R")).toMatchObject({
     rows: 4,
     missing: 2,
     nonfinite: 1,
     duplicates: 1,
     malformed: 1,
   })
-  expect(checkText('a\tb\n1\t\n', 'python')).toMatchObject({ missing: 1 })
-  expect(checkText('a,b\n"x,y",1', 'R').kind).toBe('unknown')
-  expect(checkText('a,b\n' + '1,2\n'.repeat(1000000), 'R').kind).toBe('unavailable')
+  expect(checkText("a\tb\n1\t\n", "python")).toMatchObject({ missing: 1 })
+  expect(checkText('a,b\n"x,y",1', "R").kind).toBe("unknown")
+  expect(checkText("a,b\n" + "1,2\n".repeat(1000000), "R").kind).toBe("unavailable")
 })
 
-import {outputExtension} from '../../src/ui/result-check.js'
-it('exports unambiguous tables and falls back to text for spreadsheet expressions',()=>{
-  expect(outputExtension('a,b\n1,2')).toBe('csv')
-  expect(outputExtension('a\tb\n1\t2')).toBe('tsv')
-  expect(outputExtension('a,b\n1, =1+1')).toBe('txt')
-  expect(outputExtension('a,b\n1,2,3')).toBe('txt')
+import { outputExtension } from "../../src/ui/result-check.js"
+it("exports unambiguous tables and falls back to text for spreadsheet expressions", () => {
+  expect(outputExtension("a,b\n1,2")).toBe("csv")
+  expect(outputExtension("a\tb\n1\t2")).toBe("tsv")
+  expect(outputExtension("a,b\n1, =1+1")).toBe("txt")
+  expect(outputExtension("a,b\n1,2,3")).toBe("txt")
 })

@@ -10,10 +10,18 @@ const root = mkdtempSync(join(tmpdir(), 'dawn-regression-'))
 console.log('Regression reports', root)
 const home = join(root, 'home')
 const kernels = join(home, 'Library/Jupyter/kernels')
+function interpreter(configured, candidates) {
+  if (configured) return resolve(configured)
+  return resolve(candidates.find(path => existsSync(path)) ?? candidates[0])
+}
+const windows = process.platform === 'win32'
+const python = interpreter(process.env.DAWN_E2E_PYTHON, [windows ? '.venv-kernel/Scripts/python.exe' : '.venv-kernel/bin/python'])
+const r = interpreter(process.env.DAWN_E2E_R, windows ? (process.env.PATH ?? '').split(';').map(dir=>join(dir,'R.exe'))
+  : ['/usr/local/bin/R','/usr/bin/R','/opt/homebrew/bin/R'])
 const env = { ...process.env, HOME: home, USERPROFILE: home, DAWN_CONFIG: join(root,'config.yaml'),
   DAWN_DB: join(root,'db'), DAWN_SCRATCH_ROOT: join(root,'scratch'), DAWN_DOWNLOADS: join(root,'downloads'),
-  DAWN_JUPYTER_ROOTS: kernels, DAWN_E2E_PYTHON: resolve(process.env.DAWN_E2E_PYTHON || '.venv-kernel/bin/python'),
-  DAWN_E2E_R: resolve(process.env.DAWN_E2E_R || '/usr/local/bin/R') }
+  DAWN_JUPYTER_ROOTS: kernels, DAWN_E2E_PYTHON: python,
+  DAWN_E2E_R: r }
 mkdirSync(kernels, { recursive: true })
 if (mode !== '--unit') {
   for (const [name, language, argv] of [
@@ -42,7 +50,8 @@ function step(name, args, validate) {
   }
 }
 step('types',[process.env.npm_execpath,'run','typecheck'])
-const focused = ['tests/ui/right-dock','tests/ui/dock-tabs','tests/ui/shortcut-panel','tests/ui/files-navigation',
+const focused = ['tests/ui/notebook-cells','tests/tools/run-code.test.ts','tests/ui/composer-layout',
+  'tests/ui/right-dock','tests/ui/dock-tabs','tests/ui/shortcut-panel','tests/ui/files-navigation',
   'tests/policy/', 'tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
   'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary', 'tests/protocol/operations.test.ts',
   'tests/protocol/events.test.ts', 'tests/protocol/file-browser.test.ts', 'tests/files/code-document', 'tests/remote/code-document']
@@ -79,8 +88,10 @@ if (mode !== '--unit') {
       if (stats.skipped || stats.flaky || stats.unexpected || stats.expected < count) throw Error(name+' incomplete')
     })
   }
+  desktop('chat',['e2e/chat-science.spec.ts'],'',11)
   desktop('status',['e2e/app-statusbar.spec.ts','e2e/turn-usage.spec.ts'],'',4)
   desktop('workspace',['e2e/code-studio.spec.ts'],'IDE dock|editor dividers|two editable panes|keeps grouped tools|experiment snapshot persists',6)
+  desktop('plots',['e2e/code-studio.spec.ts'],'separates questions from edits',3)
   desktop('workflow',['e2e/code-studio.spec.ts'],checks.join('|'),checks.length*2)
   env.DAWN_STABILITY_MINUTES ||= '0'
   desktop('stability',['-c','playwright.perf.config.ts','e2e/workbench-stability.perf.ts'],'',1)

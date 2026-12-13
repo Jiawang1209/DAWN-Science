@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "@nanostores/react"
 import type { Cell } from "../protocol/notebook-cells.js"
-import type { CodeDocument, CodeSelection } from "./state/code-editor.js"
+import type { CodeDocument, CodeSelection, CodeEditorStore } from "./state/code-editor.js"
 import type { ResultLinks } from "./science-results.js"
 import { commitDraft } from "./chat-edits.js"
 import { needsReview, reviewedRange, scriptEditDiff } from "./code-editor-ai.js"
@@ -46,6 +46,16 @@ export function correctedFragment(doc: CodeDocument, cell: Cell, raw: string) {
   return { after, lines, target: last.selection ? range : ("all" as const) }
 }
 
+type Fix = { id: string; text: string; selection?: CodeSelection }
+const fixes = new WeakMap<CodeEditorStore, Map<string, Fix>>()
+function retained(store: CodeEditorStore) {
+  let rows = fixes.get(store)
+  if (!rows) {
+    rows = new Map()
+    fixes.set(store, rows)
+  }
+  return rows
+}
 export function ChatRepair({
   links,
   cell,
@@ -58,7 +68,8 @@ export function ChatRepair({
   const { store, scope } = links
   const docs = useStore(store.$documents)
   const active = useStore(store.$active)[scope.key]
-  const [fixed, setFixed] = useState<{ id: string; text: string; selection?: CodeSelection }>()
+  const key = JSON.stringify([scope.key, cell.id])
+  const [fixed, setFixed] = useState<Fix | undefined>(() => retained(store).get(key))
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
   const ticket = useRef("")
@@ -111,6 +122,27 @@ export function ChatRepair({
         >
           {t("回到原脚本")}
         </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            try {
+              const before = rerun.lastRun!.snapshot
+              commitDraft(store, rerun, { after: before, lines: scriptEditDiff(rerun.text, before) })
+              retained(store).delete(key)
+              setFixed(undefined)
+              setNotice("")
+            } catch (e) {
+              setNotice(String(e))
+            }
+          }}
+        >
+          {t("撤回本次修复")}
+        </Button>
+        <details className="repair-source">
+          <summary>{t("查看修复片段")}</summary>
+          <pre>{fixed.selection?.text ?? fixed.text}</pre>
+        </details>
         {notice}
       </div>
     )
@@ -160,11 +192,15 @@ export function ChatRepair({
         return
       }
       if (automatic) setNotice(t("修改超出自动运行范围，请检查草稿"))
-      setFixed({
+      const fix: Fix = {
         id: source.id,
         text: change.after,
         ...(change.target === "all" ? {} : { selection: change.target }),
-      })
+      }
+      const rows = retained(store)
+      rows.set(key, fix)
+      if (rows.size > 8) rows.delete(rows.keys().next().value!)
+      setFixed(fix)
     } catch (e) {
       if (ticket.current === token) setNotice(String(e))
     } finally {

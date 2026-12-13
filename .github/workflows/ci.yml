@@ -46,3 +46,18 @@ jobs:
       # compiled subagent entry even on a completely clean checkout.
       - run: npm test -- --project node --project ui --project research
         timeout-minutes: 20
+
+  # Desktop kernel runs stay in the isolated science suite. This job has no native runtime dependency.
+  science-ui-portability:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install vitest run --project ui --maxWorkers=2 tests/ui/code-result-check.test.ts tests/ui/code-chat.test.ts tests/ui/code-bundle.test.ts tests/ui/code-editor-state.test.ts tests/ui/shortcut-panel.test.tsx

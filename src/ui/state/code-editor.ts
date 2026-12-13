@@ -359,6 +359,19 @@ export function createCodeEditorStore(services: EditorServices) {
       if(activate) ticket(scope.key)
       const id = JSON.stringify([scope.key, 'source', source])
       if (!$documents.get()[id]) {
+        // Discard only untouched background copies. Visible drafts and edits are never evicted.
+        if (!activate) {
+          const next = {...$documents.get()}
+          let count=1,remaining=4000000-text.length
+          let changed=false
+          for(const copy of Object.values(next).reverse()){
+            if(!copy.chatOnly || copy.running || copy.saving || $versions.get()[copy.id] || copy.path ||
+                copy.lastRun?.snapshot!==copy.text || $editRequests.get().some(r=>r.documentId===copy.id))continue
+            remaining-=copy.text.length
+            if(++count>30 || remaining<0){delete next[copy.id]; changed=true}
+          }
+          if(changed)$documents.set(next)
+        }
         const lang = codeLanguage(language)
         const previous = Object.values($documents.get()).filter(d => d.scope.key === scope.key)
         const ext = lang === 'python' ? 'py' : lang === 'R' ? 'R' : 'txt'

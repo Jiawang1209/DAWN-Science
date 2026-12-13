@@ -441,6 +441,8 @@ export const EN: Readonly<Record<string, string>> = {
   "执行记录不完整，无法导出": "The execution record is incomplete",
   "生成复现 ZIP": "Create reproducibility ZIP",
   "复现包已生成": "Reproduction package created",
+  "查看修复片段": "Inspect corrected fragment",
+  "撤回本次修复": "Revert this correction",
   "AI 修复": "Fix with AI",
   "补充修复要求": "Customize repair",
   "未找到函数、变量或代码段": "No functions, variables, or sections found",

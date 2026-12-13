@@ -83,7 +83,7 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
   const executable = useContext(ExecutableReply)
   const run = executable && !reply && !deferHighlight && editing?.results?.runBlock &&
     /^(python3?|py|r)$/.test(language) && code.trim() && code.length<=128000 ?
-    <BlockRun links={editing.results} source={source} language={language} code={code}/> : null
+    <BlockRun links={editing.results} replyId={prefix} source={source} language={language} code={code}/> : null
   const editLabel = reply?.status === 'expired' ? t("修改请求已失效") : reply?.status === 'applied' ? t("回到原脚本") : t("查看差异")
   const edit = editing ? reply ? <Button className="code-edit-action" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete || reply.status === 'expired'} onClick={event => {
     if (!reply.requestId) return

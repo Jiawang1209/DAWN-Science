@@ -18,7 +18,7 @@ import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
-import { watchChatEdits } from './chat-edits.js'
+import { executedInTurn, watchChatEdits } from './chat-edits.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
 import { watchDrafts } from './code-recovery.js'
 import { createEditorClient } from './editor-client.js'
@@ -3892,10 +3892,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     return () => document.removeEventListener('keydown', shortcut)
   }, [editorScope?.key, editing, floatingTool])
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
+  const cellIndex = useMemo(()=>new Map(笔记本cells.map(cell=>[cell.id,cell])),[笔记本cells])
+  const latestCell = useMemo(()=>{
+    const map=new Map<string,string>()
+    for(const cell of 笔记本cells)if(cell.language)map.set(cell.language,cell.id)
+    return map
+  },[笔记本cells])
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,editing,
     projectKey:文件所在?.cwd || 当前工作区路径 ? JSON.stringify([文件所在?.connectionId??null,文件所在?.cwd??当前工作区路径]) : undefined,
-    cells:笔记本cells,
+    cells:笔记本cells,cellIndex,
     insertNote:text=>{
       const draft=draftOf(sessionId)
       if(editorScopeRef.current?.key!==editorScope.key || $plotAttachments.get()[sessionId] || /<!-- dawn-(?:run|script-edit):/.test(draft))return false
@@ -3903,6 +3909,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       return true
     },
     reveal:id=>设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()}),
+    executed:(replyId,language,code)=>executedInTurn(主槽.$items.get(),cellIndex,replyId,language,code),
     runBlock:async(source,language,code)=>{
       if(editorScopeRef.current?.key!==editorScope.key)return
       try {
@@ -3913,7 +3920,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       }catch(e){if(editorScopeRef.current?.key===editorScope.key)fail(e)}
     },
     current:cell=>editorScopeRef.current?.key===editorScope.key &&
-      $笔记本cells.get().findLast(c=>c.language===cell.language)?.id===cell.id,
+      !!cell.language && (笔记本cells===$笔记本cells.get() ? latestCell.get(cell.language) :
+        $笔记本cells.get().findLast(c=>c.language===cell.language)?.id)===cell.id,
     show:()=>{followEditorScript(codeEditor,editorScope.key);showCodeEditor()},
     ask:(cell,id,mode)=>{
       if(editorScopeRef.current?.key!==editorScope.key || resultOutputs.get(id)!==cell)return

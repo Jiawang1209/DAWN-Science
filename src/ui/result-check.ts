@@ -77,20 +77,25 @@ export function checkText(text: string, language: Cell["language"]) {
 }
 
 // A formula-like field must not turn into a spreadsheet action on open.
-export function outputExtension(text:string){
-  const table=checkText(text,undefined)
-  if(table.kind!=='table'||table.malformed||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)||
-    /(?:^|[,;\t\r\n])\s*[=+@-]/.test(text))return 'txt'
-  return table.delimiter==='\t'?'tsv':'csv'
+export function outputExtension(text: string) {
+  const table = checkText(text, undefined)
+  if (
+    table.kind !== "table" ||
+    table.malformed ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) ||
+    /(?:^|[,;\t\r\n])\s*[=+@-]/.test(text)
+  )
+    return "txt"
+  return table.delimiter === "\t" ? "tsv" : "csv"
 }
 
-export function downloadResult(blob:Blob,name:string){
-  const url=URL.createObjectURL(blob)
-  const anchor=document.createElement('a')
-  anchor.href=url
-  anchor.download=name
+export function downloadResult(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement("a")
+  anchor.href = url
+  anchor.download = name
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),30000)
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
 }

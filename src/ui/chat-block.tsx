@@ -7,27 +7,26 @@ import { t, tf } from "./i18n/index.js"
 
 export function BlockRun({
   links,
+  replyId,
   source,
   language,
   code,
 }: {
+  replyId: string
   links: ResultLinks
   source: string
   language: string
   code: string
 }) {
   const { store, scope } = links
-  const doc = useStore(
-    useMemo(
-      () => computed(store.$documents, (docs) => docs[JSON.stringify([scope.key, "source", source])]),
-      [store, scope.key, source],
-    ),
-  )
+  const id = useMemo(() => JSON.stringify([scope.key, "source", source]), [scope.key, source])
+  const doc = useStore(useMemo(() => computed(store.$documents, (docs) => docs[id]), [store, id]))
   const last = doc?.lastRun
-  const cell =
-    last?.cellId && last.snapshot === code
-      ? Array.from(links.outputs.values()).find((c) => c.id === last.cellId)
-      : undefined
+  const prior = useMemo(
+    () => links.executed?.(replyId, language, code),
+    [links.cellIndex, replyId, language, code],
+  )
+  const cell = last?.cellId && last.snapshot === code ? links.cellIndex?.get(last.cellId) : prior
   const output = cell?.outputs[0]?.id
   const changed = !!doc && doc.text !== code
   return (
@@ -47,7 +46,7 @@ export function BlockRun({
         className="code-edit-action"
         size="sm"
         variant="ghost"
-        disabled={doc?.running || changed}
+        disabled={doc?.running || changed || cell?.status === "running"}
         aria-label={cell ? t("重跑此代码块") : t("运行此代码块")}
         data-tooltip={
           changed ? t("此代码已修改，请打开草稿运行") : cell ? t("重跑此代码块") : t("运行此代码块")

@@ -13,7 +13,7 @@ import { StudioTools, type StudioActions } from './code-studio.js'
 import { inlineExtension, requestInline } from './code-inline.js'
 import { scriptName } from './code-revisions.js'
 import { kernelIssue } from './code-navigation.js'
-import { useMemo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useMemo, useLayoutEffect, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import { countColumn, Compartment, EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, Decoration, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
@@ -37,7 +37,22 @@ import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 
 // Only keep undo state for the most recent tabs in this editor window.
-type UndoCache = Map<string, { text: string; history: unknown; scroll: number; revision: number }>
+type UndoCache = Map<string, { text: string; history: unknown; scroll: ReturnType<EditorView['scrollSnapshot']>; revision: number; selection: EditorSelection }>
+// The store outlives the dock panel. Never share history between workbenches.
+const lastLayout = new WeakMap<CodeEditorStore, {
+  scopeKey: string
+  pair: [string, string] | undefined
+  pins: string[]
+  order: string[]
+  hidden: string[]
+  zoom: number
+}>()
+const histories = new WeakMap<CodeEditorStore, UndoCache>()
+function historyFor(store: CodeEditorStore) {
+  let cache = histories.get(store)
+  if (!cache) { cache = new Map(); histories.set(store, cache) }
+  return cache
+}
 function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
   undoCache: UndoCache
   control?: RefObject<(() => void) | null>
@@ -54,7 +69,7 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
   const config = useRef({ auto, report })
   config.current = { auto, report }
   const callbacks = useRef({ onSave, onRun, interrupt }); callbacks.current = { onSave, onRun, interrupt }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!host.current) return
     const language = codeLanguage(document.language)
     const selection = document.selection
@@ -79,9 +94,12 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
     if (control) control.current = () => void predict()
     let buffer=document.text
     const load = (symbol?:string) => store.objects(document.id,symbol)
-    const view = new EditorView({ parent: host.current, state: EditorState.create({
+    const view = new EditorView({ parent: host.current,
+      ...(restore ? { scrollTo: restore.scroll } : {}),
+      state: EditorState.create({
       doc: document.text,
-      ...(selection ? { selection: EditorSelection.range(selection.from, selection.to) } : {}),
+      ...(selection ? { selection: restore && restore.selection.main.from === selection.from && restore.selection.main.to === selection.to
+        ? restore.selection : EditorSelection.range(selection.from, selection.to) } : {}),
       extensions: [
         EditorState.phrases.of($lang.get() === 'zh' ? {
           Find: '查找', Replace: '替换为', next: '下一个', previous: '上一个', all: '全选',
@@ -129,12 +147,11 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
       ],
     }) })
     editor.current = view
-    if (restore) view.scrollDOM.scrollTop = restore.scroll
     return () => {
       cancel()
       if (control) control.current = null
       undoCache.delete(document.id)
-      undoCache.set(document.id, { text: buffer, history: view.state.field(historyField), scroll: view.scrollDOM.scrollTop, revision: document.reloadRevision ?? 0 })
+      undoCache.set(document.id, { text: buffer, history: view.state.field(historyField), selection: view.state.selection, scroll: view.scrollSnapshot(), revision: document.reloadRevision ?? 0 })
       let total=0
       for(const [id,entry] of [...undoCache].reverse()){
         total+=entry.text.length
@@ -240,12 +257,14 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
   const doc = docs[active[scopeKey] ?? '']
   const currentId = useRef(doc?.id); currentId.current = doc?.id
   const leftView = useRef<EditorView | null>(null)
-  const undoCache = useRef<UndoCache>(new Map())
+  const undoCache = historyFor(store)
   const rightView = useRef<EditorView | null>(null)
   const leftControl = useRef<(() => void) | null>(null)
   const rightControl = useRef<(() => void) | null>(null)
   const actions = useRef<StudioActions | null>(null)
-  const [pair, setPair] = useState<[string, string]>()
+  const previous = lastLayout.get(store)
+  const layout = previous?.scopeKey === scopeKey ? previous : undefined
+  const [pair, setPair] = useState<[string, string] | undefined>(layout?.pair)
   const [automatic, setAutomatic] = useState('')
   const [memory,setMemory] = useState(false)
   useEffect(()=>setMemory(false),[scopeKey])
@@ -253,12 +272,15 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
   useEffect(()=>setRepairId(undefined),[doc?.id])
   const [readingContext,setReadingContext] = useState(false)
   const [palette,setPalette]=useState(false)
-  const [zoom,setZoom]=useState(0)
-  const [pins,setPins]=useState<string[]>([])
-  const [order,setOrder]=useState<string[]>([])
+  const [zoom,setZoom]=useState(layout?.zoom ?? 0)
+  const [pins,setPins]=useState<string[]>(layout?.pins ?? [])
+  const [order,setOrder]=useState<string[]>(layout?.order ?? [])
   const [dock,setDock] = useState<DockTab>()
   function toggleDock(tab:DockTab){setDock(current=>current===tab?undefined:tab)}
-  const [hidden,setHidden]=useState<string[]>([])
+  const [hidden,setHidden]=useState<string[]>(layout?.hidden ?? [])
+  useLayoutEffect(() => {
+    lastLayout.set(store, { scopeKey, pair, pins, order, hidden, zoom })
+  }, [store, scopeKey, pair, pins, order, hidden, zoom])
   const [external,setExternal]=useState(false)
   const sourceTab=useRef('')
   useEffect(()=>{
@@ -579,7 +601,7 @@ export function CodeEditorPanel({ results, revealOutput, stream, store, scopeKey
             report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}
             generate={activePane && onAsk && !file.running && !file.saving ? () => ask('insert') : undefined}
             rewrite={activePane && file.scope.kind === 'native' && file.scope.sessionId ? () => actions.current?.open('selection') : undefined}>
-            <CodeInput undoCache={undoCache.current} document={file} store={store} wordWrap={wordWrap}
+            <CodeInput undoCache={undoCache} document={file} store={store} wordWrap={wordWrap}
               editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
               added={activePane ? direct.current?.added : undefined}
               errorLine={activePane ? kernelIssue(doc, cell)?.line : undefined}

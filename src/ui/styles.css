@@ -5953,7 +5953,7 @@ pre {
 }
 .right-dock.ide-floating {
   position: absolute;
-  grid-column: 2;
+  grid-column: 2 / 3;
   inset-block: 0 var(--dawn-space-2);
   right: 0;
   width: min(420px, 100%);

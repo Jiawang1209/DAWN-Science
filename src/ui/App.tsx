@@ -389,6 +389,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const pinnedScope = useStore($pinnedEditorScope)
   const editing = rightDockOpen && (rightDockTenant === "code" || !!pinnedScope) && !设置栏开着
   const floatingTool = editing && rightDockTenant !== 'code'
+  useEffect(() => {
+    if (!floatingTool) return
+    const dismiss = (event: PointerEvent) => {
+      if ((event.target as Element)?.closest?.('.body > main, .code-editor-panel') &&
+          !(event.target as Element).closest('.ide-floating, [role="dialog"], [role="menu"]')) setRightDockTenant('code')
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    return () => document.removeEventListener('pointerdown', dismiss, true)
+  }, [floatingTool])
   const workbenchLayout = resolveWorkbenchLayout({ viewportWidth: 视口宽, sidebarWidth: legacySidebarWidth,
     dockWidth: legacyDockWidth, sidebarCollapsed, editing, proportions: workbenchProportions })
   const { sidebarWidth, dockWidth: rightDockWidth } = workbenchLayout
@@ -6339,7 +6348,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onWidth={(px, remember) => resizeWorkbench('dock', px, remember)}
             onClose={closeCodeEditor} onPick={setRightDockTenant}>
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
-              <CodeEditorPanel results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+              <CodeEditorPanel key={editorScope?.key} results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} stream={主槽.$items} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 onAsk={text => {

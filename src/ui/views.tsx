@@ -1210,6 +1210,9 @@ export function RightDock({
   const moreBox = useRef<HTMLDivElement>(null)
   const moreTrigger = useRef<HTMLButtonElement>(null)
   const head = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (floating) head.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({preventScroll:true})
+  }, [floating])
   const visible = useDockTabs(tenant, head)
   const overflow = dockTabOrder.filter(who => !visible.includes(who))
   const overflowKey = overflow.join(",")

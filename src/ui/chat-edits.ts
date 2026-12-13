@@ -13,13 +13,13 @@ export function bindEditor(store: CodeEditorStore, binding?:Binding) {
 
 // The document owns the change. A mounted view supplies its native undo transaction.
 export function commitDraft(store:CodeEditorStore, doc:CodeDocument, change:DirectChange) {
-  const live = store.current(doc.scope.key)
+  const live = doc.chatOnly ? store.$documents.get()[doc.id] : store.current(doc.scope.key)
   if (!live || live.id !== doc.id || live.text !== doc.text || live.path !== doc.path ||
       live.draftPath !== doc.draftPath || live.lastRun !== doc.lastRun || live.running || live.saving ||
       live.language !== doc.language || store.$editPreview.get())
     throw new Error(t("文件内容或状态已变，请重新生成建议"))
   const view = views.get(store)
-  if (view) {
+  if (view && !live.chatOnly) {
     if (view.id !== doc.id) throw new Error(t("请先回到这次修改对应的原脚本"))
     return view.commit(change)
   }

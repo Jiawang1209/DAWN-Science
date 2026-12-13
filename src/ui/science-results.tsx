@@ -21,6 +21,8 @@ export interface ResultLinks {
   outputs: Map<string, Cell>
   current?: (cell:Cell)=>boolean
   editing?: boolean
+  reveal?: (output:string)=>void
+  runBlock?: (source:string,language:string,code:string)=>Promise<void>
   show: () => void
   ask: (cell: Cell, outputId: string, mode?: 'edit' | 'explain' | 'redraw') => void
 }
@@ -164,7 +166,7 @@ function LinkedOutput({
       }}
     >
       {children}
-      {!diagnostic && links.current?.(cell) && (!links.editing || !run) && output?.output.kind==='error' &&
+      {!diagnostic && links.current?.(cell) && (!links.editing || !run || store.$documents.get()[run.id]?.chatOnly) && output?.output.kind==='error' &&
         <ChatRepair key={cell.id} links={links} cell={cell} documentId={run?.id}/>}
       {diagnostic && <div className="science-diagnostic">
         {diagnostic.warnings.map(message => <span key={message}>{message}</span>)}

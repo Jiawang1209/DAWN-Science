@@ -220,6 +220,12 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
     }
   }
 
+  // A tool can deliver a kernel exception successfully to the model for correction.
+  // Classify the execution by its outputs without changing the tool transport status.
+  for (const cell of result) {
+    if (cell.who === "agent" && !cell.orphan && cell.status === "ok" &&
+        cell.outputs.some(item => item.output.kind === "error")) cell.status = "error"
+  }
   return result
 }
 

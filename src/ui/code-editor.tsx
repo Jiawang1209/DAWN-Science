@@ -296,7 +296,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   },[doc?.id,doc?.version,store])
   const scoped = useMemo(()=>{
     const rank=(id:string)=>order.includes(id)?order.indexOf(id):Number.MAX_SAFE_INTEGER
-    return Object.values(docs).filter(d=>d.scope.key===scopeKey&&(!hidden.includes(d.id)||d.id===doc?.id))
+    return Object.values(docs).filter(d=>!d.chatOnly&&d.scope.key===scopeKey&&(!hidden.includes(d.id)||d.id===doc?.id))
       .sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))||rank(a.id)-rank(b.id))
   },[docs,scopeKey,order,pins,hidden,doc?.id])
   const location=useStore(store.$location)

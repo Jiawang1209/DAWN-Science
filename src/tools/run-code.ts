@@ -200,6 +200,7 @@ export function createRunCodeTool(opts: {
       let 放手!: (why: "没跑" | "超时") => void
       const 放手了 = new Promise<"没跑" | "超时">((r) => (放手 = r))
       const 跑 = opts.内核.执行(opts.对话, lang, code, {
+        cellId: _toolCallId,
         evidence: {toolCallId:_toolCallId,inputPaths:Array.isArray((params as Params).inputPaths)?((params as Params).inputPaths as unknown[]).filter((v):v is string=>typeof v==='string').slice(0,50):[]},
         开始了: () => {
           已开始 = true

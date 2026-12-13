@@ -28,6 +28,7 @@ export interface CodeDocument {
   running: boolean
   selection?: CodeSelection | undefined
   error?: string | undefined
+  chatOnly?: boolean
   outputOpen: boolean
   lastEdit?:number
   reloadRevision?: number
@@ -214,6 +215,7 @@ export function createCodeEditorStore(services: EditorServices) {
     activate(scope: string, id: string) {
       if (get(id).scope.key !== scope) throw new Error(t("这份修改不属于当前脚本会话"))
       ticket(scope)
+      if(get(id).chatOnly)patch(id,{chatOnly:false})
       select(scope, id)
       if (linkedScript(scope)) {
         const doc = get(id)
@@ -346,24 +348,27 @@ export function createCodeEditorStore(services: EditorServices) {
     adoptFailure(scope:EditorScope,cell:import('../../protocol/notebook-cells.js').Cell) {
       if(!cell.language || !cell.languageKnown || cell.orphan || cell.interrupted || cell.status!=='error' || cell.who!=='agent')
         throw new Error(t("脚本状态已改变，请重试"))
-      const id=this.openSource(scope,'failed-'+cell.id,cell.code,cell.language)
+      const id=this.openSource(scope,'failed-'+cell.id,cell.code,cell.language,false)
       const doc=get(id)
       if(doc.text!==cell.code || doc.running || doc.saving || (doc.lastRun && doc.lastRun.cellId!==cell.id))
         throw new Error(t("脚本状态已改变，请重试"))
       patch(id,{lastRun:{cellId:cell.id,snapshot:cell.code,code:cell.code,language:cell.language,selection:false,firstLine:1}})
       return get(id)
     },
-    openSource(scope: EditorScope, source: string, text: string, language: string) {
-      ticket(scope.key)
+    openSource(scope: EditorScope, source: string, text: string, language: string, activate=true) {
+      if(activate) ticket(scope.key)
       const id = JSON.stringify([scope.key, 'source', source])
       if (!$documents.get()[id]) {
         const lang = codeLanguage(language)
         const previous = Object.values($documents.get()).filter(d => d.scope.key === scope.key)
         const ext = lang === 'python' ? 'py' : lang === 'R' ? 'R' : 'txt'
         const draftPath = previous.length ? 'draft-' + (previous.length + 1) + '.' + ext : ext === 'txt' ? 'script.txt' : 'analysis.' + ext
-        put({ id, scope, text, draftPath, version: null, language: lang, saving: false, running: false, outputOpen: false })
+        put({ id, scope, text, chatOnly:!activate, draftPath, version: null, language: lang, saving: false, running: false, outputOpen: false })
       }
-      select(scope.key, id)
+      if(activate) {
+        if(get(id).chatOnly) patch(id,{chatOnly:false})
+        select(scope.key,id)
+      }
       return id
     },
     async openFile(scope: EditorScope, path: string) {

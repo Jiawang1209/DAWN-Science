@@ -3894,6 +3894,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,editing,
+    reveal:id=>设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()}),
+    runBlock:async(source,language,code)=>{
+      if(editorScopeRef.current?.key!==editorScope.key)return
+      try {
+        const id=codeEditor.openSource(editorScope,source,code,language,false)
+        const doc=codeEditor.$documents.get()[id]
+        if(!doc || doc.text!==code) throw new Error(t("此代码已修改，请打开草稿运行"))
+        await codeEditor.run(id)
+      }catch(e){if(editorScopeRef.current?.key===editorScope.key)fail(e)}
+    },
     current:cell=>editorScopeRef.current?.key===editorScope.key &&
       $笔记本cells.get().findLast(c=>c.language===cell.language)?.id===cell.id,
     show:()=>{followEditorScript(codeEditor,editorScope.key);showCodeEditor()},

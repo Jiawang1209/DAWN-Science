@@ -170,3 +170,11 @@ describe("agent 的 run_code 被停下（调整方向，2026-09-25）", () => {
     expect(cs[0]!.outputs).toHaveLength(1)
   })
 })
+
+it("records a kernel exception even when the model received the tool response",()=>{
+  const call=tool('failed','python','print(missing)')
+  const output={...kout('error','python',''),output:{kind:'error' as const,ename:'NameError',evalue:'missing',traceback:[]}}
+  expect(cells([call,output])[0]?.status).toBe('error')
+  expect(call.status).toBe('ok')
+  expect(cells([{...call,status:'running'},output])[0]?.status).toBe('running')
+})

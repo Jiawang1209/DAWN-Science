@@ -6431,6 +6431,7 @@ function TranscriptRowImpl({
          * 包一层就会把里面段落的外边距一起算进去。
          */}
         <AgentMarkdown
+          executable={!mine && item.final}
           sourceId={item.id}
           text={mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : displayRouteMessage(item.text) : item.text}
           streaming={!mine && !item.final}

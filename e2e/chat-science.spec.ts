@@ -13,6 +13,16 @@ async function prepare({page}:DawnFixture,language:'python'|'R'){
 }
 for(const language of ['python','R'] as const)test.describe(language,()=>{
   test.use({dawnOptions:{reply:'```'+language+'\nprint(42)\n```',realKernels:true}})
+  test('chat block executes and links its own result without IDE',async({dawn},info)=>{
+    const {page}=dawn
+    await prepare(dawn,language)
+    await button(page,'运行此代码块').click({timeout:8000})
+    await expect(page.locator('.conversation .kout-text').last()).toContainText('42',{timeout:15000})
+    await expect(button(page,'重跑此代码块')).toBeVisible()
+    await button(page,'查看第 1 次执行').click()
+    await expect(page.locator('.code-editor-panel')).toHaveCount(0)
+    await page.screenshot({path:info.outputPath('block.png')})
+  })
   test('repair after closing IDE and rerun in chat',async({dawn},info)=>{
     const {page}=dawn
     await prepare(dawn,language)
@@ -40,5 +50,21 @@ for(const language of ['python','R'] as const)test.describe(language,()=>{
     await expect(editor).toHaveCount(0)
     await button(page,'回到原脚本').click()
     await expect(editor).toContainText('print(42)')
+  })
+})
+for(const language of ['python','R'] as const)test.describe('agent '+language,()=>{
+  test.use({dawnOptions:{reply:'```'+language+'\nprint(42)\n```',realKernels:true,
+    toolCall:{toolName:'run_code',args:{language,code:'print(missing_name)'},say:'计算结果'}}})
+  test('agent error can retry once without manual code',async({dawn},info)=>{
+    const {page}=dawn
+    await prepare(dawn,language)
+    await expect(page.locator('.conversation .kout-ename').last()).toContainText('missing_name',{timeout:15000})
+    await expect(button(page,'AI 修复')).toBeVisible({timeout:5000})
+    await page.screenshot({path:info.outputPath('failure.png')})
+    await button(page,'修复并重跑一次').click()
+    await expect(page.locator('.conversation .kout-text').last()).toContainText('42',{timeout:10000})
+    await expect(button(page,'修复并重跑一次')).toHaveCount(0)
+    await expect(page.locator('.code-editor-panel')).toHaveCount(0)
+    await page.screenshot({path:info.outputPath('success.png')})
   })
 })

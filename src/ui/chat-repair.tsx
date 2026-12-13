@@ -6,6 +6,7 @@ import type { ResultLinks } from './science-results.js'
 import { commitDraft } from './chat-edits.js'
 import { needsReview, reviewedRange, scriptEditDiff } from './code-editor-ai.js'
 import { unfence } from './code-revisions.js'
+import { retryable } from './retryable.js'
 import { Button } from './primitives.js'
 import { t } from './i18n/index.js'
 
@@ -49,21 +50,22 @@ export function ChatRepair({links,cell,documentId}: {links:ResultLinks;cell:Cell
   const current=active && docs[active]
   const doc=documentId ? docs[documentId] : undefined
   const rerun=fixed && docs[fixed.id]
-  if(fixed && rerun && active===fixed.id && rerun.text===fixed.text && rerun.lastRun?.cellId===cell.id) return <div className="science-diagnostic">
+  if(fixed && rerun && (rerun.chatOnly||active===fixed.id) && rerun.text===fixed.text && rerun.lastRun?.cellId===cell.id) return <div className="science-diagnostic">
     <Button size="sm" disabled={rerun.running||rerun.saving} onClick={()=>{
-      if(store.current(scope.key)!==rerun)return
+      if(!links.current?.(cell)||store.$documents.get()[rerun.id]!==rerun)return
       void store.run(fixed.id,fixed.selection,cell.id).catch(e=>setNotice(String(e)))
     }}>{t("运行修复后的代码")}</Button>
-    <Button size="sm" variant="ghost" onClick={()=>links.show()}>{t("回到原脚本")}</Button>
+    <Button size="sm" variant="ghost" onClick={()=>{store.activate(scope.key,rerun.id);links.show()}}>{t("回到原脚本")}</Button>
     {notice}
   </div>
-  if(!busy && (documentId ? !doc || doc!==current || doc.lastRun?.cellId!==cell.id || doc.text!==doc.lastRun.snapshot : cell.who!=='agent'))return null
-  async function repair(){
+  if(!busy && (documentId ? !doc || (!doc.chatOnly && doc!==current) || doc.lastRun?.cellId!==cell.id || doc.text!==doc.lastRun.snapshot : cell.who!=='agent'))return null
+  async function repair(automatic=false){
     if(ticket.current || !links.current?.(cell) || error?.kind!=='error' || !cell.language)return
     const token=crypto.randomUUID()
     ticket.current=token
     setBusy(true);setNotice('')
     try {
+      if(automatic && !retryable(cell.code,cell.language))return
       const source=doc ?? store.adoptFailure(scope,cell)
       const raw=await store.suggest(source.id,'selection',{language:cell.language,selection:cell.code,
         diagnostic:(error.ename+' '+error.evalue).slice(0,2000),
@@ -72,6 +74,12 @@ export function ChatRepair({links,cell,documentId}: {links:ResultLinks;cell:Cell
       const change=correctedFragment(source,cell,raw)
       if(!change)throw new Error(t("请在编辑器中检查修改范围"))
       commitDraft(store,source,change)
+      const fragment=change.target==='all'?change.after:change.target.text
+      if(automatic && retryable(fragment,cell.language) && store.$documents.get()[source.id]?.text===change.after && links.current?.(cell)){
+        await store.run(source.id,change.target==='all'?undefined:change.target,cell.id)
+        return
+      }
+      if(automatic)setNotice(t("修改超出自动运行范围，请检查草稿"))
       setFixed({id:source.id,text:change.after,...(change.target==='all'?{}:{selection:change.target})})
     } catch(e){if(ticket.current===token)setNotice(String(e))}
     finally{if(ticket.current===token){ticket.current='';setBusy(false)}}
@@ -79,6 +87,9 @@ export function ChatRepair({links,cell,documentId}: {links:ResultLinks;cell:Cell
   return <div className="science-diagnostic">
     {busy?<Button size="sm" onClick={()=>{cancel();setBusy(false)}}>{t("终止建议")}</Button>:
       <Button size="sm" disabled={!!doc?.saving||!!doc?.running} data-tooltip={t("将向当前模型发送失败片段和报错")} onClick={()=>void repair()}>{t("AI 修复")}</Button>}
+    {!busy && retryable(cell.code,cell.language) && <Button size="sm" variant="ghost"
+      disabled={!!doc?.saving||!!doc?.running} data-tooltip={t("只对简单运算重跑一次")}
+      onClick={()=>void repair(true)}>{t("修复并重跑一次")}</Button>}
     {notice && <span role="status">{notice}</span>}
   </div>
 }

@@ -1,3 +1,4 @@
+import { BlockRun } from './chat-block.js'
 import {parsePdfReference} from './pdf-reading-model.js'
 import {requestPdfJump} from './pdf-reading-context.js'
 /**
@@ -58,6 +59,7 @@ import { CodeEditingContext } from './code-editing-context.js'
 import { Button } from './primitives.js'
 import { fileReferencePlugin, markdownFilePath, MarkdownFileImage, type MarkdownFileContext } from './markdown-files.js'
 
+const ExecutableReply = createContext(false)
 const MarkdownStreamingContext = createContext(false)
 const MarkdownCodeSourceContext = createContext('')
 
@@ -78,6 +80,10 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
 
   const deferHighlight = waitForTurn || isIncomplete || !visible
   const reply = editing?.editReply?.(prefix)
+  const executable = useContext(ExecutableReply)
+  const run = executable && !reply && !deferHighlight && editing?.results?.runBlock &&
+    /^(python3?|py|r)$/.test(language) && code.trim() && code.length<=128000 ?
+    <BlockRun links={editing.results} source={source} language={language} code={code}/> : null
   const editLabel = reply?.status === 'expired' ? t("修改请求已失效") : reply?.status === 'applied' ? t("回到原脚本") : t("查看差异")
   const edit = editing ? reply ? <Button className="code-edit-action" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete || reply.status === 'expired'} onClick={event => {
     if (!reply.requestId) return
@@ -104,7 +110,7 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
         </CodeBlockContainer>
       ) : (
         <CodeBlock code={code} language={language}>
-          {edit}
+          {run}{edit}
           <CodeBlockDownloadButton code={code} language={language} />
           <CodeBlockCopyButton code={code} />
         </CodeBlock>
@@ -231,7 +237,9 @@ export function AgentMarkdown({
   onOpenLocal,
   file,
   sourceId,
+  executable=false,
 }: {
+  executable?: boolean
   text: string
   streaming: boolean
   /**
@@ -261,6 +269,7 @@ export function AgentMarkdown({
   return (
     <div className={className ? `md ${className}` : "md"}>
       <渲染兜底 text={text}>
+        <ExecutableReply.Provider value={executable}>
         <MarkdownStreamingContext.Provider value={streaming}>
         <MarkdownCodeSourceContext.Provider value={sourceId ?? text}>
           <Streamdown
@@ -283,6 +292,7 @@ export function AgentMarkdown({
           </Streamdown>
         </MarkdownCodeSourceContext.Provider>
         </MarkdownStreamingContext.Provider>
+        </ExecutableReply.Provider>
       </渲染兜底>
     </div>
   )

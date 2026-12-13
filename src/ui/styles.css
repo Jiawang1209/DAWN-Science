@@ -10588,3 +10588,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 @container (max-width: 350px) {
   .composer-footer .composer-controls { flex-basis: 100%; }
 }
+
+.result-inspector {
+  margin-block: var(--dawn-space-2);
+  padding: var(--dawn-space-3);
+  border: var(--dawn-hairline) solid var(--dawn-stroke-2);
+  border-radius: var(--dawn-radius-md);
+  font-size: var(--dawn-fs-sub);
+  overflow-wrap: anywhere;
+}
+.result-inspector .science-diagnostic:first-child { justify-content: space-between; }
+.result-inspector input.control { width: 9ch; }

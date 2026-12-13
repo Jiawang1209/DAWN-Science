@@ -1,3 +1,5 @@
+import { outputText } from './result-check.js'
+import { ResultCheck } from './result-tools.js'
 import { ChatRepair } from './chat-repair.js'
 import { plotSignature } from './plot-redraw.js'
 import { exportPlot, copyPlot } from './kernel-plot-image.js'
@@ -134,6 +136,8 @@ function LinkedOutput({
   ), [store, scope.key, cell.id, id]))
   const output = cell.outputs.find((o) => o.id === id)
   const plot = output && isKernelPlotOutput(output)
+  const text=output && outputText(output)
+  const [checking,setChecking]=useState(false)
   const [menu, setMenu] = useState<{ top: number; left: number }>()
   const [notice, setNotice] = useState('')
   const root = useRef<HTMLDivElement>(null)
@@ -183,6 +187,7 @@ function LinkedOutput({
           {label}
         </Button>
       </div>
+      {checking && text && <ResultCheck text={text} cell={cell} close={()=>setChecking(false)}/>}
       {notice ? <span role="status" className="hint">{notice}</span> : null}
       {menu ? (
         <SessionMenu
@@ -192,6 +197,8 @@ function LinkedOutput({
           restoreFocus={() => root.current?.querySelector('button')?.focus()}
         >
           <div className="result-menu-items">
+            {text && cell.status==='ok' && !cell.interrupted && <Button size="sm" variant="ghost" role="menuitem"
+              onClick={()=>{setMenu(undefined);setChecking(true)}}>{t("核对本次输出")}</Button>}
             {diagnostic && <Button size="sm" variant="ghost" role="menuitem" disabled={diagnostic.disabled}
               onClick={() => { setMenu(undefined); diagnostic.repair(true) }}>{t("补充修复要求")}</Button>}
 

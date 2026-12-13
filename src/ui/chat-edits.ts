@@ -1,22 +1,31 @@
-import type { DirectChange, ReplyStream } from './code-direct-edit.js'
-import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
-import { reviewedRange, scriptEditForReply } from './code-editor-ai.js'
-import { plotSignature } from './plot-redraw.js'
-import { t } from './i18n/index.js'
+import type { DirectChange, ReplyStream } from "./code-direct-edit.js"
+import type { CodeDocument, CodeEditorStore } from "./state/code-editor.js"
+import { reviewedRange, scriptEditForReply } from "./code-editor-ai.js"
+import { plotSignature } from "./plot-redraw.js"
+import { t } from "./i18n/index.js"
 
-type Binding = { id:string; commit:(change:DirectChange)=>void; report:(text:string)=>void }
+type Binding = { id: string; commit: (change: DirectChange) => void; report: (text: string) => void }
 const views = new WeakMap<CodeEditorStore, Binding>()
-export function bindEditor(store: CodeEditorStore, binding?:Binding) {
-  if (binding) views.set(store,binding)
+export function bindEditor(store: CodeEditorStore, binding?: Binding) {
+  if (binding) views.set(store, binding)
   else views.delete(store)
 }
 
 // The document owns the change. A mounted view supplies its native undo transaction.
-export function commitDraft(store:CodeEditorStore, doc:CodeDocument, change:DirectChange) {
+export function commitDraft(store: CodeEditorStore, doc: CodeDocument, change: DirectChange) {
   const live = doc.chatOnly ? store.$documents.get()[doc.id] : store.current(doc.scope.key)
-  if (!live || live.id !== doc.id || live.text !== doc.text || live.path !== doc.path ||
-      live.draftPath !== doc.draftPath || live.lastRun !== doc.lastRun || live.running || live.saving ||
-      live.language !== doc.language || store.$editPreview.get())
+  if (
+    !live ||
+    live.id !== doc.id ||
+    live.text !== doc.text ||
+    live.path !== doc.path ||
+    live.draftPath !== doc.draftPath ||
+    live.lastRun !== doc.lastRun ||
+    live.running ||
+    live.saving ||
+    live.language !== doc.language ||
+    store.$editPreview.get()
+  )
     throw new Error(t("文件内容或状态已变，请重新生成建议"))
   const view = views.get(store)
   if (view && !live.chatOnly) {
@@ -24,37 +33,57 @@ export function commitDraft(store:CodeEditorStore, doc:CodeDocument, change:Dire
     return view.commit(change)
   }
   store.checkpoint(doc.id)
-  store.edit(doc.id, change.after, change.target && change.target !== 'all' ? change.target : {from:0,to:0,text:''})
+  store.edit(
+    doc.id,
+    change.after,
+    change.target && change.target !== "all" ? change.target : { from: 0, to: 0, text: "" },
+  )
 }
 
-export function watchChatEdits(store:CodeEditorStore, scope:string, stream:ReplyStream, report:(message:string)=>void) {
-  const notify = (message:string) => (views.get(store)?.report ?? report)(message)
-    return stream.listen((items, previous) => {
-      const doc = store.current(scope)
-      if (!doc) return
-      const reply = items.at(-1)
-      if (!previous?.length || reply?.type !== 'turn' || reply.who !== 'agent' || !reply.final) return
-      if (previous.some(item => item.id === reply.id && item.type === 'turn' && item.final)) return
-      const request = scriptEditForReply(store.$editRequests.get(), items, doc.scope.key, reply.id)
-      if (!request?.source || request.documentId !== doc.id) return
-      if (request.source === 'linked') {
-        const user = items.findLast(item => item.type === 'turn' && item.who === 'user')
-        if (user?.type !== 'turn' || user.text.replace(/\r\n/g, '\n') !== request.prompt.replace(/\r\n/g, '\n')) return
-      }
-      try {
-        store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => {
-          const target = request.source === 'plot' ? reviewedRange(request.baseline, after, request.selection.from, request.selection.text) : undefined
-          commitDraft(store,doc,{ after, lines, target })
-          if (!target || !request.redrawCellId) return
-          const live = store.current(doc.scope.key)
-          const data = plotSignature(request.selection.text, request.language)
-          if (!data || plotSignature(target.text, request.language) !== data || live?.id !== request.documentId ||
-              live.lastRun?.cellId !== request.redrawCellId || live.text !== after) {
-            notify(t("已修改草稿，绘图范围或数据已改变，请手动运行"))
-            return
-          }
-          void store.run(live.id, target, request.redrawCellId).catch(error => notify(String(error)))
-        })
-      } catch (error) { notify(error instanceof Error ? error.message : String(error)) }
-    })
+export function watchChatEdits(
+  store: CodeEditorStore,
+  scope: string,
+  stream: ReplyStream,
+  report: (message: string) => void,
+) {
+  const notify = (message: string) => (views.get(store)?.report ?? report)(message)
+  return stream.listen((items, previous) => {
+    const doc = store.current(scope)
+    if (!doc) return
+    const reply = items.at(-1)
+    if (!previous?.length || reply?.type !== "turn" || reply.who !== "agent" || !reply.final) return
+    if (previous.some((item) => item.id === reply.id && item.type === "turn" && item.final)) return
+    const request = scriptEditForReply(store.$editRequests.get(), items, doc.scope.key, reply.id)
+    if (!request?.source || request.documentId !== doc.id) return
+    if (request.source === "linked") {
+      const user = items.findLast((item) => item.type === "turn" && item.who === "user")
+      if (user?.type !== "turn" || user.text.replace(/\r\n/g, "\n") !== request.prompt.replace(/\r\n/g, "\n"))
+        return
+    }
+    try {
+      store.applyReply(request.id, doc.scope.key, reply.text, (after, lines) => {
+        const target =
+          request.source === "plot"
+            ? reviewedRange(request.baseline, after, request.selection.from, request.selection.text)
+            : undefined
+        commitDraft(store, doc, { after, lines, target })
+        if (!target || !request.redrawCellId) return
+        const live = store.current(doc.scope.key)
+        const data = plotSignature(request.selection.text, request.language)
+        if (
+          !data ||
+          plotSignature(target.text, request.language) !== data ||
+          live?.id !== request.documentId ||
+          live.lastRun?.cellId !== request.redrawCellId ||
+          live.text !== after
+        ) {
+          notify(t("已修改草稿，绘图范围或数据已改变，请手动运行"))
+          return
+        }
+        void store.run(live.id, target, request.redrawCellId).catch((error) => notify(String(error)))
+      })
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error))
+    }
+  })
 }

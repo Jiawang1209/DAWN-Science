@@ -1,3 +1,4 @@
+import { projectResearchContext } from '../protocol/research-context.js'
 import {autoArrangementRequestPrefix,validateArrangementEdit,parseTaskArrangement} from '../protocol/task-arrangement.js'
 import {freezeApprovedPlan,materializeApprovedTeam,arrangementHash} from '../team/approved-plan.js'
 import {assertFileVersions} from '../artifacts/task-versions.js'
@@ -2464,7 +2465,9 @@ export class NativeRuntime implements AgentRuntime {
     const oldStopAfterTurn=session.agent.shouldStopAfterTurn
     session.agent.shouldStopAfterTurn=async(...args)=>Boolean(this.taskScopes.get(spec.sessionId)?.submission?.result())||Boolean(await oldStopAfterTurn?.(...args))
     session.agent.transformContext = async (messages, signal) => {
-      const transformed = originalTransform ? await originalTransform(messages, signal) : messages
+      const transformed = projectResearchContext(
+        originalTransform ? await originalTransform(messages, signal) : messages,
+      )
       if (!terminalReply) return transformed
       const current = getCurrentSystemMessage(transformed)
       if (!current) return transformed

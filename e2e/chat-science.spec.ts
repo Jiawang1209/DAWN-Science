@@ -228,6 +228,8 @@ test("confirmed project rules accompany new conversations until disabled", async
   await close()
   await send(page, "只核对单位")
   await expect.poll(() => JSON.stringify(dawn.requests).includes("只核对单位")).toBe(true)
+  const nextRequest = dawn.requests.find(req => JSON.stringify(req).includes("只核对单位"))
+  expect(JSON.stringify(nextRequest)).not.toContain(rule)
   await expect(last).toContainText("只核对单位")
   await expect(last).not.toContainText(rule)
   await open()

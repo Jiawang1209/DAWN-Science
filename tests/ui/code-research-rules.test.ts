@@ -1,3 +1,4 @@
+import { projectResearchContext } from "../../src/protocol/research-context.js"
 import { it, expect } from "vitest"
 import { originalQuestion, ruleKey, readRules, withResearchRules } from "../../src/ui/research-rules.js"
 it("only adds explicitly enabled rules from the matching workspace and connection", () => {
@@ -30,4 +31,24 @@ it("only adds explicitly enabled rules from the matching workspace and connectio
     expect(attach("分析")).toBe("分析")
   }
   localStorage.removeItem(ruleKey(project))
+})
+
+it("sends only current rule attachments, preserving images, replies and transcript", () => {
+  const project = "research-context"
+  localStorage.setItem(ruleKey(project), JSON.stringify([{ text: "old", source: "", auto: true, at: 1 }]))
+  const old = withResearchRules(project, "question")
+  const image = { type: "image", data: "abc" }
+  const messages = [
+    { role: "user", content: old },
+    { role: "user", content: [{ type: "text", text: old }, image] },
+    { role: "assistant", content: old },
+    { role: "user", content: old.replace("old", "new") },
+    { role: "toolResult", content: "done" },
+  ]
+  const result = projectResearchContext(messages)
+  expect(result[0]?.content).toBe("question")
+  expect(result[1]?.content).toEqual([{ type: "text", text: "question" }, image])
+  expect(messages[0]?.content).toContain("old")
+  expect(result.slice(2)).toEqual(messages.slice(2))
+  expect(projectResearchContext(result)).toBe(result)
 })

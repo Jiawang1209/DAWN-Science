@@ -268,7 +268,7 @@ export function createCodeEditorStore(services: EditorServices) {
       const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(scriptEditMarker(request.id)))
       if (userText.includes('<!-- dawn-plot:')) {
         const plot = attached[0]
-        if (attached.length !== 1 || plot?.source !== 'plot') throw new Error(t("绘图附件已失效，请移除后重新选择图形"))
+        if (attached.length !== 1 || (plot?.source !== 'plot' && plot?.source !== 'selection')) throw new Error(t("附件已失效，请移除后重新选择"))
         checkEdit(plot.id, scopeKey)
       }
       // A partially edited attachment must never fall through to the newly focused pane.
@@ -277,6 +277,12 @@ export function createCodeEditorStore(services: EditorServices) {
         const prompt = canonical(request.prompt)
         return userText.indexOf(prompt) !== userText.lastIndexOf(prompt)
       })) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+      // A dismissed or read-only reference must not silently attach future drafts.
+      const selection = attached[0]
+      if (selection?.source === 'selection' && userText.includes('<!-- dawn-plot:')) {
+        const doc = get(selection.documentId)
+        if (doc.scope.kind === 'native' && doc.scope.sessionId) this.linkScript(doc.id, selection.label)
+      }
       if (!$linkedScripts.get()[scopeKey]) return text
       for (const ending of userText.matchAll(/<!-- dawn-linked-script-end:[A-Za-z0-9_-]{1,128} -->/g)) {
         if (splitLinkedScriptPrompt(userText.slice(0, ending.index + ending[0].length))) throw new Error(t("请只填写本轮要求，脚本草稿会自动附上"))
@@ -290,11 +296,12 @@ export function createCodeEditorStore(services: EditorServices) {
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },
-    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' = 'edit', selection?:CodeSelection, redrawCellId?:string) {
+    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' | 'selection' = 'edit', selection?:CodeSelection, redrawCellId?:string) {
       const doc = get(id)
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
       const create = action === 'insert' ? createScriptInsertRequest : createScriptEditRequest
       const request = create(selection?{...doc,selection}:doc, doc.path ?? label)
+      if (action === 'selection') request.source = 'selection'
       if (action === 'plot') {
         request.source = 'plot'
         if (redrawCellId && doc.lastRun?.cellId === redrawCellId) {

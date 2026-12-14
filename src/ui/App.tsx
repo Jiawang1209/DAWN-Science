@@ -17,7 +17,7 @@ import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrange
 import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { withResearchRules } from './research-rules.js'
-import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
+import { outputIndex, resultDraft, recentPlotMessage, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { executedInTurn, watchChatEdits } from './chat-edits.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
@@ -3844,9 +3844,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [filePath, 文件面板身份, 设树记忆])
 
   const browserOwner = useMemo(() => 文件所在 ? { connectionId: 文件所在.connectionId } : sessionId ? { sessionId } : projectId ? { projectId } : undefined, [文件所在?.connectionId, sessionId, projectId])
-  const followEditorRun = useRef<(() => void) | null>(null)
-  const codeEditor = useMemo(() => createEditorClient(client, scope => {
-    if (scope.key === editorScopeRef.current?.key) followEditorRun.current?.()
+  const followEditorRun = useRef<((redraw: boolean) => void) | null>(null)
+  const codeEditor = useMemo(() => createEditorClient(client, (scope, redraw) => {
+    if (scope.key === editorScopeRef.current?.key) followEditorRun.current?.(redraw)
   }), [client])
   useEffect(() => watchDrafts(codeEditor, message => fail(message)), [codeEditor])
   const scriptEditRequests = useStore(codeEditor.$editRequests)
@@ -3929,13 +3929,17 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       try {
         const draft=draftOf(sessionId)
         if($plotAttachments.get()[sessionId] || /<!-- dawn-(?:run|script-edit):/.test(draft)) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
-        const {image,text,documentId}=resultDraft(codeEditor,editorScope,cell,id,mode)
+        const isPlot = cell.outputs.some(o => o.id === id && isKernelPlotOutput(o))
+        const {image,text,documentId}=resultDraft(codeEditor,editorScope,cell,id,isPlot ? 'redraw' : mode)
         if(documentId){codeEditor.activate(editorScope.key,documentId);if(editing)showCodeEditor()}
-        if (cell.outputs.some(o => o.id === id && isKernelPlotOutput(o))) {
+        if (isPlot) {
           const run = codeEditor.$runs.get().find(r => r.cellId === cell.id && codeEditor.$documents.get()[r.id]?.scope.key === editorScope.key)
           const label = run?.label.split(/[\\/]/).pop() || tf("执行 {0} 的绘图代码", cell.n)
-          const action = mode === 'explain' ? t("询问这张图") : mode === 'redraw' && documentId ? t("调整并自动重绘") : t("调整绘图代码")
-          setPlotAttachment(sessionId, { label, action, context: text,
+          const plots = cell.outputs.filter(isKernelPlotOutput)
+          const caption = plots.length === 1 ? label : tf("第 {0} 张图 · {1}", plots.findIndex(o => o.id === id)+1, label)
+          const question = resultDraft(codeEditor,editorScope,cell,id,'explain').text
+          setPlotAttachment(sessionId, { kind:'plot', label: caption,
+            action:t("解释这张图"), preview:cell.code, context:text, question,
             ...(image ? {image:{...image, 名:t("当前图形"), 预览:`data:${image.mimeType};base64,${image.data}`}} : {}) })
         } else 退回输入框(sessionId,[{text,images:[]}])
         focusQuotedComposer('main.main textarea.composer-field',sessionId,()=>$activeSessionId.get()===sessionId,draft.length)
@@ -6115,6 +6119,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 prepareMessage={session.kind === "native" && editorScope ? text => {
                   if (parseBotCommand(text)) return text
                   if (editorScopeRef.current?.key !== editorScope.key) throw new Error(t("会话工作区已变化，请在当前会话重新发送"))
+                  const recent = results && recentPlotMessage(results, text)
+                  if (recent !== undefined) return recent
                   const prepared = codeEditor.prepareLinkedEdit(editorScope.key, text)
                   return prepared === text ? withResearchRules(results?.projectKey, text) : prepared
                 } : undefined}
@@ -6388,10 +6394,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               <CodeEditorPanel key={editorScope?.key} results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
-                onAsk={text => {
+                hasReference={() => !!sessionId && !!$plotAttachments.get()[sessionId]}
+                onAsk={(text,reference) => {
                   if (!sessionId || editorScopeRef.current?.key !== editorScope?.key) return
                   const current = draftOf(sessionId)
-                  setDraft(sessionId, `${current}\n\n${text}`)
+                  if (reference) setPlotAttachment(sessionId, reference)
+                  else setDraft(sessionId, `${current}\n\n${text}`)
                   focusQuotedComposer('main.main textarea.composer-field', sessionId,
                     () => $activeSessionId.get() === sessionId && editorScopeRef.current?.key === editorScope?.key,
                     current.length)

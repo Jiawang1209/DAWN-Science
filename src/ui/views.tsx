@@ -3969,7 +3969,7 @@ export function ConversationView({
   /** Snapshot linked editor context before clear/echo/queue; a thrown error preserves input. */
   prepareMessage?: ((text: string) => string) | undefined
   onSelectionSideAsk?: ((quote: SelectionQuote) => void | Promise<void>) | undefined
-  followEditorRun?: React.Ref<() => void>
+  followEditorRun?: React.Ref<(redraw: boolean) => void>
   scriptContext?: React.ReactNode
   onSend: (
     text: string,
@@ -4516,7 +4516,7 @@ export function ConversationView({
       设位置(-1)
     },
     onResend: (text) => {
-      const instruction = splitLinkedScriptPrompt(text)?.instruction ?? originalQuestion(text)
+      const instruction = splitPlot(text)?.instruction ?? splitLinkedScriptPrompt(text)?.instruction ?? originalQuestion(text)
       const restore = (error: unknown) => {
         退回输入框(session.sessionId, [{ text: instruction }])
         设发送出错(error instanceof Error ? error.message : String(error))
@@ -4697,8 +4697,30 @@ export function ConversationView({
    * 就把 `scrollIntoView` 滚上去的视野又拽回底部：`data-search-hit` 在，人却看不见它。
    */
   const 贴底 = useRef<StickToBottomContext>(null)
-  // Follow once on an explicit Run. The reader can still scroll away during execution.
-  useImperativeHandle(followEditorRun, () => () => { void 贴底.current?.scrollToBottom({ animation: 'instant' }) }, [])
+  // The preceding assistant message may still be shrinking when a redraw starts.
+  // Follow the newly loaded plot once, unless the reader has taken control.
+  const pendingPlot = useRef<AbortController | null>(null)
+  useEffect(() => () => pendingPlot.current?.abort(), [session.sessionId])
+  useImperativeHandle(followEditorRun, () => (redraw: boolean) => {
+    pendingPlot.current?.abort()
+    void 贴底.current?.scrollToBottom({ animation: 'instant' })
+    const root = 对话根.current
+    if (!redraw || !root) return
+    const controller = new AbortController()
+    pendingPlot.current = controller
+    const stop = () => controller.abort()
+    const options = { capture: true, signal: controller.signal }
+    const timer = window.setTimeout(stop, 5000)
+    controller.signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true })
+    for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) root.addEventListener(event, stop, options)
+    root.addEventListener('load', event => {
+      const img = event.target
+      if (!(img instanceof HTMLImageElement) || !img.matches('.science-output .kout-img') ||
+          img !== Array.from(root.querySelectorAll('.science-output .kout-img')).at(-1)) return
+      stop()
+      void 贴底.current?.scrollToBottom({ animation: 'instant' })
+    }, options)
+  }, [])
   // The scrolling layer reserves symmetric classic-scrollbar gutters. Match
   // the main composer to its actual content width, including when the OS
   // switches between overlay and classic scrollbars. No per-token rerender.
@@ -5217,7 +5239,7 @@ export function ConversationView({
            * 这类会话没有先出方案（D7）→ 说原因、字留在框里，不悄悄按普通方式发出去。
            */
           if (plotAttachment && (text.startsWith("/") || /<!-- dawn-(?:run|script-edit):/.test(text))) {
-            设发送出错(t("请先移除绘图附件，再发送命令或其他脚本请求"))
+            设发送出错(t("请先移除引用，再发送命令或其他脚本请求"))
             return
           }
           const 原话 = text
@@ -5445,10 +5467,10 @@ export function ConversationView({
               <img src={plotAttachment.image.预览} alt={t("当前图形")} />
             </Button> : null}
             <details key={plotAttachment.label}>
-              <summary>{plotAttachment.action} · <code>{plotAttachment.label}</code></summary>
-              <pre>{plotAttachment.context.replace(/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/, "").trim()}</pre>
+              <summary><code>{plotAttachment.kind === 'selection' ? '</> ' : ''}{plotAttachment.label}</code></summary>
+              <pre>{plotAttachment.preview ?? plotAttachment.context.replace(/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/, "").trim()}</pre>
             </details>
-            <Button type="button" variant="ghost" size="icon" aria-label={t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><删除图标 /></Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={plotAttachment.kind === 'selection' ? t("移除代码引用") : t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><关闭图标 /></Button>
           </div> : null}
           {待发图.length > 0 ? (
             <ul className="attached">

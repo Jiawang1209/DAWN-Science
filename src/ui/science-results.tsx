@@ -11,6 +11,7 @@ import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
+import { requestsChange, withPlot } from './plot-attachment.js'
 import { contextDraft } from './science-context.js'
 import { runSummary } from './code-analysis.js'
 import { kernelIssue } from './code-navigation.js'
@@ -56,6 +57,23 @@ export function plotRequest(cell: Cell, outputId: string) {
     : tf("继续分析第 {0} 次执行的结果", cell.n)
   const hint = plot && !image ? t("仅附绘图代码，未附图片") : ''
   return { image, title: [title, hint].filter(Boolean).join('\n') }
+}
+
+// Do not fall through to another linked file when a recent figure is ambiguous.
+export function recentPlotMessage(links: ResultLinks, instruction: string) {
+  if (instruction.includes('<!-- dawn-') ||
+      !/刚才那张图|上一张图|刚才的图|\b(?:last|previous) (?:plot|figure|chart)\b/i.test(instruction)) return
+  const cell = links.cells?.at(-1)
+  const plots = cell?.outputs.filter(isKernelPlotOutput)
+  const doc = links.store.current(links.scope.key)
+  if (!cell || cell.status !== 'ok' || cell.interrupted || plots?.length !== 1 ||
+      links.outputs.get(plots[0]!.id) !== cell || !links.current?.(cell) ||
+      doc?.lastRun?.cellId !== cell.id || doc.text !== doc.lastRun.snapshot ||
+      doc.lastRun.code !== cell.code || doc.language !== cell.language) return instruction
+  const draft = resultDraft(links.store, links.scope, cell, plots[0]!.id,
+    requestsChange(instruction) ? 'redraw' : 'explain')
+  const label = doc.path ?? doc.draftPath ?? doc.language
+  return links.store.prepareLinkedEdit(links.scope.key, withPlot(instruction, { label, action:'', context:draft.text }))
 }
 
 export function resultDraft(store: CodeEditorStore, scope: EditorScope, cell: Cell, outputId: string, mode: 'edit' | 'explain' | 'redraw' = 'edit') {
@@ -245,13 +263,9 @@ function LinkedOutput({
                 links.ask(cell, id)
               }}
             >
-              {plot ? t("调整绘图代码") : t("询问这条结果")}
+              {plot ? t("添加到对话") : t("询问这条结果")}
             </Button>
             {plot && <>
-              {!stale && run && store.$documents.get()[run.id]?.lastRun?.cellId === cell.id &&
-                cell.outputs.filter(isKernelPlotOutput).length === 1 && plotSignature(cell.code, cell.language) ?
-                <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'redraw')}}>{t("调整并自动重绘")}</Button> : null}
-              <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'explain')}}>{t("询问这张图")}</Button>
               <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{
                 setMenu(undefined)
                 void copyPlot(output.output.mediaType,output.output.data).then(()=>setNotice(t("图片已复制")),()=>setNotice(t("复制失败，请导出图片")))

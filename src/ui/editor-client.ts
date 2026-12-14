@@ -4,7 +4,7 @@ import type { WorkbenchClient } from './client.js'
 import type { VariablesState } from './panels.js'
 import { createCodeEditorStore, editorDocumentPath, type EditorScope } from './state/code-editor.js'
 
-export function createEditorClient(client: WorkbenchClient, onRun: (scope:EditorScope) => void) {
+export function createEditorClient(client: WorkbenchClient, onRun: (scope:EditorScope, redraw: boolean) => void) {
   return createCodeEditorStore({
     environment: (sessionId, language, instanceId) =>
       client.get<import('./panels.js').EnvironmentState>('getEnvironment', {sessionId, kernel:{language, instanceId}}),
@@ -26,7 +26,7 @@ export function createEditorClient(client: WorkbenchClient, onRun: (scope:Editor
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
     save: (scope, path, text, expectedVersion) => client.get('saveCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion }),
     run: (scope, language, code, expectedCellId) => {
-      onRun(scope)
+      onRun(scope, !!expectedCellId)
       return client.get('runInKernel', { sessionId: scope.sessionId!, language, code, ...(expectedCellId ? {expectedCellId} : {}) })
     },
   })

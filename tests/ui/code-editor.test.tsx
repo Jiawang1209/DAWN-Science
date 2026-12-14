@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
 import { closeCompletion, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete'
 import { describe, expect, it, vi } from 'vitest'
+import { withPlot, type PlotAttachment } from '../../src/ui/plot-attachment.js'
 import { CodeEditorPanel } from '../../src/ui/code-editor.js'
 import { createCodeEditorStore, type EditorScope } from '../../src/ui/state/code-editor.js'
 import { AgentMarkdown } from '../../src/ui/markdown.js'
@@ -30,12 +31,19 @@ function setup() {
 describe('chat-first editor', () => {
   it('selection handoff keeps this script connected for subsequent plain chat messages', () => {
     const { store, id } = setup()
-    render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} onAsk={() => {}} />)
+    let ref: PlotAttachment | undefined
+    render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} onAsk={(_, item) => { ref = item }} />)
     const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: '脚本代码编辑器' }))!
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
     expect(screen.queryByRole('button', { name: '局部改写' })).toBeNull()
     fireEvent.contextMenu(view.contentDOM)
-    fireEvent.click(screen.getByRole('menuitem', { name: '向 AI 提问' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '添加到对话' }))
+    expect(store.linkedScript('s')).toBeUndefined()
+    const read = store.prepareLinkedEdit('s', withPlot('怎么改成 42？', ref!))
+    expect(read).not.toContain('dawn-script-edit')
+    expect(read).not.toContain('x = 1')
+    expect(store.linkedScript('s')).toBeUndefined()
+    act(() => { store.prepareLinkedEdit('s', withPlot('改成 42', ref!)) })
     expect(store.linkedScript('s')?.document.id).toBe(id)
     expect(screen.queryByRole('button', { name: /^关联当前会话$/ })).toBeNull()
   })
@@ -289,8 +297,8 @@ describe('chat-first editor', () => {
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
     expect(screen.queryByRole('button', { name: '局部改写' })).toBeNull()
     fireEvent.contextMenu(view.contentDOM)
-    fireEvent.click(screen.getByRole('menuitem', { name: '向 AI 提问' }))
-    expect(ask).toHaveBeenCalledWith(expect.stringContaining('print(x)'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '添加到对话' }))
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('print(x)'),expect.objectContaining({kind:'selection',preview:'print(x)'}))
     expect(ask.mock.calls[0]?.[0]).toContain('L2')
   })
 

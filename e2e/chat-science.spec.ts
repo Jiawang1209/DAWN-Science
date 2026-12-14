@@ -320,7 +320,7 @@ plt.show()`
     await expect(page.locator(".conversation .turn-usage").last()).toBeInViewport({ ratio: 0.99 })
     await page.screenshot({ path: info.outputPath("chat.png") })
     await figure.click({ button: "right" })
-    await expect(page.getByRole("menuitem", { name: "询问这张图" })).toBeVisible()
+    await expect(page.getByRole("menuitem", { name: "添加到对话" })).toBeVisible()
     await expect(page.getByRole("menuitem", { name: /核对本次输出|对照重绘版本/ })).toHaveCount(0)
   })
 })

@@ -11,7 +11,7 @@ import { useStore } from '@nanostores/react'
 import { waitFor, act } from '@testing-library/react'
 import { AutoRepair } from '../../src/ui/code-auto-repair.js'
 import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
-import { resultDraft } from '../../src/ui/science-results.js'
+import { resultDraft, recentPlotMessage } from '../../src/ui/science-results.js'
 import { directReply } from '../../src/ui/code-editor-ai.js'
 
 afterEach(() => {
@@ -181,6 +181,29 @@ it('only replays the same data references with literal style arguments', () => {
     'plot(x, file="a")', 'plot(x)\nplot(y)', 'plot(x, col="red" + y + "blue")'])
     expect(plotSignature(code, 'R')).toBeUndefined()
   expect(plotSignature('plt.plot(x)\nplt.savefig("out")','python')).toBeUndefined()
+})
+
+it('resolves a recent figure only in the active, unchanged document with a single current plot', async () => {
+  const scope = { kind: 'native' as const, sessionId: 's', key: 's', owner: { sessionId: 's' }, label: 's' }
+  const plot = { ...cell, code: 'plt.plot(x)', outputs: cell.outputs.slice(0, 1) }
+  const store = createCodeEditorStore({ run: async () => ({ cellId: plot.id }), save: vi.fn(), read: vi.fn() })
+  const id = store.openSource(scope, 'a', plot.code, 'python')
+  await store.run(id)
+  const links = {scope, store, outputs:outputIndex([plot]), cells:[plot], current:()=>true,
+    ask:vi.fn(), show:vi.fn()}
+  const change = '把刚才那张图改成蓝色'
+  expect(recentPlotMessage(links,'普通对话')).toBeUndefined()
+  for (const instruction of ['怎么修改上一张图？','不要修改上一张图','Explain the last plot']) {
+    expect(recentPlotMessage(links,instruction)).toContain('dawn-run:')
+  }
+  expect(store.$editRequests.get()).toHaveLength(0)
+  expect(recentPlotMessage(links,change)).toContain('dawn-script-edit:')
+  expect(recentPlotMessage({...links,current:()=>false},change)).toBe(change)
+  expect(recentPlotMessage({...links,cells:[cell],outputs:outputIndex([cell])},change)).toBe(change)
+  store.edit(id,'plt.plot(y)')
+  expect(recentPlotMessage(links,change)).toBe(change)
+  store.openSource(scope,'b',plot.code,'python')
+  expect(recentPlotMessage(links,change)).toBe(change)
 })
 
 it('ties automatic redraw to one explicit, current execution and keeps questions read-only', async () => {

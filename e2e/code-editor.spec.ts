@@ -99,8 +99,8 @@ test('selected code runs in the current real Python kernel and output matches th
   await expect(pane.locator('.kout-text')).toContainText('43', { timeout: 45000 })
   await expect(pane.locator('.kout-text')).not.toContainText('whole script must not run')
   await editor.press('Shift+F10')
-  await page.getByRole('menuitem', { name: '向 AI 提问', exact: true }).click()
-  await expect(page.locator('.conversation .composer textarea')).toHaveValue(/print\(shared_value \+ 2\)/)
+  await page.getByRole('menuitem', { name: '添加到对话', exact: true }).click()
+  await expect(page.locator('.conversation .plot-attachment pre')).toContainText('print(shared_value + 2)')
   await page.screenshot({ path: 'test-results/validation/output/playwright/code-editor/selection-execution.png' })
 })
 

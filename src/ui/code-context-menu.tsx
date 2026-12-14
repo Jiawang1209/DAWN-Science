@@ -10,12 +10,11 @@ import { t } from './i18n/index.js'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const mod = mac ? '⌘' : 'Ctrl+'
 
-export function CodeContext({ editor, label, ask, generate, rewrite, report, children }: {
+export function CodeContext({ editor, label, ask, generate, report, children }: {
   editor: RefObject<EditorView | null>
   label: string
   generate: (() => void) | undefined
   ask: (() => void) | undefined
-  rewrite: (() => void) | undefined
   report: (error: string) => void
   children: ReactNode
 }) {
@@ -64,11 +63,10 @@ export function CodeContext({ editor, label, ask, generate, rewrite, report, chi
       }}>{name}{shortcut ? <span aria-hidden="true">{shortcut}</span> : null}</Button>
     return <SessionMenu label={t("代码操作")} position={menu} onClose={close} restoreFocus={() => view.focus()}>
       <div className="code-context-items">
-        {ai && (selected ? ask || rewrite : generate) ? <>
+        {ai && (selected ? ask : generate) ? <>
           <div className="code-context-source">{label} · L{first}{last === first ? '' : '–' + last}</div>
           {!selected && generate ? item(t("在此生成代码"), generate) : null}
-          {selected && rewrite ? item(t("局部改写"), rewrite) : null}
-          {selected && ask ? item(t("向 AI 提问"), ask) : null}
+          {selected && ask ? item(t("添加到对话"), ask, false, mod + "L") : null}
           <hr />
         </> : null}
         {item(t("撤销"), () => undo(view), !undoDepth(view.state) || readOnly, mod + 'Z')}
@@ -98,6 +96,16 @@ export function CodeContext({ editor, label, ask, generate, rewrite, report, chi
     e.stopPropagation()
     open(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined)
   }} onKeyDownCapture={e => {
+    if (content(e.target) && ask && !e.nativeEvent.isComposing && !e.altKey && !e.shiftKey &&
+        (mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'l') {
+      const view = editor.current
+      if (view && !view.state.readOnly && !view.composing && !view.state.selection.main.empty) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) ask()
+        return
+      }
+    }
     if (!content(e.target) || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
     e.preventDefault()
     e.stopPropagation()

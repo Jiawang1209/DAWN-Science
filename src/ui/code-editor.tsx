@@ -26,6 +26,7 @@ import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
 import { 下拉图标, 关闭图标 } from './icons.js'
 import { KernelOutputRow } from './views.js'
+import { contextDraft } from './science-context.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { hasScriptEditContext } from './code-editor-ai.js'
@@ -235,7 +236,7 @@ function EditorMenu({ label, children, iconOnly = false }: { label: string; chil
   </details>
 }
 
-export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, onInterrupt, scriptContext }: {
+export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, hasReference, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   results?: import('./science-results.js').ResultLinks | undefined
   revealOutput?: (id:string)=>void
@@ -245,7 +246,8 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   scriptContext?: ReactNode
   onVerify?: ((paths:string[])=>void)|undefined
   chatDraft?: () => string
-  onAsk?: ((text: string) => void) | undefined
+  hasReference?: () => boolean
+  onAsk?: ((text: string, reference?: import('./plot-attachment.js').PlotAttachment) => void) | undefined
   onInterrupt?: ((language: 'python' | 'R') => Promise<unknown>) | undefined
 }) {
   const [overwrite, setOverwrite] = useState<ConfirmRequest>()
@@ -381,15 +383,21 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   }
   const ask = (action: 'edit' | 'insert') => {
     if (!onAsk) return
-    if(chatDraft?.().includes('<!-- dawn-run:')) return setLocalError(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
+    if(hasReference?.() || chatDraft?.().includes('<!-- dawn-run:')) return setLocalError(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
     if (editor.current && editor.current.state.selection.ranges.length!==1) return setLocalError(t("请先保留一个光标或选区"))
     try {
       if (chatDraft && hasScriptEditContext(chatDraft())) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
-      const request = store.prepareEdit(doc.id, path, action)
-      if (action === 'edit' && doc.scope.kind === 'native' && doc.scope.sessionId) store.linkScript(doc.id, doc.path ?? path)
-      onAsk(request.prompt)
+      const request = store.prepareEdit(doc.id, path, action === 'edit' ? 'selection' : action)
+      if (action === 'edit') {
+        const {fromLine, toLine, text} = request.selection
+        const label = request.label + ' · L' + fromLine + (toLine === fromLine ? '' : '–' + toLine)
+        onAsk(request.prompt, { kind: 'selection', label, action: t("解释选中代码"), context: request.prompt,
+          preview: text, question: contextDraft(JSON.stringify({file:request.label, fromLine, toLine, language:doc.language, text}).replaceAll('<','\\u003c') + '\n' + t("请根据引用回答，不要修改或运行代码。")) })
+      } else {
+        onAsk(request.prompt)
+        setNotice(tf("已带入完整草稿，请在对话中填写要在 L{0} 生成的代码要求后发送", request.selection.fromLine!))
+      }
       setLocalError(undefined)
-      setNotice(action === 'insert' ? tf("已带入完整草稿，请在对话中填写要在 L{0} 生成的代码要求后发送", request.selection.fromLine!) : t("完整草稿与选区已带入当前对话，填写修改要求后发送"))
     } catch (error) { setLocalError(error instanceof Error ? error.message : String(error)) }
   }
   const applyAI = (mode: 'document' | 'selection', omitted?: number[], target?: ReviewRun) => {
@@ -598,8 +606,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           <CodeContext key={id} editor={index ? rightView : leftView}
             label={(split ? (index ? t("右栏") : t("左栏")) + ' · ' : '') + scriptName(file, scoped.indexOf(file))}
             report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}
-            generate={activePane && onAsk && !file.running && !file.saving ? () => ask('insert') : undefined}
-            rewrite={activePane && file.scope.kind === 'native' && file.scope.sessionId ? () => actions.current?.open('selection') : undefined}>
+            generate={activePane && onAsk && !file.running && !file.saving ? () => ask('insert') : undefined}>
             <CodeInput undoCache={undoCache} document={file} store={store} wordWrap={wordWrap}
               editor={index ? rightView : leftView} control={index ? rightControl : leftControl}
               added={activePane ? direct.current?.added : undefined}

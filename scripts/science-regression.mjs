@@ -91,7 +91,8 @@ if (mode !== '--unit') {
   desktop('chat',['e2e/chat-science.spec.ts'],'',17)
   desktop('status',['e2e/app-statusbar.spec.ts','e2e/turn-usage.spec.ts'],'',4)
   desktop('workspace',['e2e/code-studio.spec.ts'],'IDE dock|editor dividers|two editable panes|keeps grouped tools|experiment snapshot persists',6)
-  desktop('plots',['e2e/code-studio.spec.ts'],'separates questions from edits',3)
+  desktop('references',['e2e/code-editor-ai.spec.ts'],'selection references|shows out-of-selection',2)
+  desktop('plots',['e2e/code-studio.spec.ts'],'separates questions from edits|plain chat can recolor',5)
   desktop('workflow',['e2e/code-studio.spec.ts'],checks.join('|'),checks.length*2)
   env.DAWN_STABILITY_MINUTES ||= '0'
   desktop('stability',['-c','playwright.perf.config.ts','e2e/workbench-stability.perf.ts'],'',1)

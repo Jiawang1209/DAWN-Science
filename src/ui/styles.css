@@ -10560,13 +10560,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .result-menu-items { display: grid; grid-template-columns: max-content; }
 .result-menu-items .btn { padding-inline: var(--dawn-space-3); }
 .plot-attachment {
-  display: flex; gap: var(--dawn-space-2); align-items: flex-start;
+  display: flex; width: fit-content; max-width: 100%; box-sizing: border-box; gap: var(--dawn-space-2); align-items: flex-start;
   padding: var(--dawn-space-1) var(--dawn-space-2);
   background: var(--dawn-surface-sidebar); border-radius: var(--dawn-radius-md);
   margin-block: var(--dawn-space-2); font-size: var(--dawn-fs-sub);
 }
-.plot-attachment img { display: block; width: 44px; height: 32px; object-fit: contain; }
-.plot-attachment details { flex: 1; min-width: 0; }
+.plot-attachment:has(details[open]) { width: 100%; }
+.plot-attachment img { display: block; width: 34px; height: 32px; object-fit: contain; }
+.plot-attachment details { flex: 1 1 auto; min-width: 0; }
 .plot-attachment summary { line-height: 32px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot-attachment code { color: var(--dawn-accent); }
 .plot-attachment pre { margin: 0; max-height: 20vh; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }

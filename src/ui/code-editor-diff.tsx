@@ -136,7 +136,7 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
       <span>{tf("修改目标：{0}", targetLabel ?? request.label)}</span>
       <span>{request.source === 'insert' ? tf("仅插入新代码，起始位置 L{0}", fromLine) : request.source === 'linked' ? t("基于发送时的完整草稿") : tf("原选区：L{0}–{1}", fromLine, toLine)}</span>
     </div>
-    {!request.source ? <fieldset className="code-editor-diff-modes">
+    {(!request.source || request.source === 'selection') ? <fieldset className="code-editor-diff-modes">
       <legend>{t("应用范围")}</legend>
       <label>
         <input type="radio" name={`script-edit-mode-${request.id}`} checked={mode === 'document'} onChange={() => { setOmitted([]); setMode('document') }} />
@@ -147,7 +147,7 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
         {t("仅替换所选代码")}
       </label>
     </fieldset> : null}
-    {!failure && !request.source && mode === 'document' && review.lines?.some(line =>
+    {!failure && (!request.source || request.source === 'selection') && mode === 'document' && review.lines?.some(line =>
       line.kind === 'del' && line.oldLine !== undefined && (line.oldLine < fromLine || line.oldLine > toLine)
     ) ? <p role="status" className="code-editor-diff-warning">{t("完整脚本会改动选区以外的行。如果回复只有片段，请改选「仅替换所选代码」。")}</p> : null}
     {failure ? <p className="field-error" role="alert">{failure}</p> : null}

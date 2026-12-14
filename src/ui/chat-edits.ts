@@ -1,6 +1,7 @@
 import type { DirectChange, ReplyStream } from "./code-direct-edit.js"
 import type { CodeDocument, CodeEditorStore } from "./state/code-editor.js"
 import { reviewedRange, scriptEditForReply } from "./code-editor-ai.js"
+import { splitPlot } from "./plot-attachment.js"
 import { plotSignature } from "./plot-redraw.js"
 import { t } from "./i18n/index.js"
 
@@ -55,6 +56,11 @@ export function watchChatEdits(
     if (previous.some((item) => item.id === reply.id && item.type === "turn" && item.final)) return
     const request = scriptEditForReply(store.$editRequests.get(), items, doc.scope.key, reply.id)
     if (!request?.source || request.documentId !== doc.id) return
+    if (request.source === "selection" || request.source === "plot") {
+      const user = items.findLast(item => item.type === "turn" && item.who === "user")
+      const instruction = user?.type === "turn" ? splitPlot(user.text)?.instruction : undefined
+      if (instruction && /先看差异|先审阅|preview first|show (?:a |the )?diff/i.test(instruction)) return
+    }
     if (request.source === "linked") {
       const user = items.findLast((item) => item.type === "turn" && item.who === "user")
       if (user?.type !== "turn" || user.text.replace(/\r\n/g, "\n") !== request.prompt.replace(/\r\n/g, "\n"))

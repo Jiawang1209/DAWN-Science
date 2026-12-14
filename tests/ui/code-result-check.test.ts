@@ -28,3 +28,21 @@ it("exports unambiguous tables and falls back to text for spreadsheet expression
   expect(outputExtension("a,b\n1, =1+1")).toBe("txt")
   expect(outputExtension("a,b\n1,2,3")).toBe("txt")
 })
+
+it("classifies indexed R exceptional scalars without accepting a vector", () => {
+  for (const n of ["NaN", "Inf", "-Inf"]) expect(checkText("[1] " + n, "R").kind).toBe("nonfinite")
+  expect(checkText("[1] NA", "R").kind).toBe("missing")
+  expect(checkText("[1] Inf 2", "R").kind).toBe("unknown")
+})
+it("compares the exact displayed decimals inclusively at the tolerance boundary", () => {
+  expect(withinTolerance(1.1, "1", "0.1")).toBe(true)
+  expect(withinTolerance(-1.1, "-1", "1e-1")).toBe(true)
+  expect(withinTolerance(1.1000000000000003, "1", "0.1")).toBe(false)
+  expect(withinTolerance(1, "1.00000000000000001", "0")).toBe(false)
+})
+it("retains signed decimals but rejects expressions and ambiguous separators", () => {
+  expect(outputExtension("id,temp\nA,-3.2\nB,+2e-3")).toBe("csv")
+  expect(outputExtension("id\tx\nA\t-2")).toBe("tsv")
+  for (const value of ["-2+4","+cmd","-1;=2","-1;2","=-2"," -@foo","-3e999"])
+    expect(outputExtension("id,temp\nA,"+value)).toBe("txt")
+})

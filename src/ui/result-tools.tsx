@@ -8,7 +8,8 @@ export function ResultCheck({ text, cell, close }: { text: string; cell: Cell; c
   const report = useMemo(() => checkText(text, cell.language), [text, cell.language])
   const [expected, setExpected] = useState("")
   const [tolerance, setTolerance] = useState("0")
-  const pass = report.kind === "number" ? withinTolerance(report.value, expected, tolerance) : undefined
+  const printed = cell.language === "R" ? text.trim().replace(/^\[1\]\s+/, "") : text.trim()
+  const pass = report.kind === "number" ? withinTolerance(printed, expected, tolerance) : undefined
   return (
     <section className="result-inspector" aria-label={t("核对本次输出")}>
       <div className="science-diagnostic">
@@ -23,7 +24,7 @@ export function ResultCheck({ text, cell, close }: { text: string; cell: Cell; c
         <>
           <div className="science-diagnostic">
             <span>
-              {t("当前输出值")} {report.value}
+              {t("当前输出值")} {printed}
             </span>
             <label>
               {t("期望数值")}{" "}
@@ -72,6 +73,8 @@ export function ResultCheck({ text, cell, close }: { text: string; cell: Cell; c
         </div>
       ) : report.kind === "nonfinite" ? (
         t("非有限值")
+      ) : report.kind === "missing" ? (
+        t("缺失标记")
       ) : report.kind === "unknown" ? (
         t("仅支持单个数值或带表头的简单 CSV、TSV。")
       ) : (

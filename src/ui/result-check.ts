@@ -19,20 +19,37 @@ function numeric(text: string) {
     return
   return n
 }
-export function withinTolerance(value: number, expected: string, absolute: string) {
+// Align base-10 coefficients instead of subtracting binary floats. Bound pasted
+// input and exponents before constructing any BigInts, including zero times 10^N.
+function decimalParts(raw: string) {
+  const [mantissa, exp = "0"] = raw.trim().toLowerCase().split("e")
+  const scale = (mantissa!.split(".")[1]?.length ?? 0) - Number(exp)
+  if (Math.abs(scale) > 512) return
+  return { scale, coefficient: BigInt(mantissa!.replace(".", "")) }
+}
+export function withinTolerance(value: number | string, expected: string, absolute: string) {
   const target = numeric(expected),
     tolerance = numeric(absolute)
-  if (target === undefined || tolerance === undefined || tolerance < 0 || !Number.isFinite(value)) return
-  return Math.abs(value - target) <= tolerance
+  const values = [String(value), expected, absolute]
+  if (target === undefined || tolerance === undefined || tolerance < 0 ||
+      values.some(v => v.length > 128) || numeric(String(value)) === undefined) return
+  const [a, b, t] = values.map(decimalParts)
+  if (!a || !b || !t) return
+  const scale = Math.max(a.scale, b.scale, t.scale)
+  const align = (part: NonNullable<typeof a>) => part.coefficient * 10n ** BigInt(scale - part.scale)
+  const difference = align(a) - align(b)
+  return (difference < 0n ? -difference : difference) <= align(t)
 }
 
 // No sampling, coercion of prose or guessing the last printed number.
 export function checkText(text: string, language: Cell["language"]) {
   if (!text || text.length > 512000) return { kind: "unavailable" } as const
   const trimmed = text.trim()
-  const value = numeric(language === "R" ? trimmed.replace(/^\[1\]\s+/, "") : trimmed)
+  const scalar = language === "R" ? trimmed.replace(/^\[1\]\s+/, "") : trimmed
+  if (language === "R" && scalar === "NA") return { kind: "missing" } as const
+  const value = numeric(scalar)
   if (value !== undefined) return { kind: "number", value } as const
-  if (/^[+-]?(inf(inity)?|nan)$/i.test(trimmed)) return { kind: "nonfinite" } as const
+  if (/^[+-]?(inf(inity)?|nan)$/i.test(scalar)) return { kind: "nonfinite" } as const
   if (text.includes('"') || text.includes("\0")) return { kind: "unknown" } as const
   const rows = text.replace(/\r?\n$/, "").split(/\r?\n/)
   if (rows.length > 10001) return { kind: "unavailable" } as const
@@ -83,7 +100,8 @@ export function outputExtension(text: string) {
     table.kind !== "table" ||
     table.malformed ||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) ||
-    /(?:^|[,;\t\r\n])\s*[=+@-]/.test(text)
+    text.split(/[,\t\r\n]/).some(field =>
+      /(?:^|;)\s*[=+@-]/.test(field) && numeric(field) === undefined)
   )
     return "txt"
   return table.delimiter === "\t" ? "tsv" : "csv"

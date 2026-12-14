@@ -177,3 +177,34 @@ for (const language of ["python", "R"] as const)
       await expect(dawn.page.locator(".code-editor-panel")).toHaveCount(0)
     })
   })
+
+for (const language of ["R", "python"] as const)
+  test.describe("column checks " + language, () => {
+    const rows = "site,temp\\na,-2.5\\nb,NA\\nc,Inf"
+    const code = (language === "R" ? "cat" : "print") + '("' + rows + '")'
+    test.use({ dawnOptions: { reply: "```" + language + "\n" + code + "\n```", realKernels: true } })
+    test("checks row counts and column anomalies from the kernel", async ({ dawn }, info) => {
+      const { page } = dawn
+      await prepare(dawn, language)
+      await button(page, "运行此代码块").click({ timeout: 8000 })
+      const out = page.locator(".conversation .science-output").last()
+      await expect(out).toContainText("c,Inf", { timeout: 15000 })
+      await out.hover()
+      await button(page, "结果操作").click()
+      await page.getByRole("menuitem", { name: "核对本次输出" }).click()
+      const rows = page.getByLabel("期望行数")
+      await rows.fill("4")
+      await expect(page.getByText("行数差异 -1")).toBeVisible()
+      await rows.fill("3")
+      await expect(page.getByText("行数符合预期")).toBeVisible()
+      await page.getByText("逐列检查").click()
+      await expect(page.locator(".research-columns tbody tr").last().locator("td")).toHaveText([
+        "temp",
+        "1",
+        "1",
+        "-2.5 … -2.5",
+      ])
+      await page.locator(".research-columns").scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath("quality.png") })
+    })
+  })

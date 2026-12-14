@@ -16,6 +16,16 @@
  * 一个漏网的中文串在英文界面上很刺眼，而刺眼正是它该有的样子。
  */
 export const EN: Readonly<Record<string, string>> = {
+  "期望行数": "Expected row count",
+  "行数符合预期": "Row count matches",
+  "请填写非负整数": "Enter a non-negative integer",
+  "行数差异": "Row count difference",
+  "逐列检查": "Inspect columns",
+  "列名": "Column name",
+  "数值范围": "Numeric range",
+  "本次执行有标准错误输出，请同时核对警告。": "This run has stderr output. Check warnings as well.",
+  "输出已截断，不能验收": "Truncated output cannot be verified",
+  "同次执行包含多段文本，以下仅核对此段。": "This run has multiple text outputs. Only this segment is checked.",
   "简洁：过程默认收起，按需展开": "Simple: keep process details closed until opened",
   "标准：过程默认展开": "Standard: expand process details by default",
   "写入文件": "Write file",

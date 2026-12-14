@@ -1,4 +1,4 @@
-import { outputText, outputExtension, downloadResult } from './result-check.js'
+import { incompleteOutput, outputText, outputExtension, downloadResult } from './result-check.js'
 import { ExecutionPack } from './execution-pack.js'
 import { ResultCheck } from './result-tools.js'
 import { ChatRepair } from './chat-repair.js'
@@ -227,7 +227,7 @@ function LinkedOutput({
               }}>{t("导出当前输出")}</Button>
             </>}
             {text && cell.status==='ok' && !cell.interrupted && <Button size="sm" variant="ghost" role="menuitem"
-              onClick={()=>{setMenu(undefined);setTool('check')}}>{t("核对本次输出")}</Button>}
+              onClick={()=>{setMenu(undefined);if(output && incompleteOutput(output))setNotice(t("输出已截断，不能验收"));else setTool('check')}}>{t("核对本次输出")}</Button>}
             {diagnostic && <Button size="sm" variant="ghost" role="menuitem" disabled={diagnostic.disabled}
               onClick={() => { setMenu(undefined); diagnostic.repair(true) }}>{t("补充修复要求")}</Button>}
 

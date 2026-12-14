@@ -10613,3 +10613,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .project-notes textarea.control { min-height: 8rem; resize: vertical; }
 .repair-source { max-width: 100%; font-size: var(--dawn-fs-meta); }
 .repair-source pre { overflow: auto; max-height: 14rem; }
+.research-columns { max-height: 14rem; overflow: auto; }
+.research-columns table { width: 100%; text-align: start; }
+.research-columns :is(td, th) { text-align: start; padding: 4px 8px; overflow-wrap: anywhere; }

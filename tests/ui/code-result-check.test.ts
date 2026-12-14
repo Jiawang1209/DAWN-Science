@@ -43,6 +43,27 @@ it("compares the exact displayed decimals inclusively at the tolerance boundary"
 it("retains signed decimals but rejects expressions and ambiguous separators", () => {
   expect(outputExtension("id,temp\nA,-3.2\nB,+2e-3")).toBe("csv")
   expect(outputExtension("id\tx\nA\t-2")).toBe("tsv")
-  for (const value of ["-2+4","+cmd","-1;=2","-1;2","=-2"," -@foo","-3e999"])
-    expect(outputExtension("id,temp\nA,"+value)).toBe("txt")
+  for (const value of ["-2+4", "+cmd", "-1;=2", "-1;2", "=-2", " -@foo", "-3e999"])
+    expect(outputExtension("id,temp\nA," + value)).toBe("txt")
+})
+
+import { rowDifference, incompleteOutput } from "../../src/ui/result-check.js"
+it("reports quality per column and suppresses ranges on ambiguous rows", () => {
+  const r = checkText("site,x,y\na,1,Inf\nb,-3,NA\nc,,0", "R")
+  expect(r).toMatchObject({
+    columns: [
+      { name: "site", range: undefined },
+      { name: "x", missing: 1, range: [-3, 1] },
+      { name: "y", missing: 1, nonfinite: 1, range: [0, 0] },
+    ],
+  })
+  expect(checkText("site,x\na,1\nb", "R")).toMatchObject({ columns: [], malformed: 1 })
+  expect(rowDifference(3, "4")).toBe(-1)
+  expect(rowDifference(3, "3")).toBe(0)
+  for (const v of ["", "-1", "3.1", "1e2", "9007199254740992"]) expect(rowDifference(3, v)).toBeUndefined()
+  expect(
+    incompleteOutput({
+      output: { kind: "stream", text: "x", truncated: { originalBytes: 50, keptBytes: 1 } },
+    } as never),
+  ).toBe(true)
 })

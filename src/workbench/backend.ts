@@ -4566,7 +4566,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           console.error("[笔记本] cell 收不了尾：会话已不在", sessionId, cellId)
           return
         }
-        events.finishCell(sessionId, cellId, 中断了 ? { ...结果, status: "error", interrupted: true } : expectedCellId && 结果.status === "ok" ? { ...结果, predecessorId: expectedCellId } : 结果)
+        events.finishCell(sessionId, cellId, 中断了 ? { ...结果, status: "error", interrupted: true } : 结果)
       }
       // 执行前取一次：Run 的时长要是真的（送进去到 idle），不是记账那一刻的零
       const startedAt = new Date().toISOString()

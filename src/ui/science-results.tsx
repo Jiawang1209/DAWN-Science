@@ -1,7 +1,6 @@
-import { incompleteOutput, outputText, outputExtension, downloadResult } from './result-check.js'
-import { PlotVersions, plotAncestors } from "./plot-versions.js"
+import { outputText, outputExtension, downloadResult } from './result-check.js'
 import { ExecutionPack } from './execution-pack.js'
-import { ResultCheck } from './result-tools.js'
+import { createPortal } from "react-dom"
 import { ChatRepair } from './chat-repair.js'
 import { plotSignature } from './plot-redraw.js'
 import { exportPlot, copyPlot } from './kernel-plot-image.js'
@@ -145,16 +144,17 @@ function LinkedOutput({
   const output = cell.outputs.find((o) => o.id === id)
   const plot = output && isKernelPlotOutput(output)
   const text=output && outputText(output)
-  const [tool,setTool]=useState<'check'|'pack'|'plots'>()
-  const versions = useMemo(()=>plot && cell.predecessorId && links.cellIndex ? plotAncestors(cell,links.cellIndex) : [],[plot,cell,links.cellIndex])
+  const [packing, setPacking] = useState(false)
   const [menu, setMenu] = useState<{ top: number; left: number }>()
   const [notice, setNotice] = useState('')
   const root = useRef<HTMLDivElement>(null)
-  useLayoutEffect(()=>{
-    if(!tool)return
-    const frame=requestAnimationFrame(()=>root.current?.querySelector('.result-inspector')?.scrollIntoView?.({block:'nearest'}))
-    return ()=>cancelAnimationFrame(frame)
-  },[tool])
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const el = dialog.current
+    if (!el || !packing) return
+    el.showModal()
+    return () => el.close()
+  }, [packing])
   function locate() {
     const current = run && store.$documents.get()[run.id]
     const exact = run && current && current.text === run.snapshot
@@ -206,13 +206,13 @@ function LinkedOutput({
             setMenu({left:rect.left,top:rect.bottom})
           }}>⋯</Button>
       </div>
-      {tool==='plots' && versions.length>0 && <PlotVersions key={cell.id} cell={cell} versions={versions} close={()=>setTool(undefined)} restore={previous=>{
-        store.openSource(scope,crypto.randomUUID(),previous.code,previous.language!)
-        links.show()
-        setTool(undefined)
-      }}/>}
-      {tool==='pack' && <ExecutionPack key={cell.id} cell={cell} links={links} close={()=>setTool(undefined)}/>}
-      {tool==='check' && text && <ResultCheck text={text} cell={cell} close={()=>setTool(undefined)}/>}
+      {packing && createPortal(
+        <dialog ref={dialog} className="result-dialog" aria-label={t("打包本次执行")}
+          onKeyDown={event => event.stopPropagation()}
+          onContextMenu={event => event.stopPropagation()}
+          onCancel={() => setPacking(false)}>
+          <ExecutionPack key={cell.id} cell={cell} links={links} close={()=>setPacking(false)}/>
+        </dialog>, document.body)}
       {notice ? <span role="status" className="hint">{notice}</span> : null}
       {menu ? (
         <SessionMenu
@@ -233,8 +233,6 @@ function LinkedOutput({
                 downloadResult(new Blob([text],{type:'text/plain;charset=utf-8'}),'result-'+cell.n+'.'+outputExtension(text))
               }}>{t("导出当前输出")}</Button>
             </>}
-            {text && cell.status==='ok' && !cell.interrupted && <Button size="sm" variant="ghost" role="menuitem"
-              onClick={()=>{setMenu(undefined);if(output && incompleteOutput(output))setNotice(t("输出已截断，不能验收"));else setTool('check')}}>{t("核对本次输出")}</Button>}
             {diagnostic && <Button size="sm" variant="ghost" role="menuitem" disabled={diagnostic.disabled}
               onClick={() => { setMenu(undefined); diagnostic.repair(true) }}>{t("补充修复要求")}</Button>}
 
@@ -250,7 +248,6 @@ function LinkedOutput({
               {plot ? t("调整绘图代码") : t("询问这条结果")}
             </Button>
             {plot && <>
-              {versions.length>0 && <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);setTool('plots')}}>{t("对照重绘版本")}</Button>}
               {!stale && run && store.$documents.get()[run.id]?.lastRun?.cellId === cell.id &&
                 cell.outputs.filter(isKernelPlotOutput).length === 1 && plotSignature(cell.code, cell.language) ?
                 <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'redraw')}}>{t("调整并自动重绘")}</Button> : null}
@@ -262,7 +259,7 @@ function LinkedOutput({
               <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);exportPlot(output.output.mediaType,output.output.data,id)}}>{t("导出图片")}</Button>
             </>}
             {cell.status!=='running' && !cell.interrupted && !cell.code.startsWith('# inspect_data') && <Button size="sm" variant="ghost" role="menuitem"
-              onClick={()=>{setMenu(undefined);setTool('pack')}}>{t("打包本次执行")}</Button>}
+              onClick={()=>{setMenu(undefined);setPacking(true)}}>{t("打包本次执行")}</Button>}
             <Button size="sm" variant="ghost" role="menuitem" onClick={locate}>{label}</Button>
           </div>
         </SessionMenu>

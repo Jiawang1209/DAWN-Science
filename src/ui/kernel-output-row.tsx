@@ -118,8 +118,7 @@ export function KernelOutputRow({
           {formatBytes(o.truncated.originalBytes)}）
         </p>
       ) : null}
-      {/* 还有别的形态可选时说一声。**不摆出来人就不知道有** */}
-      {o.alsoAvailable.length > 0 ? (
+      {o.alsoAvailable.length > 0 && !o.mediaType.startsWith("image/") ? (
         <p className="kout-note">另有 {o.alsoAvailable.join(" / ")} 形态</p>
       ) : null}
     </div>

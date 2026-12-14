@@ -5,6 +5,7 @@ import { type SelectionQuote } from '../protocol/selection-quotes.js'
 import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
 import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
 import { $plotAttachments, setPlotAttachment, withPlot, splitPlot } from './plot-attachment.js'
+import { originalQuestion } from "./research-rules.js"
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
 import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
@@ -4095,7 +4096,7 @@ export function ConversationView({
     () =>
       items
         .filter((x): x is Extract<TranscriptItem, { type: "turn" }> => x.type === "turn" && x.who === "user")
-        .map((x) => splitPlot(x.text)?.instruction ?? splitLinkedScriptPrompt(x.text)?.instruction ?? x.text)
+        .map((x) => splitPlot(x.text)?.instruction ?? splitLinkedScriptPrompt(x.text)?.instruction ?? originalQuestion(x.text))
         .filter((t) => t.trim()),
     [items],
   )
@@ -4515,7 +4516,7 @@ export function ConversationView({
       设位置(-1)
     },
     onResend: (text) => {
-      const instruction = splitLinkedScriptPrompt(text)?.instruction ?? text
+      const instruction = splitLinkedScriptPrompt(text)?.instruction ?? originalQuestion(text)
       const restore = (error: unknown) => {
         退回输入框(session.sessionId, [{ text: instruction }])
         设发送出错(error instanceof Error ? error.message : String(error))
@@ -4524,7 +4525,7 @@ export function ConversationView({
       try { prepared = prepareMessage && !instruction.trimStart().startsWith("/") ? prepareMessage(instruction) : instruction }
       catch (error) { restore(error); return }
       // A historical edit is a new manual request: use the current draft for both echo and send.
-      const 撤 = busy && onAbort ? undefined : onEcho?.(剥掉粘贴标记(prepared))
+      const 撤 = busy && onAbort ? undefined : onEcho?.(剥掉粘贴标记(originalQuestion(prepared)))
       void (async () => onSend(prepared))().catch((error: unknown) => { 撤?.(); restore(error) })
       设位置(-1)
     },
@@ -5327,7 +5328,7 @@ export function ConversationView({
           const 撤回显 = 送法
             ? undefined
             : onEcho?.(
-                formatConversationSelectionQuotes(这次的引用, 剥掉粘贴标记(text)),
+                formatConversationSelectionQuotes(这次的引用, 剥掉粘贴标记(originalQuestion(text))),
                 这次的图.flatMap((x) => (x.预览 ? [x.预览] : [])),
               )
           void (async () => {
@@ -6240,6 +6241,7 @@ function TranscriptRowImpl({
   }
   if (item.type === "question") return <QuestionSummary record={item} expanded={搜索命中} />
   const mine = item.who === "user"
+  const question = mine ? originalQuestion(item.text) : item.text
   const linkedPrompt = mine ? splitPlot(item.text) ?? splitLinkedScriptPrompt(item.text) : undefined
 
   /**
@@ -6435,7 +6437,7 @@ function TranscriptRowImpl({
         <AgentMarkdown
           executable={!mine && item.final}
           sourceId={item.id}
-          text={mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : displayRouteMessage(item.text) : item.text}
+          text={mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : originalQuestion(displayRouteMessage(item.text)) : item.text}
           streaming={!mine && !item.final}
           {...(mine ? { className: "text" } : {})}
           {...(onOpenWeb ? { onOpenLocal: onOpenWeb } : {})}
@@ -6524,7 +6526,7 @@ function TranscriptRowImpl({
       {item.final && !回显 ? (
         <div className="turn-actions">
           {时间}
-          <CopyButton text={item.text} label={mine ? t("复制我说的这段") : t("复制这段回答")} />
+          <CopyButton text={question} label={mine ? t("复制我说的这段") : t("复制这段回答")} />
           {/**
            * **只有自己说的话能改。**
            *
@@ -6537,7 +6539,7 @@ function TranscriptRowImpl({
               size="icon"
               className="edit-btn"
               aria-label={t("修改")}
-              onClick={() => 设编辑(linkedPrompt?.instruction ?? item.text)}
+              onClick={() => 设编辑(linkedPrompt?.instruction ?? question)}
             >
               <铅笔图标 />
             </Button>

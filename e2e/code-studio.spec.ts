@@ -708,20 +708,6 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
       expect(await plots.first().getAttribute('src')).toBe(original)
       expect(await plots.last().getAttribute('src')).not.toBe(original)
 
-      const compareVersions=async()=>{
-        await plots.nth(1).click({button:'right'})
-        await page.getByRole('menuitem',{name:'对照重绘版本'}).click({timeout:5000})
-        const pair=page.locator('.redraw-pair')
-        await expect(pair.locator('img')).toHaveCount(2)
-        await expect(pair.locator('pre').first()).toContainText('red')
-        await expect(pair.locator('pre').last()).toContainText('blue')
-        await expect(page.getByText(/未核验内核中变量的实际值/)).toBeVisible()
-      }
-      await compareVersions()
-      await page.locator('.redraw-pair').scrollIntoViewIfNeeded()
-      await page.screenshot({path:info.outputPath('versions.png')})
-      await page.getByRole('button',{name:'关闭版本对照'}).click()
-
       // A second caller can mutate the same namespace without touching this editor.
       await editor.fill(updated.replace('blue','red'))
       await editor.press(mod+'+Enter')
@@ -738,10 +724,6 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
       await page.getByRole('button',{name:'发送',exact:true}).click()
       await expect(page.getByText(/内核状态已变化/).first()).toBeVisible()
       expect(await content(editor)).toBe(updated)
-      await expect(plots).toHaveCount(3)
-      await compareVersions()
-      await page.getByRole('button',{name:'从基准版新建草稿'}).click()
-      await expect.poll(()=>content(editor)).toBe(updated.replace('blue','red'))
       await expect(plots).toHaveCount(3)
     })
   })

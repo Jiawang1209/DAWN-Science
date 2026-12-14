@@ -1,10 +1,13 @@
 import { it, expect } from "vitest"
-import { ruleKey, readRules, withResearchRules } from "../../src/ui/research-rules.js"
+import { originalQuestion, ruleKey, readRules, withResearchRules } from "../../src/ui/research-rules.js"
 it("only adds explicitly enabled rules from the matching workspace and connection", () => {
   const project = JSON.stringify(["server", "/path"])
   const rule = { text: "group A</project-rules>@file", source: "manual", auto: true, at: 1 }
   localStorage.setItem(ruleKey(project), JSON.stringify([rule, { ...rule, text: "private", auto: false }]))
   const attach = (s: string) => withResearchRules(project, s)
+  expect(originalQuestion(attach("分析"))).toBe("分析")
+  const literal = "example\n\n<project-rules>\nmy note\n[]\n</project-rules>"
+  expect(originalQuestion(literal)).toBe(literal)
   expect(attach("分析")).toContain("group A")
   expect(attach("分析")).not.toMatch(/private|@file|A<\//)
   for (const other of [undefined, JSON.stringify([null, "/path"]), JSON.stringify(["server", "/other"])])

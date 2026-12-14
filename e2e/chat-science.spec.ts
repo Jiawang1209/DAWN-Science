@@ -9,14 +9,14 @@ async function send(page: Page, text: string) {
   await page.locator(".conversation .composer textarea").fill(text)
   await button(page, "发送").click()
 }
-async function prepare({ page }: DawnFixture, language: "python" | "R") {
+async function prepare({ page }: DawnFixture, language: "python" | "R", prompt?: string) {
   await 在项目里开会话(page)
   const path = language === "R" ? process.env.DAWN_E2E_R : process.env.DAWN_E2E_PYTHON
   test.skip(!path || !existsSync(path), "Set DAWN_E2E_R and DAWN_E2E_PYTHON or use npm run test:science")
   expect(
     (await page.evaluate((req) => window.dawn!.invoke("setInterpreter", req), { language, path: path! })).ok,
   ).toBe(true)
-  await send(page, "用" + language + "输出 42")
+  await send(page, prompt ?? "用" + language + "输出 42")
 }
 for (const language of ["python", "R"] as const)
   test.describe(language, () => {
@@ -31,15 +31,8 @@ for (const language of ["python", "R"] as const)
       await expect(page.locator(".code-editor-panel")).toHaveCount(0)
       await page.locator(".conversation .science-output").last().hover()
       await button(page, "结果操作").click({ timeout: 4000 })
-      await page.getByRole("menuitem", { name: "核对本次输出" }).click()
-      await page.getByLabel("期望数值").fill("999")
-      await expect(page.getByText("数值超出预期")).toBeVisible()
-      await page.getByLabel("期望数值").fill("42")
-      await expect(page.getByText("数值符合预期")).toBeVisible()
-      await page.screenshot({ path: info.outputPath("block.png") })
-      await button(page, "关闭结果工具").click()
-      await page.locator(".conversation .science-output").last().hover()
-      await button(page, "结果操作").click({ timeout: 4000 })
+      await expect(page.getByRole("menuitem", { name: "核对本次输出" })).toHaveCount(0)
+      await expect(page.locator(".conversation .result-inspector")).toHaveCount(0)
       await page.getByRole("menuitem", { name: "打包本次执行" }).click()
       const archive = join(dawn.workspace, "run.zip")
       await dawn.app.evaluate(({ BrowserWindow }, path) => {
@@ -47,6 +40,8 @@ for (const language of ["python", "R"] as const)
           item.setSavePath(path),
         )
       }, archive)
+      await expect(page.getByRole("dialog", { name: "打包本次执行" })).toBeVisible()
+      await expect(page.locator(".conversation .result-inspector")).toHaveCount(0)
       await expect(button(page, "生成复现 ZIP")).toBeInViewport()
       await page.screenshot({ path: info.outputPath("pack.png") })
       await button(page, "生成复现 ZIP").click()
@@ -183,29 +178,20 @@ for (const language of ["R", "python"] as const)
     const rows = "site,temp\\na,-2.5\\nb,NA\\nc,Inf"
     const code = (language === "R" ? "cat" : "print") + '("' + rows + '")'
     test.use({ dawnOptions: { reply: "```" + language + "\n" + code + "\n```", realKernels: true } })
-    test("checks row counts and column anomalies from the kernel", async ({ dawn }, info) => {
+    test("prints raw kernel results without a manual checklist", async ({ dawn }, info) => {
       const { page } = dawn
-      await prepare(dawn, language)
+      await prepare(dawn, language, "用 " + language + " 输出各站点的温度记录")
       await button(page, "运行此代码块").click({ timeout: 8000 })
       const out = page.locator(".conversation .science-output").last()
       await expect(out).toContainText("c,Inf", { timeout: 15000 })
+      await expect(out.locator(".kout-text")).toHaveText("site,temp\na,-2.5\nb,NA\nc,Inf")
+      await expect(out.locator("input,table,.result-inspector")).toHaveCount(0)
+      await page.mouse.move(2, 2)
+      await page.screenshot({ path: info.outputPath("output.png") })
       await out.hover()
       await button(page, "结果操作").click()
-      await page.getByRole("menuitem", { name: "核对本次输出" }).click()
-      const rows = page.getByLabel("期望行数")
-      await rows.fill("4")
-      await expect(page.getByText("行数差异 -1")).toBeVisible()
-      await rows.fill("3")
-      await expect(page.getByText("行数符合预期")).toBeVisible()
-      await page.getByText("逐列检查").click()
-      await expect(page.locator(".research-columns tbody tr").last().locator("td")).toHaveText([
-        "temp",
-        "1",
-        "1",
-        "-2.5 … -2.5",
-      ])
-      await page.locator(".research-columns").scrollIntoViewIfNeeded()
-      await page.screenshot({ path: info.outputPath("quality.png") })
+      await expect(page.getByRole("menuitem", { name: "导出当前输出" })).toBeVisible()
+      await expect(page.getByRole("menuitem", { name: "核对本次输出" })).toHaveCount(0)
     })
   })
 
@@ -215,10 +201,11 @@ test("confirmed project rules accompany new conversations until disabled", async
   const open = async () => {
     await button(page, "添加内容").click()
     await page.getByRole("menuitem", { name: "项目研究笔记" }).click({ timeout: 5000 })
-    await page.getByText(/项目研究规则 ·/).click()
+    await button(page, "项目研究规则").click()
   }
   const close = () => button(page, "关闭项目笔记").click()
   await open()
+  await page.getByRole("button", { name: /新增约定/ }).click()
   const rule = "生物量使用 g/m²，按样地分组"
   await page.getByLabel("分组、单位或分析约定").fill(rule)
   await page.getByLabel("规则来源（可选）").fill("取样方案")
@@ -230,13 +217,16 @@ test("confirmed project rules accompany new conversations until disabled", async
   await 在项目里开会话(page)
   await send(page, "整理本项目的分组方式")
   const last = page.locator(".conversation .turn.user").last()
-  await expect(last).toContainText(rule, { timeout: 7000 })
+  await expect.poll(() => JSON.stringify(dawn.requests).includes(rule), { timeout: 7000 }).toBe(true)
+  await expect(last.locator(".text")).toHaveText("整理本项目的分组方式")
+  await expect(last).not.toContainText("project-rules")
   await open()
   await button(page, "调整此规则").click()
   await page.getByRole("checkbox", { name: /自动附带此规则/ }).uncheck()
   await button(page, "更新研究规则").click()
   await close()
   await send(page, "只核对单位")
+  await expect.poll(() => JSON.stringify(dawn.requests).includes("只核对单位")).toBe(true)
   await expect(last).toContainText("只核对单位")
   await expect(last).not.toContainText(rule)
   await open()
@@ -284,3 +274,49 @@ for (const language of ["R", "python"] as const)
       await expect(dawn.page.locator(".code-editor-panel")).toHaveCount(0)
     })
   })
+
+test.describe("ordinary comparison in chat", () => {
+  const code = `import matplotlib.pyplot as plt
+a, b = [12, 15, 17, 21, 24], [12, 14, 15, 14, 13]
+fig, axes = plt.subplots(1, 2, figsize=(8, 3), sharey=True, layout="constrained")
+for ax, series, name, color in zip(axes, (a, b), ("Site A", "Site B"), ("#147d73", "#b45c27")):
+    ax.plot(range(1, 6), series, "o-", color=color, linewidth=2)
+    ax.set(title=name, xlabel="Day", xticks=range(1, 6), ylim=(10,26))
+    ax.spines[["right","top"]].set_visible(False)
+    ax.grid(axis="y", alpha=.2)
+axes[0].set_ylabel("Temperature (°C)")
+plt.show()`
+  const reply = "A 站从 12°C 持续升到 24°C。B 站第 3 天升到 15°C，随后回落到 13°C。最后一天两站相差 11°C。"
+  test.use({
+    dawnOptions: {
+      realKernels: true,
+      reply,
+      toolCall: { toolName: "run_code", args: { language: "python", code } },
+    },
+  })
+  test("shows the requested figures and answer without verification or comparison UI", async ({
+    dawn,
+  }, info) => {
+    const page = dawn.page
+    await page.setViewportSize({ width: 1280, height: 1320 })
+    await prepare(
+      dawn,
+      "python",
+      "帮我画两张图，看看两个站点这五天的气温有什么差别。A 站 12、15、17、21、24，B 站 12、14、15、14、13，单位是 °C。",
+    )
+    const figure = page.locator(".conversation .kout-img").last()
+    await expect(figure).toBeVisible({ timeout: 25000 })
+    await expect(page.getByText(reply, { exact: false }).last()).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(".code-editor-panel, .result-inspector, .redraw-pair, dialog[open]")).toHaveCount(
+      0,
+    )
+    await page.mouse.move(1, 1)
+    await expect(page.getByText(reply, { exact: false }).last()).toBeInViewport({ ratio: 0.99 })
+    await expect(figure).toBeInViewport({ ratio: 0.95 })
+    await expect(page.locator(".conversation .turn-usage").last()).toBeInViewport({ ratio: 0.99 })
+    await page.screenshot({ path: info.outputPath("chat.png") })
+    await figure.click({ button: "right" })
+    await expect(page.getByRole("menuitem", { name: "询问这张图" })).toBeVisible()
+    await expect(page.getByRole("menuitem", { name: /核对本次输出|对照重绘版本/ })).toHaveCount(0)
+  })
+})

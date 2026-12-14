@@ -10589,17 +10589,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   .composer-footer .composer-controls { flex-basis: 100%; }
 }
 
-.result-inspector {
-  margin-block: var(--dawn-space-2);
-  padding: var(--dawn-space-3);
-  border: var(--dawn-hairline) solid var(--dawn-stroke-2);
-  border-radius: var(--dawn-radius-md);
-  font-size: var(--dawn-fs-sub);
-  overflow-wrap: anywhere;
-}
+.result-inspector { font-size: var(--dawn-fs-sub); overflow-wrap: anywhere; }
 .result-inspector .science-diagnostic:first-child { justify-content: space-between; }
-.result-inspector input.control { width: 9ch; }
-.project-notes {
+.result-dialog::backdrop, .project-notes::backdrop { background: var(--dawn-scrim); }
+.result-dialog, .project-notes {
   width: min(34rem, 92vw);
   padding: var(--dawn-space-4);
   color: var(--dawn-text-1);
@@ -10608,17 +10601,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   border-radius: var(--dawn-radius-lg);
   box-shadow: var(--dawn-shadow-float);
 }
+.note-switch { display: flex; gap: var(--dawn-space-2); }
+.note-switch [aria-pressed="true"] { color: var(--dawn-text-1); font-weight: var(--dawn-weight-semibold); background: var(--dawn-stroke-2); }
 .project-notes .studio-list { max-height: 66vh; }
 .project-notes .studio-row { justify-content: space-between; }
 .project-notes textarea.control { min-height: 8rem; resize: vertical; }
 .repair-source { max-width: 100%; font-size: var(--dawn-fs-meta); }
 .repair-source pre { overflow: auto; max-height: 14rem; }
-.research-columns { max-height: 14rem; overflow: auto; }
-.research-columns table { width: 100%; text-align: start; }
-.research-columns :is(td, th) { text-align: start; padding: 4px 8px; overflow-wrap: anywhere; }
 .project-rules { margin-top: 12px; overflow-wrap: anywhere; }
 .project-rules > :is(div, input, label) { display: block; width: 100%; margin-block: 8px; }
 .project-rules > div { border-block-end: 1px solid var(--dawn-stroke-2); }
-.redraw-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 190px),1fr)); gap: 12px; }
-.redraw-pair img { display: block; object-fit: contain; width: 100%; max-height: 28vh; }
-.redraw-pair pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }

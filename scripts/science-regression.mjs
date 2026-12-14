@@ -88,7 +88,7 @@ if (mode !== '--unit') {
       if (stats.skipped || stats.flaky || stats.unexpected || stats.expected < count) throw Error(name+' incomplete')
     })
   }
-  desktop('chat',['e2e/chat-science.spec.ts'],'',16)
+  desktop('chat',['e2e/chat-science.spec.ts'],'',17)
   desktop('status',['e2e/app-statusbar.spec.ts','e2e/turn-usage.spec.ts'],'',4)
   desktop('workspace',['e2e/code-studio.spec.ts'],'IDE dock|editor dividers|two editable panes|keeps grouped tools|experiment snapshot persists',6)
   desktop('plots',['e2e/code-studio.spec.ts'],'separates questions from edits',3)

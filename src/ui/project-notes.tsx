@@ -9,6 +9,7 @@ import { t } from "./i18n/index.js"
 export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
   const links = useContext(CodeEditingContext)?.results
   const [open, setOpen] = useState<string>()
+  const [showRules, setShowRules] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState("")
   const key = links?.projectKey
@@ -29,6 +30,7 @@ export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
         onClick={() => {
           closeMenu()
           setError("")
+          setShowRules(false)
           setOpen(key)
         }}
       >
@@ -44,7 +46,14 @@ export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
             onCancel={() => setOpen(undefined)}
           >
             <div className="studio-row">
-              <strong>{t("项目研究笔记")}</strong>
+              <div className="note-switch">
+                <Button size="sm" variant="ghost" aria-pressed={!showRules} onClick={() => setShowRules(false)}>
+                  {t("项目研究笔记")}
+                </Button>
+                <Button size="sm" variant="ghost" aria-pressed={showRules} onClick={() => setShowRules(true)}>
+                  {t("项目研究规则")}
+                </Button>
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
@@ -54,20 +63,24 @@ export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
                 ×
               </Button>
             </div>
-            <p className="hint">{t("本工作区共用。笔记需手动带入，研究规则可单独开启自动附带。")}</p>
-            <AnalysisMemory
-              key={key}
-              session={key}
-              project
-              cells={links.cells ?? []}
-              labels={new Map(links.store.$runs.get().map((r) => [r.cellId ?? "", r.label]))}
-              ask={(text) => {
-                if (links.insertNote?.(text)) setOpen(undefined)
-                else setError(t("请先处理输入框中的脚本或结果请求"))
-              }}
-            />
-            <ProjectRules key={key + "-rules"} project={key} />
-            {error && <p role="alert">{error}</p>}
+            <div hidden={showRules}>
+              <AnalysisMemory
+                key={key}
+                session={key}
+                project
+                cells={links.cells ?? []}
+                labels={new Map(links.store.$runs.get().map((r) => [r.cellId ?? "", r.label]))}
+                ask={(text) => {
+                  if (links.insertNote?.(text)) setOpen(undefined)
+                  else setError(t("请先处理输入框中的脚本或结果请求"))
+                }}
+              />
+
+              {error && <p role="alert">{error}</p>}
+            </div>
+            <div hidden={!showRules}>
+              <ProjectRules key={key + "-rules"} project={key} />
+            </div>
           </dialog>,
           document.body,
         )}
@@ -77,16 +90,17 @@ export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
 
 function ProjectRules({ project }: { project: string }) {
   const [rules, setRules] = useState(() => readRules(project))
-  const [index, setIndex] = useState(-1)
+  const [index, setIndex] = useState<number | undefined>()
   const [text, setText] = useState("")
   const [source, setSource] = useState("")
   const [auto, setAuto] = useState(false)
   const [notice, setNotice] = useState("")
-  function edit(i: number) {
+  function edit(i?: number) {
     setIndex(i)
-    setText(rules[i]?.text ?? "")
-    setSource(rules[i]?.source ?? "")
-    setAuto(rules[i]?.auto ?? false)
+    const rule = i === undefined ? undefined : rules[i]
+    setText(rule?.text ?? "")
+    setSource(rule?.source ?? "")
+    setAuto(rule?.auto ?? false)
     setNotice("")
   }
   function store(next: ResearchRule[]) {
@@ -102,73 +116,82 @@ function ProjectRules({ project }: { project: string }) {
       if (next.length) localStorage.setItem(ruleKey(project), JSON.stringify(next))
       else localStorage.removeItem(ruleKey(project))
       setRules(next)
-      edit(-1)
+      edit()
     } catch {
       setNotice(t("无法写入本机存储"))
     }
   }
   return (
-    <details className="project-rules">
-      <summary>
-        {t("项目研究规则")} · {rules.length} / {maxRules}
-      </summary>
-      {rules.map((r, i) => (
-        <div key={i}>
-          <strong>{r.text}</strong>
-          <div className="hint">
-            {r.source} · {new Date(r.at).toLocaleDateString()} ·{" "}
-            {r.auto ? t("自动附带已开启") : t("仅保存到本机")}
-          </div>
-          <Button size="sm" variant="ghost" onClick={() => edit(i)}>
-            {t("调整此规则")}
+    <div className="project-rules">
+      {index === undefined && (
+        <>
+          {rules.map((r, i) => (
+            <div key={i}>
+              <strong>{r.text}</strong>
+              <div className="hint">
+                {r.source} · {new Date(r.at).toLocaleDateString()} ·{" "}
+                {r.auto ? t("自动附带已开启") : t("仅保存到本机")}
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => edit(i)}>
+                {t("调整此规则")}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => store(rules.filter((_, n) => n !== i))}>
+                {t("移除此规则")}
+              </Button>
+            </div>
+          ))}
+          {rules.length < maxRules && (
+            <Button size="sm" variant="ghost" onClick={() => edit(-1)}>
+              + {t("新增约定")}
+            </Button>
+          )}
+        </>
+      )}
+      {index !== undefined && (
+        <>
+          <input
+            className="control"
+            aria-label={t("分组、单位或分析约定")}
+            placeholder={t("分组、单位或分析约定")}
+            maxLength={300}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <input
+            className="control"
+            aria-label={t("规则来源（可选）")}
+            placeholder={t("规则来源（可选）")}
+            maxLength={80}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          />
+          <label>
+            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+            {t("本项目主对话的普通消息自动附带此规则")}
+          </label>
+          <Button
+            size="sm"
+            disabled={!text.trim()}
+            onClick={() => {
+              const next = rules.slice()
+              next[index === -1 ? next.length : index] = {
+                text: text.trim(),
+                source: source.trim(),
+                auto,
+                at: Date.now(),
+              }
+              store(next)
+            }}
+          >
+            {index < 0 ? t("记录研究规则") : t("更新研究规则")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => store(rules.filter((_, n) => n !== i))}>
-            {t("移除此规则")}
+
+          <Button size="sm" variant="ghost" onClick={() => edit()}>
+            {t("放弃规则更改")}
           </Button>
-        </div>
-      ))}
-      <input
-        className="control"
-        aria-label={t("分组、单位或分析约定")}
-        placeholder={t("分组、单位或分析约定")}
-        maxLength={300}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <input
-        className="control"
-        aria-label={t("规则来源（可选）")}
-        placeholder={t("规则来源（可选）")}
-        maxLength={80}
-        value={source}
-        onChange={(e) => setSource(e.target.value)}
-      />
-      <label>
-        <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-        {t("本项目主对话的普通消息自动附带此规则")}
-      </label>
-      <Button
-        size="sm"
-        disabled={!text.trim()}
-        onClick={() => {
-          const next = rules.slice()
-          next[index === -1 ? next.length : index] = {
-            text: text.trim(),
-            source: source.trim(),
-            auto,
-            at: Date.now(),
-          }
-          store(next)
-        }}
-      >
-        {index < 0 ? t("记录研究规则") : t("更新研究规则")}
-      </Button>
-      {index >= 0 && (
-        <Button size="sm" variant="ghost" onClick={() => edit(-1)}>
-          {t("放弃规则更改")}
-        </Button>
+        </>
       )}
       {notice && <p role="alert">{notice}</p>}
-    </details>
+    </div>
   )
 }

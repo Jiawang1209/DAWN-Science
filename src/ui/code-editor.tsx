@@ -610,7 +610,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         </div>
       })}
     </div>
-    {!runReason ? <EnvironmentDock results={results} key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
+    {!runReason ? <EnvironmentDock key={scopeKey} tab={dock} switchTab={setDock} doc={doc} store={store}
       cells={cells} actions={actions} report={setLocalError} askRun={onAsk?text=>{
         const draft=chatDraft?.()??''
         if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))

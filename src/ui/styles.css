@@ -10570,9 +10570,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .plot-attachment summary { line-height: 32px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot-attachment code { color: var(--dawn-accent); }
 .plot-attachment pre { margin: 0; max-height: 20vh; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
-.main .conversation .science-output .kernel-plot-trigger,
-.main .conversation .science-output .kout-img { width: 100%; }
-.main .conversation .science-output .kout-img { max-height: 50vh; object-fit: contain; }
+/* Keep letterboxing transparent when the zoom button is hovered or pressed. */
+.main .conversation .science-output .kernel-plot-trigger { width: 100%; background: transparent; padding: 0; border: 0; }
+.main .conversation .science-output .kout-img {
+  width: 100%;
+  max-height: 50vh;
+  object-fit: contain;
+}
 .main:has(+ .right-dock .code-editor-panel) .conversation > .composer,
 .main .conversation > .composer:has(.plot-attachment) { --dawn-composer-field-h: var(--dawn-composer-field-min-h); }
 .composer-footer .composer-controls .model-trigger { min-width: 0; overflow: hidden; }

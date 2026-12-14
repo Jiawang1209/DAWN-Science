@@ -1,5 +1,5 @@
 import { comparisonPair, RunComparison, type Pair } from './code-comparison.js'
-import { Fragment, useMemo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useMemo, useEffect, useRef, useState, type RefObject } from 'react'
 import { useStore } from '@nanostores/react'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { VariableRow, VariablesState } from './panels.js'
@@ -7,13 +7,12 @@ import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
 import type { StudioActions } from './code-studio.js'
 import { TableSample } from './code-table.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
-import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { runSummary } from './code-analysis.js'
 import { Button } from './primitives.js'
 import { 刷新图标, 关闭图标, 搜索图标 } from './icons.js'
 import { t } from './i18n/index.js'
 
-export type DockTab = 'environment' | 'plots' | 'history' | 'data'
+export type DockTab = 'environment' | 'history' | 'data'
 import { SessionMenu } from './session-menu-items.js'
 import { objectCode, question, type Language } from './code-object-actions.js'
 const tables = new Set([
@@ -45,7 +44,6 @@ function summary(v: VariableRow) {
   return v.preview + (v.previewTruncated ? '…' : '')
 }
 export function EnvironmentDock({
-  results,
   tab,
   switchTab,
   doc,
@@ -55,7 +53,6 @@ export function EnvironmentDock({
   report,
   askRun,
 }: {
-  results?: import('./science-results.js').ResultLinks | undefined
   tab: DockTab | undefined
   switchTab: (tab: DockTab | undefined) => void
   doc: CodeDocument
@@ -175,19 +172,12 @@ export function EnvironmentDock({
     setMenu(undefined)
     setRemove(undefined)
   }, [stamp, tab, doc.id, busy])
-  // A late display result must respect a later close, tab change or editor switch.
-  const showPlot = useRef(false)
-  useLayoutEffect(() => () => {
-    showPlot.current = false
-  }, [tab, doc.id, lang])
   async function execute(row: VariableRow, kind: 'memory' | 'remove' | 'summary' | 'plot') {
     if (working || pending) return
-    showPlot.current = kind === 'plot'
     setWorking(true)
     try {
       await store.runObjectAction(doc.id, lang, objectCode(row, lang, kind))
       update((n) => n + 1)
-      if (showPlot.current) switchTab('plots')
     } catch (e) {
       if (store.current(doc.scope.key)?.id === doc.id) fail(e)
     } finally {
@@ -285,7 +275,7 @@ export function EnvironmentDock({
       />
       <div className="environment-bar">
         <div className="environment-tabs">
-          {(['environment', 'plots', 'history'] as const).map((value, i) => (
+          {(['environment', 'history'] as const).map((value, i) => (
             <Button
               size="sm"
               variant="ghost"
@@ -293,7 +283,7 @@ export function EnvironmentDock({
               aria-pressed={tab === value || (tab === 'data' && value === 'environment')}
               onClick={() => switchTab(value)}
             >
-              {[t("环境"), t("图形"), t("历史")][i]}
+              {[t("环境"), t("历史")][i]}
             </Button>
           ))}
         </div>
@@ -492,13 +482,6 @@ export function EnvironmentDock({
             />
           ) : (
             t("当前对象已不存在")
-          )
-        ) : null}
-        {tab === 'plots' ? (
-          cells.some(c=>c.outputs.some(isKernelPlotOutput)) ? (
-            <KernelPlotGallery cells={cells} results={results} />
-          ) : (
-            <p className="hint">{t("会话中还没有图形")}</p>
           )
         ) : null}
         {tab === 'history' ? (

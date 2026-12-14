@@ -1641,7 +1641,10 @@ export class NativeRuntime implements AgentRuntime {
      */
     const 内核工具 =
       this.opts.kernels && (!spec.remote || this.opts.kernels.能起远端())
-        ? [createRunCodeTool({ onExecutionStarted:(id)=>this.observeRouteExecution(spec.sessionId,id), 对话: spec.sessionId, 内核: this.opts.kernels, 允许语言: () => 本轮内核语言(this.sessions.get(spec.sessionId)?.session.messages ?? []) })]
+        ? [createRunCodeTool({
+          turnKey: () => this.sessions.get(spec.sessionId)?.sessionManager.getBranch()
+            .findLast(entry => entry.type === "message" && entry.message.role === "user")?.id,
+          onExecutionStarted:(id)=>this.observeRouteExecution(spec.sessionId,id), 对话: spec.sessionId, 内核: this.opts.kernels, 允许语言: () => 本轮内核语言(this.sessions.get(spec.sessionId)?.session.messages ?? []) })]
         : []
 
     /**

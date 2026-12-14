@@ -18,6 +18,7 @@
  * **「生成了一张 image/png」**，而图本身走转录，人眼看得见。
  * **不说清的话，模型会以为自己没画出图而反复重画。**
  */
+import { checkText } from "../protocol/research-output.js"
 import { Type } from "typebox"
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent"
 import { 截给模型 } from "../runtime/tool-output.js"
@@ -63,6 +64,23 @@ interface 条目 {
   data?: string
   truncated?: { originalBytes: number; keptBytes: number }
   textFallback?: { text: string; truncated?: { originalBytes: number; keptBytes: number } }
+}
+
+// Give the next model step bounded facts about one printed output only.
+// Never echo column names or treat partial output as a population estimate.
+export function analysisFeedback(outputs: readonly 条目[], language: 内核语言) {
+  if (outputs.some(o => o.truncated || o.tooLarge)) return "输出不完整，请在内核中单独核对样本数和统计量。"
+  const notes: string[] = []
+  if (outputs.some(o => o.stream === "stderr" && o.text?.trim())) notes.push("有标准错误输出，请核对警告。")
+  const texts = outputs.filter(o => o.kind === "stream" ? o.stream === "stdout" : o.mediaType === "text/plain")
+  if (texts.length === 1) {
+    const o = texts[0]!
+    const report = checkText(o.text ?? o.data ?? "", language)
+    if (report.kind === "nonfinite" || report.kind === "missing") notes.push("结果为缺失或非有限值，先核对输入与计算条件。")
+    if (report.kind === "table") notes.push(
+      `按简单分隔表解析此段输出：${report.rows} 行，缺失标记 ${report.missing}，非有限值 ${report.nonfinite}，重复行 ${report.duplicates}，行宽异常 ${report.malformed}。仅适用于本次打印范围。`)
+  }
+  return notes.join("")
 }
 
 /**
@@ -129,6 +147,7 @@ export const 内核指引 =
   "仅在用户已经要求实际计算、数据分析、绘图或执行验证时使用 run_code；普通聊天、方法讨论和只要代码时不要运行。" +
   "查询进度、状态或已有结果时，先读现成摘要与必要日志，信息足够就回答；不要仅为查看文件或重复已有统计启动内核。" +
   "已授权的复杂统计、绘图或连续数据分析，需要内核时用 run_code 连续完成，不必每一步都确认（内核活着，变量保留，用户在右侧的笔记本面板里看得见）。" +
+  "连续分析时先核对字段、单位、分组和样本量，再执行分析并复核关键数值。只引用可追溯的输出，无法验证时说明。遇到可修正的代码错误，检查是否已有部分副作用，修正后从失败步骤继续。删除观测、更换分组或模型需已有授权。收到停止重试提示时不得换工具绕过。" +
   "只有用户明确要一个可复用的文件时才把脚本写到 analysis/scripts/——写完也可以在 run_code 里跑一遍给用户看。"
 
 /**
@@ -147,7 +166,12 @@ export function createRunCodeTool(opts: {
   允许语言?: () => readonly 内核语言[] | undefined
   /** Runtime evidence hook: fires only when the kernel actually starts this call. */
   onExecutionStarted?: (toolCallId:string)=>void
+  turnKey?: () => string | undefined
 }) {
+  // Only the native conversation supplies a user-turn identity. Independent
+  // inspection calls and manual runs must not consume this retry allowance.
+  const turns = new Map<内核语言, { key: string; failures: number; lastFailed?: string }>()
+
   return {
     name: "run_code",
     label: "run_code",
@@ -193,6 +217,18 @@ export function createRunCodeTool(opts: {
        *     等它回到空闲，已经吐出来的输出照写；`中断后最多等` 还不回来就先交还。
        */
       if (signal?.aborted) return text("这一轮已经停了，这段代码没有跑。", true)
+      const key = opts.turnKey?.()
+      let turn = turns.get(lang)
+      if (key && turn?.key !== key) {
+        turn = { key, failures: 0 }
+        turns.set(lang, turn)
+      }
+      const state = key ? turn : undefined
+      const source = code.trim().replace(/\r\n/g, "\n")
+      if (state && state.failures >= 3)
+        return text("本轮该语言已连续报错三次，停止重试，说明失败步骤和需要用户补充的信息。", true)
+      if (state?.lastFailed === source)
+        return text("相同代码刚刚报错，未重复执行。先检查内核状态或修正失败步骤。", true)
       const 等多久 = opts.中断等待毫秒 ?? 中断后最多等
       let 已开始 = false
       /** 发过中断就有它：resolve 成发不出去的原因，发出去了是 undefined */
@@ -248,7 +284,15 @@ export function createRunCodeTool(opts: {
          * 但**要说清是哪门语言**——两个内核同时挂着时，
          * 「这个错是谁报的」不能靠猜（定案 3）。
          */
-        return text(`[${lang} 内核]${出错了 ? "（代码报错）" : ""}\n${文字}`)
+        if (state) {
+          state.failures = 出错了 ? state.failures + 1 : 0
+          if (出错了) state.lastFailed = source
+          else delete state.lastFailed
+        }
+        const hint = 出错了
+          ? (state && state.failures >= 3 ? "连续报错三次，停止重试。" : "检查已执行的部分，修正失败步骤后再继续，勿重复副作用。")
+          : analysisFeedback(r.输出 as 条目[], lang)
+        return text(`[${lang} 内核]${出错了 ? "（代码报错）" : ""}\n${文字}${hint ? "\n[执行核对] " + hint : ""}`)
       } catch (e) {
         if (signal?.aborted && !已开始) return text("这一轮已经停了，这段代码没有跑。", true)
         /**

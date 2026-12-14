@@ -373,3 +373,30 @@ describe("本轮快捷入口限制语言", () => {
     expect(execute).toHaveBeenCalledTimes(2)
   })
 })
+
+describe("research step feedback",()=>{
+  it("continues after a correction, isolates retries and stops repeated failures per user message",async()=>{
+    let turn="1"
+    const execute=vi.fn(async (_id:string,_lang:string,code:string)=>({输出:code.startsWith("bad") ?
+      [{kind:"error",ename:"ValueError",evalue:"x"}] : [{kind:"stream",stream:"stdout",text:"site,x\\na,NA\\nb,Inf".replaceAll("\\n","\n")}]}))
+    const tool=createRunCodeTool({对话,内核:{执行:execute} as never,turnKey:()=>turn})
+    const run=(code:string,language="python")=>跑(tool,{code,language})
+    expect((await run("bad")).content[0]!.text).toContain("修正失败步骤")
+    expect((await run(" bad ")).isError).toBe(true)
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect((await run("fixed")).content[0]!.text).toContain("缺失标记 1，非有限值 1")
+    await run("bad")
+    await run("bad2")
+    expect((await run("bad3")).content[0]!.text).toContain("停止重试")
+    expect((await run("more")).isError).toBe(true)
+    expect((await run("more","R")).isError).toBeFalsy()
+    turn="2"
+    expect((await run("more")).isError).toBeFalsy()
+    expect(execute).toHaveBeenCalledTimes(7)
+  })
+  it("warns on nonfinite R outputs and never counts partial tables",async()=>{
+    const run=(entry:unknown)=>跑(挂上([entry]),{language:"R",code:"print(x)"})
+    expect((await run({kind:"stream",stream:"stdout",text:"[1] Inf"})).content[0]!.text).toContain("非有限值")
+    expect((await run({kind:"stream",stream:"stdout",text:"a,b\n1,2",truncated:{originalBytes:90,keptBytes:7}})).content[0]!.text).toContain("输出不完整")
+  })
+})

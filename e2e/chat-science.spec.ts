@@ -245,3 +245,42 @@ test("confirmed project rules accompany new conversations until disabled", async
   await open()
   await expect(page.getByText(rule, { exact: true })).toHaveCount(0)
 })
+
+// The model is scripted, but the variable and side effect live in a real kernel.
+// If the failed call were replayed, the final value would be 43.
+for (const language of ["R", "python"] as const)
+  test.describe("sequential research " + language, () => {
+    const fail =
+      language === "R"
+        ? "attempts <- attempts + 1\nprint(missing_input)"
+        : "attempts += 1\nprint(missing_input)"
+    const steps = [
+      language === "R"
+        ? 'attempts <- 0\ncat("site,x\\na,NA\\nb,2")'
+        : 'attempts = 0\nprint("site,x\\na,NA\\nb,2")',
+      fail,
+      fail,
+      language === "R" ? "fixed <- 41" : "fixed = 41",
+      "print(fixed + attempts)",
+    ]
+    test.use({
+      dawnOptions: {
+        realKernels: true,
+        reply: "已完成连续计算",
+        toolCall: steps.map((code) => ({ toolName: "run_code", args: { language, code } })),
+      },
+    })
+    test("feeds quality back, blocks duplicate side effects and continues after correction", async ({
+      dawn,
+    }) => {
+      await prepare(dawn, language)
+      await expect
+        .poll(() => JSON.stringify(dawn.requests).includes("缺失标记 1"), { timeout: 18000 })
+        .toBe(true)
+      await expect
+        .poll(() => JSON.stringify(dawn.requests).includes("未重复执行"), { timeout: 15000 })
+        .toBe(true)
+      await expect(dawn.page.locator(".conversation .kout-text").last()).toContainText("42", { timeout: 15000 })
+      await expect(dawn.page.locator(".code-editor-panel")).toHaveCount(0)
+    })
+  })

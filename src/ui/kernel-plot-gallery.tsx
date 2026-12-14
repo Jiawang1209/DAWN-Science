@@ -1,3 +1,4 @@
+import { referenceCheck } from "./plot-versions.js"
 import { useMemo, useState } from 'react'
 import { Button } from './primitives.js'
 import { KernelPlotImage } from './kernel-plot-image.js'
@@ -37,6 +38,7 @@ export function KernelPlotGallery({ cells, source, results }: { results?: import
       {locate?<Button size="sm" variant="ghost" onClick={locate}>{t("定位绘图片段")}</Button>:null}
       {plots.length>1?<Button size="sm" variant="ghost" onClick={()=>setCompare(compare?undefined:plot.id)}>{compare?t("结束图形对照"):t("固定此图以对照")}</Button>:null}
     </div>:null}
+    {previous && previous.id!==plot.id && <p className="hint">{referenceCheck(previous,plot)}</p>}
     {previous && previous.id!==plot.id?<KernelPlotImage mediaType={previous.mediaType} data={previous.data} imageId={previous.id} caption={tf("会话图形 · 执行 {0} · {1}",previous.n,previous.language??t("语言未记录"))} />:null}
     {plot.code ? <details className="kernel-plot-code"><summary>{t("查看绘图代码")}</summary><pre>{plot.code}</pre></details> : null}
   </section>

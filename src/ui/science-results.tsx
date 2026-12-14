@@ -1,4 +1,5 @@
 import { incompleteOutput, outputText, outputExtension, downloadResult } from './result-check.js'
+import { PlotVersions, plotAncestors } from "./plot-versions.js"
 import { ExecutionPack } from './execution-pack.js'
 import { ResultCheck } from './result-tools.js'
 import { ChatRepair } from './chat-repair.js'
@@ -144,7 +145,8 @@ function LinkedOutput({
   const output = cell.outputs.find((o) => o.id === id)
   const plot = output && isKernelPlotOutput(output)
   const text=output && outputText(output)
-  const [tool,setTool]=useState<'check'|'pack'>()
+  const [tool,setTool]=useState<'check'|'pack'|'plots'>()
+  const versions = useMemo(()=>plot && cell.predecessorId && links.cellIndex ? plotAncestors(cell,links.cellIndex) : [],[plot,cell,links.cellIndex])
   const [menu, setMenu] = useState<{ top: number; left: number }>()
   const [notice, setNotice] = useState('')
   const root = useRef<HTMLDivElement>(null)
@@ -204,6 +206,11 @@ function LinkedOutput({
             setMenu({left:rect.left,top:rect.bottom})
           }}>⋯</Button>
       </div>
+      {tool==='plots' && versions.length>0 && <PlotVersions key={cell.id} cell={cell} versions={versions} close={()=>setTool(undefined)} restore={previous=>{
+        store.openSource(scope,crypto.randomUUID(),previous.code,previous.language!)
+        links.show()
+        setTool(undefined)
+      }}/>}
       {tool==='pack' && <ExecutionPack key={cell.id} cell={cell} links={links} close={()=>setTool(undefined)}/>}
       {tool==='check' && text && <ResultCheck text={text} cell={cell} close={()=>setTool(undefined)}/>}
       {notice ? <span role="status" className="hint">{notice}</span> : null}
@@ -243,6 +250,7 @@ function LinkedOutput({
               {plot ? t("调整绘图代码") : t("询问这条结果")}
             </Button>
             {plot && <>
+              {versions.length>0 && <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);setTool('plots')}}>{t("对照重绘版本")}</Button>}
               {!stale && run && store.$documents.get()[run.id]?.lastRun?.cellId === cell.id &&
                 cell.outputs.filter(isKernelPlotOutput).length === 1 && plotSignature(cell.code, cell.language) ?
                 <Button size="sm" variant="ghost" role="menuitem" onClick={()=>{setMenu(undefined);links.ask(cell,id,'redraw')}}>{t("调整并自动重绘")}</Button> : null}

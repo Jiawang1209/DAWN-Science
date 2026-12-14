@@ -16,6 +16,15 @@
  * 一个漏网的中文串在英文界面上很刺眼，而刺眼正是它该有的样子。
  */
 export const EN: Readonly<Record<string, string>> = {
+  "对照重绘版本": "Compare redraw versions",
+  "对照基准": "Reference version",
+  "数据引用相同，未核验内核中变量的实际值。": "Data references match. The underlying values have not been verified.",
+  "从基准版新建草稿": "Create draft from reference",
+  "关闭版本对照": "Dismiss version comparison",
+  "两版图像内容相同": "Identical image content",
+  "两版图像内容不同": "Different image content",
+  "数据引用或绘图方法不同，不能视为仅修改样式。": "Data references or plotting methods differ. This is not a style-only change.",
+  "无法核验这两版的绘图数据引用。": "Unable to verify the data references of these plots.",
   "项目研究规则": "Project research rules",
   "分组、单位或分析约定": "Grouping, units or analysis conventions",
   "规则来源（可选）": "Rule source (optional)",
@@ -455,7 +464,7 @@ export const EN: Readonly<Record<string, string>> = {
   "请解释本次输出及其局限，不要修改或执行代码。": "Explain the output and its limitations without editing or running code.",
   "复制失败，请导出文本": "Clipboard unavailable. Use the file option.",
   "项目研究笔记": "Project research notes",
-  "仅存本机。同一工作区的对话共用，手动带入后才会随消息发送。": "Stored locally for this workspace. Only notes you insert are sent with your message.",
+  "本工作区共用。笔记需手动带入，研究规则可单独开启自动附带。": "Shared in this workspace. Insert notes manually or enable automatic inclusion for individual rules.",
   "关闭项目笔记": "Dismiss workspace notes",
   "请先处理输入框中的脚本或结果请求": "Finish the current script or result request first",
   "打包本次执行": "Package this execution",

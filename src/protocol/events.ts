@@ -359,6 +359,8 @@ const KernelOutputItem = z
 const CellItem = z
   .object({
     type: z.literal("cell"),
+    /** Prior execution checked inside the kernel queue before a successful guarded run. */
+    predecessorId: z.string().min(1).max(256).optional(),
     id: z.string().min(1),
     language: z.enum(["python", "R"]),
     code: z.string(),

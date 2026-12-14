@@ -32,6 +32,7 @@ export interface Cell {
   status: "running" | "ok" | "error"
   startedAt?: number
   runId?: string
+  predecessorId?: string
   /** 被人按「中断」停下的（协议 7.27）。没被中断就没有这个键 */
   interrupted?: true
   outputs: Extract<TranscriptItem, { type: "kernelOutput" }>[]
@@ -57,6 +58,7 @@ interface 待开cell {
   code: string
   status: "running" | "ok" | "error"
   startedAt?: number | undefined
+  predecessorId?: string | undefined
   runId?: string | undefined
   interrupted?: true | undefined
   orphan?: true
@@ -99,6 +101,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
     if (input.language !== undefined) c.language = input.language
     if (input.startedAt !== undefined) c.startedAt = input.startedAt
     if (input.runId !== undefined) c.runId = input.runId
+    if (input.predecessorId) c.predecessorId = input.predecessorId
     if (input.interrupted) c.interrupted = true
     if (input.orphan) c.orphan = true
     open = c
@@ -160,6 +163,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
           status: item.status,
           startedAt: item.startedAt,
           runId: item.runId,
+          predecessorId: item.predecessorId,
           interrupted: item.interrupted,
         })
         break

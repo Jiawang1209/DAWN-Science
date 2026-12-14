@@ -10619,3 +10619,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .project-rules { margin-top: 12px; overflow-wrap: anywhere; }
 .project-rules > :is(div, input, label) { display: block; width: 100%; margin-block: 8px; }
 .project-rules > div { border-block-end: 1px solid var(--dawn-stroke-2); }
+.redraw-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 190px),1fr)); gap: 12px; }
+.redraw-pair img { display: block; object-fit: contain; width: 100%; max-height: 28vh; }
+.redraw-pair pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }

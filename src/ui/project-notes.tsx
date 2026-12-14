@@ -54,7 +54,7 @@ export function ProjectNotes({ closeMenu }: { closeMenu: () => void }) {
                 ×
               </Button>
             </div>
-            <p className="hint">{t("仅存本机。同一工作区的对话共用，手动带入后才会随消息发送。")}</p>
+            <p className="hint">{t("本工作区共用。笔记需手动带入，研究规则可单独开启自动附带。")}</p>
             <AnalysisMemory
               key={key}
               session={key}

@@ -1,3 +1,5 @@
+import { researchReport, reportStep } from './research-report.js'
+import { incompleteOutput, outputText, outputExtension } from './result-check.js'
 import type { Cell } from '../protocol/notebook-cells.js'
 import type { CodeDocument } from './state/code-editor.js'
 import { auditScript } from './code-analysis.js'
@@ -21,7 +23,7 @@ export function checkedInputPaths(inputs: ProjectInput[]) {
     const key = name.toLowerCase()
     if (!name || name.length > 512 || name.split('/').some(part =>
       !part || part.startsWith('.') || /[. ]$|[<>:"\\|?*\u0000-\u001f]/.test(part)) ||
-      /^(runs|environment|manifest\.json|readme\.md|sha256sums|script\.(py|r|txt))(\/|$)/.test(key) ||
+      /^(runs|environment|manifest\.json|report\.html|readme\.md|sha256sums|script\.(py|r|txt))(\/|$)/.test(key) ||
       [...seen].some(p => p === key || p.startsWith(key + '/') || key.startsWith(p + '/')))
       throw Error(t("附件路径重复或无效，请使用项目内相对路径"))
     seen.add(key)
@@ -42,6 +44,7 @@ export async function scriptBundle(doc: Pick<CodeDocument,'id'|'language'|'text'
   const audit = auditScript(doc.text, doc.language)
   const index = new Map(cells.map(cell => [cell.id,cell]))
   const executions = []
+  const sections: string[] = []
   const snapshots = new Map<string, string | null>()
   let remaining = 64 * 1024 * 1024
   function add(path:string, content:string, base64 = false) {
@@ -80,19 +83,31 @@ export async function scriptBundle(doc: Pick<CodeDocument,'id'|'language'|'text'
       }
       environment = snapshots.get(instance) ?? null
     }
+    const tables:string[]=[]
     let record: string | undefined
     if (project?.recordOutputs) {
       record=dir+'record.json'
+      for(const item of cell.outputs) {
+        const value=outputText(item)
+        if(!value || incompleteOutput(item))continue
+        const format=outputExtension(value)
+        if(format==='txt')continue
+        const filename=dir+'table-'+(tables.length+1)+'.'+format
+        add(filename,value)
+        tables.push(filename)
+      }
       const outputs=cell.outputs.map(({output:o})=>{
-        if(o.kind==='stream')return {stream:o.stream,text:o.text}
+        if(o.kind==='stream')return {stream:o.stream,text:o.text,truncated:o.truncated}
         if(o.kind==='error')return {error:o.ename,message:o.evalue,traceback:o.traceback}
-        if(o.mediaType==='text/plain'&&!o.tooLarge)return {mediaType:o.mediaType,text:o.data}
+        if(o.mediaType==='text/plain'&&!o.tooLarge)return {mediaType:o.mediaType,text:o.data,truncated:o.truncated}
         return {mediaType:o.mediaType,omitted:!!o.tooLarge||!o.mediaType.startsWith('image/')}
       })
       add(record,JSON.stringify({number:cell.n,who:cell.who,startedAt:cell.startedAt??null,status:cell.status,
-        source,outputs,plots,environment,independentVerification:'not_run',inputProvenance:'user_selected_at_export'},null,2))
+        source,outputs,plots,tables,environment,independentVerification:'not_run',inputProvenance:'user_selected_at_export'},null,2))
     }
-    executions.push({...(record?{record}:{}),...(project ? {environment} : {}),number:cell.n, source, firstLine:run.firstLine, status:cell.status, recordedAt:run.at, elapsedMs:run.elapsedMs, plots})
+    const entry={...(record?{record,tables}:{}),...(project ? {environment} : {}),number:cell.n, source, firstLine:run.firstLine, status:cell.status, recordedAt:run.at, elapsedMs:run.elapsedMs, plots}
+    executions.push(entry)
+    if(project)sections.push(reportStep(cell,entry))
   }
   const inputs = project ? checkedInputPaths(project.inputs) : []
   if (project) {
@@ -102,8 +117,9 @@ export async function scriptBundle(doc: Pick<CodeDocument,'id'|'language'|'text'
       zip.file(inputs[i]!, await input.file.arrayBuffer())
     }
     const command = doc.language === 'R' ? 'Rscript --vanilla script.R' : 'python script.py'
+    add('report.html', researchReport(script,inputs,sections,audit.notes))
     add('README.md', [
-      '# DAWN Science', '',
+      '# DAWN Science', '', 'Open report.html offline for the execution index, figures and available results.', '',
       '1. Verify the extracted files with `shasum -a 256 -c SHA256SUMS` or `sha256sum -c SHA256SUMS`.',
       '2. Review script and input paths. Inputs are user-selected export-time copies, not verified historical inputs.',
       '3. Use an isolated environment. See manifest.json for per-run startup snapshots. A null environment is unknown.',
@@ -112,7 +128,7 @@ export async function scriptBundle(doc: Pick<CodeDocument,'id'|'language'|'text'
     ].join('\n'))
   }
   add('manifest.json',JSON.stringify({
-    ...(project ? {inputs} : {}),format:project ? 2 : 1, script, language:doc.language, dependencies:audit.deps, warnings:audit.notes, executions,
+    ...(project ? {inputs,report:"report.html",independentVerification:"not_run"} : {}),format:project ? 2 : 1, script, language:doc.language, dependencies:audit.deps, warnings:audit.notes, executions,
     scope:project ? 'Current script, matching retained executions, selected inputs at export and available kernel admission snapshots.' : 'Retained runs matching this draft only. Dependencies are inferred. Data files and kernel state are not included.',
   },null,2))
   if (project) {

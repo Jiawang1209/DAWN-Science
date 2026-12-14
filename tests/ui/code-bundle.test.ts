@@ -49,3 +49,26 @@ it('records only explicitly requested execution outputs and distinguishes reprod
  expect(await pack.file('SHA256SUMS')!.async('string')).toContain(path)
  expect((await JSZip.loadAsync(await scriptBundle(doc,[run],[cell],project))).file(path)).toBeNull()
 })
+
+it("assembles offline evidence without interpreting raw text or exporting partial or formula tables",async()=>{
+ const doc={id:'x',language:'python',text:'print(42)'}
+ const make=(text:string)=>({output:{kind:'stream',stream:'stdout',text}})
+ const rows="site,temp\na,-2.5\nb,3"
+ const cell={id:'c',language:'python',languageKnown:true,code:doc.text,n:2,status:'ok',who:'agent',outputs:[
+   make(rows),make('a,b\n1,=1+1'),make('<script>alert(1)</script>'),
+   {output:{...make(rows).output,truncated:{originalBytes:100,keptBytes:10}}},
+   {output:{kind:'display',mediaType:'image/png',data:'YWJj'}}
+ ]} as unknown as Cell
+ const run={id:'x',cellId:'c',snapshot:doc.text,code:doc.text,language:'python' as const,selection:false,at:1}
+ const pack=await JSZip.loadAsync(await scriptBundle(doc,[run],[cell],{inputs:[],sessionId:'s',environment:undefined,recordOutputs:true}))
+ const html=await pack.file('report.html')!.async('string')
+ expect(html).toContain('未独立重跑')
+ expect(html).toContain('已截断')
+ expect(html).toContain('&lt;script&gt;')
+ expect(html).not.toContain('<script>')
+ expect(html).toContain('runs/001/dawn-plot-1.png')
+ expect(pack.file(/\.csv$/)).toHaveLength(1)
+ expect(await pack.file('runs/001/table-1.csv')!.async('string')).toBe(rows)
+ expect(await pack.file('SHA256SUMS')!.async('string')).toContain('report.html')
+ expect(()=>checkedInputPaths([{path:'REPORT.HTML',file:new File(['x'],'data')}])).toThrow()
+})

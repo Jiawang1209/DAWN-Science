@@ -50,6 +50,7 @@ for (const language of ["python", "R"] as const)
       const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"))
       const record = JSON.parse(await zip.file(manifest.executions[0].record)!.async("string"))
       expect(record.status).toBe("ok")
+      expect(await zip.file(manifest.report)!.async("string")).toContain("42")
       expect(JSON.stringify(record.outputs)).toContain("42")
       expect(await zip.file(manifest.script)!.async("string")).toContain("print(42)")
       for (const entry of (await zip.file("SHA256SUMS")!.async("string")).trim().split("\n")) {

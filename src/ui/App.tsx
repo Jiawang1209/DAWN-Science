@@ -16,6 +16,7 @@ import { LinkedScript, followEditorScript, openEditorFile } from "./linked-scrip
 import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrangement-request.js'
 import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
+import { withResearchRules } from './research-rules.js'
 import { outputIndex, resultDraft, type ResultLinks } from './science-results.js'
 import { CodeEditingContext } from './code-editing-context.js'
 import { executedInTurn, watchChatEdits } from './chat-edits.js'
@@ -6114,7 +6115,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 prepareMessage={session.kind === "native" && editorScope ? text => {
                   if (parseBotCommand(text)) return text
                   if (editorScopeRef.current?.key !== editorScope.key) throw new Error(t("会话工作区已变化，请在当前会话重新发送"))
-                  return codeEditor.prepareLinkedEdit(editorScope.key, text)
+                  const prepared = codeEditor.prepareLinkedEdit(editorScope.key, text)
+                  return prepared === text ? withResearchRules(results?.projectKey, text) : prepared
                 } : undefined}
                 followEditorRun={followEditorRun}
                 scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" onOpen={showCodeEditor} /> : undefined}

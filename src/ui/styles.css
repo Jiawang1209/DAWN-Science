@@ -10616,3 +10616,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .research-columns { max-height: 14rem; overflow: auto; }
 .research-columns table { width: 100%; text-align: start; }
 .research-columns :is(td, th) { text-align: start; padding: 4px 8px; overflow-wrap: anywhere; }
+.project-rules { margin-top: 12px; overflow-wrap: anywhere; }
+.project-rules > :is(div, input, label) { display: block; width: 100%; margin-block: 8px; }
+.project-rules > div { border-block-end: 1px solid var(--dawn-stroke-2); }

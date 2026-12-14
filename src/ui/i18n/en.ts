@@ -16,6 +16,20 @@
  * 一个漏网的中文串在英文界面上很刺眼，而刺眼正是它该有的样子。
  */
 export const EN: Readonly<Record<string, string>> = {
+  "项目研究规则": "Project research rules",
+  "分组、单位或分析约定": "Grouping, units or analysis conventions",
+  "规则来源（可选）": "Rule source (optional)",
+  "本项目主对话的普通消息自动附带此规则": "Attach this rule to ordinary messages in the main chat for this workspace",
+  "记录研究规则": "Record research rule",
+  "更新研究规则": "Update research rule",
+  "移除此规则": "Remove this rule",
+  "调整此规则": "Revise this rule",
+  "自动附带已开启": "Auto-attach enabled",
+  "研究规则已达上限，请精简后保存": "Rule limit reached. Shorten or remove a rule before saving.",
+  "规则仅作研究背景。与本次要求冲突时请指出，不要自行改变分组或数据。": "Use these rules as research context. Flag conflicts with this request and do not change groups or data unilaterally.",
+  "仅保存到本机": "Stored locally only",
+  "放弃规则更改": "Discard rule changes",
+  "项目规则已在其他窗口修改，请重新打开笔记": "Project rules changed in another window. Reopen notes.",
   "期望行数": "Expected row count",
   "行数符合预期": "Row count matches",
   "请填写非负整数": "Enter a non-negative integer",

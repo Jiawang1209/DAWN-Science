@@ -208,6 +208,7 @@ describe("run_code · 工具本身", () => {
   it("**对话是绑死的，不由模型指定** —— 它不该能往别的对话里跑代码", () => {
     const 工具 = 挂上([])
     expect(Object.keys((工具.parameters as { properties: object }).properties).sort()).toEqual([
+      "analysisStep",
       "code",
       "inputPaths",
       "language",
@@ -399,4 +400,22 @@ describe("research step feedback",()=>{
     expect((await run({kind:"stream",stream:"stdout",text:"[1] Inf"})).content[0]!.text).toContain("非有限值")
     expect((await run({kind:"stream",stream:"stdout",text:"a,b\n1,2",truncated:{originalBytes:90,keptBytes:7}})).content[0]!.text).toContain("输出不完整")
   })
+})
+
+it("advances planned steps only after execution and isolates concurrent calls and turns",async()=>{
+  let turn="a"
+  const execute=vi.fn(async (_id:string,_lang:string,code:string)=>({输出:code==="fail"?[{kind:"error"}]:[]}))
+  const tool=createRunCodeTool({对话,内核:{执行:execute} as never,turnKey:()=>turn})
+  const run=(number:number,code="ok",plan?:string[])=>跑(tool,{language:"R",code,analysisStep:{number,plan}})
+  expect((await run(2)).isError).toBe(true)
+  const first=run(1,"init",["load","fit"])
+  expect((await run(1)).isError).toBe(true)
+  expect((await first).content[0]!.text).toContain("下一步 2/2")
+  expect((await run(1)).isError).toBe(true)
+  expect((await run(2,"fail")).content[0]!.text).toContain("步骤 2 未完成")
+  expect((await run(2,"fixed")).content[0]!.text).toContain("计划步骤已执行完毕")
+  expect((await run(2)).isError).toBe(true)
+  turn="b"
+  expect((await run(2)).isError).toBe(true)
+  expect(execute).toHaveBeenCalledTimes(3)
 })

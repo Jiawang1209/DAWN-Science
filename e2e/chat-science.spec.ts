@@ -257,7 +257,7 @@ for (const language of ["R", "python"] as const)
       dawnOptions: {
         realKernels: true,
         reply: "已完成连续计算",
-        toolCall: steps.map((code) => ({ toolName: "run_code", args: { language, code } })),
+        toolCall: steps.map((code,i) => ({ toolName: "run_code", args: { language, code, analysisStep:i===0?{number:1,plan:["准备样本","计算","复核结果"]}:{number:i===4?3:2} } })),
       },
     })
     test("feeds quality back, blocks duplicate side effects and continues after correction", async ({
@@ -271,6 +271,7 @@ for (const language of ["R", "python"] as const)
         .poll(() => JSON.stringify(dawn.requests).includes("未重复执行"), { timeout: 15000 })
         .toBe(true)
       await expect(dawn.page.locator(".conversation .kout-text").last()).toContainText("42", { timeout: 15000 })
+      await expect.poll(()=>JSON.stringify(dawn.requests).includes("计划步骤已执行完毕")).toBe(true)
       await expect(dawn.page.locator(".code-editor-panel")).toHaveCount(0)
     })
   })

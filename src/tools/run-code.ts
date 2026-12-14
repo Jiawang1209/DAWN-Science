@@ -42,12 +42,17 @@ const parameters = Type.Object({
     description: "在哪门语言的内核里跑。两门可以同时挂着，各有各的变量",
   }),
   code: Type.String({ description: "要执行的代码" }),
+  analysisStep: Type.Optional(Type.Object({
+    number: Type.Integer({ minimum: 1, maximum: 12 }),
+    plan: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 12 })),
+  }, { additionalProperties:false, description:"多步分析在第 1 步给简短计划，后续只给步骤编号。失败修正沿用原编号。" })),
   inputPaths: Type.Optional(Type.Array(Type.String(), { maxItems: 50, description: '可选：本次声明的工作区输入文件；仅核对身份，不证明程序实际消费' })),
 })
 
 interface Params {
   language?: unknown
   code?: unknown
+  analysisStep?: {number:number; plan?:string[]}
   inputPaths?: unknown
 }
 
@@ -147,6 +152,7 @@ export const 内核指引 =
   "仅在用户已经要求实际计算、数据分析、绘图或执行验证时使用 run_code；普通聊天、方法讨论和只要代码时不要运行。" +
   "查询进度、状态或已有结果时，先读现成摘要与必要日志，信息足够就回答；不要仅为查看文件或重复已有统计启动内核。" +
   "已授权的复杂统计、绘图或连续数据分析，需要内核时用 run_code 连续完成，不必每一步都确认（内核活着，变量保留，用户在右侧的笔记本面板里看得见）。" +
+  "多步计算先用 analysisStep 安排数据准备、分析和结果复核，逐步执行，按返回结果决定是否继续。简单任务直接执行。计划无需用户填写，不把内部步骤清单贴进回答。" +
   "用户要求画图比较时，用代码按要求绘图，适合并排时统一可比的坐标和单位。直接用简短文字解释数据支持的差异，不要求用户先填写核对表或打开对照工具。" +
   "连续分析时先核对字段、单位、分组和样本量，再执行分析并复核关键数值。只引用可追溯的输出，无法验证时说明。遇到可修正的代码错误，检查是否已有部分副作用，修正后从失败步骤继续。删除观测、更换分组或模型需已有授权。收到停止重试提示时不得换工具绕过。" +
   "只有用户明确要一个可复用的文件时才把脚本写到 analysis/scripts/——写完也可以在 run_code 里跑一遍给用户看。"
@@ -171,7 +177,8 @@ export function createRunCodeTool(opts: {
 }) {
   // Only the native conversation supplies a user-turn identity. Independent
   // inspection calls and manual runs must not consume this retry allowance.
-  const turns = new Map<内核语言, { key: string; failures: number; lastFailed?: string }>()
+  type Plan = { steps: string[]; next: number; busy: boolean }
+  const turns = new Map<内核语言, { key: string; failures: number; lastFailed?: string; plan?: Plan }>()
 
   return {
     name: "run_code",
@@ -230,13 +237,32 @@ export function createRunCodeTool(opts: {
         return text("本轮该语言已连续报错三次，停止重试，说明失败步骤和需要用户补充的信息。", true)
       if (state?.lastFailed === source)
         return text("相同代码刚刚报错，未重复执行。先检查内核状态或修正失败步骤。", true)
+      const step = params.analysisStep
+      let plan: Plan | undefined
+      if (state?.plan?.busy) return text("同一语言的分析步骤仍在执行，请等结果返回。", true)
+      if (step) {
+        if (!state) return text("无法定位用户轮次，请使用普通代码执行。", true)
+        if (step.plan !== undefined) {
+          if (!Array.isArray(step.plan) || step.plan.length < 2 || step.plan.length > 12 ||
+              step.plan.some(s=>typeof s!=="string" || !s.trim() || s.length>80 || /[\r\n]/.test(s)) || step.number!==1)
+            return text("第 1 步需要 2 至 12 个简短步骤。",true)
+          if (state.plan && JSON.stringify(step.plan)!==JSON.stringify(state.plan.steps))
+            return text("本轮已有分析计划，请沿用原步骤编号。",true)
+          state.plan ??= {steps:[...step.plan],next:1,busy:false}
+        }
+        plan = state.plan
+        if (!plan) return text("先在第 1 步提供分析计划。",true)
+        if (plan.next>plan.steps.length) return text("本轮计划已执行完毕，请结合实际输出回答。",true)
+        if (step.number!==plan.next) return text(`未执行，请先完成第 ${plan.next} 步。`,true)
+        plan.busy=true
+      }
       const 等多久 = opts.中断等待毫秒 ?? 中断后最多等
       let 已开始 = false
       /** 发过中断就有它：resolve 成发不出去的原因，发出去了是 undefined */
       let 中断: Promise<string | undefined> | undefined
       let 放手!: (why: "没跑" | "超时") => void
       const 放手了 = new Promise<"没跑" | "超时">((r) => (放手 = r))
-      const 跑 = opts.内核.执行(opts.对话, lang, code, {
+      const 跑 = Promise.resolve().then(()=>opts.内核.执行(opts.对话, lang, code, {
         cellId: _toolCallId,
         evidence: {toolCallId:_toolCallId,inputPaths:Array.isArray((params as Params).inputPaths)?((params as Params).inputPaths as unknown[]).filter((v):v is string=>typeof v==='string').slice(0,50):[]},
         开始了: () => {
@@ -244,7 +270,7 @@ export function createRunCodeTool(opts: {
           opts.onExecutionStarted?.(_toolCallId)
         },
         ...(signal ? { signal } : {}),
-      })
+      }))
       // 排着时被中止、先交还了 pi：轮到它时 `执行` 会拒掉，那个拒没人等——接住，别成未处理的 rejection
       跑.catch(() => {})
       const 发中断 = () => {
@@ -293,7 +319,14 @@ export function createRunCodeTool(opts: {
         const hint = 出错了
           ? (state && state.failures >= 3 ? "连续报错三次，停止重试。" : "检查已执行的部分，修正失败步骤后再继续，勿重复副作用。")
           : analysisFeedback(r.输出 as 条目[], lang)
-        return text(`[${lang} 内核]${出错了 ? "（代码报错）" : ""}\n${文字}${hint ? "\n[执行核对] " + hint : ""}`)
+        let progress = ""
+        if (plan) {
+          if (!出错了) plan.next++
+          progress = 出错了 ? `\n步骤 ${plan.next} 未完成。` : plan.next>plan.steps.length ?
+            "\n计划步骤已执行完毕，请根据真实输出说明结果与局限。" :
+            `\n下一步 ${plan.next}/${plan.steps.length}：${JSON.stringify(plan.steps[plan.next-1])}`
+        }
+        return text(`[${lang} 内核]${出错了 ? "（代码报错）" : ""}\n${文字}${hint ? "\n[执行核对] " + hint : ""}${progress}`)
       } catch (e) {
         if (signal?.aborted && !已开始) return text("这一轮已经停了，这段代码没有跑。", true)
         /**
@@ -303,6 +336,7 @@ export function createRunCodeTool(opts: {
          */
         return text(e instanceof Error ? e.message : String(e), true)
       } finally {
+        if (plan) plan.busy=false
         signal?.removeEventListener("abort", 听)
       }
     },

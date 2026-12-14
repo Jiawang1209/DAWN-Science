@@ -128,7 +128,7 @@ describe("摘要 · 给模型的那段文字", () => {
   })
 
   /**
-   * **给模型的那份有上限**（2026-09-27，上下文用量与压缩 spec D6）：与 pi 自带 bash 同一个数（50 KB）。
+   * **给模型的那份有上限**（2026-09-27，上下文用量与压缩 spec D6）：对长打印输出采用 12 KiB 预算。
    * 头尾各留一半——报错与最后一行结论在尾巴上；中间一行说省了多少、怎么取窄。**不写盘**：变量还在内核里，取窄比读文件对
    * （远端会话的模型根本读不到本机路径）。
    */
@@ -418,4 +418,18 @@ it("advances planned steps only after execution and isolates concurrent calls an
   turn="b"
   expect((await run(2)).isError).toBe(true)
   expect(execute).toHaveBeenCalledTimes(3)
+})
+
+it("limits model text while preserving the original output and middle diagnostics",()=>{
+ const head="HEAD\n"+"观测值🌱".repeat(9000)
+ const tail="样地".repeat(18000)+"\nTAIL"
+ const output=[{kind:"stream",stream:"stdout",text:head},{kind:"stream",stream:"stderr",text:"convergence warning"},
+  {kind:"error",ename:"ValueError",evalue:"bad measurement"},{kind:"stream",stream:"stdout",text:tail}]
+ const r=摘要(output)
+ expect(r.出错了).toBe(true)
+ for(const s of ["HEAD","TAIL","convergence warning","ValueError: bad measurement"])expect(r.文字).toContain(s)
+ expect(r.文字).not.toContain("�")
+ expect(Buffer.byteLength(r.文字)).toBeLessThan(15*1024)
+ expect(output[0]!.text).toBe(head)
+ expect(output[3]!.text).toBe(tail)
 })

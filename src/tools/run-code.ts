@@ -20,7 +20,6 @@
  */
 import { checkText } from "../protocol/research-output.js"
 import { Type } from "typebox"
-import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent"
 import { 截给模型 } from "../runtime/tool-output.js"
 import type { SessionId } from "../runtime/types.js"
 import type { 内核语言, 对话内核 } from "../kernel/挂载.js"
@@ -129,16 +128,22 @@ export function 摘要(输出: readonly unknown[]): { 文字: string; 出错了:
     // `status` 不进摘要：它是边界记号，不是内容
   }
   const 文字 = 行.join("\n").trim()
-  /**
-   * **给模型的那份有上限**（2026-09-27，spec D6）：与 pi 自带 bash 同一个数（`DEFAULT_MAX_BYTES`，50 KB）。
-   * 此前不截：一句 `print(df)` 打出十万行，一步就能把上下文撑爆——而那段落在「最近要保留」的一截里，压缩也救不了。
-   */
-  const 截 = 截给模型(文字, DEFAULT_MAX_BYTES, "变量还在内核里：只看前几行（Python `df.head()`、R `head(df)`）、切片或看长度，不要整份打印")
-  return {
-    // **什么都没输出也要说一声**：一片空白会被读成「没跑」
-    文字: 截.text || "（这段代码没有产生任何输出）",
-    出错了,
+  // Keep the original transcript untouched. Preserve a diagnostic from the
+  // middle of a long printout even when neither end contains the exception.
+  const 截 = 截给模型(文字, 12 * 1024, "变量还在内核里：请按列、分组或切片取窄，勿重复打印整表")
+  let summary = 截.text || "（这段代码没有产生任何输出）"
+  if (截.truncated) {
+    const entries = 输出 as 条目[]
+    const error = entries.findLast(o => o.kind === "error")
+    const warning = entries.findLast(o => o.stream === "stderr" && o.text?.trim())
+    for (const detail of [
+      error && `${error.ename ?? "错误"}: ${error.evalue ?? ""}`,
+      warning?.text && `[stderr] ${warning.text}`,
+    ]) {
+      if (detail && !summary.includes(detail)) summary += "\n" + 截给模型(detail, 1024, "诊断摘录").text
+    }
   }
+  return { 文字:summary, 出错了 }
 }
 
 /**

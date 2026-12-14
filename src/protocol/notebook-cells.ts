@@ -81,8 +81,8 @@ interface 待开cell {
 export function cells(items: readonly TranscriptItem[]): Cell[] {
   const result: Cell[] = []
   let open: Cell | undefined
-  /** 自上一条 turn 以来开过的 cell，最旧的在前——两台内核并存时靠它找回正确的那个 */
-  let 本轮窗口: Cell[] = []
+  /** 每种语言仅保留本轮最近一次执行，用于归并迟到的输出。 */
+  const 本轮窗口 = new Map<语言, Cell>()
   let n = 0
 
   const push = (input: 待开cell) => {
@@ -102,7 +102,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
     if (input.interrupted) c.interrupted = true
     if (input.orphan) c.orphan = true
     open = c
-    本轮窗口.push(c)
+    if (c.languageKnown && c.language) 本轮窗口.set(c.language, c)
     result.push(c)
   }
   const close = () => {
@@ -168,17 +168,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
         // 当前打开的 cell 语言已知、且跟这条输出自带的语言对不上 → 两台内核并存，
         // 别硬塞给它——去本轮窗口里找最近那个语言匹配的
         if (open && open.languageKnown && item.language !== undefined && open.language !== item.language) {
-          // 从后往前找最近那个语言匹配的——不复制、不 reverse：
-          // 你自己敲的 `cell` 项不带 `turn`，两台内核并存的笔记本会话里这个窗口不会重置，
-          // 每条输出都拷一遍窗口就是 O(n²)
-          let 匹配: Cell | undefined
-          for (let i = 本轮窗口.length - 1; i >= 0; i--) {
-            const c = 本轮窗口[i]!
-            if (c.languageKnown && c.language === item.language) {
-              匹配 = c
-              break
-            }
-          }
+          const 匹配 = 本轮窗口.get(item.language)
           if (匹配) {
             匹配.outputs.push(item)
             break
@@ -211,7 +201,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
       }
       case "turn": {
         close()
-        本轮窗口 = []
+        本轮窗口.clear()
         break
       }
       default:

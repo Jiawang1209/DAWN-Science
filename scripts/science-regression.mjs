@@ -50,7 +50,7 @@ function step(name, args, validate) {
   }
 }
 step('types',[process.env.npm_execpath,'run','typecheck'])
-const focused = ['tests/ui/notebook-cells','tests/tools/run-code.test.ts','tests/ui/composer-layout',
+const focused = ['tests/tool-output.test.ts','tests/ui/notebook-cells','tests/tools/run-code.test.ts','tests/ui/composer-layout',
   'tests/ui/right-dock','tests/ui/dock-tabs','tests/ui/shortcut-panel','tests/ui/files-navigation',
   'tests/policy/', 'tests/ui/code-', 'tests/ui/variables-panel', 'tests/ui/design-contract', 'tests/ui/i18n',
   'tests/ui/analysis-delivery', 'tests/ui/kernel-plot', 'tests/protocol/ui-boundary', 'tests/protocol/operations.test.ts',

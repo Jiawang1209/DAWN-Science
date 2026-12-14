@@ -27,7 +27,7 @@ import { describe, expect, it } from "vitest"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { budgetToolResult, TOOL_OUTPUT_BUDGET } from "../src/runtime/tool-output.js"
+import { 截给模型, budgetToolResult, TOOL_OUTPUT_BUDGET } from "../src/runtime/tool-output.js"
 
 const dir = () => mkdtempSync(join(tmpdir(), "dawn-toolout-"))
 
@@ -133,4 +133,13 @@ describe("空输出", () => {
     expect(r.bytes).toBe(0)
     rmSync(d, { recursive: true, force: true })
   })
+})
+
+it("preserves literal replacement characters and clips only incomplete UTF-8 sequences", () => {
+  const source = "测�🧪" + "中".repeat(100000) + "🧪�试"
+  for (const half of [6, 7, 8, 9, 10]) {
+    const result = 截给模型(source, half * 2, "").text.split("\n\n")
+    expect(result[0]).toBe(half === 10 ? "测�🧪" : "测�")
+    expect(result.at(-1)).toBe(half === 10 ? "🧪�试" : "�试")
+  }
 })

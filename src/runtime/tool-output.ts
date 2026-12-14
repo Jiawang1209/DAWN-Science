@@ -74,8 +74,8 @@ export function budgetToolResult(text: string, opts: BudgetOptions): BudgetedOut
   // 头尾各一半。**尾巴必须留**——错误信息、退出码、最后一行的结论都在那里，
   // 只留头等于把最有用的部分砍掉
   const half = Math.floor(budget / 2)
-  const head = sliceBytes(text, 0, half)
-  const tail = sliceBytes(text, bytes - half, half)
+  const head = edgeBytes(text, "head", half)
+  const tail = edgeBytes(text, "tail", half)
 
   const marker = fullOutputPath
     ? `\n\n[… 省略约 ${omitted} 字节。完整输出已保存：${fullOutputPath} —— 用 read/grep 取窄范围，不要整份读回 …]\n\n`
@@ -95,8 +95,8 @@ export function 截给模型(text: string, budget: number, 怎么取窄: string)
   const bytes = Buffer.byteLength(text, "utf8")
   if (bytes <= budget) return { text, truncated: false, bytes }
   const half = Math.floor(budget / 2)
-  const head = sliceBytes(text, 0, half)
-  const tail = sliceBytes(text, bytes - half, half)
+  const head = edgeBytes(text, "head", half)
+  const tail = edgeBytes(text, "tail", half)
   return {
     text: `${head}\n\n[… 省略约 ${bytes - budget} 字节（共 ${bytes} 字节）。${怎么取窄} …]\n\n${tail}`,
     truncated: true,
@@ -124,14 +124,14 @@ function spill(text: string, opts: BudgetOptions): string | undefined {
  * 直接用 `String.slice` 是按 UTF-16 码元切的，对中文会算错长度；
  * 直接切 Buffer 又会把一个汉字劈成两半、渲染成乱码。
  */
-function sliceBytes(text: string, startByte: number, lengthBytes: number): string {
-  const buf = Buffer.from(text, "utf8")
-  const cut = buf.subarray(startByte, startByte + lengthBytes)
-  // 末尾若落在多字节字符中间，Node 会解成替换字符——退一格直到干净
-  let end = cut.length
-  while (end > 0 && cut.toString("utf8", 0, end).endsWith("�")) end--
-  let out = cut.toString("utf8", 0, end)
-  // 开头同理（尾段可能从字符中间开始）
-  while (out.startsWith("�")) out = out.slice(1)
-  return out
+function edgeBytes(text: string, edge: "head" | "tail", limit: number): string {
+  if (limit <= 0) return ""
+  // 每个 UTF-16 码元至少对应一个字节，多取一个码元保护代理对。
+  const tail = edge === "tail"
+  const buf = Buffer.from(tail ? text.slice(-(limit + 1)) : text.slice(0, limit + 1), "utf8")
+  let start = tail ? Math.max(0, buf.length - limit) : 0
+  let end = tail ? buf.length : Math.min(limit, buf.length)
+  while (start < end && (buf[start]! & 0xc0) === 0x80) start++
+  while (end > start && end < buf.length && (buf[end]! & 0xc0) === 0x80) end--
+  return buf.toString("utf8", start, end)
 }

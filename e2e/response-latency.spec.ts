@@ -21,7 +21,7 @@ test('Flash 自动问答、科研任务与手动推理切换逐次核对实际�
   }
   const ask = async (question:string) => {
     const n = requests.length
-    const box = page.getByPlaceholder(/输入问题/)
+    const box = page.locator('textarea.composer-field')
     await box.fill(question)
     await box.press('Enter')
     await expect(page.locator('.turn.agent .bubble').nth(n)).toContainText('假模型已应答')
@@ -34,12 +34,12 @@ test('Flash 自动问答、科研任务与手动推理切换逐次核对实际�
   expect(quick.tools).toBeUndefined()
   expect(quick.reasoning_effort).toBeUndefined()
   const task = await ask('请读取数据并完成回归分析')
-  expect(task.tools!.length).toBeGreaterThan(10)
+  expect(task.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['load_tools','read','run_code'])
   expect(task.reasoning_effort).toBe('high')
   for (const [name,effort] of [['低','low'],['高','high'],['最高','max'],['关闭',undefined]] as const) {
     await select(name)
     const manual = await ask('你好')
-    expect(manual.tools).toHaveLength(task.tools!.length)
+    expect(manual.tools ?? []).toHaveLength(0)
     expect(manual.thinking?.type).toBe(effort?'enabled':'disabled')
     expect(manual.reasoning_effort).toBe(effort)
   }
@@ -65,14 +65,14 @@ test('手动选择高推理即使与 SDK 默认值相同也能跨重启保留', 
   await pill.locator('.sess-config-trigger').click()
   await pill.getByRole('menuitemradio',{name:'高',exact:true}).click()
   await expect(pill.locator('.sess-config-trigger')).toHaveText('高')
-  const box = dawn.page.getByPlaceholder(/输入问题/)
+  const box = dawn.page.locator('textarea.composer-field')
   await box.fill('你好')
   await box.press('Enter')
   await expect(dawn.page.locator('.turn.agent .bubble')).toContainText('假模型已应答')
   const page = await dawn.重开()
   await page.locator('.session-list .sess-item .row').first().click()
   await expect(page.locator(selector+' .sess-config-trigger')).toHaveText('高')
-  const next = page.getByPlaceholder(/输入问题/)
+  const next = page.locator('textarea.composer-field')
   await next.fill('谢谢')
   await next.press('Enter')
   await expect(page.locator('.turn.agent .bubble').nth(1)).toContainText('假模型已应答')
@@ -111,7 +111,7 @@ test.describe('不支持推理的原生模型',()=>{
     await 开一段临时会话(page)
     await expect(page.locator('.composer .model-pill')).toContainText('groq-mock')
     await expect(page.locator('.composer [data-config="thought_level"]')).toHaveCount(0)
-    const box=page.getByPlaceholder(/输入问题/)
+    const box=page.locator('textarea.composer-field')
     for (const [i,text] of ['你好','请读取文件，分析回归结果'].entries()) {
       await box.fill(text)
       await box.press('Enter')
@@ -120,7 +120,7 @@ test.describe('不支持推理的原生模型',()=>{
       expect(body.model).toBe('groq-mock')
       expect(body).not.toHaveProperty('reasoning_effort')
       if (i===0) expect(body.tools??[]).toHaveLength(0)
-      else expect(body.tools!.length).toBeGreaterThan(10)
+      else expect(body.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['load_tools','read','run_code'])
     }
   })
 })

@@ -4,6 +4,7 @@ import {freezeApprovedPlan,materializeApprovedTeam,arrangementHash} from '../tea
 import {assertFileVersions} from '../artifacts/task-versions.js'
 import {sampleAgentContext,contextUsageAnchor,observeAgentContext} from './agent-context-sampler.js'
 import {currentExecutionContext,bindExecutionContextRoute} from '../orchestration/execution-context.js'
+import {createLoadTools} from './tool-demand.js'
 import {responsePolicy} from './response-latency.js'
 import {preservePiToolStatus} from './pi-tool-status.js'
 import {captureEvidenceHandoff,handoffSources} from '../subagent/handoff-sources.js'
@@ -2241,7 +2242,8 @@ export class NativeRuntime implements AgentRuntime {
         },
       }
     })
-    const 方案期包过的 = [...(customTools ?? []), questionTool, ...方案工具, ...routeTools].map((d) => this.套方案期门(d as Record<string, unknown>, spec))
+    const loadTools = createLoadTools(() => this.sessions.get(spec.sessionId)?.session.getActiveToolNames() ?? [])
+    const 方案期包过的 = [...(customTools ?? []), loadTools, questionTool, ...方案工具, ...routeTools].map((d) => this.套方案期门(d as Record<string, unknown>, spec))
     this.方案工具名们.set(
       spec.sessionId,
       方案期工具.filter((n) => 方案期包过的.some((d) => d.name === n)),
@@ -2492,8 +2494,12 @@ export class NativeRuntime implements AgentRuntime {
     // 方案期那几件：与侧边工具同一个做法，按簿里记的阶段明着设一次（续接回来的方案期也在这里恢复）
     this.按标记设方案工具(spec.sessionId, session, 簿.阶段 === "planning")
 
+    const readOnlyMcp = new Set(mcp工具.flatMap(tool => {
+      const def = tool as Record<string,unknown>
+      return def[MCP只读标记] === true ? [String(def.name)] : []
+    }))
     const response = responsePolicy(session, spec.sessionDir, !spec.bot && !spec.remote, () =>
-      簿.阶段 === "planning" || !!routeEntry.book?.read()?.steps.some(step => step.status === "in_progress"),
+      簿.阶段 === "planning" || !!routeEntry.book?.read()?.steps.some(step => step.status === "in_progress"), readOnlyMcp,
     )
     const unsubscribe = session.subscribe((raw) => {
       response.observe(raw)

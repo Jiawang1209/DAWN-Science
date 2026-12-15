@@ -1,0 +1,131 @@
+import {getCurrentTools,normalizeContext,Type,type Message,type Tool,type TranscriptContext} from '@earendil-works/pi-ai'
+import {parseRouteActionMessage} from '../protocol/analysis-route.js'
+import {originalQuestion} from '../protocol/research-context.js'
+import {skillUserRequest} from '../skills/request.js'
+import {displayTerminalRequest,terminalRequestTarget} from '../terminal/request.js'
+import {方案期放行} from '../policy/plan-mode.js'
+
+const loader = 'load_tools'
+
+// Hints only affect the first set of declarations. The model can request any
+// missing group through the same catalog, without a separate routing model.
+const groups: [string, RegExp, RegExp][] = [
+  ['files', /^(read|ls|find|grep|look_at_image)$/, /文件|目录|路径|读取|图片|附件|脚本|工作区|项目|\.(txt|md|json|yaml|log|py|js|ts)\b|\b(files?|folder|read|workspace|image|script)\b/i],
+  ['edit', /^(write|edit)$/, /写入|交付|新建|编辑|修改|改写|保存|编写代码|脚本|编程|实现|修复|\b(write|edit|create|script|code|fix)\b/i],
+  ['shell', /^(bash|powershell)$/, /命令|运行|执行|环境|安装|脚本|编译|测试|调试|编程|服务器|进度|\b(shell|bash|git|npm|command|run|execute|test|code)\b/i],
+  ['analysis', /^run_code$/, /数据(?!库|集)|分析(?!路线|步骤|计划)|回归|统计|计算|绘图|画图|作图|可视化|内核|run-code-request|\b(r|python|csv|tsv|jupyter|plot|analy[sz]e|analysis|regression|stats?)\b/i],
+  ['excel', /^xlsx_/, /电子表格|工作簿|工作表|excel|xlsx?/i],
+  ['pdf', /^pdf_/, /pdf/i],
+  ['slides', /^pptx_/, /幻灯片|演示文稿|ppt|powerpoint|slides?/i],
+  ['word', /^docx_/, /word\b|docx?\b|文字文档/i],
+  ['browser', /^browser_/, /浏览器|网页|网站|页面|打开链接|截图|https?:\/\/|browser|webpage|website/i],
+  ['literature', /^(openalex|crossref|literature)_/, /文献|论文|期刊|引文|引用|参考资料|doi\b|openalex|crossref|literature|papers?|citation/i],
+  ['geo', /^geo_/, /\bgeo\b|GSE\d+|基因表达/i],
+  ['sra', /^sra_/, /\bsra\b|SR[ARXP]\d+|测序/i],
+  ['uniprot', /^uniprot_/, /uniprot|蛋白质?/i],
+  ['terminal', /^terminal_/, /终端|terminal/i],
+  ['agents', /^(?:[a-z]+_)?subagents?(?:_context_sources|_message)?$/, /子智能体|子代理|子\s*agent|并行|委派|分派|证据交接|交给.+(?:agent|scout)|sub[-_ ]?agents?/i],
+  ['team', /^(team_|bot_)/, /团队|协作|组队|多智能体|队友|成员|\b(team|bots?)\b/i],
+  ['pipeline', /^(?:start_|resume_|cancel_)?science_(batch|pipeline)(?:_status)?$/, /科研流程|科研批次|科研流水线|批量分析|批处理|pipeline|batch/i],
+  ['memory', /^(memory_|skill_propose$)/, /记忆|记住|偏好|remember|memory/i],
+  ['skills', /^(use_skill|search_skills)$/, /技能|检索.+工作流|skills?/i],
+  ['question', /^ask_user_question$/, /澄清|提问|询问|问我|向我确认|clarif|ask me/i],
+  ['route', /analysis_route$/, /路线|分析步骤|分析工作流|分析计划|analysis.route|workflow/i],
+  ['main_session', /^read_main_session$/, /主会话|主对话|main session/i],
+]
+const planningTools = new Set(['propose_plan','get_plan_contracts','inspect_data','ls','find','grep','read','ask_user_question'])
+
+function groupFor(name:string) {
+  if (name.includes('__')) return name
+  return groups.find(([,pattern])=>pattern.test(name))?.[0] ?? name
+}
+
+export function createLoadTools(active:()=>string[]) {
+  return {
+    name:loader, label:'加载工具',
+    description:'当前只展示部分工具。缺少必要能力时一次请求所需的组，下一次回复即可使用。仅加载说明，不执行任务、不授予权限。已有工具足够时不要调用。',
+    parameters:Type.Object({groups:Type.Array(Type.String(),{minItems:1})},{additionalProperties:false}),
+    async execute(_id:string,{groups:requested}:{groups:string[]}) {
+      const available = active().filter(name=>name!==loader)
+      const loaded = available.filter(name=>requested.includes(groupFor(name)) || requested.includes(name))
+      const text = loaded.length ? '本轮已加载：'+loaded.join(', ') : '未找到可用工具，请按 load_tools 列出的组名选择。'
+      return {content:[{type:'text' as const,text}],details:{loaded},isError:!loaded.length}
+    },
+  }
+}
+
+// A new user message starts a fresh selection, including queued turns. Never
+// interpret model prose, file contents or third party tool output as a grant.
+function select(messages:Message[], available:Tool[]) {
+  const wanted = new Set<string>()
+  const byName = new Map(available.map(tool=>[tool.name,groupFor(tool.name)]))
+  const start = messages.findLastIndex(m=>m.role==='user')
+  const latest = messages[start]
+  const text = latest?.role==='user' ? originalQuestion(skillUserRequest(latest.content)) : ''
+  const resume = /^(?:好[的吧]?|继续|接着|按上面|照之前|接下来|再来|continue\b|resume\b|go ahead\b)/i.test(text.trim())
+  let from = start
+  // Consecutive queued user messages share one model request.
+  while (messages[from-1]?.role==='user') from--
+  if (resume && from>0) from = messages.slice(0,from).findLastIndex(m=>m.role==='user')
+  for (const m of messages.slice(Math.max(0,from))) {
+    if (m.role==='user') {
+      const query = displayTerminalRequest(originalQuestion(skillUserRequest(m.content)))
+        .split('[以下是随消息附上的')[0]!.replace(/```[^]*?(?:```|$)/g,'')
+      for (const [key,,hint] of groups) if (hint.test(query)) wanted.add(key)
+      for (const word of query.match(/[a-zA-Z][a-zA-Z0-9_-]*/g) ?? []) {
+        if (byName.has(word)) wanted.add(byName.get(word)!)
+      }
+      if (Array.isArray(m.content) && m.content.some(part=>part.type==='image')) wanted.add('files')
+    }
+    if (m.role!=='toolResult') continue
+    if (m.toolName!==loader) {
+      if (!m.isError) wanted.add(groupFor(m.toolName))
+      continue
+    }
+    const loaded = (m.details as {loaded?:unknown} | undefined)?.loaded
+    if (!m.isError && Array.isArray(loaded)) for (const name of loaded) if (byName.has(name)) wanted.add(byName.get(name)!)
+  }
+  const route = parseRouteActionMessage(text)
+  if (route) wanted.add('route')
+  if (route?.action==='search' || (!route && (wanted.has('route') || /案例|cases?\b/i.test(text)))) {
+    for (const name of byName.keys()) if (name.endsWith('__search_cases')) wanted.add(name)
+  }
+  if (wanted.has('analysis') || wanted.has('edit')) wanted.add('files')
+  if (terminalRequestTarget(messages) || wanted.has('terminal')) {
+    wanted.add('terminal')
+    wanted.delete('shell')
+    if (!text.includes('run-code-request')) wanted.delete('analysis')
+  }
+  return wanted
+}
+
+// Replay tool deltas first, then replace declarations on a copy. Filtering
+// only the leading system message would leak mid-session tool additions.
+export function withTools(context:TranscriptContext, tools:Tool[]) {
+  const messages = context.messages.map((message,i) => {
+    if (message.role !== 'system') return message
+    const {toolsAdded,toolsRemoved,...prompt} = message
+    return i===0 && tools.length ? {...prompt,toolsAdded:tools} : prompt
+  })
+  if (tools.length && messages[0]?.role!=='system') messages.unshift({role:'system',content:'',toolsAdded:tools,timestamp:0})
+  return normalizeContext({messages})
+}
+
+export function projectTools(context:TranscriptContext, readOnlyMcp:ReadonlySet<string> = new Set()) {
+  const active = getCurrentTools(context.messages)
+  const planning = active.some(t=>t.name==='propose_plan')
+  const available = active.filter(t=>!planning || 方案期放行.has(t.name) || readOnlyMcp.has(t.name))
+  const wanted = select(context.messages,available)
+  if (active.some(t=>t.name==='bot_message')) wanted.add('team')
+  const selected:Tool[] = []
+  const missing = new Set<string>()
+  for (const tool of available) {
+    if (tool.name===loader) continue
+    const group = groupFor(tool.name)
+    if (tool.name==='submit_task_result' || wanted.has(group) || (planning && (planningTools.has(tool.name) || readOnlyMcp.has(tool.name)))) selected.push(tool)
+    else missing.add(group)
+  }
+  const discover = available.find(t=>t.name===loader)
+  if (discover && missing.size) selected.push({...discover,description:discover.description+' 可选组：'+[...missing].join(', ')})
+  return withTools(context,selected)
+}

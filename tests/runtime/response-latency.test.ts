@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest'
 import {getBuiltinModel} from '@earendil-works/pi-ai/providers/all'
 import {streamSimple} from '@earendil-works/pi-ai/compat'
 import {normalizeContext, getCurrentTools, Type} from '@earendil-works/pi-ai'
+import {projectTools} from '../../src/runtime/tool-demand.js'
 import {quickRequest, isQuickChat, RequestTimer} from '../../src/runtime/response-latency.js'
 
 const flash = getBuiltinModel('deepseek', 'deepseek-flash')!
@@ -18,6 +19,23 @@ describe('按模型能力选择快速回答', () => {
     [getBuiltinModel('kimi-coding','kimi-for-coding'), 'low', {output_config:{effort:'low'}}],
     [getBuiltinModel('groq','llama-3.1-8b-instant'), undefined, {}],
   ] as const
+  for (const [model] of cases) it(model.id+' 编码后也只带本轮选中的工具定义',async()=>{
+    const context=normalizeContext({
+      tools:['xlsx_read','browser_click','team_create','load_tools'].map(name=>({
+        name,description:'schema for '+name,parameters:Type.Object({path:Type.String()}),
+      })),
+      messages:[{role:'user',content:'看看 Excel',timestamp:0}],
+    })
+    let payload=''
+    const stream=streamSimple({...model,baseUrl:'http://127.0.0.1:1'},projectTools(context),{
+      apiKey:'stub',onPayload:p=>{payload=JSON.stringify(p);throw Error('captured')},
+    })
+    expect((await stream.result()).errorMessage).toContain('captured')
+    expect(payload).toContain('xlsx_read')
+    expect(payload).toContain('load_tools')
+    expect(payload).not.toContain('browser_click')
+    expect(payload).not.toContain('team_create')
+  })
   for (const [model, effort,expected] of cases) it(model.id+' 在 SDK 编码后只发支持的档位',async()=>{
     const request = quickRequest(model,example,{reasoning:'high',maxTokens:512})!
     expect(request.options.reasoning).toBe(effort)

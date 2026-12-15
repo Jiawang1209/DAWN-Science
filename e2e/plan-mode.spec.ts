@@ -24,7 +24,8 @@ import { test, expect, 在项目里开会话, 等进了对话, 用某个agent开
 
 const 主区 = (page: Page) => page.locator("main.main")
 const 坞 = (page: Page) => page.locator("aside.right-dock")
-const 框 = (区: Locator) => 区.getByPlaceholder(/输入问题/)
+// 追问建议会替换占位文字，输入框本身保持不变。
+const 框 = (区: Locator) => 区.locator('textarea.composer-field')
 const 卡 = (区: Locator) => 区.locator(".plan-card")
 const 停止 = (区: Locator) => 区.getByRole("button", { name: "停止", exact: true })
 

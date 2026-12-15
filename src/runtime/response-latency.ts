@@ -1,9 +1,10 @@
 import {appendFile} from 'node:fs'
 import {join} from 'node:path'
 import {
-  clampThinkingLevel, getCurrentTools, getSupportedThinkingLevels, normalizeContext,
+  clampThinkingLevel, getCurrentTools, getSupportedThinkingLevels,
   type Api, type Model, type SimpleStreamOptions, type TranscriptContext,
 } from '@earendil-works/pi-ai'
+import {projectTools, withTools} from './tool-demand.js'
 import type {AgentSession, AgentSessionEvent} from '@earendil-works/pi-coding-agent'
 
 // An affirmative "好" or "继续" can authorize a pending action. Only match
@@ -32,14 +33,7 @@ export function quickRequest(model: Model<Api>, context: TranscriptContext, opti
   const next = {...options}
   if (lowest === 'off') delete next.reasoning
   else next.reasoning = lowest
-  // Keep every system instruction and past tool result. Drop only the tool
-  // declarations, including additions from earlier model changes.
-  const messages = context.messages.map(message => {
-    if (message.role !== 'system') return message
-    const {toolsAdded, toolsRemoved, ...prompt} = message
-    return prompt
-  })
-  return {context:normalizeContext({messages}), options:next}
+  return {context:withTools(context,[]), options:next}
 }
 
 interface Timing {
@@ -84,7 +78,7 @@ const labels: Record<AgentSession["thinkingLevel"], string> = {
   off:'关闭', minimal:'最少', low:'低', medium:'中', high:'高', xhigh:'更高', max:'最高',
 }
 
-export function responsePolicy(session: AgentSession, dir: string, localChat: boolean, planning: () => boolean) {
+export function responsePolicy(session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>) {
   const timer = new RequestTimer()
   const {agent, settingsManager} = session
   const stream = agent.streamFunction
@@ -103,13 +97,14 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
     const candidate = eligible ? quickRequest(model, context, options) : undefined
     const quick = candidate && !planning() ? candidate : undefined
     eligible = false
-    const request = quick?.context ?? context
-    const params = quick?.options ?? options
+    const request = quick?.context ?? projectTools(context,readOnlyMcp)
+    const autoQuick = quick && automatic()
+    const params = autoQuick ? quick.options : options
     return stream(model, request, {
       ...params,
       async onPayload(payload, target) {
         const transformed = await params?.onPayload?.(payload, target)
-        timer.send(getCurrentTools(request.messages).length, !!quick)
+        timer.send(getCurrentTools(request.messages).length, !!autoQuick)
         return transformed
       },
       onResponse(response, target) {
@@ -128,7 +123,7 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
       }
     },
     begin(plain: boolean) {
-      eligible = plain && automatic()
+      eligible = plain && localChat
       timer.begin()
     },
     observe(event: AgentSessionEvent) {

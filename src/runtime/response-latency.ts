@@ -20,9 +20,24 @@ export function isQuickChat(text: string): boolean {
 
 // Project one request before provider encoding. The SDK owns each protocol's
 // thinking flags, tool history, cache controls and message representation.
-export function quickRequest(model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions = {}) {
+export function quickRequest(model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions = {}, source?: AgentSession['messages']) {
   const last = context.messages.at(-1)
-  if (last?.role !== 'user' || context.messages.at(-2)?.role === 'user') return
+  if (last?.role !== 'user') return
+  // Pi encodes hidden model changes as user messages. Match their original
+  // metadata, never a prefix in untrusted text. Keep the notices on the wire.
+  // The terminal folds system updates into the initial prompt, so their
+  // positions in the native transcript and the outgoing request may differ.
+  let offset = 2
+  for (let i = 2; ; i++) {
+    const prior = context.messages.at(-i)
+    if (prior?.role !== 'user') break
+    while (source?.at(-offset)?.role === 'system') offset++
+    const original = source?.at(-offset++)
+    if (original?.role !== 'custom' || original.customType !== 'dawn-model-change' ||
+        original.display !== false || original.timestamp !== prior.timestamp ||
+        typeof prior.content === 'string' || prior.content.length !== 1 ||
+        prior.content[0]?.type !== 'text' || prior.content[0].text !== original.content) return
+  }
   const content = last.content
   const text = typeof content === 'string' ? content :
     content.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined
@@ -94,7 +109,7 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
   let eligible = false
 
   agent.streamFunction = (model, context, options) => {
-    const candidate = eligible ? quickRequest(model, context, options) : undefined
+    const candidate = eligible ? quickRequest(model, context, options, session.messages) : undefined
     const quick = candidate && !planning() ? candidate : undefined
     eligible = false
     const request = quick?.context ?? projectTools(context,readOnlyMcp)

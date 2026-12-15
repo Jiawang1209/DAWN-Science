@@ -1,6 +1,6 @@
 import { InputHistorySearch } from './input-history.js'
 import { Editor, ProcessTerminal, TuiAltScreen, VStack, ScrollView, CombinedAutocompleteProvider, getNativeClipboard, matchesKey, isKeyRelease, truncateToWidth, visibleWidth, type Terminal, type Component, type TuiMouseEvent } from '@earendil-works/pi-tui'
-import { CliTranscript, type Picture, type ToolStart, type ToolEnd } from './tui-transcript.js'
+import { CliTranscript, type Picture, type ResponseOutcome, type ToolStart, type ToolEnd } from './tui-transcript.js'
 import { plain } from './presentation.js'
 import type { CliHistory } from './desktop-wire.js'
 import { usageLines, type CliUsage } from './usage.js'
@@ -52,6 +52,7 @@ export class CliTui {
   private readonly scroll: ScrollView
   private readonly terminal: Terminal
   private state: State = { busy: false }
+  private clock: ReturnType<typeof setInterval> | undefined
   private usage: CliUsage = {}
   private permissions: SessionPermission | undefined
   private planning: SessionPlan | undefined
@@ -199,6 +200,7 @@ export class CliTui {
     try { this.tui.start() } catch (error) { this.stop(); throw error }
   }
   stop() {
+    this.stopClock()
     if (this.stopped) return
     this.stopped = true
     this.terminal.write('\x1b]777;dawn-viewport;{"images":[]}\x07')
@@ -228,10 +230,24 @@ export class CliTui {
   }
   setSuggestion(text: string) { this.suggestion = plain(text).replace(/[\r\n]/g, ' ').slice(0, 120); this.tui.requestRender() }
   setUsage(usage: CliUsage) { this.usage = usage; this.usageRevision++; this.tui.requestRender() }
+  private stopClock() {
+    clearInterval(this.clock)
+    this.clock = undefined
+  }
   setState(state: State) {
     const waiting = state.permission && !this.state.permission || state.question && !this.state.question
     this.state = state
-    if(!state.busy)this.transcript.endActivity()
+    if (state.busy) {
+      if (this.transcript.beginResponse() && !this.stopped) {
+        this.stopClock()
+        this.clock = setInterval(() => this.tui.requestRender(), 1000)
+        this.clock.unref()
+      }
+      this.transcript.setWaiting(state.permission ? '等待确认' : state.question ? '等待回答' : undefined)
+    } else {
+      this.stopClock()
+      this.transcript.endActivity()
+    }
     if(!state.busy||state.permission||state.question)this.transcript.stopThinking()
     if (waiting) this.scroll.scrollToEnd()
     this.tui.requestRender()
@@ -241,7 +257,7 @@ export class CliTui {
   reply(data: string) { this.transcript.reply(data); this.tui.requestRender() }
   setModel(provider:string,model:string) { this.transcript.setModel(provider,model); this.tui.requestRender() }
   thinking(delta: string) { this.transcript.thinking(delta); this.tui.requestRender() }
-  finish() { this.transcript.finish(); this.tui.requestRender() }
+  finish(outcome?: ResponseOutcome) { this.transcript.finish(outcome); this.tui.requestRender() }
   notice(text: string, urgent = false) { this.transcript.notice(text); if (urgent) this.scroll.scrollToEnd(); this.tui.requestRender() }
   toolStart(event: ToolStart) { this.transcript.toolStart(event); this.tui.requestRender() }
   toolEnd(event: ToolEnd) { this.transcript.toolEnd(event); if (event.isError) this.scroll.scrollToEnd(); this.tui.requestRender() }

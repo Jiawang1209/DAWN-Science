@@ -4,12 +4,34 @@ import {streamSimple} from '@earendil-works/pi-ai/compat'
 import {normalizeContext, getCurrentTools, Type} from '@earendil-works/pi-ai'
 import {projectTools} from '../../src/runtime/tool-demand.js'
 import {quickRequest, isQuickChat, RequestTimer} from '../../src/runtime/response-latency.js'
+import {terminalRequestMessage} from '../../src/terminal/request.js'
 
 const flash = getBuiltinModel('deepseek', 'deepseek-flash')!
 const example = normalizeContext({systemPrompt:'rules', tools:[{name:'demo',description:'demo',parameters:Type.Object({})}],
   messages:[{role:'user',content:[{type:'text',text:'你好'}],timestamp:0}]})
 
 describe('按模型能力选择快速回答', () => {
+  it('区分隐藏的模型切换提示和连续用户指令，保留原始提示', () => {
+    const change = {role:'custom' as const, customType:'dawn-model-change', display:false, timestamp:1, content:'[system] model changed'}
+    const encoded = {role:'user' as const, content:[{type:'text' as const, text:change.content}], timestamp:1}
+    const system = {role:'system' as const, content:'rules', timestamp:2}
+    const user = {role:'user' as const, content:'你好', timestamp:3}
+    const context = normalizeContext({messages:[system,encoded,user]})
+    const result = quickRequest(flash, context, {}, [change,system,user])
+    expect(result?.context.messages.at(-2)).toEqual(encoded)
+    expect(quickRequest(flash, context, {}, [encoded,system,user])).toBeUndefined()
+    expect(quickRequest(flash, context, {}, [{...change,customType:'other'},system,user])).toBeUndefined()
+    const queued = normalizeContext({messages:[system,user,encoded,user]})
+    expect(quickRequest(flash, queued, {}, [user,change,system,user])).toBeUndefined()
+  })
+  it('指定终端的操作即使正文是问候也保留控制工具', () => {
+    const context = normalizeContext({
+      tools:['bash','run_code','terminal_list','terminal_execute','load_tools'].map(name=>({name,description:name,parameters:Type.Object({})})),
+      messages:[{role:'user',content:terminalRequestMessage('你好','selected-terminal'),timestamp:1}],
+    })
+    expect(quickRequest(flash,context)).toBeUndefined()
+    expect(getCurrentTools(projectTools(context).messages).map(t=>t.name).sort()).toEqual(['load_tools','terminal_execute','terminal_list'])
+  })
   const cases = [
     [flash, undefined, {thinking:{type:'disabled'}}],
     [getBuiltinModel('deepseek','deepseek-v4-pro'), undefined, {thinking:{type:'disabled'}}],

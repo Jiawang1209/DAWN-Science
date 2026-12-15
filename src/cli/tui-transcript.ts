@@ -9,7 +9,16 @@ export type ToolStart = { toolCallId: string; toolName: string; input: unknown }
 export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; text: string; truncated: boolean; fullOutputPath?: string | undefined }
 export type Picture = { id: string; name: string }
 export type Placement = { id: string; row: number; col: number; width: number; height: number }
-type Identity = {kind:'identity';id:string;provider:string;model:string}
+export type ResponseOutcome = '已停止' | '回复失败'
+type Timing = {start:number; end?:number; outcome?:ResponseOutcome; waiting?:'等待确认'|'等待回答'|undefined}
+type Identity = {kind:'identity';id:string;provider:string;model:string;timing?:Timing}
+
+function elapsed(timing: Timing) {
+  const ms = Math.max(0, (timing.end ?? performance.now()) - timing.start)
+  const seconds = Math.floor(ms / 1000)
+  if (seconds >= 60) return `${Math.floor(seconds/60)} 分 ${String(seconds%60).padStart(2,'0')} 秒`
+  return (timing.end !== undefined && seconds < 10 ? Math.round(ms/100)/10 : seconds) + ' 秒'
+}
 type Node = Identity | { kind: 'user' | 'notice'; text: string } | { kind: 'assistant'; text: string; markdown: Markdown }
   | { kind: 'thought'; id: string; text: string; active: boolean }
   | { kind: 'plan'; plan: CliPlan; markdown: Markdown }
@@ -46,7 +55,13 @@ export class CliTranscript implements Component {
   readonly style: ReturnType<typeof cliTheme>
   constructor(color: boolean, private readonly desktopGlyphs = false, model={provider:'',model:''}) { this.style = cliTheme(color); this.selected=model }
   setModel(provider:string,model:string,restoreCurrent=false) { this.selected={provider:plain(provider),model:plain(model)}; if(restoreCurrent&&this.responseIdentity)Object.assign(this.responseIdentity,this.selected) }
-  private identify() { if(!this.responseIdentity){this.responseIdentity={kind:'identity',id:`response:${++this.identitySeq}`,...this.selected};this.add(this.responseIdentity)} }
+  private identify() {
+    if (!this.responseIdentity) {
+      this.responseIdentity = {kind:'identity', id:`response:${++this.identitySeq}`, ...this.selected}
+      this.add(this.responseIdentity)
+    }
+    return this.responseIdentity
+  }
   invalidate() { for (const n of this.nodes) if (n.kind === 'assistant' || n.kind === 'plan') n.markdown.invalidate() }
   private add(node: Node) {
     this.nodes.push(node)
@@ -62,10 +77,27 @@ export class CliTranscript implements Component {
     }
   }
   stopThinking() { if (this.thought) this.thought.active = false; this.thought = undefined }
-  finish() { this.current = undefined; this.stopThinking() }
+  // Only a live submit starts a clock. Replaying history also calls user().
+  beginResponse(now = performance.now()) {
+    if (this.nodes.at(-1)?.kind !== 'user') return false
+    this.identify().timing = {start:now}
+    return true
+  }
+  setWaiting(waiting: Timing['waiting']) {
+    const timing = this.responseIdentity?.timing
+    if (timing && timing.end === undefined) timing.waiting = waiting
+  }
+  finish(outcome?: ResponseOutcome) {
+    this.current = undefined
+    this.stopThinking()
+    const timing = this.responseIdentity?.timing
+    if (timing && outcome) timing.outcome = outcome
+  }
   /** Actual host idle, unlike finish() which also flushes between live tool events. */
-  endActivity() {
+  endActivity(now = performance.now()) {
     this.finish()
+    const timing = this.responseIdentity?.timing
+    if (timing) timing.end ??= now
     for(const node of this.nodes)if(node.kind==='tool'&&!node.end)node.settled=true
   }
   thinking(delta: string) {
@@ -155,16 +187,27 @@ export class CliTranscript implements Component {
           const active=thoughts.some(n=>n.active),running=tools.some(n=>!n.end&&!n.settled),failed=tools.filter(n=>n.end?.isError).length
           const id=`process:${node.id}`
           processOpen=this.opened.get(id)??(this.expanded||failed>0)
-          if(tools.length||thoughts.length){
-            const summary=active?'正在思考':running?'正在执行':'思考过程'
+          const timing = node.timing
+          const live = timing?.end === undefined ? timing : undefined
+          const details = tools.length > 0 || thoughts.length > 0
+          if(details || timing){
+            const answered = content.some(n=>n.kind==='assistant')
+            const phase = active ? '正在思考' : running ? '正在执行'
+              : live ? (answered ? '正在回复' : '等待响应')
+              : details ? '思考过程' : answered ? '已完成' : '已结束'
+            const summary = timing?.outcome ?? live?.waiting ?? phase
             const currentTool=tools.findLast(n=>!n.end&&!n.settled)
             const peek=currentTool?toolDetail(currentTool.start.input).split('\n')[0]!.slice(0,140):''
             const count=tools.length?(running?` · 第 ${tools.length} 步 · ${peek||currentTool?.start.toolName}`:` · 已执行 ${tools.length} 步 · ${tools.every(n=>n.start.toolName==='bash')?'Shell':'工具'}`):''
             const failedText=failed?paint('31',` · ${failed} 步失败`):''
             const headRow=lines.length
-            lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} ${summary} ${processOpen?'⌄':'›'}${count}${failedText}`)))
-            this.headers.push({id,row:headRow,height:lines.length-headRow,open:processOpen})
-            this.thoughts.push({id,row:headRow,col:2,active:active||running})
+            const caret = details ? (processOpen ? '⌄' : '›') : ' '
+            const clock = timing ? '  '+elapsed(timing) : ''
+            lines.push(...wrap(dim(`${this.desktopGlyphs?'   ':'◇'} ${summary.padEnd(4,'　')} ${caret}${clock}${count}${failedText}`)))
+            if (details) this.headers.push({id,row:headRow,height:lines.length-headRow,open:processOpen})
+            const animated = live ? !live.waiting && !live.outcome
+              : active || running || Boolean(timing && !timing.outcome && thoughts.length && !tools.length)
+            this.thoughts.push({id,row:headRow,col:2,active:animated})
           }
           lines.push('');break
         }

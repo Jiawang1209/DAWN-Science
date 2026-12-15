@@ -3303,7 +3303,9 @@ ${描述}`
       this.orchestrationControls.get(sessionId)?.flush()
     }
     // 记下这一轮，供 `waitForIdle` 等待。catch 就地挂上，所以它永不 reject
-    s.response.begin(!图 && !replyTerminal && !execution && !this.taskScopes.has(sessionId))
+    // Terminal presentation is independent of intent. Targeted terminal requests
+    // retain their execution marker, so they cannot match a plain greeting.
+    s.response.begin(!图 && !execution && !this.taskScopes.has(sessionId))
     const run = s.session
       .prompt(data, { ...(图 ? { images: 图 } : {}), preflightResult: () => 起跑了() })
       .catch((err: unknown) => {

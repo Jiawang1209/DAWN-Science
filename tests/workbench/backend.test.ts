@@ -751,15 +751,19 @@ describe("真实后端 · 经服务端端到端", () => {
     expect(送).toContain("cell_4\n")
     expect(送).toContain("cell_23\n")
     expect(送.endsWith("继续")).toBe(true)
-    // 按字节封顶：一段 40 KB 的输出把前面的全挤掉
-    ctx.fakeKernels.下一轮输出 = [{ kind: "stream", stream: "stdout", text: "x".repeat(40_000) }, { kind: "status", state: "idle" }]
-    await ctx.backend.runInKernel({ sessionId: sid, language: "python", code: "big" })
+    // 每段输出先压到约 12 KiB。三段摘要才能触发总计 32 KiB 的上限。
+    for (const code of ["big", "second", "third"]) {
+      ctx.fakeKernels.下一轮输出 = [{ kind: "stream", stream: "stdout", text: "x".repeat(40_000) }, { kind: "status", state: "idle" }]
+      await ctx.backend.runInKernel({ sessionId: sid, language: "python", code })
+    }
     ctx.fakeKernels.下一轮输出 = [{ kind: "status", state: "idle" }]
     await ctx.backend.runInKernel({ sessionId: sid, language: "python", code: "after" })
     await ctx.backend.writeToSession({ sessionId: sid, data: "再来", as: "user" })
     const 送2 = ctx.runtime.written.at(-1)!
     expect(送2.startsWith("（更早的 1 条已省略）")).toBe(true)
     expect(送2).not.toContain("big\n")
+    expect(送2).toContain("second\n")
+    expect(送2).toContain("third\n")
     expect(送2).toContain("after\n")
   })
 

@@ -16,6 +16,7 @@ function 摆一段(pi: Record<string, unknown>, stuck: { check?: () => string | 
     translate: (sessionId: string, e: unknown) => void
   }
   内部.sessions.set("s1", {
+    response: { begin() {} },
     session: { model: { id: "m", input: ["text"] }, state: { messages: [] }, isStreaming: false, clearQueue: () => ({ steering: [], followUp: [] }), async abort() {}, async waitForIdle() {}, ...pi },
     setTerminalReply() {},
     inFlight: 0,

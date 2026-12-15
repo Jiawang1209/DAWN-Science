@@ -46,6 +46,7 @@ function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?:
     async abort(): Promise<void> {},
   }
   内部.sessions.set("s1", {
+    response: { begin() {} },
     session: pi,
     setTerminalReply() {},
     inFlight: opts.inFlight ?? 1,

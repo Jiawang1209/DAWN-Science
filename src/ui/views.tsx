@@ -3017,7 +3017,7 @@ function ConfigPill({
                 role="menuitemradio"
                 aria-checked={x.value === option.current}
                 {...(x.value === option.current ? { className: "current" } : {})}
-                onClick={() => onSet(option.id, x.value)}
+                onClick={() => { 设开着(false); onSet(option.id, x.value) }}
               >
                 {/* 勾不进名字（状态在 `aria-checked` 上），走图标不走符号——同 `SessionConfigMenu` */}
                 <span className="sess-config-mark" aria-hidden="true">

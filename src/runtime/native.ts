@@ -4,6 +4,7 @@ import {freezeApprovedPlan,materializeApprovedTeam,arrangementHash} from '../tea
 import {assertFileVersions} from '../artifacts/task-versions.js'
 import {sampleAgentContext,contextUsageAnchor,observeAgentContext} from './agent-context-sampler.js'
 import {currentExecutionContext,bindExecutionContextRoute} from '../orchestration/execution-context.js'
+import {responsePolicy} from './response-latency.js'
 import {preservePiToolStatus} from './pi-tool-status.js'
 import {captureEvidenceHandoff,handoffSources} from '../subagent/handoff-sources.js'
 import {readCurrentTeamSnapshot} from '../team/read-current-snapshot.js'
@@ -152,7 +153,7 @@ import { 方案簿, 方案簿文件名, 写方案文件, 删方案文件, 方案
 import { 出方案工具名, 看数据工具名, 方案文件名,科研契约目录工具名 } from "../protocol/plan.js"
 import type { 对话内核 } from "../kernel/挂载.js"
 import { RUN_AS_NODE } from "../subagent/protocol.js"
-import type { CredentialStore, ThinkingLevel } from "@earendil-works/pi-ai"
+import type { CredentialStore } from "@earendil-works/pi-ai"
 import { completeSimple as 直接问 } from "@earendil-works/pi-ai/compat"
 import type {
   AgentEvent,
@@ -367,6 +368,7 @@ export interface NativeRuntimeOptions {
 }
 
 interface NativeSession {
+  response: ReturnType<typeof responsePolicy>
   session: Awaited<ReturnType<typeof createAgentSession>>["session"]
   /**
    * **上一条回复实际是谁答的**（`provider/model`，取自 pi 的回执）。
@@ -2490,10 +2492,17 @@ export class NativeRuntime implements AgentRuntime {
     // 方案期那几件：与侧边工具同一个做法，按簿里记的阶段明着设一次（续接回来的方案期也在这里恢复）
     this.按标记设方案工具(spec.sessionId, session, 簿.阶段 === "planning")
 
-    const unsubscribe = session.subscribe((raw) => this.translate(spec.sessionId, raw as PiEvent))
+    const response = responsePolicy(session, spec.sessionDir, !spec.bot && !spec.remote, () =>
+      簿.阶段 === "planning" || !!routeEntry.book?.read()?.steps.some(step => step.status === "in_progress"),
+    )
+    const unsubscribe = session.subscribe((raw) => {
+      response.observe(raw)
+      this.translate(spec.sessionId, raw as PiEvent)
+    })
 
     const pid = this.nextPid++
     this.sessions.set(spec.sessionId, {
+      response,
       session,
       sessionManager,
       // 换模型时改它，并让 pi 重建系统提示词——只改变量没人读（2026-09-28 的 bug，见上面 `当前模型` 那段）
@@ -2614,22 +2623,12 @@ export class NativeRuntime implements AgentRuntime {
       })
     }
     if (s.session.supportsThinking()) {
-      const 级: { value: ThinkingLevel; name: string }[] = [
-        { value: "minimal", name: "最少" },
-        { value: "low", name: "低" },
-        { value: "medium", name: "中" },
-        { value: "high", name: "高" },
-        { value: "xhigh", name: "更高" },
-        { value: "max", name: "最高" },
-      ]
       开关.push({
         id: "dawn.thinking",
         name: "推理强度",
-        description: "模型先想多久再答。越高越慢、越贵",
         category: "thought_level",
         kind: "select",
-        current: s.session.thinkingLevel,
-        options: 级,
+        ...s.response.options(),
       })
     }
     return 开关
@@ -2648,9 +2647,8 @@ export class NativeRuntime implements AgentRuntime {
       if (value !== "1" && value !== "") throw new Error(`先出方案只收 "1" 或 ""，收到的是：${value}`)
       this.设方案期(sessionId, value === "1")
     } else if (configId === "dawn.thinking") {
-      const 级 = ["minimal", "low", "medium", "high", "xhigh", "max"]
-      if (!级.includes(value)) throw new Error(`不认识的推理强度：${value}`)
-      s.session.setThinkingLevel(value as ThinkingLevel)
+      if (s.inFlight || s.session.isStreaming) throw new UserFacingError('本轮结束后再切换推理强度')
+      await s.response.select(value)
     } else {
       throw new Error(`原生会话没有这个开关：${configId}`)
     }
@@ -3299,6 +3297,7 @@ ${描述}`
       this.orchestrationControls.get(sessionId)?.flush()
     }
     // 记下这一轮，供 `waitForIdle` 等待。catch 就地挂上，所以它永不 reject
+    s.response.begin(!图 && !replyTerminal && !execution && !this.taskScopes.has(sessionId))
     const run = s.session
       .prompt(data, { ...(图 ? { images: 图 } : {}), preflightResult: () => 起跑了() })
       .catch((err: unknown) => {
@@ -3750,6 +3749,7 @@ ${描述}`
     if(s.inFlight > 0)throw new Error("这一轮还没说完。等它结束或先中止，再换模型")
     try {
       await s.session.setModel(model, { persist: true })
+      s.response.modelChanged()
       await s.session.settingsManager.flush()
       assertCurrent()
     } catch (e) {

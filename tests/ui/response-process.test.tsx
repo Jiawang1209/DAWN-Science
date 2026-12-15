@@ -77,7 +77,7 @@ it('starts before any model output and freezes whole-turn time only at the host 
   const tool={...tools[0]!,status:'ok',startedAt:9000,endedAt:9500} as TranscriptItem
   const {container,rerender}=render(view([request]))
   const clock=()=>container.querySelector('.response-process-clock')?.textContent
-  expect(clock()).toBe('本轮用时 5 秒')
+  expect(clock()).toBe('等待响应5 秒')
   act(()=>vi.advanceTimersByTime(1000))
   rerender(view([request,tool,answer]))
   expect(clock()).toBe('本轮用时 6 秒')
@@ -181,4 +181,68 @@ it('keeps the next step between independently folded phases and prioritizes comm
   expect(settledCurrent?.getAttribute('aria-expanded')).toBe('true')
   expect(settledCurrent?.textContent).toContain('运行了命令 · 生成样点分布图')
   expect(screen.getByText('接下来核对图件和源数据是否一致。')).toBeTruthy()
+})
+
+it.each(['simple','standard'] as const)('keeps one status line from send through reply in %s mode', mode => {
+  $workStepMode.set(mode)
+  vi.useFakeTimers()
+  vi.setSystemTime(5000)
+  const timing = {startedAt:1000, provider:'deepseek', model:'deepseek-flash'}
+  const request = {...user, responseTiming:timing}
+  const thought = {...answer, text:'', final:false, thinkingActive:true, thinking:'Long English text', thinkingSegments:[{text:'Long English text'}]}
+  const {container,rerender} = render(view([request]))
+  const clock = container.querySelector('.response-process-clock')!
+  expect(container.querySelector('.response-model')?.textContent).toBe('deepseek-flash')
+  expect(clock.textContent).toContain('等待响应')
+  expect(clock.textContent).toContain('4 秒')
+  expect(clock.querySelector('button')).toBeNull()
+  act(()=>vi.advanceTimersByTime(13000))
+  rerender(view([request,thought]))
+  expect(container.querySelector('.response-process-clock')).toBe(clock)
+  expect(clock.textContent).toContain('正在思考')
+  expect(clock.textContent).toContain('17 秒')
+  expect(container.textContent).not.toContain('Long English text')
+  const toggle = clock.querySelector('button')!
+  fireEvent.click(toggle)
+  expect(container.querySelector('.response-thought-text')?.textContent).toBe('Long English text')
+  const writing = {...thought,text:'可以',thinkingActive:false}
+  rerender(view([request,writing]))
+  expect(clock.textContent).toContain('正在回复')
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  rerender(view([{...request,responseTiming:{...timing,endedAt:19000}},{...writing,final:true}]))
+  expect(container.querySelector('.response-process-clock')).toBe(clock)
+  expect(clock.textContent).toContain('思考过程')
+  expect(clock.getAttribute('data-active')).toBe('false')
+  const brain = clock.querySelector('.brain-circuit-icon')!
+  expect(brain.getAttribute('data-active')).toBe('true')
+  const elapsed = clock.querySelector('.response-elapsed')!.textContent
+  act(()=>vi.advanceTimersByTime(3000))
+  expect(clock.querySelector('.response-elapsed')!.textContent).toBe(elapsed)
+  expect(clock.querySelector('button')).toBe(toggle)
+  fireEvent.click(toggle)
+  expect(brain.getAttribute('data-active')).toBe('true')
+  expect(container.querySelector('.response-thought-text')).toBeNull()
+  expect(screen.getByText('可以')).toBeTruthy()
+})
+
+it('skips thinking when the first chunk is an answer and displays the actual responding model',()=>{
+  const request = {...user,responseTiming:{startedAt:1,provider:'other',model:'fallback'}}
+  const {container}=render(view([request,{...answer,final:false,thinking:undefined,thinkingSegments:undefined}]))
+  expect(container.querySelector('.response-model')?.textContent).toBe('deepseek-flash')
+  const clock=container.querySelector('.response-process-clock')!
+  expect(clock.textContent).toContain('正在回复')
+  expect(clock.querySelector('button')).toBeNull()
+})
+
+it('shows the pending native echo in the same layout and drops it if sending fails', () => {
+  const echo = {...user, id:'echo:1', at:Date.now()}
+  const renderItems = (items:TranscriptItem[]) => <ConversationView session={session} items={items}
+    model={{provider:'deepseek',model:'deepseek-flash'}} onSend={()=>{}}/>
+  const {container,rerender} = render(renderItems([echo]))
+  expect(container.querySelector('.response-model')?.textContent).toBe('deepseek-flash')
+  expect(container.querySelector('.response-process-title')?.textContent).toBe('等待响应')
+  expect(container.querySelector('.waiting')).toBeNull()
+  expect(echo).not.toHaveProperty('responseTiming')
+  rerender(renderItems([]))
+  expect(container.querySelector('.response-process')).toBeNull()
 })

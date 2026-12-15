@@ -2169,6 +2169,8 @@ export const EN: Readonly<Record<string, string>> = {
   "发送会在对话末尾新说一句，上面那句留在原处":
     "Sending adds a new message at the end; the original stays where it is.",
   "正在思考": "Thinking",
+  "等待响应": "Waiting for response",
+  "正在回复": "Responding",
   "思考过程": "Thought process",
   "思考": "Thinking",
   "工具": "Tools",

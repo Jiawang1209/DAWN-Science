@@ -60,6 +60,7 @@ export interface ResponseProcess {
   provider?: string | undefined
   model?: string | undefined
   timing: Turn['responseTiming']
+  hasAnswer: boolean
   complete: boolean
   latest: boolean
   awaitingInput: boolean
@@ -125,8 +126,9 @@ export function responseProcesses(items: readonly TranscriptItem[]): ResponsePro
       thinkingTurnIds: turns.filter(turn => turn.thinking).map(turn => turn.id),
       agentTurnIds: turns.map(turn => turn.id),
       entries: pending.sort((a, b) => a.position - b.position || a.order - b.order).map(item => item.entry),
-      provider: turns[0]?.by,
-      model: turns[0]?.model,
+      provider: turns[0]?.by ?? timing?.provider,
+      model: turns[0]?.model ?? (turns[0]?.by && turns[0].by !== timing?.provider ? undefined : timing?.model),
+      hasAnswer: Boolean(last && !last.progress && last.text.trim()),
       timing, complete, latest, awaitingInput, stopped, failedRun,
       failed: tools.filter(tool => tool.status === 'error' && !tool.interrupted).length,
     })

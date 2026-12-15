@@ -4214,11 +4214,30 @@ pre {
 .response-process-title { color: var(--dawn-text-2); max-width: calc(100% - 2em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.response-process-head, .response-phase-head).btn-ghost:hover { background: transparent; }
 :is(.response-process-head, .response-phase-head):hover .response-process-title { color: var(--dawn-text-1); }
-.response-process-title ~ span { margin-inline-start: var(--dawn-space-1); }
+:is(.response-process-head, .response-phase-head) .response-process-title ~ span { margin-inline-start: var(--dawn-space-1); }
 .response-process-failed { color: var(--dawn-danger); }
 .response-process-waiting { color: var(--dawn-text-2); }
 .response-process-clock { display: flex; align-items: center; gap: var(--dawn-space-2); margin-top: var(--dawn-space-2); padding: var(--dawn-space-2) 0 0; border-top: 1px solid var(--dawn-stroke-4); color: var(--dawn-text-3); font-size: var(--dawn-fs-sub); font-variant-numeric: tabular-nums; }
 .response-process-clock[data-active="true"] { color: var(--dawn-accent); }
+.response-process-clock[data-inline="true"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  line-height: 1.5;
+}
+.response-process-clock > .btn {
+  width: auto;
+  flex-wrap: nowrap;
+  gap: 0;
+  line-height: inherit;
+  color: inherit;
+}
+.response-process-clock .response-process-title { color: inherit; max-width: 100%; }
+/* Reserve the disclosure slot even before there is anything to expand. */
+.response-process-clock > :is(.btn, .response-process-title) { position: relative; padding-inline-end: 1.05em; }
+.response-process-clock .btn .caret { position: absolute; inset-inline-end: .15em; margin: 0; }
+.response-process-clock .response-elapsed { white-space: nowrap; }
+.response-process-clock[data-inline="true"] .response-elapsed { font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
 .response-process-jump { display: flex; justify-content: flex-end; }
 .response-process-jump button { color: var(--dawn-accent); font-size: var(--dawn-fs-meta); }
 .response-process-body { margin: var(--dawn-space-1) 0 0; }

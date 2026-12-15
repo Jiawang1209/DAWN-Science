@@ -4590,7 +4590,16 @@ export function ConversationView({
   const 块们 = useMemo(() => 分组转录(items), [items])
   const 起点 = transcriptStart(块们, 预算)
   const 可见块 = 起点 > 0 ? 块们.slice(起点) : 块们
-  const 可收过程 = useMemo(() => responseProcesses(items), [items])
+  const 可收过程 = useMemo(() => {
+    // 回显只参与本帧展示，后端接收后由真实轮次接管计时和模型身份。
+    const last = items.at(-1)
+    if (session.kind === "native" && last?.type === "turn" && last.who === "user" &&
+        是回显(last.id) && last.at !== undefined && !last.responseTiming) {
+      const responseTiming = { startedAt: last.at, provider: model?.provider, model: model?.model }
+      return responseProcesses([...items.slice(0, -1), { ...last, responseTiming }])
+    }
+    return responseProcesses(items)
+  }, [items, session.kind, model?.provider, model?.model])
   const 当前过程计时 = 可收过程.at(-1)?.timing
   const 过程产物 = useMemo(() => {
     const output = new Map<string, NonNullable<ArtifactList["artifacts"]>[number][]>()

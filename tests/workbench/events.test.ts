@@ -1203,3 +1203,18 @@ it('routes run observation changes independently of transcript tracking, revisio
  off();h.ingest('a',event);expect(seen).toHaveLength(2)
  h.dispose();h.ingest('a',event);expect(seen).toHaveLength(2)
 })
+
+it("首个分片之前记录本轮模型，收尾和换模型不改写记录", () => {
+  const h = hub()
+  h.track("a", "native")
+  h.setModelIdentity("a", "deepseek", "deepseek-flash")
+  h.userTurn("a", "第一句")
+  const identity = { provider: "deepseek", model: "deepseek-flash" }
+  expect(h.subscribe("a").items[0]).toMatchObject({ responseTiming: identity })
+  h.ingest("a", {kind: "idle", sessionId: "a"})
+  h.setModelIdentity("a", "other", "next")
+  h.userTurn("a", "第二句")
+  const items = h.subscribe("a").items
+  expect(items[0]).toMatchObject({ responseTiming: {...identity, endedAt: expect.any(Number)} })
+  expect(items.at(-1)).toMatchObject({ responseTiming: {provider: "other", model: "next"} })
+})

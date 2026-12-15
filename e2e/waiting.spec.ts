@@ -44,7 +44,7 @@ test.describe("慢一点的模型", () => {
      *（`Loader` 的 label 是必填的：说不出在等什么的加载指示等于没说）。
      */
     await expect(记号).toBeVisible({ timeout: 5_000 })
-    await expect(记号).toContainText(/正在等模型回话|本轮用时/)
+    await expect(记号).toContainText(/正在等模型回话|等待响应/)
 
     // 回音到了
     await expect(page.locator(".turns").getByText(/假模型已应答/)).toBeVisible({ timeout: 30_000 })
@@ -216,7 +216,7 @@ test.describe("会思考的模型", () => {
    * 一个不动的转圈回答不了「它是慢，还是卡住了」——而那正是人盯着屏幕时
    * 唯一想知道的事。
    */
-  test("思考期间不重复显示等待秒数，流光支持减少动态效果，结束后恢复静态", async ({ dawn }) => {
+  test("思考过程保留同色流光，减弱动效时保持静态，结束后计时停止", async ({ dawn }) => {
     const { page } = dawn
     await 开一段临时会话(page)
     await 等进了对话(page)
@@ -225,13 +225,26 @@ test.describe("会思考的模型", () => {
     await 框.fill("在吗")
     await 框.press("Enter")
 
-    const icon=page.locator('.response-process .brain-circuit-icon')
+    const clock=page.locator('.response-process-clock')
+    const icon=clock.locator('.brain-circuit-icon')
+    const wires=icon.locator('.brain-circuit-wires path')
+    await expect(clock).toContainText('正在思考')
     await expect(icon).toHaveAttribute('data-active','true')
+    const color=await icon.evaluate(e=>getComputedStyle(e).color)
+    await expect(wires).toHaveCSS('animation-name','dawn-circuit-flow')
     await expect(page.locator('.waiting')).toHaveCount(0)
     await page.emulateMedia({reducedMotion:'reduce'})
-    expect(await icon.locator('.brain-circuit-wires path').evaluate(e=>getComputedStyle(e).animationName)).toBe('none')
-    await expect(icon).toHaveAttribute('data-active','false')
+    await expect(wires).toHaveCSS('animation-name','none')
+    await expect(clock).toHaveAttribute('data-active','false')
+    await expect(clock).toContainText('思考过程')
     expect(await icon.evaluate(e=>e.getAnimations({subtree:true}).length)).toBe(0)
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    for (const expanded of [false,true]) {
+      if (expanded) await clock.getByRole('button').click()
+      await expect(clock.getByRole('button')).toHaveAttribute('aria-expanded',String(expanded))
+      await expect(icon).toHaveCSS('color',color)
+      await expect(wires).toHaveCSS('animation-name','dawn-circuit-flow')
+    }
   })
 })
 

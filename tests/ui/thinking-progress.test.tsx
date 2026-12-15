@@ -12,7 +12,7 @@ describe("思考段落摘要组件", () => {
     const user={type:'turn' as const,id:'user',who:'user' as const,text:'检查项目',final:true,responseTiming:{startedAt:Date.now()-1000}}
     const {container,rerender}=render(<ConversationView session={session} items={[user]} onSend={()=>{}} />)
     expect(container.querySelector('.waiting')).toBeNull()
-    expect(container.querySelector('.response-process-clock')?.textContent).toContain('本轮用时')
+    expect(container.querySelector('.response-process-clock')?.textContent).toContain('等待响应')
     const thought={type:'turn' as const,id:'thought',who:'agent' as const,text:'',thinking:'核查中',thinkingActive:true,final:false}
     rerender(<ConversationView session={session} items={[user,thought]} onSend={()=>{}} />)
     expect(container.querySelector('.waiting')).toBeNull()

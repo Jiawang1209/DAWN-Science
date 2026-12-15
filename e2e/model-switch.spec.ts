@@ -73,6 +73,7 @@ test("**换完之后，下一次请求真的打到新模型**", async ({ dawn })
 
   // **这一行才是 U2 的验收。** 界面说换了不算，后端收到的模型名说了算
   expect(modelsUsed(requests as never)).toEqual([A, B])
+  await expect(page.locator(".response-model")).toHaveText([A, B])
 })
 
 /**

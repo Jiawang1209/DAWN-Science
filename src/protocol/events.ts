@@ -55,6 +55,9 @@ const TurnItem = z
     responseTiming: z.object({
       startedAt: z.int().nonnegative(),
       endedAt: z.int().nonnegative().optional(),
+      /** Selected when the request starts, before any assistant output exists. */
+      provider: z.string().min(1).optional(),
+      model: z.string().min(1).optional(),
     }).strict().optional(),
     /**
      * **这一轮是谁答的**（2026-08-12）。

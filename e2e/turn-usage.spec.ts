@@ -34,7 +34,7 @@ test("**这一句花了多少 token 显示在回合下面**", async ({ dawn }) =
   const total = page.locator(".composer-session-usage .session-usage").last()
   await expect(total).toBeInViewport()
   await expect(total).toContainText("输入 12 · 输出 8 · 缓存 0 · 命中 0%")
-  await expect(page.locator(".response-process-clock").last()).toContainText("总用时")
+  await expect(page.locator(".response-process-clock .response-elapsed").last()).toHaveAttribute("title", /^总用时 /)
 })
 
 test("**回复到了，思考记号不能还在转**", async ({ dawn }) => {

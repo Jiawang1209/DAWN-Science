@@ -96,10 +96,11 @@ export function ResponseToolFiles({file, artifacts, onOpenFile, onOpenArtifact}:
   </div>
 }
 
-const ResponseClock = memo(function ResponseClock({timing, active, animated}: {
+const ResponseClock = memo(function ResponseClock({timing, active, animated, children}: {
   timing: NonNullable<ResponseProcess['timing']>
   active: boolean
   animated: boolean
+  children?: ReactNode
 }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -107,14 +108,18 @@ const ResponseClock = memo(function ResponseClock({timing, active, animated}: {
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [active])
+  }, [active, timing.startedAt])
 
   const end = active ? now : timing.endedAt
   if (end === undefined) return null
-  const display = formatDuration(Math.max(0, end - timing.startedAt))
-  return <div className="response-process-clock" data-active={String(animated)}>
+  const elapsed = Math.max(0, end - timing.startedAt)
+  const display = formatDuration(active ? Math.floor(elapsed / 1000) * 1000 : elapsed)
+  const label = active ? tf("本轮用时 {0}", display) : tf("总用时 {0}", display)
+  // A completed thought keeps its circuit animation, but the clock is stopped.
+  return <div className="response-process-clock" data-active={String(active && animated)} data-inline={Boolean(children)}>
     <BrainCircuitIcon active={animated}/>
-    <span>{active ? tf("本轮用时 {0}", display) : tf("总用时 {0}", display)}</span>
+    {children}
+    <span className="response-elapsed" title={label}>{children ? (active && elapsed < 1000 ? null : display) : label}</span>
   </div>
 })
 
@@ -249,6 +254,32 @@ export function ResponseProcessView({process, open, onToggle, defaultPhaseOpen, 
   const hasStatus = waiting || ended || process.failedRun
   const showStandaloneStatus = hasStatus && (active ? sections.at(-1)?.kind !== 'phase' : !sections.length)
   if (!sections.length && !hasStatus && !process.timing) return null
+
+  // A plain reply needs just one disclosure, even in standard mode. Keep the
+  // same clock and the initial phase's manual choice as the stream grows.
+  if (process.timing && !hasStatus && process.entries.every(entry => entry.kind === 'thought')) {
+    const thoughts = process.entries
+    const expanded = phaseOverrides.initial ?? false
+    const title = !active ? (thoughts.length ? t("思考过程") : t("已完成"))
+      : process.hasAnswer ? t("正在回复")
+      : thoughts.at(-1)?.active ? t("正在思考") : t("等待响应")
+    const label = <span className="response-process-title" role="status">{title}</span>
+    return <div className="response-process" data-complete={String(process.complete)}>
+      <ResponseClock key={$lang.get()} timing={process.timing} active={active} animated={active || thoughts.length > 0}>
+        {thoughts.length ? <Button variant="ghost" size="inline"
+          className={active ? 'response-phase-head' : 'response-process-head'}
+          aria-expanded={expanded} aria-controls={bodyId}
+          onClick={() => setPhaseOverrides(previous => ({...previous, initial: !expanded}))}>
+          {label}
+          <span className={expanded ? 'caret open' : 'caret'} aria-hidden="true"/>
+        </Button> : label}
+      </ResponseClock>
+      {thoughts.length > 0 ? <div id={bodyId} hidden={!expanded} className="response-process-list" tabIndex={0}>
+        {expanded && thoughts.map(entry => <div key={entry.id} className="response-thought response-thought-text"
+          data-thought-id={entry.id} data-source-turn-id={entry.turnId}>{entry.text}</div>)}
+      </div> : null}
+    </div>
+  }
 
   return <div className="response-process" data-complete={String(process.complete)}>
     {process.complete && sections.length > 0 ? <ProcessDisclosure title={t("执行过程")} bodyId={bodyId} open={open} onToggle={onToggle}>

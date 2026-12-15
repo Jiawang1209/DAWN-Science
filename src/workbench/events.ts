@@ -159,10 +159,7 @@ interface Entry {
    * 只用来算「想了多久」——那个数字要写在「思考」那一栏上。
    */
   思考起于: number | undefined
-  /**
-   * 此刻由谁在答（2026-08-12）。**换过服务才有值**——
-   * 没换过时 agent 名本来就是对的。
-   */
+  /** 会话接入时由运行时提供，换模型后随事件更新。 */
   当前模型: string | undefined
   当前模型名?: string | undefined
   /** 正在压缩的那条标记的 id（2026-09-27）。`compaction_end` 收它；没有（没有 start 的 end）就新起一条 */
@@ -451,7 +448,11 @@ export class SessionTranscripts {
       id: `u${e.turnSeq}`,
       who: "user",
       at: now,
-      ...(measured ? { responseTiming: { startedAt: now } } : {}),
+      ...(measured ? { responseTiming: {
+        startedAt: now,
+        ...(e.当前模型 ? { provider: e.当前模型 } : {}),
+        ...(e.当前模型名 ? { model: e.当前模型名 } : {}),
+      } } : {}),
       text,
       final: true,
       ...(images && images.length > 0 ? { images: [...images] } : {}),
@@ -462,7 +463,7 @@ export class SessionTranscripts {
     const request = entry.items.findLast(item => item.type === "turn" && item.who === "user")
     if (request?.type !== "turn" || !request.responseTiming || request.responseTiming.endedAt !== undefined) return
     const { startedAt } = request.responseTiming
-    this.putItem(sessionId, entry, { ...request, responseTiming: { startedAt, endedAt: Math.max(startedAt, at) } })
+    this.putItem(sessionId, entry, { ...request, responseTiming: { ...request.responseTiming, endedAt: Math.max(startedAt, at) } })
   }
 
   /** 还在「正在压缩」的那条收成 cancelled（没有就什么都不做） */

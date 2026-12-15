@@ -282,6 +282,8 @@ export interface DawnFixture {
   requests: unknown[]
   /** 填 key 时那一次验证（B9）——另记一本，不混进 `requests`（理由见 mock 里 `keyChecks` 的注释） */
   keyChecks: unknown[]
+  /** 回答结束后异步生成的追问建议，单独统计，避免干扰下一轮的请求数。 */
+  suggestionRequests: unknown[]
   /** 假微信（开了 `fakeIlink` 才有）：推进扫码、塞消息、读发出的、让 token 失效 */
   weixin?: FakeIlinkServer
   feishu?: FakeFeishuServer
@@ -1005,6 +1007,7 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
       workspace,
       requests: server.requests,
       keyChecks: server.keyChecks,
+      suggestionRequests: server.suggestionRequests,
       mockUrl: server.url,
       ...(openalex ? { openalex } : {}),
       ...(crossref ? { crossref } : {}),

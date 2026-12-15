@@ -395,7 +395,7 @@ export const 塞满用量 = { prompt_tokens: 120000, completion_tokens: 8, total
  * @param {string} [opts.thinking] 假模型「想」的内容。**给了才发**——
  *   大多数用例不需要它，平白多一段思考会把别的断言的上下文搅乱
  *   返回值非空时，改为让模型「调用一个工具」——用来在 e2e 里确定性地触发工具路径
- * @returns {Promise<{url: string, port: number, requests: any[], keyChecks: any[], close: () => Promise<void>}>}
+ * @returns {Promise<{url: string, port: number, requests: any[], keyChecks: any[], titleRequests: any[], suggestionRequests: any[], close: () => Promise<void>}>}
  */
 /** Deterministic Bot acceptance flow; all filesystem effects still use real runtime tools. */
 const BOT_DATA_CODE = `import csv,json,pathlib
@@ -471,6 +471,7 @@ export function startMockInferenceServer(opts = {}) {
    */
   const keyChecks = []
   const titleRequests = []
+  const suggestionRequests = []
   /** 与 `src/workbench/key-validate.ts` 的 `KEY_CHECK_PROMPT` 是同一句——这是 .mjs 脚本，抄了一份字面量，改要两边一起改 */
   const KEY_CHECK_PROMPT = "DAWN key check"
 
@@ -500,9 +501,11 @@ export function startMockInferenceServer(opts = {}) {
       const 最后一句 = 文本([...(body.messages ?? [])].reverse().find((m) => m.role === "user")?.content)
       const 系统原文 = 文本(body.system) || 文本(body.messages?.find?.((m) => m.role === "system" || m.role === "developer")?.content)
       const 是标题 = 系统原文.includes("为会话生成简短主题标题")
+      const 是追问建议 = 系统原文.includes("为用户建议下一句")
       // **整句相等**才是验证（2026-09-01 终审 F6）：`includes` 会把一句提到「DAWN key check」的对话也劫走
       const 是key验证 = 最后一句.trim() === KEY_CHECK_PROMPT
-      ;(是key验证 ? keyChecks : 是标题 ? titleRequests : requests).push({ url: req.url, body })
+      const log = 是key验证 ? keyChecks : 是标题 ? titleRequests : 是追问建议 ? suggestionRequests : requests
+      log.push({ url: req.url, body })
 
       // 学 Kimi 的脾气（2026-09-28 作者撞的）：kimi-k2.6 / k3 这几个**只收 temperature 0.6**，带别的值就 400。
       // 验 key 那一问此前固定带 0，于是一把好 key 被说成「没能验证……可能是网络」。模型名里带 `kimi` 就照这样挑剔
@@ -608,7 +611,7 @@ export function startMockInferenceServer(opts = {}) {
       // is deterministic: verify the actual AGENTS resource reached the system prompt.
       const projectContextReply = 最后一句 === '项目上下文验收'
         ? `项目约定：${系统原文.includes('DAWN_PROJECT_CONTEXT_ACCEPT') ? '已读取' : '未读取'}；展示说明：${系统原文.includes('DAWN_DISPLAY_DESCRIPTION_PRIVATE') ? '错误泄漏' : '未发送'}` : undefined
-      const reply = 会话标题 ?? projectContextReply ?? directoryTransferReply ?? opts.scenario?.reply(body) ?? mathReply ?? scienceMockReply(body) ?? reviewMockReply(body) ?? localReadingMockReply(body) ?? literatureMockReply(body) ?? terminalAssistanceReply(body) ?? (最后一句.startsWith("引用（来源：") ? `已收到引用上下文与问题：\n\n${最后一句}` : undefined) ?? toolSelectionDemoReply(body) ?? analysisDeliveryMockReply(body) ?? deliveryDemoReply(body) ?? analysisRouteMockReply(body) ?? botCollaborationReply(body) ?? botSummary ?? (最后一句.includes("[bot-result:") ? `已收到 Bot 任务结果并汇总：${最后一句}` : 系统原文.includes("为用户建议下一句") ? "检查缺失值并说明处理方法" : 问答结果 && 最后一句.includes("结构化澄清") ? `收到澄清答案：${文本(问答结果.content)}` : 摘要
+      const reply = 是追问建议 ? "检查缺失值并说明处理方法" : 会话标题 ?? projectContextReply ?? directoryTransferReply ?? opts.scenario?.reply(body) ?? mathReply ?? scienceMockReply(body) ?? reviewMockReply(body) ?? localReadingMockReply(body) ?? literatureMockReply(body) ?? terminalAssistanceReply(body) ?? (最后一句.startsWith("引用（来源：") ? `已收到引用上下文与问题：\n\n${最后一句}` : undefined) ?? toolSelectionDemoReply(body) ?? analysisDeliveryMockReply(body) ?? deliveryDemoReply(body) ?? analysisRouteMockReply(body) ?? botCollaborationReply(body) ?? botSummary ?? (最后一句.includes("[bot-result:") ? `已收到 Bot 任务结果并汇总：${最后一句}` : 问答结果 && 最后一句.includes("结构化澄清") ? `收到澄清答案：${文本(问答结果.content)}` : 摘要
         ? 假摘要
         : 是key验证
         ? "ok"
@@ -641,7 +644,7 @@ export function startMockInferenceServer(opts = {}) {
                 ? 案例卡片回复
                 : 默认回复)
 
-      const tool = 摘要 || 是标题 ? undefined : opts.scenario ? opts.scenario.toolCall(body) : (opts.toolCall?.(body) ?? mockApprovedTask(body) ?? evidenceHandoffTool(body) ?? budgetDelegationTool(body) ?? scienceMockTool(body) ?? reviewMockTool(body) ?? literatureMockTool(body) ?? terminalAssistanceTool(body) ?? toolSelectionDemoTool(body) ?? deliveryDemoTool(body) ?? analysisRouteMockTool(body) ?? childResourceTool(body) ?? botCollaborationTool(body) ?? botAcceptanceTool(body) ?? 澄清工具(body) ?? 慢跑工具(body) ?? 改文件工具(body) ?? 子agent工具(body) ?? 演示工具(body) ?? 跑Cox工具(body) ?? 方案工具(body))
+      const tool = 摘要 || 是标题 || 是追问建议 ? undefined : opts.scenario ? opts.scenario.toolCall(body) : (opts.toolCall?.(body) ?? mockApprovedTask(body) ?? evidenceHandoffTool(body) ?? budgetDelegationTool(body) ?? scienceMockTool(body) ?? reviewMockTool(body) ?? literatureMockTool(body) ?? terminalAssistanceTool(body) ?? toolSelectionDemoTool(body) ?? deliveryDemoTool(body) ?? analysisRouteMockTool(body) ?? childResourceTool(body) ?? botCollaborationTool(body) ?? botAcceptanceTool(body) ?? 澄清工具(body) ?? 慢跑工具(body) ?? 改文件工具(body) ?? 子agent工具(body) ?? 演示工具(body) ?? 跑Cox工具(body) ?? 方案工具(body))
       const 用量 = !摘要 && !是标题 && 最后一句.includes("塞满上下文") ? 塞满用量 : 默认用量
       const stream = body.stream !== false
       const finishReason = !摘要 && !是标题 && 最后一句.includes("演一次截断") ? "length" : "stop"
@@ -738,6 +741,7 @@ export function startMockInferenceServer(opts = {}) {
         requests,
         keyChecks,
         titleRequests,
+        suggestionRequests,
         close: () => new Promise((r) => server.close(() => r())),
       })
     })

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-/** Delegated hints preserve the header's flex layout and portal out of scrolling tabs. */
 export function Topbar({ children, active = true }: { children: ReactNode; active?: boolean }) {
+  return <ButtonHints className="topbar" active={active}>{children}</ButtonHints>
+}
+
+/** One delegated tooltip per container, outside any scroll clipping. */
+export function ButtonHints({ children, className, active = true }: { children: ReactNode; className: string; active?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLSpanElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -78,8 +82,8 @@ export function Topbar({ children, active = true }: { children: ReactNode; activ
       header.removeEventListener('pointerdown', hide, true)
     }
   }, [active, cancel, hide, show, target])
-  return <div ref={root} className="topbar">
+  return <div ref={root} className={className}>
     {children}
-    {active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" style={position}>{owner.getAttribute('data-tooltip')}</span>, document.body) : null}
+    {active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" data-scope={className} style={position}>{owner.getAttribute('data-tooltip')}</span>, document.body) : null}
   </div>
 }

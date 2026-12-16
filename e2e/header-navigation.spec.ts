@@ -104,7 +104,7 @@ test('本行按钮鼠标和键盘都有提示，返回首页后恢复草稿', as
   await page.locator('.home-button').click()
   await expect(page.getByRole('heading', { name: 'DAWN Science', exact: true })).toBeVisible()
   await expect(tip).toHaveCount(0)
-  await page.locator('.app-home').getByRole('button', { name: /上次进行到这里/ }).click()
+  await page.locator('.app-home').getByRole('button', { name: /继续上次会话/ }).click()
   await expect(input).toHaveValue('仍然以对话为主')
   await page.locator('.dock-switch-trigger').click()
   await page.mouse.move(700, 400)

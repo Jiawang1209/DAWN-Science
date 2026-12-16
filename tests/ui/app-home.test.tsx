@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppHome, type AppHomeProps } from '../../src/ui/app-home.js'
+import { $lang } from '../../src/ui/i18n/index.js'
 import type { ProjectSummary, SessionSummary } from '../../src/protocol/index.js'
 
 const project = (id: string, temporary?: true): ProjectSummary => ({ projectId: id, name: `Project ${id}`, workspace: `/research/${id}`, createdAt: '2026-11-01T00:00:00Z', totalRunCount: 0, totalSessionCount: 1, unresolvedProblemCount: 0, ...(temporary ? { temporary } : {}) })
@@ -12,6 +13,59 @@ function fixture(projects: ProjectSummary[], rows: Record<string, SessionSummary
 }
 
 describe('App homepage', () => {
+  it('groups by local calendar day, keeps the latest out of the groups and identifies the same project across days', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date(2027, 0, 1, 0, 15).getTime())
+    try {
+      const at = (day: number, hour: number, minute: number) => new Date(2027, 0, day, hour, minute).toISOString()
+      const title = '核对年度样点对应表'.repeat(10)
+      // a and i hash to the same palette slot. A favorite must not steal the other's color.
+      const { props } = fixture([{ ...project('i'), favorite: true }, project('a')], {
+        a: [session('latest', 'a', { lastActiveAt: at(1, 0, 7) }), session('prior', 'a', { lastActiveAt: at(0, 23, 58) }),
+          session('early', 'a', { lastActiveAt: at(-1, 12, 0) })],
+        i: [session('other', 'i', { createdAt: at(1, 0, 0), title })],
+      })
+      render(<AppHome {...props} />)
+      const list = within(screen.getByRole('region', { name: '最近会话' }))
+      const resume = await list.findByRole('button', { name: /继续上次会话/ })
+      expect(resume.textContent).toContain('8分钟前')
+      expect(list.getAllByRole('button')).toHaveLength(4)
+      expect(list.getAllByRole('heading', { level: 3 }).map(el => el.textContent)).toEqual(['今天', '昨天', '更早'])
+      const today = within(list.getByRole('group', { name: '今天' })).getByRole('button')
+      expect(today.querySelector('strong')?.title).toBe(title)
+      expect(today.querySelector('time')?.textContent).toBe('00:00')
+      const yesterday = within(list.getByRole('group', { name: '昨天' })).getByRole('button')
+      expect(yesterday.querySelector('time')?.textContent).toBe('23:58')
+      const early = within(list.getByRole('group', { name: '更早' })).getByRole('button')
+      expect(early.querySelector('time')?.textContent).toContain('2026')
+      const hue = (el: HTMLElement) => el.querySelector('[data-hue]')?.getAttribute('data-hue')
+      expect(hue(yesterday)).toBeTruthy()
+      expect(hue(yesterday)).toBe(hue(early))
+      expect(hue(today)).not.toBe(hue(early))
+      const cards = within(screen.getByRole('region', { name: '项目' }))
+      const a = cards.getByRole('button', { name: /Project a/ })
+      const i = cards.getByRole('button', { name: /Project i/ })
+      expect(hue(a)).toBe(hue(early))
+      expect(hue(i)).toBe(hue(today))
+      expect(a.querySelector('time')?.dateTime).toBe(at(1, 0, 7))
+      expect(i.querySelector('time')?.textContent).toBe('15分钟前')
+      expect(a.textContent).not.toContain('/research/')
+      fireEvent.focus(a)
+      expect(screen.getByRole('tooltip').textContent).toContain('/research/a')
+      fireEvent.keyDown(a, { key: 'Escape' })
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      act(() => $lang.set('en'))
+      expect(list.getAllByRole('heading', { level: 3 }).map(el => el.textContent)).toEqual(['Today', 'Yesterday', 'Earlier'])
+      expect(resume.textContent).toContain('8 minutes ago')
+    } finally {
+      now.mockRestore()
+    }
+  })
+  it('omits empty date groups when only the resume card is needed', async () => {
+    const { props } = fixture([project('a')], { a: [session('one', 'a')] })
+    render(<AppHome {...props} />)
+    await screen.findByRole('button', { name: /Chat one/ })
+    expect(within(screen.getByRole('region', { name: '最近会话' })).queryByRole('heading', { level: 3 })).toBeNull()
+  })
   it('defaults to conversation mode and offers terminal entry alongside four work actions', async () => {
     const { props } = fixture([], {})
     render(<AppHome {...props} onCreateProject={vi.fn()} />)
@@ -52,7 +106,16 @@ describe('App homepage', () => {
     expect(screen.getAllByRole('article')[0]?.textContent).toContain('Project b')
     fireEvent.click(screen.getByRole('button', { name: '新建项目' }))
     expect(onCreateProject).toHaveBeenCalledOnce()
-    fireEvent.click(screen.getByRole('button', { name: '项目设置：Project b' }))
+    const more = screen.getByRole('button', { name: '项目操作：Project b' })
+    fireEvent.keyDown(more, { key: 'ArrowDown' })
+    const settings = screen.getByRole('menuitem', { name: '项目设置：Project b' })
+    expect(document.activeElement).toBe(settings)
+    fireEvent.keyDown(settings, { key: 'Escape' })
+    expect(document.activeElement).toBe(more)
+    fireEvent.click(more)
+    fireEvent.click(screen.getByRole('menuitem', { name: '项目设置：Project b' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(props.onOpenProject).not.toHaveBeenCalled()
     expect(onEditProject).toHaveBeenCalledWith(b)
     fireEvent.click(screen.getByRole('button', { name: '取消收藏项目：Project b' }))
     await waitFor(() => expect(onToggleFavorite).toHaveBeenCalledWith(b))
@@ -60,10 +123,27 @@ describe('App homepage', () => {
   it('makes favorite placement explicit and keeps other projects in their own group', async () => {
     const { props } = fixture([project('a'), { ...project('b'), favorite: true }], {})
     render(<AppHome {...props} />)
-    const favorites = await screen.findByRole('group', { name: '已收藏 · 优先显示' })
+    const favorites = await screen.findByRole('group', { name: '已收藏' })
     expect(within(favorites).getByText('Project b')).toBeTruthy()
     expect(within(favorites).queryByText('Project a')).toBeNull()
     expect(within(screen.getByRole('group', { name: '其他项目' })).getByText('Project a')).toBeTruthy()
+  })
+  it('keeps project totals and only dates visible conversations, without inventing activity for empty projects', async () => {
+    const { props } = fixture([{ ...project('a'), totalSessionCount: 3 }, { ...project('b'), totalSessionCount: 0 }], {
+      a: [session('real', 'a'), session('terminal', 'a', { kind: 'pty', lastActiveAt: '2026-12-03T00:00:00Z' }),
+        session('past', 'a', { archivedAt: '2026-12-01T00:00:00Z', lastActiveAt: '2026-12-01T00:00:00Z' })],
+    })
+    render(<AppHome {...props} />)
+    await screen.findByRole('button', { name: /Chat real/ })
+    const cards = within(screen.getByRole('region', { name: '项目' }))
+    const a = cards.getByRole('button', { name: /Project a/ })
+    expect(a.textContent).toContain('3 个会话')
+    expect(a.querySelector('time')?.dateTime).toBe('2026-11-01T00:00:00Z')
+    const b = cards.getByRole('button', { name: /Project b/ })
+    expect(b.textContent).toContain('暂无会话')
+    expect(b.querySelector('time')).toBeNull()
+    fireEvent.click(b)
+    expect(props.onOpenProject).toHaveBeenCalledWith(props.projects[1])
   })
   it('lists remote workspaces independently of recent chat order and opens the latest matching session', async () => {
     const remote = { connectionId: 'server', label: '研究服务器', cwd: '/data/study' }
@@ -117,7 +197,7 @@ describe('App homepage', () => {
     const rows = Array.from({ length: 14 }, (_, i) => session(`history-${i}`, 'a', { lastActiveAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00Z` }))
     const { props } = fixture([project('a')], { a: rows })
     render(<AppHome {...props} />)
-    await screen.findByRole('button', { name: /上次进行到这里/ })
+    await screen.findByRole('button', { name: /继续上次会话/ })
     const list = screen.getByRole('region', { name: '最近会话' })
     expect(within(list).getAllByRole('button')).toHaveLength(14)
     expect(within(list).getAllByRole('button')[0]?.textContent).toContain('Chat history-13')
@@ -139,7 +219,7 @@ describe('App homepage', () => {
       a: [session('old', 'a')], b: [latest, session('archived', 'b', { archivedAt: '2026-11-16T00:00:00Z' }), session('terminal', 'b', { kind: 'pty' })], scratch: [session('temporary', 'scratch')],
     })
     render(<AppHome {...props} />)
-    const resume = await screen.findByRole('button', { name: /上次进行到这里/ })
+    const resume = await screen.findByRole('button', { name: /继续上次会话/ })
     expect(resume.textContent).toContain('Chat latest')
     expect(screen.queryByRole('button', { name: /Chat archived|Chat terminal/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Project scratch/ })).toBeNull()

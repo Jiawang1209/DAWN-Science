@@ -714,7 +714,9 @@ describe("慢的会话创建不该把人从当前视图上拽走", () => {
     const h = harness({ projects: [proj('/w/proj')] })
     render(<App client={h.client} />)
     fireEvent.click(screen.getByRole('button', { name: '首页' }))
-    const button = await screen.findByRole('button', { name: /proj.*\/w\/proj/ })
+    const button = await screen.findByRole('button', { name: /^proj\b/ })
+    fireEvent.focus(button)
+    expect(screen.getByRole('tooltip').textContent).toBe('/w/proj')
     fireEvent.click(button)
     const box = await screen.findByPlaceholderText(/输入问题/) as HTMLTextAreaElement
     fireEvent.change(box, { target: { value: '项目第一句' } })

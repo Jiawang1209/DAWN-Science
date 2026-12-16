@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "./primitives.js"
-import { 新建会话图标 } from "./icons.js"
+import { 新建会话图标, 更多图标, 设置图标 } from "./icons.js"
 import { t, tf } from "./i18n/index.js"
 
 /** 项目行直接新建会话；管理菜单沿用原删除确认流程。 */
-export function ProjectActions({ name, onNew, onDelete, onInfo }: {
+export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, disabled = false }: {
   name: string
+  disabled?: boolean
+  onEdit?: (() => void) | undefined
   onInfo?: (() => void) | undefined
   onNew?: (() => void) | undefined
   onDelete?: (() => void) | undefined
@@ -41,14 +43,15 @@ export function ProjectActions({ name, onNew, onDelete, onInfo }: {
       window.removeEventListener("scroll", scroll, true)
     }
   }, [open])
-  if (!onNew && !onDelete && !onInfo) return null
+  const hasMenu = onDelete || onInfo || onEdit
+  if (!onNew && !hasMenu) return null
   return <div className="row-actions project-actions">
-    {onNew ? <Button variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><新建会话图标 /></Button> : null}
-    {onDelete || onInfo ? <Button ref={trigger} variant="ghost" size="row-action" className="row-more" aria-label={tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
+    {onNew ? <Button disabled={disabled} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><新建会话图标 /></Button> : null}
+    {hasMenu ? <Button ref={trigger} disabled={disabled} variant="ghost" size="row-action" className="row-more" aria-label={tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={e => {
         if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true) }
-      }}>⋯</Button> : null}
-    {open && (onDelete || onInfo) ? createPortal(<div ref={menu} className="project-actions-menu" role="menu" aria-label={tf("项目操作：{0}", name)} style={position}
+      }}>{onEdit ? <更多图标 /> : '⋯'}</Button> : null}
+    {open && hasMenu ? createPortal(<div ref={menu} className="project-actions-menu" role="menu" aria-label={tf("项目操作：{0}", name)} style={position}
       onKeyDown={e => {
         if (e.key === "Escape" || e.key === "Tab") {
           if (e.key === "Escape") e.preventDefault()
@@ -61,6 +64,7 @@ export function ProjectActions({ name, onNew, onDelete, onInfo }: {
           items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus()
         }
       }}>
+      {onEdit ? <Button disabled={disabled} variant="ghost" size="sm" role="menuitem" aria-label={tf("项目设置：{0}", name)} onClick={() => { setOpen(false); trigger.current?.focus(); onEdit() }}><设置图标 />{t("项目设置")}</Button> : null}
       {onInfo ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); onInfo() }}>{t("项目信息")}</Button> : null}
       {onDelete ? <Button variant="ghost" size="sm" role="menuitem" className="menu-danger" aria-label={tf("删除项目：{0}", name)} onClick={() => { setOpen(false); onDelete() }}>{t("移除项目")}</Button> : null}
     </div>, document.body) : null}

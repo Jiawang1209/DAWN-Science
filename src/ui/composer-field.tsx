@@ -31,6 +31,7 @@
  *    （不冲的话外面不知道框里有字，发送键不亮——Hermes 踩过这一条）。
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react"
+import { enableComposerTextDrag } from "./composer-text-drag.js"
 import type { ComponentPropsWithoutRef } from "react"
 
 type 透传 = Omit<ComponentPropsWithoutRef<"textarea">, "value" | "defaultValue" | "onChange">
@@ -71,6 +72,7 @@ export const 草稿输入框 = forwardRef<HTMLTextAreaElement, 草稿输入框�
    */
   const 类名 = [...new Set(["control", ...(className ?? "").split(/\s+/).filter(Boolean)])].join(" ")
   useImperativeHandle(外面的ref, () => 框.current as HTMLTextAreaElement)
+  useEffect(() => enableComposerTextDrag(框.current!), [])
 
   /**
    * **把外面的值对齐进 DOM。**

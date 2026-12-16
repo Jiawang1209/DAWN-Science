@@ -106,7 +106,15 @@ export function useComposerPaste(
   const pasteImageText = useComposerCallback((el: HTMLTextAreaElement | null, data: DataTransfer | null) => {
     if (!el || el.disabled || el.readOnly || !data) return
     const text = imageClipboardText(data)
-    if (text) void prepare(el, protectMentions ? 护住粘贴的艾特(text) : text).insert()
+    if (!text) return
+    // 页面级粘贴也要走浏览器的撤销栈。先记住失焦前的选区，聚焦可能改变它。
+    const edit = prepare(el, protectMentions ? 护住粘贴的艾特(text) : text)
+    const previous = document.activeElement
+    if (previous !== el) el.focus({ preventScroll: true })
+    void edit.insert()
+    if (previous instanceof HTMLElement && previous !== document.body && previous !== el && document.activeElement === el) {
+      previous.focus({ preventScroll: true })
+    }
   })
 
   const pasteFilename = (event: ClipboardEvent<HTMLTextAreaElement>): boolean => {

@@ -19,7 +19,8 @@ export function enableComposerTextDrag(field: HTMLTextAreaElement) {
     const rect = hit?.getClientRect()
     // A click on the empty part of a line also resolves to its last offset.
     if (!hit || !rect || y < rect.top || y > rect.bottom || hit.offset < from || hit.offset > to ||
-        (hit.offset === from && x < rect.left) || (hit.offset === to && x >= rect.right)) return
+        (hit.offset === from && x < rect.left) ||
+        ((hit.offset === to || value[hit.offset] === "\n") && x >= rect.right)) return
 
     event.preventDefault()
     cancel?.()

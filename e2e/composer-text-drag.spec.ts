@@ -91,3 +91,21 @@ test("长草稿拖到下沿自动滚动，移动后高亮与草稿一致", async
   await expect(input).toHaveValue(after, { timeout: 2000 })
   await expect(mirror).toHaveText(after, { useInnerText: false, timeout: 2000 })
 })
+
+test("跨行选择后从行尾空白拖动只重新选择，不移动原文", async ({ dawn }) => {
+  const { page } = dawn
+  const input = page.locator(".composer-box textarea").first()
+  const text = "甲乙丙丁\n第二行末尾"
+  await input.fill(text)
+  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 7))
+  const first = await point(input, 4)
+  const end = await point(input, text.length)
+  const box = (await input.boundingBox())!
+  await page.mouse.move(box.x + box.width - 40, first.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 8 })
+  await page.mouse.up()
+  await expect(input).toHaveValue(text, { timeout: 2000 })
+  await expect(input).toHaveJSProperty("selectionStart", 4)
+  await expect(input).toHaveJSProperty("selectionEnd", text.length)
+})

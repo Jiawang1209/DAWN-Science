@@ -57,3 +57,41 @@ test('侧边对话从 PPT 的 HTML 提取段落，不串入主对话', async ({ 
   await expect(main).toHaveValue('原有草稿')
   await expect(page.locator('main.main .attached-thumb')).toHaveCount(0)
 })
+
+test('页面级图文粘贴替换失焦选区，重新聚焦后可以撤销和重做', async ({ dawn }) => {
+  const { page } = dawn
+  const input = page.locator('.composer-box textarea').first()
+  await input.fill('前原文后')
+  await input.evaluate((el: HTMLTextAreaElement) => { el.setSelectionRange(1, 3); el.blur() })
+  await pasteOffice(page.locator('body'), { 'text/plain': '新正文' })
+  await expect(input).toHaveValue('前新正文后')
+  await input.focus()
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await input.press(modifier + '+z')
+  await expect(input).toHaveValue('前原文后', { timeout: 2000 })
+  await input.press(modifier + '+Shift+z')
+  await expect(input).toHaveValue('前新正文后')
+  await expect(page.locator('.composer-box .attached-thumb')).toHaveCount(1)
+})
+
+test('图片尚未读完就发送，图片和正文仍在同一条消息中', async ({ dawn }) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  const input = page.locator('main.main .composer-box textarea')
+  await input.focus()
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL
+    FileReader.prototype.readAsDataURL = function (blob) {
+      if (blob.type !== 'image/png') return read.call(this, blob)
+      FileReader.prototype.readAsDataURL = read
+      window.addEventListener('resume-image-read', () => read.call(this, blob), { once: true })
+    }
+  })
+  await pasteOffice(input, { 'text/plain': '请核对图中结果' })
+  await input.press('Enter')
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-image-read')))
+  await expect(page.locator('.turn.user')).toContainText('请核对图中结果')
+  await expect(page.locator('.turn.user .turn-image')).toHaveCount(1, { timeout: 3000 })
+  await expect(page.locator('.turns').getByText(/我收到了 1 张图/)).toBeVisible()
+  await expect(page.locator('.composer-box .attached-thumb')).toHaveCount(0)
+})

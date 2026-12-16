@@ -365,11 +365,18 @@ describe('editor entry points', () => {
     const results = { store: setup().store, scope, outputs: new Map(), show: vi.fn(), ask: vi.fn(), runBlock }
     const actions = { results, openCode, openFile: vi.fn(), editReply: () => ({ status: 'pending' as const, requestId: 'case-edit' }), reviewCode }
     render(<CodeEditingContext.Provider value={actions}><AgentMarkdown executable streaming={false} sourceId="case-reply" text={'```' + fenceLanguage + '\nprint(42)\n```'} /></CodeEditingContext.Provider>)
-    fireEvent.click(await screen.findByRole('button', { name: '运行此代码块' }))
+    const run = await screen.findByRole('button', { name: '运行此代码块' })
+    const review = screen.getByRole('button', { name: '查看差异' })
+    for (const button of [run, review]) {
+      expect(button.textContent).toBe('')
+      expect(button.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+      expect(button.dataset.tooltip).toBe(button.getAttribute('aria-label'))
+    }
+    fireEvent.click(run)
     expect(runBlock).toHaveBeenCalledWith(JSON.stringify(['case-reply', language, 'print(42)\n']), language, 'print(42)\n')
     expect(openCode).not.toHaveBeenCalled()
     expect(reviewCode).not.toHaveBeenCalled()
-    fireEvent.click(await screen.findByRole('button', { name: /^查看差异$/ }))
+    fireEvent.click(review)
     expect(reviewCode).toHaveBeenCalledWith({ requestId: 'case-edit', code: 'print(42)\n', language })
     expect(runBlock).toHaveBeenCalledTimes(1)
   })

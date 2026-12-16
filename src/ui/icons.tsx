@@ -710,6 +710,23 @@ function 描边壳({ children, className }: { children: React.ReactNode; classNa
   )
 }
 
+export function 运行图标() {
+  return (
+    <描边壳>
+      <path d="M4 2.5a.5.5 0 0 1 .76-.43l9 5.5a.5.5 0 0 1 0 .86l-9 5.5a.5.5 0 0 1-.76-.43Z" />
+    </描边壳>
+  )
+}
+
+export function 差异图标() {
+  return (
+    <描边壳>
+      <rect x="2" y="1.5" width="12" height="13" rx="2" />
+      <path d="M5.5 6h5M8 3.5v5M5.5 11.5h5" />
+    </描边壳>
+  )
+}
+
 /** 项目：描边的文件夹 */
 export function 文件夹描边图标({ className }: 图标属性 = {}) {
   return (

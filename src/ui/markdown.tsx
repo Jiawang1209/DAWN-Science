@@ -57,6 +57,7 @@ import { observeCodeBlockVisibility } from "./code-block-visibility.js"
 import { CODE_LANGUAGES } from "./code-languages.js"
 import { CodeEditingContext } from './code-editing-context.js'
 import { Button } from './primitives.js'
+import { 差异图标 } from './icons.js'
 import { fileReferencePlugin, markdownFilePath, MarkdownFileImage, type MarkdownFileContext } from './markdown-files.js'
 
 const ExecutableReply = createContext(false)
@@ -80,21 +81,39 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
 
   const deferHighlight = waitForTurn || isIncomplete || !visible
   const reply = editing?.editReply?.(prefix)
+  const reviewable = reply?.status === 'pending'
   const executable = useContext(ExecutableReply)
   // 待审阅的建议沿用聊天代码块的独立副本，只有显式应用差异才改动原稿。
-  const run = executable && (!reply || reply.status === 'pending') && !deferHighlight && editing?.results?.runBlock &&
+  const run = executable && (!reply || reviewable) && !deferHighlight && editing?.results?.runBlock &&
     /^(python3?|py|r)$/.test(language) && code.trim() && code.length<=128000 ?
     <BlockRun links={editing.results} replyId={prefix} source={source} language={language} code={code}/> : null
   const editLabel = reply?.status === 'expired' ? t("修改请求已失效") : reply?.status === 'applied' ? t("回到原脚本") : t("查看差异")
-  const edit = editing ? reply ? <Button className="code-edit-action" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete || reply.status === 'expired'} onClick={event => {
-    if (!reply.requestId) return
-    if (reply.status === 'applied') editing.returnToScript?.(reply.requestId)
-    else {
-      // macOS pointer clicks may leave the composer focused. Give the dialog its actual return target.
-      event.currentTarget.focus({ preventScroll: true })
-      editing.reviewCode?.({ requestId: reply.requestId, code, language: language ?? 'text' })
-    }
-  }}>{editLabel}</Button> : <Button className="code-edit-action" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete} onClick={() => editing.openCode({ code, language: language ?? 'text', source })}>{t("在旁边编辑")}</Button> : null
+  const edit = !editing ? null : reply ? (
+    <Button
+      className={reviewable ? "code-edit-action" : "code-edit-action code-block-label"}
+      variant="ghost"
+      size={reviewable ? "inline" : "sm"}
+      aria-label={editLabel}
+      data-tooltip={reviewable ? editLabel : undefined}
+      disabled={waitForTurn || isIncomplete || reply.status === 'expired'}
+      onClick={event => {
+        if (!reply.requestId) return
+        if (reply.status === 'applied') editing.returnToScript?.(reply.requestId)
+        else {
+          // macOS pointer clicks may leave the composer focused. Give the dialog its actual return target.
+          event.currentTarget.focus({ preventScroll: true })
+          editing.reviewCode?.({ requestId: reply.requestId, code, language })
+        }
+      }}
+    >
+      {reviewable ? <差异图标 /> : editLabel}
+    </Button>
+  ) : (
+    <Button className="code-block-label" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete}
+      onClick={() => editing.openCode({ code, language, source })}>
+      {t("在旁边编辑")}
+    </Button>
+  )
   return (
     <div data-code-highlighted={String(!deferHighlight)} ref={element}>
       {deferHighlight ? (

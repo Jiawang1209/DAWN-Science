@@ -249,12 +249,19 @@ for (const language of ['python', 'R'] as const) test.describe('试跑脚本修�
     await editor.fill(draft)
     await chat.fill('给一个输出 43 的示例，先看差异')
     await chat.press('Enter')
-    const actions = page.locator('[data-streamdown="code-block-actions"]').filter({ hasText: '查看差异' })
+    const actions = page.locator('[data-streamdown="code-block-actions"]').filter({
+      has: page.getByRole('button', { name: '查看差异', exact: true }),
+    })
     const review = actions.getByRole('button', { name: '查看差异', exact: true })
-    await expect(review).toBeVisible()
+    await review.hover()
+    expect(await review.evaluate(el => getComputedStyle(el, '::after').content)).toContain('查看差异')
     for (const [index, name] of ['运行此代码块', '重跑此代码块'].entries()) {
       const run = actions.getByRole('button', { name, exact: true })
       await expect(run).toBeEnabled()
+      await expect(run.locator('svg')).toBeVisible()
+      await expect(review.locator('svg')).toBeVisible()
+      await run.hover()
+      expect(await run.evaluate(el => getComputedStyle(el, '::after').content)).toContain(name)
       await run.click()
       await expect(page.locator('.conversation .kout-text').nth(index)).toContainText('43', { timeout: 20000 })
       await expect(review).toBeVisible()

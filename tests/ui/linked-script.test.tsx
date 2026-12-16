@@ -82,3 +82,18 @@ describe('chat script association', () => {
     expect(details.querySelector('summary')?.getAttribute('aria-label')).toBe('本轮脚本快照：/work/project/plot.R')
   })
 })
+
+it('主区和侧边只显示本会话的仅讨论提示，不给恢复按钮或额外会话开关', () => {
+  const session = { sessionId: 's', projectId: 'p', agentId: 'ds-chat', kind: 'native' as const, pinned: false, sortOrder: 1, state: 'alive' as const, createdAt: '' }
+  const status = { id: 'dawn.discussion', name: '仅讨论', category: 'discussion', kind: 'boolean' as const, current: '1', options: [] }
+  const view = (side: boolean, active: boolean) => <ConversationView session={session} items={[]} 紧凑={side}
+    会话开关们={active ? [status] : []} onSetConfigOption={vi.fn()} onSend={vi.fn()} />
+  const { container, rerender } = render(view(false, true))
+  expect(container.querySelector('.composer [role="status"]')?.textContent).toContain('仅讨论')
+  expect(screen.queryByRole('button', { name: '恢复执行' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '会话设置' })).toBeNull()
+  rerender(view(true, true))
+  expect(screen.getByText('仅讨论')).toBeTruthy()
+  rerender(view(true, false))
+  expect(screen.queryByText('仅讨论')).toBeNull()
+})

@@ -132,7 +132,7 @@ import { 子目录段 } from "../protocol/subagent-id.js"
 import { 挑工具后端 } from "../remote/tools.js"
 import { 本轮内核语言, 内核请求标记 } from "../kernel/shortcuts.js"
 import { createRunCodeTool, 内核指引 } from "../tools/run-code.js"
-import { 讨论执行指引, 讨论拒绝理由 } from "../policy/execution-boundary.js"
+import { 仅讨论, 执行指令, 讨论执行指引, 讨论拒绝理由 } from "../policy/execution-boundary.js"
 import { 工具选择指引, 远端执行上下文, 内核调用拒绝理由 } from "../policy/tool-selection.js"
 import { officeTools, type Office开关 } from "../tools/office/index.js"
 import { browserTools, type Browser开关 } from "../tools/browser/index.js"
@@ -2594,6 +2594,10 @@ export class NativeRuntime implements AgentRuntime {
     const s = this.sessions.get(sessionId)
     if (!s) return undefined
     const 开关: 会话开关[] = []
+    // 仅报告当前分支的限制，不提供独立开关。用户发出执行要求后自动消失。
+    if (仅讨论(s.sessionManager.getBranch())) {
+      开关.push({ id: "dawn.discussion", name: "仅讨论", category: "discussion", kind: "boolean", current: "1", options: [] })
+    }
     const 档 = this.opts.permissionTier
     if (档) {
       const 全局 = 档.全局()
@@ -2769,6 +2773,12 @@ export class NativeRuntime implements AgentRuntime {
 
     if (e.type === 'message_end' && e.message?.role === 'user') {
       const state = this.sessions.get(sessionId)
+      // pi 在通知订阅者之后才追加用户消息。排队中、已取消的输入不能提前改变状态。
+      if (state && 执行指令(e.message.content) !== undefined) {
+        queueMicrotask(() => {
+          if (this.sessions.get(sessionId) === state) this.发会话开关(sessionId)
+        })
+      }
       const receipt = state?.skillResources?.observeManual(state.dispatchedInputs.shift(), 取文本(e.message.content ?? ""))
       if (state && receipt) {
         const id = `skill-read-${randomUUID()}`, at = Date.now()
@@ -4555,6 +4565,7 @@ ${描述}`
          */
         const 留 = this.方案簿(sessionId).只留(this.分支上的方案调用(s))
         if (留.复原) this.emit({ kind: "plan", sessionId, plan: 留.复原 })
+        this.发会话开关(sessionId)
       } catch (e) {
         回执 = { ...回执, conversationError: e instanceof Error ? e.message : String(e) }
       }
@@ -4694,7 +4705,7 @@ ${描述}`
         const branch = this.sessions.get(spec.sessionId)?.sessionManager.getBranch() ?? []
         const routeDenial = routeTurnDenial(name, branch, mcp只读)
         if (routeDenial) return denied(routeDenial)
-        const 讨论理由 = 讨论拒绝理由(name, this.sessions.get(spec.sessionId)?.sessionManager.getBranch() ?? [], mcp只读)
+        const 讨论理由 = 讨论拒绝理由(name, branch, mcp只读)
         if (讨论理由) return denied(讨论理由)
         const 内核理由 = 内核调用拒绝理由(name, branch)
         if (内核理由) return denied(内核理由)

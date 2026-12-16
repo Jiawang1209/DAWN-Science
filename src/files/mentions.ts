@@ -1,4 +1,4 @@
-import { splitLinkedScriptPrompt } from "../protocol/script-context.js"
+import { splitLinkedScriptPrompt, splitPlot } from "../protocol/script-context.js"
 import { 认内核快捷, type 快捷语言 } from "../kernel/shortcuts.js"
 
 /**
@@ -151,7 +151,7 @@ export function 编文件规则(rules: readonly 文件规则[]): (name: string) 
 
 /** 手动内核入口；粘贴保护、邮箱、代码示例及带路径的文件名不触发。 */
 export function 扫内核指令(text: string) {
-  text = splitLinkedScriptPrompt(text)?.instruction ?? text
+  text = splitLinkedScriptPrompt(text)?.instruction ?? splitPlot(text)?.instruction ?? text
   let fence: { char: string; length: number } | undefined
   const masked = text.split(/(?<=\n)/).map(line => {
     const run = /^ {0,3}(`{3,}|~{3,})/.exec(line)

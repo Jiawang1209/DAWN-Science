@@ -15,3 +15,31 @@ export function splitLinkedScriptPrompt(text: string): { instruction: string; co
   catch { return undefined }
 }
 
+export function splitPlot(text: string) {
+  const marker = /\n\n<!-- dawn-plot:([^\s]+) -->\n\n/.exec(text)
+  if (!marker || !/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/.test(text)) return
+  try {
+    return { instruction: text.slice(0, marker.index), label: decodeURIComponent(marker[1]!),
+      context: text.slice(marker.index + marker[0].length) }
+  } catch { return }
+}
+
+// 手动执行的脚本和输出都可能含任意文字。保留实际首行，便于识别分析路线指令。
+const notebookHeader = /^(?:（更早的 \d+ 条已省略）\n\n)?\[用户在 (?:Python|R) 内核里跑了\]/
+
+export function markNotebookContext(context: string) {
+  return notebookHeader.test(context) ? context + '\n<!-- dawn-notebook-end:' + context.length + ' -->' : context
+}
+
+export function withoutNotebookContext(text: string) {
+  // 输出里可能又打印了上一次的完整上下文。只剥离最外层长度匹配的前缀。
+  const start = text.startsWith('[analysis_route_action] ') ? text.indexOf('\n') + 1 : 0
+  if (notebookHeader.test(text.slice(start))) {
+    let end = 0
+    for (const marker of text.matchAll(/\n<!-- dawn-notebook-end:(\d+) -->\n\n/g)) {
+      if (marker.index === start + Number(marker[1])) end = marker.index + marker[0].length
+    }
+    if (end) return text.slice(0, start) + text.slice(end)
+  }
+  return text
+}

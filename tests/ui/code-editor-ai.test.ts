@@ -309,3 +309,10 @@ it('links execution metadata only for the exact draft and matching language, nev
   expect(prompt(doc,{...cell,language:'python'})).not.toContain('lastMatchingExecution')
   expect(prompt(doc,{...cell,code:'other'})).not.toContain('lastMatchingExecution')
 })
+
+it('联动只提供脚本上下文，不给本轮和后续执行附加禁令', () => {
+  const prompt = createLinkedScriptEditRequest(document(), 'analysis.R', '请运行并绘图', 'linked-run').prompt
+  expect(prompt).not.toContain('不要调用工具、写入文件或运行代码')
+  expect(prompt).toContain('明确要求运行')
+  expect(prompt).toContain('客户端负责更新草稿')
+})

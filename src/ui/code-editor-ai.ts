@@ -52,6 +52,10 @@ const MAX_CONTEXT_BYTES = 128 * 1024
 const MAX_SCRIPT_BYTES = 1024 * 1024
 const MAX_DIFF_LINES = 20_000
 const encoder = new TextEncoder()
+function scriptEditGuidance() {
+  return t("脚本快照只提供上下文，不改变执行权限。用户要求修改草稿时，在最终回复中用一个与原脚本语言一致的代码块返回完整脚本，保留无关代码，客户端负责更新草稿。用户明确要求运行、分析或绘图时，按本轮要求和现有权限使用工具并检查结果。解释或讨论时直接回答。")
+}
+
 export const scriptEditMarker = (id: string) => `<!-- dawn-script-edit:${id} -->`
 const anyMarker = /<!-- dawn-script-edit:[A-Za-z0-9_-]+ -->/
 
@@ -104,7 +108,7 @@ export function createLinkedScriptEditRequest(doc: CodeDocument, label: string, 
     tf("当前对话关联的脚本：{0}。以下是本次发送时的完整草稿（包含未保存修改），请以此为准，不要使用历史回复中的旧版本。", JSON.stringify(label)),
     ...(matchingRun ? [JSON.stringify({ lastMatchingExecution: matchingRun })] : []),
     fenced(doc.text, language, fence),
-    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。"),
+    scriptEditGuidance(),
     scriptEditMarker(id),
   ].join('\n\n')
   const prompt = `${instruction}\n\n${start}${encodeURIComponent(label)} -->\n\n${context}\n\n${end}`
@@ -154,7 +158,7 @@ export function createScriptEditRequest(doc: CodeDocument, label: string, id: st
     fenced(doc.text, language, fence),
     t("讨论的选区："),
     fenced(selection.text, language, fence),
-    t("请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。"),
+    scriptEditGuidance(),
     scriptEditMarker(id),
   ].join('\n\n')
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, prompt }

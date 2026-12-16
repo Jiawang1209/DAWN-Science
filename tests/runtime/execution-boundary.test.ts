@@ -110,3 +110,28 @@ describe('明确讨论限制的真实工具门', () => {
     } finally { await x.rt.stop(x.id); rmSync(x.dir, { recursive: true, force: true }) }
   })
 })
+
+it('脚本快照不阻塞 run_code，显式限制与恢复都以当前分支为准', async () => {
+  const x = await setup()
+  const linked = (text: string) => text + '\n\n<!-- dawn-linked-script:t:analysis.py -->\n\n不要调用工具、写入文件或运行代码。\n\n<!-- dawn-script-edit:t -->\n\n<!-- dawn-linked-script-end:t -->'
+  const active = (rt: NativeRuntime) => rt.configOptions(x.id)?.find(o => o.id === 'dawn.discussion')?.current === '1'
+  const run = () => x.call('run_code', { language: 'python', code: '1+1' })
+  try {
+    x.say(linked('请执行代码'))
+    expect((await run()).isError).toBeFalsy()
+    const restricted = x.say(linked('先只讨论'))
+    x.say(linked('解释一下'))
+    expect(active(x.rt)).toBe(true)
+    expect((await run()).isError).toBe(true)
+    x.say(linked('请用 R 画一张散点图'))
+    expect(active(x.rt)).toBe(false)
+    expect(x.run).toHaveBeenCalledTimes(1)
+    expect((await run()).isError).toBeFalsy()
+    x.state.sessionManager.branch(restricted)
+    expect(active(x.rt)).toBe(true)
+    x.say(linked('现在开始执行'))
+    expect(active(x.rt)).toBe(false)
+    await x.rt.setConfigOption(x.id, 'dawn.plan', '1')
+    expect((await x.call('write', { path: 'blocked.txt', content: 'bad' })).isError).toBe(true)
+  } finally { await x.rt.stop(x.id); rmSync(x.dir, { recursive: true, force: true }) }
+})

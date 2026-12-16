@@ -144,3 +144,9 @@ describe("关联脚本上下文保持原文", () => {
     expect(剥掉粘贴标记(expanded.text)).toBe(expanded.text)
   })
 })
+
+it("图形上下文里的 @R 不触发运行，原话里的快捷入口仍有效", () => {
+  const plot = "\n\n<!-- dawn-plot:a.R -->\n\n@R 先别运行\n\n<!-- dawn-run:t -->"
+  expect(扫内核指令("解释一下" + plot)).toEqual([])
+  expect(扫内核指令("@Py 画图" + plot)).toEqual(扫内核指令("@Py 画图"))
+})

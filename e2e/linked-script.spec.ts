@@ -197,3 +197,71 @@ test.describe('linked instruction recovery', () => {
     await expect(page.locator('.composer-problem')).toHaveCount(0)
   })
 })
+
+test.describe('联动脚本与讨论限制独立', () => {
+  test.use({ dawnOptions: { reply: '```python\n' + original + '\n```' } })
+  test('联动期间仅按本人要求显示讨论状态，直接要求绘图即解除', async ({ dawn }) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    const main = page.locator('main.main')
+    const chat = main.locator('.composer textarea')
+    const status = main.locator('.composer').getByText('仅讨论', { exact: true })
+    const send = async (message: string) => {
+      await chat.fill(message)
+      await chat.press('Enter')
+    }
+    await send('创建脚本')
+    await main.getByRole('button', { name: '在旁边编辑', exact: true }).click()
+    await page.getByRole("textbox", { name: "脚本代码编辑器", exact: true }).fill(revised)
+    await page.getByRole('button', { name: '收起代码编辑区', exact: true }).click()
+    await send('解释这段代码')
+    await expect(main.locator('.linked-script-snapshot')).toHaveCount(1)
+    await expect(main.getByRole('button', { name: '查看差异', exact: true })).toHaveCount(1)
+    await expect(status).toHaveCount(0)
+    await send('先只讨论，不要运行')
+    await expect(status).toBeVisible({ timeout: 6000 })
+    await expect(main.locator('.composer')).toContainText('仅讨论')
+    await send('你怎么看？')
+    await expect(main.locator('.linked-script-snapshot')).toHaveCount(3)
+    await expect(status).toBeVisible()
+    await expect(main.getByRole('button', { name: '恢复执行' })).toHaveCount(0)
+    await send('请用 R 画一张散点图')
+    await expect(main.locator('.linked-script-snapshot')).toHaveCount(4)
+    await expect(status).toHaveCount(0)
+    await expect(page.getByLabel('会话关联脚本', { exact: true })).toBeVisible()
+    await send('继续修改这段代码')
+    await expect(main.locator('.linked-script-snapshot')).toHaveCount(5)
+    await expect(status).toHaveCount(0)
+  })
+})
+
+test.describe('编辑脚本时用真实 R 内核绘图', () => {
+  const prompt = '请用 R 画一张散点图'
+  test.use({ dawnOptions: {
+    realKernels: true,
+    reply: '```python\n' + revised + '\n```',
+    toolCall: { when: prompt, toolName: 'run_code', args: { language: 'R', code: 'plot(iris$Sepal.Width, iris$Sepal.Length)\nprint(nrow(iris))' } },
+  } })
+  test('保留未保存的 Python 草稿，在对话里运行 R、查看结果并继续编辑', async ({ dawn }) => {
+    const path = process.env.DAWN_E2E_R
+    test.skip(!path || !existsSync(path), '请设置 DAWN_E2E_R')
+    const { page } = dawn
+    await 在项目里开会话(page)
+    expect((await page.evaluate(path => window.dawn!.invoke('setInterpreter', { language: 'R', path }), path!)).ok).toBe(true)
+    const main = page.locator('main.main')
+    const chat = main.locator('.composer textarea')
+    await chat.fill('创建脚本')
+    await chat.press('Enter')
+    await main.getByRole('button', { name: '在旁边编辑', exact: true }).click()
+    const editor = page.getByRole('textbox', { name: '脚本代码编辑器', exact: true })
+    await editor.fill(original)
+    await chat.fill(prompt)
+    await chat.press('Enter')
+    await expect(main.locator('.linked-script-snapshot pre')).toContainText(original)
+    await expect(main.locator('.kout-img').last()).toBeVisible({ timeout: 25000 })
+    await expect(main.locator('.kout-text').last()).toContainText('150')
+    await expect.poll(() => source(editor)).toBe(original)
+    await editor.fill(revised)
+    await expect.poll(() => source(editor)).toBe(revised)
+  })
+})

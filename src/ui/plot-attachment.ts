@@ -31,11 +31,4 @@ export function withPlot(instruction: string, item: PlotAttachment) {
   return (instruction.trim() ? instruction : item.action) + '\n\n<!-- dawn-plot:' + encodeURIComponent(item.label) + ' -->\n\n' + context
 }
 
-export function splitPlot(text: string) {
-  const marker = /\n\n<!-- dawn-plot:([^\s]+) -->\n\n/.exec(text)
-  if (!marker || !/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/.test(text)) return
-  try {
-    return { instruction: text.slice(0, marker.index), label: decodeURIComponent(marker[1]!),
-      context: text.slice(marker.index + marker[0].length) }
-  } catch { return }
-}
+export { splitPlot } from "../protocol/script-context.js"

@@ -1,7 +1,5 @@
 /** 工具选择靠指引；只有用户明确的内核禁令在运行时强制执行。 */
-import { 指令文本 } from './execution-boundary.js'
-import { 本轮内核语言 } from '../kernel/shortcuts.js'
-import { skillUserRequest } from '../skills/request.js'
+import { executionRequest } from './execution-boundary.js'
 
 export const 工具选择指引 =
   '按当前问题选择必要且代价合适的工具。查询下载进度、任务状态、日志或文件情况时，先读取已有摘要、状态文件和清单，必要时补查有限日志、文件属性或进程状态。' +
@@ -26,7 +24,8 @@ function 内核指令(content: unknown): boolean | undefined {
   let result: boolean | undefined
   const target = '(?:(?:Python|R|Jupyter|持久)\\s*)?(?:的\\s*)?内核|run_code\\b|inspect_data\\b'
   const lead = '(?:(?:请|你|我们|这次|本轮|现在|目前|暂时|还是|就|先|仅|只|可以|允许)\\s*)*'
-  for (const part of 指令文本(content).split(/(?<=[，,。！？!?；;\n])/)) {
+  const request = executionRequest(content)
+  for (const part of request.text.split(/(?<=[，,。！？!?；;\n])/)) {
     const text = part.trim()
     if (/^(?:如果|假如|比如|例如|假设|你说|他说|用户说|if\b|when\b)/i.test(text)) continue
     if (/[?？]$|(?:吗|是否|能否|要不要)|\b(?:can|could|should|would)\b/i.test(text)) continue
@@ -38,7 +37,7 @@ function 内核指令(content: unknown): boolean | undefined {
     if (new RegExp(`^${lead}(?:开始|继续|恢复)?\\s*(?:启动|开启|使用|调用|运行)\\s*(?:${target})`, 'i').test(text)
       || /^(?:please\s+)?(?:start|launch|resume|use)\s+(?:the\s+)?(?:(?:python|r|jupyter)\s+)?kernel\b/i.test(text)) result = false
   }
-  if (result !== true && 本轮内核语言([{ role: 'user', content: skillUserRequest(content) }])) return false
+  if (result !== true && request.kernel) return false
   return result
 }
 

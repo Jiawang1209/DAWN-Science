@@ -4898,6 +4898,8 @@ export function ConversationView({
    */
   const 模型选项 = 会话开关们?.find((o) => o.category === "model")
   const 推理选项 = 会话开关们?.find((o) => o.category === "thought_level")
+  const 仅讨论 = session.kind === "native" && 会话开关们?.some(o => o.id === "dawn.discussion" && o.current === "1")
+  const 其他开关 = 会话开关们?.filter(o => (session.kind !== "native" || o.id !== "dawn.discussion") && !["mode", "model", "thought_level", "plan"].includes(o.category ?? ""))
   /**
    * 先出方案（2026-09-27，D7）：开关是会话开关 `dawn.plan`（只有 native 有）。内核 / 终端不画（与上下文仪表同一个判据）；
    * 别的外部 agent 照画、灰着、旁边写原因。
@@ -5513,6 +5515,12 @@ export function ConversationView({
             {t("先出方案 · 这一段只看不改，方案批了才动手（再按一下「先出方案」退出）")}
           </p>
         ) : null}
+        {仅讨论 ? (
+          <div className="discussion-band" role="status">
+            <strong>{t("仅讨论")}</strong>
+            <span>{t("暂不运行代码或写文件，直接提出运行要求即可")}</span>
+          </div>
+        ) : null}
         <div className="composer-box">
           {/**
             * 待发的图片（协议 4.12，2026-08-13）。
@@ -5953,13 +5961,8 @@ export function ConversationView({
               * 这颗菜单只收剩下的 ACP 开关，
               * 一条都不剩时不画（不摆一个点开是空的菜单）。
               */}
-            {会话开关们 &&
-            会话开关们.some((o) => !["mode", "model", "thought_level", "plan"].includes(o.category ?? "")) &&
-            onSetConfigOption ? (
-              <SessionConfigMenu
-                options={会话开关们.filter((o) => !["mode", "model", "thought_level", "plan"].includes(o.category ?? ""))}
-                onSet={onSetConfigOption}
-              />
+            {其他开关?.length && onSetConfigOption ? (
+              <SessionConfigMenu options={其他开关} onSet={onSetConfigOption} />
             ) : null}
 
 

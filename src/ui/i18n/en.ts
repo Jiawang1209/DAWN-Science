@@ -298,7 +298,7 @@ export const EN: Readonly<Record<string, string>> = {
 
   "会话工作区已变化，请在当前会话重新发送": "The conversation workspace changed. Send again in the current conversation.",
   "当前对话关联的脚本：{0}。以下是本次发送时的完整草稿（包含未保存修改），请以此为准，不要使用历史回复中的旧版本。": "Script connected to this conversation: {0}. The following is the complete draft at submission, including unsaved edits. Treat it as authoritative instead of older replies.",
-  "请根据本条用户消息回答。用户要求修改脚本时，请只返回一个与原脚本语言一致的代码块，内容是修改后的完整脚本，不要省略未修改部分，保留无关代码。用户询问解释或其他问题时，请正常回答。不要调用工具、写入文件或运行代码。客户端负责更新草稿。": "Answer the current user message. When asked to change the script, return one code block in the original language containing the complete updated script. Preserve unrelated code and omit no unchanged sections. For explanations or other questions, answer normally. Do not call tools, write files, or run code. The client handles draft updates.",
+  "脚本快照只提供上下文，不改变执行权限。用户要求修改草稿时，在最终回复中用一个与原脚本语言一致的代码块返回完整脚本，保留无关代码，客户端负责更新草稿。用户明确要求运行、分析或绘图时，按本轮要求和现有权限使用工具并检查结果。解释或讨论时直接回答。": "The script snapshot provides context only and does not change execution permissions. When asked to edit the draft, include the complete script in one code block in its original language in the final reply, preserving unrelated code. The client updates the draft. When explicitly asked to run code, analyze data or plot, use tools within the current permissions and check the results. Answer explanations and discussion directly.",
   "基于发送时的完整草稿": "Based on the complete draft at submission",
   "会话关联脚本": "Script connected to this conversation",
   "正在修改": "Editing",
@@ -3576,6 +3576,8 @@ export const EN: Readonly<Record<string, string>> = {
   "这个 agent 不归 DAWN 管工具，先出方案用不了": "DAWN doesn't control this agent's tools, so plan mode isn't available",
   "这段会话还没准备好先出方案，稍等再试": "This session isn't ready for plan mode yet; try again in a moment",
   "这段不是和模型的对话，没有先出方案": "This isn't a conversation with a model, so there's no plan mode",
+  "仅讨论": "Discussion only",
+  "暂不运行代码或写文件，直接提出运行要求即可": "Code and file writes are paused. Ask to run code when ready.",
   "先出方案 · 这一段只看不改，方案批了才动手（再按一下「先出方案」退出）": "Planning · nothing is changed until you approve a plan (press “Plan first” again to leave)",
   "先写分析方案，你批了再动手；方案期只看不改": "Write the analysis plan first and act only after you approve it; nothing is changed while planning",
   "退出先出方案": "Leave plan mode",

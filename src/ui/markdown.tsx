@@ -81,7 +81,8 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
   const deferHighlight = waitForTurn || isIncomplete || !visible
   const reply = editing?.editReply?.(prefix)
   const executable = useContext(ExecutableReply)
-  const run = executable && !reply && !deferHighlight && editing?.results?.runBlock &&
+  // 待审阅的建议沿用聊天代码块的独立副本，只有显式应用差异才改动原稿。
+  const run = executable && (!reply || reply.status === 'pending') && !deferHighlight && editing?.results?.runBlock &&
     /^(python3?|py|r)$/.test(language) && code.trim() && code.length<=128000 ?
     <BlockRun links={editing.results} replyId={prefix} source={source} language={language} code={code}/> : null
   const editLabel = reply?.status === 'expired' ? t("修改请求已失效") : reply?.status === 'applied' ? t("回到原脚本") : t("查看差异")

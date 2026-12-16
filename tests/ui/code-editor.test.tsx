@@ -360,24 +360,40 @@ describe('chat-first editor', () => {
 })
 
 describe('editor entry points', () => {
-  it.each([['R', 'r'], ['Python', 'python'], ['PYTHON', 'python']])('keeps the review action for a real-model %s code fence', async (fenceLanguage, language) => {
-    const reviewCode = vi.fn()
-    render(<CodeEditingContext.Provider value={{ openCode: vi.fn(), openFile: vi.fn(), editReply: () => ({ status: 'pending', requestId: 'case-edit' }), reviewCode }}><AgentMarkdown streaming={false} sourceId="case-reply" text={'```' + fenceLanguage + '\nprint(42)\n```'} /></CodeEditingContext.Provider>)
+  it.each([['R', 'r'], ['Python', 'python'], ['PYTHON', 'python']])('can run a pending %s block and still review it independently', async (fenceLanguage, language) => {
+    const reviewCode = vi.fn(), runBlock = vi.fn(), openCode = vi.fn()
+    const results = { store: setup().store, scope, outputs: new Map(), show: vi.fn(), ask: vi.fn(), runBlock }
+    const actions = { results, openCode, openFile: vi.fn(), editReply: () => ({ status: 'pending' as const, requestId: 'case-edit' }), reviewCode }
+    render(<CodeEditingContext.Provider value={actions}><AgentMarkdown executable streaming={false} sourceId="case-reply" text={'```' + fenceLanguage + '\nprint(42)\n```'} /></CodeEditingContext.Provider>)
+    fireEvent.click(await screen.findByRole('button', { name: '运行此代码块' }))
+    expect(runBlock).toHaveBeenCalledWith(JSON.stringify(['case-reply', language, 'print(42)\n']), language, 'print(42)\n')
+    expect(openCode).not.toHaveBeenCalled()
+    expect(reviewCode).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: /^查看差异$/ }))
     expect(reviewCode).toHaveBeenCalledWith({ requestId: 'case-edit', code: 'print(42)\n', language })
+    expect(runBlock).toHaveBeenCalledTimes(1)
   })
 
   it('routes linked replies into diff review and keeps applied or expired replies out of new drafts', async () => {
     const openCode = vi.fn(), reviewCode = vi.fn(), returnToScript = vi.fn()
-    const actions = { openCode, openFile: vi.fn(), editReply: () => ({ status: 'pending' as const, requestId: 'edit-1' }), reviewCode, returnToScript }
-    const panel = render(<CodeEditingContext.Provider value={actions}><AgentMarkdown streaming={false} sourceId="reply-1" text={'```r\nprint(p)\n```'} /></CodeEditingContext.Provider>)
+    const results = { store: setup().store, scope, outputs: new Map(), show: vi.fn(), ask: vi.fn(), runBlock: vi.fn() }
+    const actions = { results, openCode, openFile: vi.fn(), reviewCode, returnToScript }
+    const view = (status: 'pending' | 'applied' | 'expired') => (
+      <CodeEditingContext.Provider value={{ ...actions, editReply: () => status === 'expired' ? { status } : { status, requestId: 'edit-1' } }}>
+        <AgentMarkdown executable streaming={false} sourceId="reply-1" text={'```r\nprint(p)\n```'} />
+      </CodeEditingContext.Provider>
+    )
+    const panel = render(view('pending'))
+    expect(await screen.findByRole('button', { name: '运行此代码块' })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: /^查看差异$/ }))
     expect(reviewCode).toHaveBeenCalledWith({ requestId: 'edit-1', code: 'print(p)\n', language: 'r' })
     expect(openCode).not.toHaveBeenCalled()
-    panel.rerender(<CodeEditingContext.Provider value={{ ...actions, editReply: () => ({ status: 'applied', requestId: 'edit-1' }) }}><AgentMarkdown streaming={false} sourceId="reply-1" text={'```r\nprint(p)\n```'} /></CodeEditingContext.Provider>)
+    panel.rerender(view('applied'))
+    expect(screen.queryByRole('button', { name: '运行此代码块' })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: /^回到原脚本$/ }))
     expect(returnToScript).toHaveBeenCalledWith('edit-1')
-    panel.rerender(<CodeEditingContext.Provider value={{ ...actions, editReply: () => ({ status: 'expired' }) }}><AgentMarkdown streaming={false} sourceId="reply-1" text={'```r\nprint(p)\n```'} /></CodeEditingContext.Provider>)
+    panel.rerender(view('expired'))
+    expect(screen.queryByRole('button', { name: '运行此代码块' })).toBeNull()
     expect((await screen.findByRole('button', { name: /^修改请求已失效$/ })).hasAttribute('disabled')).toBe(true)
     expect(openCode).not.toHaveBeenCalled()
   })

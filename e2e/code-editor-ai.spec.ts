@@ -232,6 +232,45 @@ if (r) try {
 const finalR = 'library(ggplot2)\np <- ggplot(iris, aes(Sepal.Length, Petal.Length, color = Species)) + geom_point()\n# unsaved plot context retained\nprint(p + theme_minimal())'
 const draftR = finalR.replace('print(p + theme_minimal())', 'print(p)')
 
+for (const language of ['python', 'R'] as const) test.describe('试跑脚本修改建议 · ' + language, () => {
+  const file = language === 'R' ? 'original.R' : 'original.py'
+  const saved = 'print(41)', draft = 'print(42)', candidate = 'print(43)'
+  test.use({ dawnOptions: { reply: '```' + language + '\n' + candidate + '\n```', realKernels: true } })
+  test('运行与查看差异并存，试跑和重跑保留原文件、未保存的草稿和脚本关联', async ({ dawn }) => {
+    const interpreter = language === 'R' ? process.env.DAWN_E2E_R : process.env.DAWN_E2E_PYTHON
+    test.skip(!interpreter || !existsSync(interpreter), '请设置对应的 DAWN_E2E_R 或 DAWN_E2E_PYTHON')
+    const { page, pane, editor, chat } = await openInitial(dawn, '准备脚本')
+    expect((await page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path: interpreter! })).ok).toBe(true)
+    const path = join(dawn.workspace, file)
+    await editor.fill(saved)
+    await pane.getByRole('textbox', { name: '脚本保存路径', exact: true }).fill(file)
+    await pane.getByRole('button', { name: '保存脚本', exact: true }).click()
+    await expect.poll(() => existsSync(path) && readFileSync(path, 'utf8')).toBe(saved)
+    await editor.fill(draft)
+    await chat.fill('给一个输出 43 的示例，先看差异')
+    await chat.press('Enter')
+    const actions = page.locator('[data-streamdown="code-block-actions"]').filter({ hasText: '查看差异' })
+    const review = actions.getByRole('button', { name: '查看差异', exact: true })
+    await expect(review).toBeVisible()
+    for (const [index, name] of ['运行此代码块', '重跑此代码块'].entries()) {
+      const run = actions.getByRole('button', { name, exact: true })
+      await expect(run).toBeEnabled()
+      await run.click()
+      await expect(page.locator('.conversation .kout-text').nth(index)).toContainText('43', { timeout: 20000 })
+      await expect(review).toBeVisible()
+      await expect(page.getByLabel('会话关联脚本', { exact: true })).toContainText(file)
+      expect(await source(editor)).toBe(draft)
+      expect(readFileSync(path, 'utf8')).toBe(saved)
+    }
+    await review.click()
+    const dialog = page.getByRole('dialog', { name: '审阅脚本修改', exact: true })
+    await expect(dialog.locator('[data-kind="del"]')).toContainText(draft)
+    await dialog.getByRole('button', { name: '应用到原脚本', exact: true }).click()
+    await expect.poll(() => source(editor)).toBe(candidate)
+    expect(readFileSync(path, 'utf8')).toBe(saved)
+  })
+})
+
 test.describe('real R original-script execution', () => {
   test.use({ dawnOptions: { reply: '```R\n' + finalR + '\n```', realKernels: true } })
   test('runs the reviewed original R script and then a selection in its same real plotting kernel', async ({ dawn }) => {

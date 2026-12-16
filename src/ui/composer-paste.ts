@@ -1,6 +1,8 @@
-/** 裸文件名可能来自 Finder；查完附件后，文本仍属于粘贴发生时的选区。 */
 import { useLayoutEffect, useRef } from 'react'
 import type { ClipboardEvent } from 'react'
+import { 护住粘贴的艾特 } from '../files/mentions.js'
+import { imageClipboardText } from './clipboard-text.js'
+import { useComposerCallback } from './composer-input-surface.js'
 
 type Range = { start: number; end: number }
 /** 每次 DOM 编辑移动待处理选区；重叠编辑已替换原选区时，保留人新输入的字。 */
@@ -21,10 +23,11 @@ function moveRange(before: string, after: string, range: Range) {
   applyEdit(start, oldEnd, newEnd, range)
 }
 
-export function useFilenamePaste(
+export function useComposerPaste(
   scope: string,
   write: (value: string, caret: number) => void,
   attach: (paths: string[]) => void,
+  protectMentions: boolean,
 ) {
   const generation = useRef(0)
   const pending = useRef(new Set<() => void>())
@@ -39,12 +42,8 @@ export function useFilenamePaste(
     }
   }, [scope])
 
-  return (event: ClipboardEvent<HTMLTextAreaElement>): boolean => {
-    const data = event.clipboardData
-    const text = data.getData('text/plain')
-    if (data.files.length || !/^[^\s@]{1,255}\.[A-Za-z0-9]{1,8}$/.test(text.trim())) return false
-    event.preventDefault()
-    const el = event.currentTarget
+  // 纯文本回退和图文混合粘贴共用选区、输入法和撤销逻辑。
+  function prepare(el: HTMLTextAreaElement, text: string) {
     const version = generation.current
     const range = { start: el.selectionStart, end: el.selectionEnd }
     let previous = el.value
@@ -101,6 +100,22 @@ export function useFilenamePaste(
     el.addEventListener('beforeinput', beforeInput)
     el.addEventListener('input', track)
     pending.current.add(cancel)
+    return { valid, cancel, insert }
+  }
+
+  const pasteImageText = useComposerCallback((el: HTMLTextAreaElement | null, data: DataTransfer | null) => {
+    if (!el || el.disabled || el.readOnly || !data) return
+    const text = imageClipboardText(data)
+    if (text) void prepare(el, protectMentions ? 护住粘贴的艾特(text) : text).insert()
+  })
+
+  const pasteFilename = (event: ClipboardEvent<HTMLTextAreaElement>): boolean => {
+    const data = event.clipboardData
+    const text = data.getData('text/plain')
+    if (data.files.length || !/^[^\s@]{1,255}\.[A-Za-z0-9]{1,8}$/.test(text.trim())) return false
+    event.preventDefault()
+    const el = event.currentTarget
+    const { valid, cancel, insert } = prepare(el, text)
     // 并行查剪贴板，按粘贴顺序落下结果；失败就是普通文本，不能吞字。
     let paths: Promise<string[]>
     try { paths = Promise.resolve(window.dawn?.clipboardFiles?.() ?? []).catch(() => []) }
@@ -113,4 +128,5 @@ export function useFilenamePaste(
     })
     return true
   }
+  return { pasteFilename, pasteImageText }
 }

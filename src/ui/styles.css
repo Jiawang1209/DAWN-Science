@@ -1261,6 +1261,14 @@ pre {
   line-height: var(--dawn-chat-leading);
 }
 .composer-field:focus-visible { outline: none; }
+textarea[data-moving-text] { cursor: move; }
+.composer-drop-caret {
+  position: fixed;
+  pointer-events: none;
+  z-index: var(--z-tooltip);
+  width: 2px;
+  background: var(--dawn-accent);
+}
 .abort { margin-left: auto; }
 .empty-conv { align-items: center; justify-content: center; }
 .empty-conv .empty { margin: auto; }

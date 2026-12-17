@@ -339,7 +339,9 @@ export function 造门(取档: (sessionId?: string) => 权限档) {
 
 // ── 硬拒清单与删除目标（2026-08-23，照 dsh-auto-mode 的 shell.ts / paths.ts 重写成我们的规则）──
 
-const HOME = homedir()
+// Compare shell targets and HOME in the same lexical form, even when a
+// launcher joins a trailing directory separator with another separator.
+const HOME = resolve(homedir())
 // 本地写入目标会解析符号链接，主目录的两种路径都要保护。
 const 本地主目录 = [...new Set([HOME, realpath存在前缀(HOME)])]
 /** 受保护的根：删到、写到这些地方任何档都拒 */

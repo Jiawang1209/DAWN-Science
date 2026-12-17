@@ -98,7 +98,8 @@ import { stripAnsi } from "./ansi.js"
 import { 网页卡 } from "./web.js"
 import { 头一条网址 } from "../policy/local-url.js"
 import { formatDuration, 多久之前, 年月日时分, 拆模型名, 短路径, 基名, 目录显示名 } from "./format.js"
-import { 归档图标, 归档描边图标, 时钟图标, 时钟描边图标, 闹钟描边图标, 加号描边图标, 对话图标, 文件夹图标, 文件图标, 加号图标, 圆加号图标, 实心圆加号图标, 终端图标, 停止图标, 下拉图标, 上箭头图标, 铅笔图标, 回退图标, 删除图标, 三角图标, 复制图标, 技能图标, 设置图标, 插件图标, 勾图标 , 关闭图标 , R图标, Python图标 , 服务器图标 , 文件夹描边图标, 对话描边图标, 服务器描边图标, 搜索图标, 电脑图标, 概览图标, 图片文件图标, 表格文件图标 } from "./icons.js"
+import { ButtonHintLayer } from "./topbar.js"
+import { 分支图标, 归档图标, 归档描边图标, 时钟图标, 时钟描边图标, 闹钟描边图标, 加号描边图标, 对话图标, 文件夹图标, 文件图标, 加号图标, 圆加号图标, 实心圆加号图标, 终端图标, 停止图标, 下拉图标, 上箭头图标, 铅笔图标, 回退图标, 删除图标, 三角图标, 复制图标, 技能图标, 设置图标, 插件图标, 勾图标 , 关闭图标 , R图标, Python图标 , 服务器图标 , 文件夹描边图标, 对话描边图标, 服务器描边图标, 搜索图标, 电脑图标, 概览图标, 图片文件图标, 表格文件图标 } from "./icons.js"
 import { StickToBottom, type StickToBottomContext } from "use-stick-to-bottom"
 import { 回到底部 } from "./back-to-bottom.js"
 
@@ -3852,6 +3853,7 @@ export function ConversationView({
   onQueueToDock,
   onNewSession,
   canRedirect,
+  onBranch,
   onRewind,
   rewinding,
   queueLocked,
@@ -4064,6 +4066,7 @@ export function ConversationView({
   canRedirect?: boolean | undefined
   /** 回到这句之前（2026-09-27）：只有 native 给。不给 = 每句下面都不画那颗 */
   onRewind?: ((turnId: string) => void) | undefined
+  onBranch?: ((entryId: string) => void) | undefined
   /**
    * 这段正在回退（从预览到做完，App 按 `sessionId` 记着）。给了 true：每句下面那颗灰着，写「正在回退，等它做完」——
    * 第二下不该跑到后端去碰那句说**发送**的「正在回退，回退完再发」（审查 Important）。
@@ -4553,6 +4556,7 @@ export function ConversationView({
     nameOf: (_id: string): string | undefined => undefined,
     onPickCase: (_text: string) => {},
     onResend: (_text: string) => {},
+    onBranch: (_id: string) => {},
     onRewind: (_id: string) => {},
     确保可见: (_id: string) => {},
     onOpenSubagent: (_toolCallId: string, _index: number) => {},
@@ -4582,6 +4586,7 @@ export function ConversationView({
       void (async () => onSend(prepared))().catch((error: unknown) => { 撤?.(); restore(error) })
       设位置(-1)
     },
+    onBranch: (id) => onBranch?.(id),
     onRewind: (id) => onRewind?.(id),
     onOpenSubagent: (toolCallId, index) => onOpenSubagent?.(子转录id(session.sessionId, toolCallId, index)),
     /**
@@ -4620,6 +4625,7 @@ export function ConversationView({
       nameOf: (id: string) => 行回调最新.current.nameOf(id),
       onPickCase: (text: string) => 行回调最新.current.onPickCase(text),
       onResend: (text: string) => 行回调最新.current.onResend(text),
+      onBranch: (id: string) => 行回调最新.current.onBranch(id),
       onRewind: (id: string) => 行回调最新.current.onRewind(id),
       确保可见: (id: string) => 行回调最新.current.确保可见(id),
       onOpenSubagent: (toolCallId: string, index: number) => 行回调最新.current.onOpenSubagent(toolCallId, index),
@@ -5042,6 +5048,7 @@ export function ConversationView({
 
   return (
     <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}>
+      <ButtonHintLayer root={对话根} className="conversation" />
       {!disabled ? <SelectionActions root={对话根} sessionId={session.sessionId} onAdd={quote => { addSelectionQuote(session.sessionId, quote); 对话根.current?.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus() }} onSideAsk={onSelectionSideAsk} /> : null}
       {/* agent 名与 kind 已经搬到 composer 的 pill 里——**一个事实只显示一次**。
           这里留下的是会话生死与中止入口，它们属于顶部 */}
@@ -5189,6 +5196,7 @@ export function ConversationView({
                        */
                       onResend: 行回调.onResend,
                     })}
+                {...(onBranch && !disabled && !rewinding ? { onBranch: 行回调.onBranch } : {})}
                 {...(onRewind && !disabled
                   ? {
                       /**
@@ -6178,6 +6186,7 @@ function TranscriptRowImpl({
   onResend,
   hideThinking,
   hideIdentity,
+  onBranch,
   onRewind,
   rewindBlocked,
   onOpenWeb,
@@ -6246,6 +6255,7 @@ function TranscriptRowImpl({
    * 只画一个箭头又会被读成「没有这个功能」（「新建项目」那颗裸 `＋` 的教训）。
    */
   onRewind?: ((turnId: string) => void) | undefined
+  onBranch?: ((entryId: string) => void) | undefined
   /**
    * 此刻为什么点不了（agent 在跑）。给了就灰着，理由进 `aria-description`，读屏读得到。
    * **不用 `title=`**（设计契约：原生提示无样式、有系统延迟）；**也不改 `aria-label`**——那会把按钮的名字换掉，
@@ -6595,6 +6605,13 @@ function TranscriptRowImpl({
         <div className="turn-actions">
           {时间}
           <CopyButton text={question} label={mine ? t("复制我说的这段") : t("复制这段回答")} />
+          {!mine && item.branchEntryId && onBranch && !item.progress && !thoughtOnly ? (
+            <Button variant="ghost" size="icon" className="branch-btn"
+              aria-label={t("分支到新聊天")} data-tooltip={t("分支到新聊天")}
+              onClick={() => onBranch(item.branchEntryId!)}>
+              <分支图标 />
+            </Button>
+          ) : null}
           {/**
            * **只有自己说的话能改。**
            *

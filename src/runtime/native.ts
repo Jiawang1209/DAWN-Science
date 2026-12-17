@@ -177,6 +177,7 @@ import type {
 } from "./types.js"
 import { 检查点存档, 回退不了 } from "../project/checkpoints.js"
 import { 给模型的回退话 } from "./rewind-note.js"
+import { openFork } from "./pi-fork.js"
 import { 续接或新建, 读会话模型 } from "./pi-resume.js"
 
 /** 工具结果正文的截断长度。完整内容留在 pi 的会话记录里，事件流只带摘要 */
@@ -2263,7 +2264,7 @@ export class NativeRuntime implements AgentRuntime {
      */
     const 记录目录 = join(agentDir, "sessions")
     const sessionManager = spec.forkFrom
-      ? SessionManager.forkFrom(spec.forkFrom, spec.workspace, 记录目录, { id: spec.sessionId })
+      ? openFork(spec.forkFrom, spec.workspace, 记录目录, spec.sessionId)
       : spec.resume
         ? 续接或新建(spec.workspace, 记录目录)
         : SessionManager.create(spec.workspace, 记录目录)
@@ -2943,13 +2944,19 @@ export class NativeRuntime implements AgentRuntime {
         })
         return
       }
-      case "turn_end":
+      case "turn_end": {
         // **不在这里重置守卫。** pi 每次模型响应后都发一次 turn_end，
         // 在这里重置等于每次工具调用后清零——守卫永远数不到阈值。
         // 实测：877 次工具调用 = 877 次 turn_end，守卫一次都没触发
         this.emitUsageIfNew(sessionId)
-        this.emit({ kind: "turn_end", sessionId })
+        // pi persists the exact assistant message object on message_end, before turn_end.
+        // A tool result or a synthetic end event must never reuse a previous answer's ID.
+        const leaf = this.sessions.get(sessionId)?.sessionManager.getLeafEntry()
+        const answer = leaf?.type === "message" && leaf.message.role === "assistant" &&
+          leaf.message === e.message && !leaf.message.content.some(block => block.type === "toolCall")
+        this.emit({ kind: "turn_end", sessionId, ...(answer ? { branchEntryId: leaf.id } : {}) })
         return
+      }
       case "error":
         // 失败必须出声：转成一条 output 送到界面，而不是静默吞掉（规格 7.5）
         if (e.errorMessage) {

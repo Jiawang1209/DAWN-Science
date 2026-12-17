@@ -1436,7 +1436,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     agentId: string,
     workspaceOverride?: string,
     remoteSpec?: NonNullable<Parameters<SessionManager["create"]>[2]>["remote"],
-    contextFromSessionId?: string,
+    inherit?: { contextFromSessionId: string; contextThroughEntryId?: string | undefined },
     bot?: import("../runtime/types.js").SessionSpec["bot"],
   ) {
     const project = requireProject(projectId)
@@ -1468,7 +1468,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           projectId,
           ...(bot ? {bot} : {}),
           ...(remoteSpec ? { remote: remoteSpec } : {}),
-          ...(contextFromSessionId ? { contextFromSessionId } : {}),
+          ...(inherit ? { contextFromSessionId: inherit.contextFromSessionId } : {}),
+          ...(inherit?.contextThroughEntryId ? { contextThroughEntryId: inherit.contextThroughEntryId } : {}),
         })
         .catch((err: unknown) => {
           if (err instanceof UserFacingError) throw fault原样("invalid_request", err.message)
@@ -1482,7 +1483,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     // 先登记再接线：attach 的回调可能同步就来一条事件
     const kind = registry.agents[agentId]?.kind ?? "native"
     events.track(rec.id, kind)
-    if (contextFromSessionId && kind === "native") {
+    if (inherit && kind === "native") {
       /** 新会话虽已在运行，UI 账本刚 `track` 出来仍是空的；把 fork 的历史灌入首次快照。 */
       const history = await sessions.history(rec.id)
       if (history.length > 0) events.restore(rec.id, history.map(还原成条目))
@@ -3105,7 +3106,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {...task, ...(owner?.title ? { title: owner.title } : {}), ...(!task.workspace && !task.connectionId && owner?.workspace ? {scratchWorkspace: owner.workspace} : {})}
     }),
 
-    createTask: async ({ agentId, workspace, connectionId, contextFromSessionId }) => {
+    createTask: async ({ agentId, workspace, connectionId, contextFromSessionId, contextThroughEntryId }) => {
       const store = 任务库()
       if (!scratchRoot) throw fault("internal_error", "本次运行没有装配临时会话的目录根")
       /**
@@ -3174,7 +3175,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         agentId,
         去处,
         远端参数?.spec as never,
-        contextFromSessionId,
+        contextFromSessionId ? { contextFromSessionId, contextThroughEntryId } : undefined,
       )
       远端参数?.认领(会话.sessionId)
 

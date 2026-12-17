@@ -91,7 +91,7 @@ export interface SessionSpec {
   /** per-session 隔离配置目录，绝不使用用户全局配置 */
   sessionDir: string
   /** native 会话从另一段 pi transcript 分叉，保留完整对话与模型切换历史 */
-  forkFrom?: string
+  forkFrom?: string | import("./pi-fork.js").ReplyFork
   /**
    * 仅 native runtime 使用：pi 的 provider id 与 model id。
    *
@@ -215,7 +215,7 @@ export type AgentEvent =
    * 来表示轮次结束，但**那和正文里的换行完全无法区分**——上层要据此切分
    * 对话气泡时只能猜。轮次边界是语义，不能编码进正文。
    */
-  | { kind: "turn_end"; sessionId: SessionId }
+  | { kind: "turn_end"; sessionId: SessionId; branchEntryId?: string }
   /**
    * 这一段模型输出花了多少 token（2026-08-10）。
    *
@@ -552,7 +552,7 @@ export interface ContextUsage {
  */
 export type RestoredItem =
   | { kind: "text"; who: "user" | "agent"; text: string; provider?: string; model?: string; at?: number; images?: readonly string[];
-      progress?: true; thinking?: string; thinkingSegments?: { text: string; afterToolCallId?: string }[] }
+      progress?: true; branchEntryId?: string; thinking?: string; thinkingSegments?: { text: string; afterToolCallId?: string }[] }
   | { kind: "tool"; id: string; name: string; input: unknown; result?: string; caseResults?: import("../protocol/cases.js").案例[]; skillRead?: import("../protocol/skill-reads.js").SkillReadReceipt; isError?: boolean; truncated?: boolean; fullOutputPath?: string; at?: number }
   /** 这里压缩过（2026-09-27）：pi 记录里的 `compaction` 条目，落在它发生的位置。记录里没存起因 */
   | { kind: "compaction"; summary: string; tokensBefore: number }

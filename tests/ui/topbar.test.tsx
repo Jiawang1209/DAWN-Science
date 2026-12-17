@@ -78,3 +78,17 @@ it('注入顶栏的portal按钮也获得提示，不依赖React组件父子关�
   render(<PortalHeader/>);fireEvent.focus(screen.getByRole('button',{name:'导出'}))
   expect(screen.getByRole('tooltip').textContent).toBe('导出对话')
 })
+
+it('另一个区域自动滚动时，悬停中的按钮仍显示提示', () => {
+  vi.useFakeTimers()
+  render(<><div data-testid="transcript" /><Topbar>{controls}</Topbar></>)
+  const button = screen.getAllByRole('button')[0]!
+  fireEvent.pointerOver(button)
+  fireEvent.scroll(screen.getByTestId('transcript'))
+  tick(250)
+  expect(screen.getByRole('tooltip').textContent).toBe('返回首页')
+  fireEvent.scroll(screen.getByTestId('transcript'))
+  expect(screen.getByRole('tooltip')).toBeTruthy()
+  fireEvent.scroll(button.parentElement!)
+  expect(screen.queryByRole('tooltip')).toBeNull()
+})

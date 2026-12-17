@@ -626,7 +626,8 @@
 /** 8.70: interpreter analysis and interactive editor services. */
 /** 8.71: lightweight variable inventory for the editor. */
 /** 8.72: getEnvironment can target an exact attached kernel instance. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.72"
+/** 8.73: native answers expose branchEntryId and createTask accepts contextThroughEntryId. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.73"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

@@ -4246,6 +4246,8 @@ textarea[data-moving-text] { cursor: move; }
 /* 动作行一行放不下时（坞里那段）折下去的那颗也靠右，与气泡的右缘同一条线 */
 .turn.user .turn-body > .turn-actions { justify-content: flex-end; }
 /* 两颗图标同样大小：一个 ⧉ 一个 ✎，大小不一样会像是两种东西 */
+.turn-actions .branch-btn { color: var(--dawn-text-3); }
+.turn-actions .branch-btn:hover, .turn-actions .branch-btn:focus-visible { color: var(--dawn-text-1); }
 .turn-actions .btn-icon {
   width: calc(var(--dawn-chat-size) * 1.866667);
   height: calc(var(--dawn-chat-size) * 1.866667);
@@ -5383,68 +5385,76 @@ textarea[data-moving-text] { cursor: move; }
   color: var(--dawn-text-3);
 }
 
-/**
- * **待发条**（2026-09-23，学自 Codex）：还排着、没送进模型的话，贴在输入卡正上方。
- * 用附栏那一档灰：它是「准备中」的东西，不是已经发生的对话，也不是正在写的这一句。
- * 按钮常驻、带字——悬停才出现的东西等于不存在。
- */
+/* 待发条与输入区对齐。窄面板先把整组操作移到下一行，按钮文字保持单行。 */
 .queued-strip {
-  margin: 0 var(--dawn-space-3) var(--dawn-space-1);
-  padding: var(--dawn-space-1) var(--dawn-space-2);
-  border-radius: var(--dawn-radius-md);
-  corner-shape: var(--dawn-corner-shape);
-  background: var(--dawn-surface-sidebar);
-  border: 1px solid var(--dawn-stroke-1);
-}
-.queued-head {
-  margin: 0 0 var(--dawn-space-1);
-  font-size: var(--dawn-fs-meta);
-  color: var(--dawn-text-3);
+  border-radius: var(--dawn-radius-composer);
+  background: var(--dawn-control-rest);
 }
 .queued-strip ul {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dawn-space-1);
   margin: 0;
-  padding: 0;
+  padding: 0 var(--dawn-space-2) 0 var(--dawn-space-3);
   list-style: none;
+  max-height: 25vh;
+  overflow-y: auto;
 }
 .queued-one {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--dawn-space-2);
+  gap: var(--dawn-space-1) var(--dawn-space-3);
+  padding-block: 6px;
+}
+.queued-one + .queued-one { border-top: 1px solid var(--dawn-stroke-3); }
+.queued-preview {
+  display: flex;
+  flex: 1 1 17em;
   min-width: 0;
+  align-items: center;
+  gap: var(--dawn-space-3);
+}
+.queued-tag, .queued-imgs {
+  flex: none;
+  font-size: var(--dawn-fs-meta);
+  color: var(--dawn-text-2);
 }
 .queued-tag {
-  flex: 0 0 auto;
-  font-size: var(--dawn-fs-badge);
-  color: var(--dawn-text-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dawn-space-1);
+  font-variant-numeric: tabular-nums;
 }
+.queued-tag .icon { color: var(--dawn-accent); }
 .queued-text {
-  flex: 1 1 8em;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--dawn-text-1);
 }
 .queued-actions {
   display: flex;
-  flex: 0 1 auto;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--dawn-space-1);
+  gap: var(--dawn-space-2);
   max-width: 100%;
   margin-left: auto;
+  color: var(--dawn-text-2);
 }
-.queued-actions > .btn { flex: 0 0 auto; white-space: nowrap; }
-
-.queued-imgs {
-  flex: 0 0 auto;
-  font-size: var(--dawn-fs-meta);
-  color: var(--dawn-text-3);
+.queued-actions > .btn {
+  flex: none;
+  border-radius: var(--dawn-radius-full);
+  background: var(--dawn-surface-input);
+  box-shadow: var(--dawn-shadow-sm);
 }
+.queued-actions > .btn:first-child {
+  color: color-mix(in srgb, var(--dawn-accent) 70%, var(--dawn-text-1));
+  background: var(--dawn-accent-soft);
+}
+.queued-actions > .btn:hover:not(:disabled) {
+  background: var(--dawn-control-hover);
+  color: var(--dawn-text-1);
+}
+.queued-actions > .btn:active:not(:disabled) { background: var(--dawn-control-active); }
 
 /**
  * MCP 那一屏的几样（2026-08-15）。
@@ -10395,10 +10405,30 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .app-home-forward { transform: rotate(180deg); }
 
 /* Selected excerpts are drafts until the user sends their question. */
-.selection-actions { position: fixed; z-index: var(--z-modal-popover); display: flex; flex-wrap: wrap; padding: 4px; gap: 2px; border: 1px solid var(--dawn-stroke-accent); border-radius: var(--dawn-radius-md); background: var(--dawn-surface-input); box-shadow: var(--dawn-shadow-composer); }
-.selection-actions > .btn { flex: 1 1 auto; white-space: nowrap; color: var(--dawn-text-1); }
-.selection-actions > .btn + .btn { border-left: 1px solid var(--dawn-stroke-3); border-radius: 0 var(--dawn-radius-sm) var(--dawn-radius-sm) 0; }
-.selection-actions > .hint, .selection-error { flex: 1 1 100%; padding: 4px 8px; font-size: var(--dawn-fs-meta); }
+.selection-actions {
+  position: fixed;
+  z-index: var(--z-modal-popover);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: max-content;
+  max-width: min(24rem, 100vw - 16px);
+  padding: var(--dawn-space-1);
+  gap: var(--dawn-space-1);
+  border: 1px solid var(--dawn-stroke-float);
+  border-radius: var(--dawn-radius-lg);
+  background: var(--dawn-surface-elevated);
+  box-shadow: var(--dawn-shadow-md-bordered);
+}
+.selection-actions > .btn { white-space: nowrap; }
+.selection-actions .icon { color: var(--dawn-text-2); }
+.selection-actions > .btn:hover:not(:disabled) .icon { color: var(--dawn-accent); }
+.selection-actions > .hint, .selection-error {
+  flex: 1 1 100%;
+  padding: var(--dawn-space-1) var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+  overflow-wrap: anywhere;
+}
 .selection-error { color: var(--dawn-danger); }
 .selection-quote-cards { display: flex; flex-wrap: wrap; gap: var(--dawn-space-2); padding: var(--dawn-space-2) var(--dawn-space-3); min-width: 0; flex: 0 0 auto; }
 .selection-quote-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; flex: 1 1 200px; min-width: 0; max-width: 100%; border: 1px solid var(--dawn-stroke-accent); border-left: 3px solid var(--dawn-accent); border-radius: var(--dawn-radius-sm); padding: var(--dawn-space-2); background: var(--dawn-accent-soft); }

@@ -1,7 +1,8 @@
-import {useEffect,useRef,useState,type RefObject} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import type {SelectionQuote} from '../protocol/selection-quotes.js'
 import {Button} from './primitives.js'
+import {加号描边图标,对话描边图标} from './icons.js'
 import {t} from './i18n/index.js'
 export type TextSelection={text:string;source:SelectionQuote['source'];rect:{left:number;top:number;width:number;height:number}}
 function domSelection(root:HTMLElement,sessionId:string):TextSelection|undefined{
@@ -35,9 +36,25 @@ export function SelectionActions({root,sessionId,selection,onAdd,onSideAsk,addUn
     window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true)
     return()=>{document.removeEventListener('selectionchange',sync);document.removeEventListener('mouseup',sync);document.removeEventListener('keyup',sync);document.removeEventListener('keydown',key,true);window.removeEventListener('resize',reposition);window.removeEventListener('scroll',reposition,true)}
   },[root,sessionId,selection,selected])
+  useLayoutEffect(()=>{
+    const bar=toolbar.current
+    if(!bar||!selected)return
+    // 按实际尺寸避开选区，提示换行和中英文切换时也要留出间距。
+    const place=()=>{
+      const {left,top,width,height}=selected.rect
+      const {width:w,height:h}=bar.getBoundingClientRect()
+      const gap=8
+      const x=left+(width-w)/2
+      const y=top>=h+gap*2?top-h-gap:top+height+gap
+      bar.style.left=`${Math.max(gap,Math.min(x,window.innerWidth-w-gap))}px`
+      bar.style.top=`${Math.max(gap,Math.min(y,window.innerHeight-h-gap))}px`
+    }
+    place()
+    const observer=new ResizeObserver(place)
+    observer.observe(bar)
+    return()=>observer.disconnect()
+  },[selected])
   if(!selected)return null
-  const width=Math.min(330,window.innerWidth-16),left=Math.max(8,Math.min(selected.rect.left,window.innerWidth-width-8))
-  const top=Math.max(8,Math.min(selected.rect.top>=54?selected.rect.top-48:selected.rect.top+selected.rect.height+8,window.innerHeight-80))
   const act=async(callback:((q:SelectionQuote)=>void|Promise<void>)|undefined)=>{
     if(!callback||busy)return
     setBusy(true);setError('')
@@ -48,9 +65,9 @@ export function SelectionActions({root,sessionId,selection,onAdd,onSideAsk,addUn
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:String(e))}
     finally{if(alive.current)setBusy(false)}
   }
-  return createPortal(<div ref={toolbar} className="selection-actions" role="toolbar" aria-label={t("选中文字操作")} style={{left,top,width}} onMouseDown={e=>e.preventDefault()}>
-    <Button variant="ghost" size="sm" disabled={busy||!!addUnavailable} onClick={()=>void act(onAdd)}>{t("添加到对话")}</Button>
-    <Button variant="ghost" size="sm" disabled={busy||!onSideAsk} onClick={()=>void act(onSideAsk)}>{t("在侧边聊天中提问")}</Button>
+  return createPortal(<div ref={toolbar} className="selection-actions" role="toolbar" aria-label={t("选中文字操作")} onMouseDown={e=>e.preventDefault()}>
+    <Button variant="ghost" size="sm" disabled={busy||!!addUnavailable} onClick={()=>void act(onAdd)}><加号描边图标 />{t("添加到对话")}</Button>
+    <Button variant="ghost" size="sm" disabled={busy||!onSideAsk} onClick={()=>void act(onSideAsk)}><对话描边图标 />{t("在侧边聊天中提问")}</Button>
     {error||addUnavailable?<span className={error?'selection-error':'hint'} role={error?'alert':undefined}>{error||addUnavailable}</span>:null}
   </div>,document.body)
 }

@@ -15,6 +15,7 @@ import type { TranscriptItem } from "../protocol/events.js"
 export function 还原成条目(x: RestoredItem, i: number): TranscriptItem {
   if (x.kind === "text") {
     return { type: "turn", id: `r${i}`, who: x.who, text: x.text, final: true, ...(x.provider ? { by: x.provider } : {}), ...(x.model ? { model: x.model } : {}), ...(x.images?.length ? { images: [...x.images] } : {}),
+      ...(x.branchEntryId ? { branchEntryId: x.branchEntryId } : {}),
       ...(x.progress ? { progress: true } : {}),
       ...(x.thinking ? { thinking: x.thinking, thinkingActive: false } : {}),
       ...(x.thinkingSegments ? { thinkingSegments: x.thinkingSegments } : {}),

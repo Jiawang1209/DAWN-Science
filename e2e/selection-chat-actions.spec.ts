@@ -28,6 +28,18 @@ test('conversation selection adds removable context, preserves both drafts, navi
   const reply=main.locator('.turn.agent .md').first()
   const before=dawn.requests.length
   await selectText(page,reply);await shot(page,'01-chat-selection')
+  const toolbar = page.getByRole('toolbar',{name:'选中文字操作'})
+  const placement = await toolbar.evaluate(el => {
+    const bar = el.getBoundingClientRect()
+    const range = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+    const buttons = el.querySelectorAll('button')
+    return {
+      centered: Math.abs(bar.left + bar.width / 2 - range.left - range.width / 2) < 1,
+      above: bar.bottom < range.top,
+      compact: bar.width - [...buttons].reduce((sum, b) => sum + b.getBoundingClientRect().width, 0) < 24,
+    }
+  })
+  expect(placement).toEqual({centered:true,above:true,compact:true})
   await page.getByRole('button',{name:'添加到对话',exact:true}).click()
   await expect(main.getByLabel('待发引用')).toContainText('假模型已应答')
   await expect(input).toHaveValue('保留原有草稿');expect(dawn.requests.length).toBe(before)

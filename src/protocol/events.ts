@@ -51,6 +51,8 @@ const TurnItem = z
     at: z.number().int().min(0).max(8_640_000_000_000_000).optional(),
     /** Assistant commentary emitted before a tool call, separate from the final answer. */
     progress: z.literal(true).optional(),
+    /** Stable, session-local boundary for a completed native answer (including restored history). */
+    branchEntryId: z.string().min(1).optional(),
     /** Host-observed response boundaries, carried on the corresponding user message. */
     responseTiming: z.object({
       startedAt: z.int().nonnegative(),

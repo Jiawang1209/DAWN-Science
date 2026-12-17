@@ -62,7 +62,7 @@ test("固定工作区搜索保留原弹层、Escape焦点和草稿，侧栏收�
 })
 
 for (const lang of ["zh", "en"] as const) {
-test(`长待发正文省略，宽窄面板四个操作文字单行且不溢出（${lang}）`, async ({ dawn }, info) => {
+test(`长待发正文省略，宽窄面板四个图标按钮可见且不溢出（${lang}）`, async ({ dawn }, info) => {
   const { page } = dawn
   await 开一段临时会话(page)
   if (lang === "en") {
@@ -84,14 +84,28 @@ test(`长待发正文省略，宽窄面板四个操作文字单行且不溢出�
     const layout = await row.evaluate(el => {
       const outer = el.closest(".queued-strip")!.getBoundingClientRect()
       return [...el.querySelectorAll("button")].map(button => {
-        const r = document.createRange(); r.selectNodeContents(button)
-        const rects = [...r.getClientRects()]
         const b = button.getBoundingClientRect()
-        return { lines: new Set(rects.map(r => r.y)).size, inside: b.left >= outer.left - 1 && b.right <= outer.right + 1 }
+        return { icon: !!button.querySelector("svg") && !button.textContent && b.width >= 24, inside: b.left >= outer.left - 1 && b.right <= outer.right + 1 }
       })
     })
-    expect(layout).toEqual(Array.from({ length: 4 }, () => ({ lines: 1, inside: true })))
+    expect(layout).toEqual(Array.from({ length: 4 }, () => ({ icon: true, inside: true })))
+    const preview = await row.locator(".queued-text").evaluate(el => {
+      const text = el.getBoundingClientRect()
+      const actions = el.closest(".queued-one")!.querySelector(".queued-actions")!.getBoundingClientRect()
+      return {
+        truncated: el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis",
+        sameLine: Math.abs(text.top + text.height / 2 - actions.top - actions.height / 2) < 1,
+        actionsBelow: actions.top >= text.bottom,
+      }
+    })
+    expect(preview.truncated).toBe(true)
+    if (width === 900) expect(preview.sameLine).toBe(true)
+    if (width === 280) expect(preview.actionsBelow).toBe(true)
     await strip.screenshot({ path: info.outputPath(`queued-${lang}-${width}.png`) })
+  }
+  for (const button of await row.getByRole("button").all()) {
+    await button.hover()
+    await expect(page.getByRole("tooltip")).toHaveText((await button.getAttribute("aria-label"))!, { timeout: 2500 })
   }
   await row.getByRole("button", { name: /^(取回|Take back)$/, exact: true }).click()
   await expect(page.locator(".queued-one")).toHaveCount(0)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 export function Topbar({ children, active = true }: { children: ReactNode; active?: boolean }) {
@@ -8,6 +8,16 @@ export function Topbar({ children, active = true }: { children: ReactNode; activ
 /** One delegated tooltip per container, outside any scroll clipping. */
 export function ButtonHints({ children, className, active = true }: { children: ReactNode; className: string; active?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
+  return <div ref={root} className={className}>
+    {children}
+    <ButtonHintLayer root={root} className={className} active={active} />
+  </div>
+}
+
+/** Keep hover updates local even on a long conversation. */
+export function ButtonHintLayer({ root, className, active = true }: {
+  root: RefObject<HTMLElement | null>; className: string; active?: boolean
+}) {
   const tip = useRef<HTMLSpanElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const id = useId()
@@ -18,7 +28,7 @@ export function ButtonHints({ children, className, active = true }: { children: 
   const target = useCallback((node: EventTarget | null) => {
     const button = node instanceof Element ? node.closest<HTMLButtonElement>('button[data-tooltip]') : null
     return button && root.current?.contains(button) && !button.disabled && button.getAttribute('data-tooltip')?.trim() ? button : undefined
-  }, [])
+  }, [root])
   const show = useCallback((button: HTMLButtonElement) => {
     cancel()
     if (active && button.isConnected && !button.disabled) setOwner(button)
@@ -26,16 +36,25 @@ export function ButtonHints({ children, className, active = true }: { children: 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') hide() }
     document.addEventListener('keydown', escape)
-    document.addEventListener('scroll', hide, true)
     window.addEventListener('resize', hide)
     return () => {
       cancel()
       document.removeEventListener('keydown', escape)
-      document.removeEventListener('scroll', hide, true)
       window.removeEventListener('resize', hide)
     }
   }, [cancel, hide])
-  useEffect(() => { if (!active) hide() }, [active, hide])
+  useEffect(() => {
+    // Transcript auto-scroll must not cancel a pending hover or hide a stationary queue hint.
+    const scroll = (event: Event) => {
+      if (event.target === document || (owner && event.target instanceof Node && event.target.contains(owner))) hide()
+    }
+    document.addEventListener('scroll', scroll, true)
+    return () => document.removeEventListener('scroll', scroll, true)
+  }, [owner, hide])
+  useLayoutEffect(() => {
+    // An item can leave the queue without a pointerout (e.g. when the model takes it).
+    if (owner && (!active || !owner.isConnected || owner.disabled)) hide()
+  })
   useLayoutEffect(() => {
     if (!owner || !active || !tip.current) return
     const button = owner.getBoundingClientRect(), box = tip.current.getBoundingClientRect()
@@ -81,9 +100,6 @@ export function ButtonHints({ children, className, active = true }: { children: 
       header.removeEventListener('contextmenu', hide, true)
       header.removeEventListener('pointerdown', hide, true)
     }
-  }, [active, cancel, hide, show, target])
-  return <div ref={root} className={className}>
-    {children}
-    {active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" data-scope={className} style={position}>{owner.getAttribute('data-tooltip')}</span>, document.body) : null}
-  </div>
+  }, [active, cancel, hide, show, target, root])
+  return active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" data-scope={className} style={position}>{owner.getAttribute('data-tooltip')}</span>, document.body) : null
 }

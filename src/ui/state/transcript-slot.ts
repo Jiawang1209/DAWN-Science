@@ -73,6 +73,7 @@ export function 创建转录槽() {
    * 这一段还排着、没送进模型的话（2026-09-23，学自 Codex）。作用域 = 这一槽正在看的那一段；切会话清掉。
    * 空单与缺省同义（都画不出东西）——统一存成空数组，读的人少一种情形。
    */
+  const $progress = atom<import('../../protocol/session-progress.js').SessionProgress | undefined>(undefined)
   const $待发 = atom<readonly QueuedMessage[]>([])
 
   const 攒着的 = new Map<string, TranscriptItem>()
@@ -226,12 +227,14 @@ export function 创建转录槽() {
     pendingPermission?: 待答的权限 | undefined
     /** 这一段可以调的开关（A3）。**缺省 = 这条运行时没有这回事** */
     configOptions?: readonly 会话开关[] | undefined
+    progress?: import('../../protocol/session-progress.js').SessionProgress | undefined
     /** 待发单（2026-09-23）。缺省 = 没有待发 */
     queued?: readonly QueuedMessage[] | undefined
   }): void {
     setItems(s.items)
     $待答权限.set(s.pendingPermission)
     $会话开关.set(s.configOptions)
+    $progress.set(s.progress)
     setQueued(s.queued)
   }
 
@@ -253,10 +256,11 @@ export function 创建转录槽() {
     $待答权限.set(undefined)
     $会话开关.set(undefined)
     $stoppedInputId.set(undefined)
+    $progress.set(undefined)
     setQueued(undefined)
   }
 
-  return { $items, $stoppedInputId, $待答权限, $会话开关, $待发, flush, setItems, upsertItem, appendItem, dropItem, setQueued, applySnapshot, reset, 回显 }
+  return { $progress, $items, $stoppedInputId, $待答权限, $会话开关, $待发, flush, setItems, upsertItem, appendItem, dropItem, setQueued, applySnapshot, reset, 回显 }
 }
 
 export type 转录槽 = ReturnType<typeof 创建转录槽>

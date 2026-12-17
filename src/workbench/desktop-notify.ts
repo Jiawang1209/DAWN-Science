@@ -58,6 +58,8 @@ export interface 桌面通知出口 {
 export const 通知文案 = {
   做完: "「{0}」做完了",
   做完无题: "一段对话做完了",
+  受阻: "「{0}」的目标受阻",
+  受阻无题: "目标受阻",
   出错: "「{0}」出错了",
   出错无题: "一段对话出错了",
   等点头: "「{0}」在等你点头",
@@ -160,7 +162,7 @@ export interface 桌面通知依赖 {
   events: {
     onAnyUpdate(cb: (u: SessionUpdate) => void): () => void
     on回合收尾(cb: (v: 回合收尾) => void): () => void
-    peek(sid: SessionId): { kind: string; items: readonly TranscriptItem[] } | undefined
+    peek(sid: SessionId): { kind: string; items: readonly TranscriptItem[]; progress?: import('../protocol/session-progress.js').SessionProgress | undefined } | undefined
   }
   设置: () => 桌面通知设置
   /** 窗口在不在前台。与微信那个 `isForeground` 是同一个函数 */
@@ -262,6 +264,13 @@ export class 桌面通知器 {
       return
     }
     if (现在停过 !== 停过) return
+    if (v.goalOutcome && v.goalOutcome !== "complete") {
+      if (v.goalOutcome === "blocked" && this.该弹("error", sid)) {
+        const note = this.d.events.peek(sid)?.progress?.goal?.note
+        this.发(sid, "error", [通知文案.受阻, 通知文案.受阻无题], note ? 原话(截(note)) : 文(通知文案.受阻无题))
+      }
+      return
+    }
     this.候着.set(
       sid,
       setTimeout(() => {

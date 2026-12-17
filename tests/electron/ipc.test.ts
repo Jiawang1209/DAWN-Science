@@ -84,6 +84,7 @@ function backend(): WorkbenchBackend {
     createAnalysisDelivery: async () => {throw new Error('delivery unavailable')},
     verifyAnalysisDelivery: async () => {throw new Error('delivery unavailable')},
     cancelAnalysisDelivery: async () => ({ok:false}),
+    controlGoal: async () => ({ok:true}),
     getAnalysisRoute: async () => ({supported:false,reason:"fake runtime"}),
     actOnAnalysisRoute: async () => ({}),
     answerPlan: async () => ({}),

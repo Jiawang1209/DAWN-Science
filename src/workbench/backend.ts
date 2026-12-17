@@ -1,3 +1,4 @@
+import { goalInput, type GoalChange } from '../protocol/session-progress.js'
 import { variableReader } from './variable-operations.js'
 import { writeUniqueExport } from '../session/export-file.js'
 import {PdfRangeService} from '../files/pdf-range.js'
@@ -734,6 +735,25 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           else if (e.kind === "question") (sessions.runtimeOf(binding.ownerSessionId) as NativeRuntime | undefined)?.botAttention?.(binding.ownerSessionId, sessionId, e.question.state === "pending" ? "question" : undefined)
           else if (e.kind === "permission_settled" || e.kind === "idle") (sessions.runtimeOf(binding.ownerSessionId) as NativeRuntime | undefined)?.botAttention?.(binding.ownerSessionId, sessionId)
         }
+        if(e.kind==='idle') {
+          const runtime=sessions.runtimeOf(sessionId)
+          const revision=runtime?.goalReady?.(sessionId)
+          if(runtime && revision!==undefined) queueMicrotask(async ()=>{
+            if(sessions.runtimeOf(sessionId)!==runtime || runtime.goalReady?.(sessionId)!==revision) return
+            try {
+              await runtime.waitForGoal?.(sessionId,revision)
+              if(sessions.runtimeOf(sessionId)!==runtime || runtime.goalReady?.(sessionId)!==revision) return
+              dispatchGoal(sessionId,{action:'advance',revision})
+            }
+            catch(error) {
+              if(runtime.goalReady?.(sessionId)===revision) {
+                try { runtime.goalCommand?.(sessionId,{action:'pause',revision}) }
+                catch(writeError) { events.ingest(sessionId,{kind:'notice',sessionId,text:'目标暂停状态未能保存',rawError:String(writeError),failed:true}) }
+              }
+              events.ingest(sessionId,{kind:'notice',sessionId,text:'目标未能自动继续',rawError:String(error),failed:true})
+            }
+          })
+        }
         if (e.kind === "idle") queueMicrotask(() => { void botDelivery?.flush(sessionId).catch(error => console.error("[Bot] 结果送达失败", error)) })
       } finally {
         if (e.kind === "exited") {
@@ -745,6 +765,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     会话事件接线.set(sessionId, 退订)
     // start 在 attach 之前发生；迁移沿用旧转录，需要明确恢复 alive 与当前开关。
     events.ingest(sessionId, { kind: "started", sessionId, pid: sessions.get(sessionId)?.pid ?? 0 })
+    const progress=sessions.runtimeOf(sessionId)?.sessionProgress?.(sessionId)
+    if(progress) events.ingest(sessionId,{kind:'session_progress',sessionId,progress})
     const routeRead = sessions.getAnalysisRoute(sessionId)
     if (routeRead.route) events.ingest(sessionId, { kind: 'analysis_route', sessionId, route: routeRead.route })
     const 开关 = sessions.configOptions(sessionId)
@@ -1217,6 +1239,17 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
    * 运行时的三种队列事件在这里翻成转录与待发单。**不交给中枢原样吃**——中枢不认得存根。
    * 返回 true = 已处理，调用方别再 `events.ingest`。
    */
+  function dispatchGoal(sessionId:string,change:GoalChange | {action:'advance',revision:number}) {
+    if(change.action!=='advance' && change.action!=='resume') return sessions.goalCommand(sessionId,change)
+    const goal=sessions.runtimeOf(sessionId)?.sessionProgress?.(sessionId)?.goal
+    if(!goal) throw new Error('没有可继续的目标')
+    const id='q-'+randomUUID()
+    const stubs=待发存根.get(sessionId)??new Map<string,存根>()
+    待发存根.set(sessionId,stubs)
+    stubs.set(id,{text:(change.action==='advance'?'自动继续目标':'恢复目标')+' · '+goal.objective,images:[],预览:[],behavior:'followUp'})
+    try { sessions.goalCommand(sessionId,change,id) }
+    finally { 取存根(sessionId,id) }
+  }
   function 接队列事件(sessionId: string, e: AgentEvent): boolean {
     if (e.kind === "queue") {
       const 单 = 待发存根.get(sessionId)
@@ -4032,7 +4065,15 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return 装配(store.get(connectionId)!)
     },
 
-    writeToSession: async ({ sessionId, data, as, images, behavior, terminalId }) => {
+    controlGoal: async ({sessionId,change})=>{
+      try { dispatchGoal(sessionId,change);return {ok:true} }
+      catch(error) { throw fault("invalid_request", "目标操作失败：{0}", error instanceof Error ? error.message : String(error)) }
+    },
+    writeToSession: async ({ sessionId, data, as, images, behavior, terminalId, startGoal, directUser }) => {
+      const objective=startGoal ? goalInput(data) : undefined
+      if(startGoal && (!objective || objective.length>4000 || as!=='user' || terminalId || behavior || images?.length || opts.bots?.bindingOfSession(sessionId))) {
+        throw fault("invalid_request", "请在空闲的原生 API 主会话中输入 /goal 和目标文字（最多 4000 字，不带图片）")
+      }
       if (terminalId) {
         validateTerminalOwner(sessionId, terminalId)
         if (as !== 'user' || images?.length || behavior) throw new Error('终端 AI 输入只接受当前用户的文字请求')
@@ -4119,7 +4160,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           return withdrawn.length ? { withdrawn } : {}
         }
         const botBinding = opts.bots?.bindingOfSession(sessionId)
-        if (botBinding?.kind === "direct") {
+        if(objective) {
+          if(!queueId) throw new Error('持续目标仅支持原生 API 主会话')
+          sessions.goalCommand(sessionId,{action:'start',objective},queueId,带前缀)
+        } else if (botBinding?.kind === "direct") {
           const bot = opts.bots!.get(botBinding.botId)
           if (!bot?.enabled || bot.archivedAt) throw new Error("Bot 已停用或封存；历史仍可查看")
           const controller = new AbortController(), turns = directBotTurns.get(sessionId) ?? new Set<AbortController>()
@@ -4135,7 +4179,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           const mode = await terminalService().detectMode(terminalId)
           validateTerminalOwner(sessionId, terminalId)
           opts.terminalPrompt(sessionId, terminalId, 带前缀, mode, queueId)
-        } else sessions.write(sessionId, 带前缀, as, 附图, behavior, queueId)
+        } else {
+          const direct = directUser && as === 'user' && queueId && !botBinding && !terminalId &&
+            !behavior && !附图.length && !语言请求.length && !!data.trim()
+          sessions.write(sessionId, 带前缀, as, 附图, behavior, queueId, !!direct)
+        }
         // **写成功了才清**：写失败（没租约、会话不在）时那几段还得留着，下一次再带
         不在场缓冲.delete(sessionId)
         // 用户的发言回灌进事件流，**界面不做本地乐观追加**——

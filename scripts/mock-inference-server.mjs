@@ -611,7 +611,11 @@ export function startMockInferenceServer(opts = {}) {
       // is deterministic: verify the actual AGENTS resource reached the system prompt.
       const projectContextReply = 最后一句 === '项目上下文验收'
         ? `项目约定：${系统原文.includes('DAWN_PROJECT_CONTEXT_ACCEPT') ? '已读取' : '未读取'}；展示说明：${系统原文.includes('DAWN_DISPLAY_DESCRIPTION_PRIVATE') ? '错误泄漏' : '未发送'}` : undefined
-      const reply = 是追问建议 ? "检查缺失值并说明处理方法" : 会话标题 ?? projectContextReply ?? directoryTransferReply ?? opts.scenario?.reply(body) ?? mathReply ?? scienceMockReply(body) ?? reviewMockReply(body) ?? localReadingMockReply(body) ?? literatureMockReply(body) ?? terminalAssistanceReply(body) ?? (最后一句.startsWith("引用（来源：") ? `已收到引用上下文与问题：\n\n${最后一句}` : undefined) ?? toolSelectionDemoReply(body) ?? analysisDeliveryMockReply(body) ?? deliveryDemoReply(body) ?? analysisRouteMockReply(body) ?? botCollaborationReply(body) ?? botSummary ?? (最后一句.includes("[bot-result:") ? `已收到 Bot 任务结果并汇总：${最后一句}` : 问答结果 && 最后一句.includes("结构化澄清") ? `收到澄清答案：${文本(问答结果.content)}` : 摘要
+      const goalReview = 系统原文.includes('DAWN_GOAL_REVIEW_V1')
+      const proof = goalReview && JSON.parse(最后一句).evidence?.findLast(item => item.verification)
+      const reply = goalReview ? JSON.stringify(最后一句.includes('复核返修演示') && 最后一句.includes('"round":1')
+        ? {decision:'repair',issues:['缺少导出行数核对']}
+        : {decision:'pass',reason:'证据一致',...(proof ? {checks:[{risk:'核对结果',evidenceId:proof.evidenceId}]} : {})}) : 是追问建议 ? "检查缺失值并说明处理方法" : 会话标题 ?? projectContextReply ?? directoryTransferReply ?? opts.scenario?.reply(body) ?? mathReply ?? scienceMockReply(body) ?? reviewMockReply(body) ?? localReadingMockReply(body) ?? literatureMockReply(body) ?? terminalAssistanceReply(body) ?? (最后一句.startsWith("引用（来源：") ? `已收到引用上下文与问题：\n\n${最后一句}` : undefined) ?? toolSelectionDemoReply(body) ?? analysisDeliveryMockReply(body) ?? deliveryDemoReply(body) ?? analysisRouteMockReply(body) ?? botCollaborationReply(body) ?? botSummary ?? (最后一句.includes("[bot-result:") ? `已收到 Bot 任务结果并汇总：${最后一句}` : 问答结果 && 最后一句.includes("结构化澄清") ? `收到澄清答案：${文本(问答结果.content)}` : 摘要
         ? 假摘要
         : 是key验证
         ? "ok"
@@ -644,7 +648,25 @@ export function startMockInferenceServer(opts = {}) {
                 ? 案例卡片回复
                 : 默认回复)
 
-      const tool = 摘要 || 是标题 || 是追问建议 ? undefined : opts.scenario ? opts.scenario.toolCall(body) : (opts.toolCall?.(body) ?? mockApprovedTask(body) ?? evidenceHandoffTool(body) ?? budgetDelegationTool(body) ?? scienceMockTool(body) ?? reviewMockTool(body) ?? literatureMockTool(body) ?? terminalAssistanceTool(body) ?? toolSelectionDemoTool(body) ?? deliveryDemoTool(body) ?? analysisRouteMockTool(body) ?? childResourceTool(body) ?? botCollaborationTool(body) ?? botAcceptanceTool(body) ?? 澄清工具(body) ?? 慢跑工具(body) ?? 改文件工具(body) ?? 子agent工具(body) ?? 演示工具(body) ?? 跑Cox工具(body) ?? 方案工具(body))
+      // Exercise the actual metadata tools; never inject artificial workbench state.
+      const progressFixture = () => {
+        const messages=body.messages??[]
+        const start=messages.findLastIndex(m=>m.role==='user')
+        const input=文本(messages[start]?.content)
+        if(!/演示任务清单|演示持续目标|演示十轮目标/.test(input)) return
+        const has=name=>(body.tools??[]).some(t=>(t.function?.name??t.name)===name)
+        const steps=['核对字段和单位','检查重复编号','按年份统计缺失值','标记待核实记录','导出核查表','复核脚本和结果']
+        const long=input.includes('演示十轮目标')
+        const round=Number(input.match(/继续推进第 (\d+) 轮/)?.[1]??1)
+        const n=messages.slice(start+1).filter(m=>m.role==='tool').length
+        if(!n && has('todo_write')) return {toolName:'todo_write',args:{todos:(long?Array.from({length:10},(_,i)=>'核对第 '+(i+1)+' 组数据'):steps).map((content,i)=>({
+          content,status:i<(long?round:0)?'completed':i===(long?round:0)?'in_progress':'pending'
+        }))},say:'整理任务清单。'}
+        if(n===1 && has('report_goal')) return {toolName:'report_goal',args:long?
+          {action:round<10?'continue':'complete',note:'已完成第 '+round+' 组核对'}:
+          {action:'blocked',note:'请补充样方数据文件'},say:'核对本轮进度。'}
+      }
+      const tool = goalReview || 摘要 || 是标题 || 是追问建议 ? undefined : opts.scenario ? opts.scenario.toolCall(body) : (opts.toolCall?.(body) ?? progressFixture() ?? mockApprovedTask(body) ?? evidenceHandoffTool(body) ?? budgetDelegationTool(body) ?? scienceMockTool(body) ?? reviewMockTool(body) ?? literatureMockTool(body) ?? terminalAssistanceTool(body) ?? toolSelectionDemoTool(body) ?? deliveryDemoTool(body) ?? analysisRouteMockTool(body) ?? childResourceTool(body) ?? botCollaborationTool(body) ?? botAcceptanceTool(body) ?? 澄清工具(body) ?? 慢跑工具(body) ?? 改文件工具(body) ?? 子agent工具(body) ?? 演示工具(body) ?? 跑Cox工具(body) ?? 方案工具(body))
       const 用量 = !摘要 && !是标题 && 最后一句.includes("塞满上下文") ? 塞满用量 : 默认用量
       const stream = body.stream !== false
       const finishReason = !摘要 && !是标题 && 最后一句.includes("演一次截断") ? "length" : "stop"

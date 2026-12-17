@@ -62,6 +62,29 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe("做完了", () => {
+  it.each(["active", "blocked", "paused", "cleared", "complete"] as const)(
+    "目标本轮处于 %s 时只在验收通过后报完成，后续普通对话独立通知",
+    async phase => {
+      const c = 造()
+      c.events.track("a", "native")
+      c.events.userTurn("a", "处理数据")
+      const goal = { objective: "处理数据", phase: "active" as const, note: "", revision: 1, round: 1 }
+      c.events.ingest("a", { kind: "session_progress", sessionId: "a", progress: { todos: [], version: 1, running: true, goal } })
+      c.events.ingest("a", { kind: "session_progress", sessionId: "a", progress: {
+        todos: [], version: 2, running: false,
+        ...(phase === "cleared" ? {} : { goal: { ...goal, phase, note: "待核对" } }),
+      } })
+      c.events.ingest("a", {kind: "idle", sessionId: "a"})
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(c.弹过.map(n => n.kind)).toEqual(phase === "complete" ? ["done"] : phase === "blocked" ? ["error"] : [])
+      if (phase === "paused" || phase === "blocked") {
+        c.一轮("a", "普通答复")
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(c.弹过.at(-1)?.kind).toBe("done")
+      }
+    },
+  )
+
   it("收尾后静候 1 秒才弹；标题带会话名，正文是回复开头；角标 1", async () => {
     const c = 造({ 标题: { a: "清洗表格" } })
     c.events.track("a", "native")

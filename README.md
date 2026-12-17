@@ -113,6 +113,31 @@ For remote work, first open a remote conversation through DAWN's server navigati
 
 ---
 
+## Persistent goals and independent review
+
+In a native API main conversation, ask DAWN to deliver a multi-step result in plain language. After a project review, try “Apply the fixes in order, add regression tests and deliver once verified.” The model decides whether to create a persistent goal from the request and context. To start one explicitly, type `/goal` followed by the objective. A checklist alone does not start automatic continuation.
+
+1. **Plan.** DAWN tracks work and verification steps in the task list. After a file change or several tool results, DAWN reminds the model to update stale progress. Only the model marks a step complete. Updates may arrive in batches. Completed steps stay visible when the model sends a repair-only list. The goal bar lets you pause, edit, resume or clear the objective.
+2. **Review.** Before accepting a completion request, DAWN asks the current session model for a separate, tool-free review. When file editing tools change multiple identified non-test files, an additional first check looks for counterexamples in the implementation and available specifications before seeing the completion claim or test logs. The final review checks proposed examples and the completion claim against bounded tool records. Up to eight examples stay with the goal across automatic repair rounds, even if the review groups them into fewer follow-up items. Each needs a separate quotation from fresh verification output. Test names and aggregate pass counts alone do not establish coverage. The agent should reproduce each case against the requirements before changing the work. For changes made with file editing tools, a passing review must cite successful checks or reads after the last change. A malformed review response gets one format retry. Reviews cost additional tokens. The reviewer cannot open files, run tests or inspect image pixels.
+3. **Revise.** The task list shows a short title for each gap. The original conversation receives the details. DAWN automatically continues when idle, verifies the changes and requests review again. A goal can pass on the first attempt. After three unsuccessful repair rounds, a missing prerequisite or a failed review request, automatic execution stops for your attention.
+
+Pausing a goal keeps its checklist and independent review examples separate from later chats. Resuming the same goal restores them, including after a restart. Editing the objective starts a fresh checklist on resume. Only a completed goal triggers a completion notification. A blocked goal uses the error notification setting.
+
+| Work | Examples of evidence to request |
+|---|---|
+| Code | Reproduce a defect, check the patch and run regression tests including failure paths. |
+| Scientific data | Reconcile record counts, versions, units, missing values and aggregates with the source. |
+| Figures | Compare plotted values, axes and units to the table. Check rendering and export dimensions. |
+| Reports | Match statements and numbers to sources and check the requested sections and output format. |
+
+If the project has an acceptance script, name it in the request. For example, `/goal Fix the import issues. Run python3 -m unittest discover and python3 verify.py. Keep the input and both test suites unchanged.` Use commands appropriate to your project. Only the execution session runs them, subject to the existing permission settings.
+
+A failed local inspection command can be corrected without losing the option to start a goal in the same user turn. A premature or malformed completion request can be corrected in place. Keep edits and test runs separate. If a script ends with a recognized failing test command, rerunning that exact test in the same directory can clear the failure without repeating earlier edits. For a standalone Python script passed via a quoted here-document, a syntax error can also be reconciled by a successful correction in the same directory, with the same interpreter and all unaffected lines retained in order. A failed assertion does not qualify. Three consecutive rejected submissions within a round stop automatic retries. This limit is separate from the repair limit and does not cap the number of tasks. Permission denials still stop execution.
+
+A review covers the evidence available to the model. Inspect critical outputs yourself. Pausing or clearing a goal stops future rounds and does not undo completed work. Restored goals require manual resumption.
+
+---
+
 ## Four pillars
 
 ### D · Data
@@ -382,6 +407,31 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 | **应用更新** | 在「设置 → 关于」检查新版；支持的打包安装可下载、安装并重启。Windows 便携版与 Linux deb 版需手动更新 |
 | **多服务商** | 走 `pi` 的 provider 层；也可切到本机的 Claude Code / Codex（ACP） |
 | **外观** | 明暗主题、一键换主题色、中英文界面 |
+
+---
+
+## 持续目标与独立复核
+
+在原生 API 主会话中，可以直接描述需要交付的成果。比如先让 DAWN 审查项目，收到建议后回复「逐项进行修复，补齐回归测试，全部验收通过后交付」。模型会结合上下文判断是否创建持续目标。也可以输入 `/goal` 加目标内容，明确启动。仅出现任务清单时不会自动跨轮执行。
+
+1. **自主规划**。模型将工作和验收步骤列入任务清单。文件修改或多次工具调用后，如果清单尚未同步，DAWN 会提醒模型核对进度。模型可批量更新清单，返修时会保留前面已完成的步骤。下方的目标栏可以暂停、编辑、恢复或清除目标。
+2. **独立复核**。模型申请完成时，DAWN 使用当前会话的模型独立检查。若文件编辑工具改动了多个可识别的非测试文件，首次复核会额外发起一次请求，先根据规范和实现片段找出可能出错的具体输入，这一步看不到完成说明和测试日志。验收时再对照原始要求和工具记录摘要，核实候选问题与完成说明。首次独立检查最多生成八组验收样例。复核可以把问题归并为较少的返修项，自动返修时仍保留全部样例。复核需逐项引用本轮验证输出，缺项会退回补验。仅列测试名称和通过总数不足以证明具体输入已覆盖。样例是待核实的问题，原会话应按原始约定实测后再决定是否修改。通过文件编辑工具修改产物后，复核通过还需引用最后一次修改后成功的验证或回读记录。复核返回格式无效时会自动重试一次。复核会额外消耗模型用量。复核请求没有工具权限，不能自行打开文件、执行测试或查看图片像素。
+3. **自动返修**。复核发现具体缺口时，DAWN 在清单中显示简短标题，将详细依据发回原会话，等会话空闲后自动接续。原会话核实问题、修复并重新验证，再次申请复核。首轮通过即可交付，无需刻意分轮。连续三次返修后仍未通过、缺少必要条件或复核请求失败时，自动执行会停止，等待用户处理。
+
+暂停后可以继续普通对话。恢复原目标时会取回它的清单和独立复核样例，重启后也保留，需要手动恢复。编辑目标后，恢复时会重新规划清单。只有目标通过验收才会发送完成通知，目标受阻时按错误通知设置提醒。
+
+| 工作类型 | 可直接提出的验收要求 |
+|---|---|
+| 代码开发 | 复现问题，逐项修复并补回归测试，检查正常流程和失败时的数据保护。 |
+| 科研数据处理 | 按样品编号保留最新版本，区分零值和缺测，核对输入、去重、缺测和分组汇总数量，保留可复跑脚本。 |
+| 绘图 | 按汇总表绘制柱状图，逐项核对图中数值、坐标轴、单位和图例，检查实际渲染及导出尺寸。 |
+| 报告撰写 | 根据原始表格撰写简报，逐项核对章节、关键数字和出处，区分已有结论和推断。 |
+
+如果项目已有验收脚本，可以写进目标。例如 `/goal 修复导入问题，运行 python3 -m unittest discover 和 python3 verify.py，保留原始输入和两套测试。` 请按项目实际情况替换命令。命令由原会话在已有权限内执行。
+
+本地排查命令报错后，模型仍可在同一轮用户委托中创建目标。建议分开执行修改和验证。若脚本最后一行是可识别的测试命令，且日志确认测试失败，可在原目录用相同参数单独复测，无需重放前面的修改。独立运行的 Python 内联脚本（带引号的 here-document）若在解析阶段报语法错误，可在原目录用相同解释器修正后重试。系统会核对其余有效行及顺序，并要求命令成功。测试断言失败不适用这条例外。较长的完成说明会压缩保存，格式错误或清单尚未完成时可以当轮纠正。单轮内连续三次提交失败会停止自动重试。这与三次返修分别计数，均不限制任务条数。权限拒绝仍会阻止自动执行。
+
+复核结论受证据覆盖范围限制，重要成果仍需人工检查。暂停或清除目标会停止后续自动执行，已经完成的操作不会撤销。重新打开中断的会话后，需要手动恢复目标。
 
 ---
 

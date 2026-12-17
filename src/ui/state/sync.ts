@@ -275,6 +275,7 @@ export function resyncSession(c: WorkbenchClient, sessionId: string): Promise<vo
         // 跳号自愈 / 切会话重订阅回来的这一刻，坞会先说「没有内核」，等下一条 kernels 更新才补上
         kernels: snap.kernels,
         // 待发单（2026-09-23）：切回来 / 跳号自愈时，还排着的那几句也要在
+        progress: snap.progress,
         queued: snap.queued,
       })
       标记待批准(sessionId, Boolean(snap.pendingPermission))
@@ -312,6 +313,7 @@ export function resyncSide(c: WorkbenchClient, sessionId: string): Promise<void>
         items: snap.items,
         pendingPermission: snap.pendingPermission,
         configOptions: snap.configOptions,
+        progress: snap.progress,
         queued: snap.queued,
       })
       标记待批准(sessionId, Boolean(snap.pendingPermission))

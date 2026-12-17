@@ -127,6 +127,7 @@ export function applySnapshot(snap: {
    * 都在这里收口才不会有第三条路忘了带。
    */
   kernels?: readonly KernelState[] | undefined
+  progress?: import('../../protocol/session-progress.js').SessionProgress | undefined
   /** 待发单（2026-09-23）。缺省 = 没有待发 */
   queued?: readonly QueuedMessage[] | undefined
 }): void {

@@ -34,6 +34,8 @@ import { TransferBatchesPanel } from "./transfer-batches.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
 import {beginDelivery,deliverySelectionPaths} from './state/delivery.js'
 import {botRoomKey,updateBotRoom} from "./state/bot-room.js"
+import { SessionProgressDock } from './session-progress-dock.js'
+import { goalInput } from '../protocol/session-progress.js'
 import { AnalysisRoutePanel, createRouteIntent } from "./analysis-route.js"
 import { RouteController, performRouteAction, resolveRouteFile } from "./state/analysis-route.js"
 import type { AnalysisRouteReadResult, AnalysisRouteActionResult, RouteAction } from "../protocol/analysis-route.js"
@@ -747,6 +749,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         }
         if (receiveBotUpdate(u, id => void resyncBot(client, id).catch(fail))) return
         if (u.sessionId !== $activeSessionId.get()) return
+        if (u.type === "progress") 主槽.$progress.set(u.progress)
         if (u.type === "analysisRoute") routeController.receive(u.sessionId, u.route)
         if (u.type === "snapshot") routeController.receive(u.sessionId, u.snapshot.analysisRoute)
         if (u.type === "item") upsertItem(u.item)
@@ -767,6 +770,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             team: u.snapshot.team,
             // 内核状态（笔记本，2026-08-26）。缺省 = 还没有内核，不是「不陈旧」——与 kernelInstanceId 同一条理由
             kernels: u.snapshot.kernels,
+            progress: u.snapshot.progress,
             queued: u.snapshot.queued,
           })
         }
@@ -1719,6 +1723,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             await client.get("writeToSession", {
               sessionId: t.sessionId,
               data: 首句 ?? "",
+              ...(goalInput(首句 ?? '') !== undefined ? { startGoal: true } :
+                !opts.先出方案 && !images?.length && !contextFromSessionId && providers.agents.find(a => a.agentId === agentId)?.kind === 'native'
+                  ? { directUser: true } : {}),
               as: "user",
               ...(images && images.length > 0 ? { images: [...images] } : {}),
             })
@@ -2219,13 +2226,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       images?: readonly import("./views.js").图片来源[],
       /** 上一轮还在跑时怎么进去（协议 8.0）：`followUp` 排队、`redirect` 调整方向 */
       behavior?: "followUp" | "redirect",
+      startGoal = false,
+      directUser = false,
     ) => {
       /** 空数组与不给是同一个意思——**别把一个空 `images` 送下去** */
       const 带图 = images && images.length > 0 ? { images: [...images] } : {}
       /** **不忙时不给**：缺席与「排队」在协议上不是一回事 */
       const 带送法 = behavior ? { behavior } : {}
       const 发 = () =>
-        client.get<{ withdrawn?: 撤回的话[] }>("writeToSession", { sessionId: id, data, as: "user", ...带图, ...带送法 })
+        client.get<{ withdrawn?: 撤回的话[] }>("writeToSession", { sessionId: id, data, as: "user", ...带图, ...带送法, ...(startGoal ? {startGoal:true} : directUser ? {directUser:true} : {}) })
       let r: { withdrawn?: 撤回的话[] }
       try {
         r = await 发()
@@ -4485,6 +4494,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       // DAWN 自己认的指令（2026-09-27）：`/compact`。只在能压的那段列出（`ConversationView` 按 `onCompact` 滤）
       // 先出方案（2026-09-27，D4）：选了写 `/plan `，发的时候界面拦下来切开关、不送给模型。外部 agent 那段也列着——发了说原因
       { kind: "command" as const, name: "plan", title: t("先出方案"), description: t("先写分析方案，你批了再动手；方案期只看不改") },
+      { kind: "command" as const, name: "goal", title: t("持续目标"), description: t("跨轮推进目标，完成、受阻或暂停时停止") },
       { kind: "command" as const, name: "compact", title: t("压缩上下文"), description: t("把早先的对话换成一段摘要交给模型，腾出上下文；后面可以跟一句要保留什么") },
       ...botProfiles.filter(b => b.enabled && !b.archivedAt).map(b => ({ kind: "bot" as const, name: b.id, title: b.name, description: b.role, group: "Bot" })),
       ...技能单,
@@ -5000,7 +5010,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
        * PTY 不给：终端自己回显，后端也不推人话，回显会永远挂着。
        */
       ...(s.kind !== "pty" ? { onEcho: (text: string, images?: readonly string[]) => parseBotCommand(text) ? () => {} : 槽.回显(text, images) } : {}),
-      onSend: (text, images, behavior) => {
+      onSend: (text, images, behavior, origin) => {
         const command = parseBotCommand(text)
         if (command) {
           if (槽 !== 主槽 || s.kind !== "native") return Promise.reject(new Error(t("仅主对话支持 Bot 调遣")))
@@ -5012,7 +5022,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           })
         }
         // 转录由实际会话事件回灌，发送失败仍返回给 composer 恢复草稿。
-        return (behavior === "redirect" ? 锁着调整(s.sessionId, 写进去(s.sessionId, text, images, behavior)) : 写进去(s.sessionId, text, images, behavior))
+        const startGoal = goalInput(text) !== undefined
+        if (startGoal && (槽 !== 主槽 || s.kind !== 'native')) return Promise.reject(new Error(t("请在原生 API 主会话中使用持续目标")))
+        const direct = origin === 'composer' && 槽 === 主槽 && s.kind === 'native' && !images?.length && !behavior
+        const sent = 写进去(s.sessionId, text, images, behavior, startGoal, direct)
+        return (behavior === "redirect" ? 锁着调整(s.sessionId, sent) : sent)
           .then(() => {
             /**
              * 标题是第一句话定的，而**它落在后端**——不重取一次，
@@ -6157,6 +6171,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" onOpen={showCodeEditor} /> : undefined}
 
                 onNewSession={() => openFromSession(session)}
+                progressDock={session.kind==="native" ? <SessionProgressDock key={session.sessionId} owner={session.sessionId}
+                  onChange={async change=>{await client.get('controlGoal',{sessionId:session.sessionId,change})}}
+                  onTeam={()=>{看团队(session.sessionId);坞上位();setRightDockTenant("team");setRightDockOpen(true)}} /> : null}
                 analysisRoute={routeResult?.route}
                 onOpenRoute={() => { 坞上位(); setRightDockTenant('route'); setRightDockOpen(true) }}
                 artifacts={artifacts}

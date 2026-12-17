@@ -76,6 +76,7 @@ export interface 回合收尾 {
   sessionId: SessionId
   kind: "native" | "pty" | "cli" | "kernel" | "acp"
   失败?: string
+  goalOutcome?: "active" | "paused" | "blocked" | "complete" | "cleared"
 }
 
 interface Entry {
@@ -123,6 +124,8 @@ interface Entry {
    * 这段对话挂着的内核状态列表（笔记本，2026-08-26）。缺省 = 没有内核——
    * 不是 native 会话，或还没起过内核。与 `team` 同一纪律：整份换掉。
    */
+  progress?: import("../protocol/session-progress.js").SessionProgress | undefined
+  goalTurn?: boolean
   analysisRoute?: import("../protocol/analysis-route.js").AnalysisRoute | undefined
   kernels?: KernelState[] | undefined
   /** 待发单（2026-09-23）。缺省 = 没有待发；整份换掉 */
@@ -507,6 +510,7 @@ export class SessionTranscripts {
         return
 
       case "exited":
+        e.goalTurn = false
         // 压缩压到一半会话就停了：pi 的 end 可能在 dispose 之后才到、再也收不到——
         // 那条「正在压缩…」不许永远挂着（2026-09-27 审查抓的），收成「停下了，没有改动」
         this.收掉悬着的压缩(sessionId, e)
@@ -583,6 +587,12 @@ export class SessionTranscripts {
        * 它给的就是整份新的，合并只会多一种「合错了」的失效方式。
        */
       /** 团队变了（team-board）：整份换掉，推一条 `team` 更新；快照里也带着 */
+      case "session_progress": {
+        if (event.progress.running && event.progress.goal?.phase === "active") e.goalTurn = true
+        e.progress = structuredClone(event.progress)
+        this.bump(sessionId, e, {type:'progress',progress:e.progress})
+        return
+      }
       case "analysis_route": {
         e.analysisRoute = structuredClone(event.route)
         this.bump(sessionId, e, { type: 'analysisRoute', route: e.analysisRoute })
@@ -794,8 +804,12 @@ export class SessionTranscripts {
         const 失败 = e.链上失败 ?? e.本轮失败
         e.本轮失败 = undefined
         e.链上失败 = undefined
+        // A paused or blocked goal can outlive its turn. Its status must not
+        // suppress notifications for later ordinary messages in the session.
+        const goalOutcome = e.goalTurn ? e.progress?.goal?.phase ?? "cleared" : undefined
+        e.goalTurn = false
         if (e.子转录) return
-        const v: 回合收尾 = { sessionId, kind: e.kind, ...(失败 === undefined ? {} : { 失败 }) }
+        const v: 回合收尾 = { sessionId, kind: e.kind, ...(失败 === undefined ? {} : { 失败 }), ...(goalOutcome ? {goalOutcome} : {}) }
         for (const cb of [...this.收尾听众]) cb(v)
         return
       }
@@ -1428,6 +1442,7 @@ export class SessionTranscripts {
       ...(e.kernelInstanceId ? { kernelInstanceId: e.kernelInstanceId } : {}),
       ...(e.configOptions?.length ? { configOptions: e.configOptions } : {}),
       ...(e.pendingPermission ? { pendingPermission: e.pendingPermission } : {}),
+      ...(e.progress ? {progress:structuredClone(e.progress)} : {}),
       ...(e.analysisRoute ? {analysisRoute:structuredClone(e.analysisRoute)} : {}),
       ...(e.team ? { team: e.team } : {}),
       ...(e.kernels ? { kernels: e.kernels } : {}),

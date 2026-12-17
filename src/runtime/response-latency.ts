@@ -4,6 +4,7 @@ import {
   clampThinkingLevel, getCurrentTools, getSupportedThinkingLevels,
   type Api, type Model, type SimpleStreamOptions, type TranscriptContext,
 } from '@earendil-works/pi-ai'
+import type { GoalTool } from './session-progress.js'
 import {projectTools, withTools} from './tool-demand.js'
 import type {AgentSession, AgentSessionEvent} from '@earendil-works/pi-coding-agent'
 
@@ -93,7 +94,7 @@ const labels: Record<AgentSession["thinkingLevel"], string> = {
   off:'关闭', minimal:'最少', low:'低', medium:'中', high:'高', xhigh:'更高', max:'最高',
 }
 
-export function responsePolicy(session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>) {
+export function responsePolicy(session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>, goalTool: () => GoalTool | undefined = () => undefined) {
   const timer = new RequestTimer()
   const {agent, settingsManager} = session
   const stream = agent.streamFunction
@@ -110,9 +111,10 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
 
   agent.streamFunction = (model, context, options) => {
     const candidate = eligible ? quickRequest(model, context, options, session.messages) : undefined
-    const quick = candidate && !planning() ? candidate : undefined
+    const goal = goalTool()
+    const quick = candidate && goal !== 'report_goal' && !planning() ? candidate : undefined
     eligible = false
-    const request = quick?.context ?? projectTools(context,readOnlyMcp)
+    const request = quick?.context ?? projectTools(context,readOnlyMcp,goal)
     const autoQuick = quick && automatic()
     const params = autoQuick ? quick.options : options
     return stream(model, request, {

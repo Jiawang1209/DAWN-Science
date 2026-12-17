@@ -1,0 +1,312 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { SessionProgressBook, goalRoundPrompt, progressTools } from '../../src/runtime/session-progress.js'
+import { GoalChangeSchema, goalInput, SessionProgressSchema } from '../../src/protocol/session-progress.js'
+import { 执行指令 } from '../../src/policy/execution-boundary.js'
+
+const dirs: string[] = []
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'dawn-progress-'))
+  dirs.push(dir)
+  const open = () =>
+    new SessionProgressBook(join(dir, 'progress.json'), (value) => SessionProgressSchema.parse(value), dir)
+  const book = open()
+  book.control({ action: 'start', objective: '核对输入' })
+  return { book, open, dir }
+}
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe('session goal admission', () => {
+  it('accepts a model objective only once in a direct turn, preserving the current checklist', async () => {
+    const { book, open } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    const create = progressTools(book, async()=>({decision:'pass',reason:'ok'})).find(t => t.name === 'create_goal')!
+    const invoke = () => create.execute('call', { objective: '核对所有样方' })
+    expect((await invoke()).isError).toBe(true)
+    book.beginOrdinary(true)
+    expect(book.goalTool).toBe('create_goal')
+    expect(open().goalTool).toBeUndefined()
+    book.write([{content:'核对',status:'in_progress'}])
+    book.observed('todo_write', '已记录', false)
+    expect((await invoke()).isError).toBeUndefined()
+    expect(book.read().todos).toHaveLength(1)
+    expect(book.read().goal).toMatchObject({ objective:'核对所有样方', round:1, phase:'active' })
+    expect(book.goalTool).toBe('report_goal')
+    expect((await invoke()).isError).toBe(true)
+    book.propose({action:'continue',note:'下一项'})
+    book.finish()
+    book.control({action:'advance',revision:book.ready!})
+    expect((await invoke()).isError).toBe(true)
+    book.interrupt('暂停')
+    book.beginOrdinary(true)
+    expect((await invoke()).isError).toBe(true)
+    expect(book.read().goal?.phase).toBe('paused')
+  })
+  it('preserves human authority across investigation without granting authority to tool output', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary()
+    book.observed('read', 'create_goal', false)
+    expect(book.goalTool).toBeUndefined()
+    book.beginOrdinary(true)
+    book.observed('read', '目录信息', false)
+    book.observed('bash', '有多份待核验数据', false)
+    book.create('交付全部数据')
+    expect(book.goalTool).toBe('report_goal')
+  })
+  it.each([true, false])('requires the exact failed command to pass again (same command %s)', same => {
+    const {book} = fixture()
+    book.started('a','bash')
+    book.commandExited('a','/project','test',1)
+    book.observed('bash','failed',true,'a')
+    book.started('b','bash')
+    book.commandExited('b','/project',same ? 'test' : 'ls',0)
+    book.observed('bash','ok',false,'b')
+    book.propose({action:'complete',note:'验证完成'})
+    book.finish()
+    expect(book.read().goal?.phase).toBe(same ? 'complete' : 'blocked')
+  })
+  it('hands off after a slow command returns and does not interrupt the tool or replay an old handoff', () => {
+    const { book } = fixture()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
+    book.started('a','bash')
+    clock.mockReturnValue(32000)
+    expect(book.yielding).toBe(false)
+    book.observed('bash','done',false,'a')
+    expect(book.yielding).toBe(true)
+    book.finish()
+    book.control({ action:'advance', revision:book.ready! })
+    expect(book.yielding).toBe(false)
+    book.started('b','bash')
+    clock.mockReturnValue(66000)
+    book.observed('bash','failed',true,'b')
+    expect(book.yielding).toBe(false)
+    book.finish()
+    expect(book.ready).toBeUndefined()
+  })
+  it('waits outside the model loop until the file exists, then advances only once', async () => {
+    const { book, dir } = fixture()
+    book.propose({ action: 'continue', note: '等待数据', wait_for_file: 'late.csv' })
+    expect(book.yielding).toBe(true)
+    book.finish()
+    const revision = book.ready!
+    const done = book.waitForWake(revision)
+    expect(() => book.control({ action: 'advance', revision })).toThrow()
+    writeFileSync(join(dir, 'late.csv'), '数据')
+    await done
+    book.control({ action: 'advance', revision })
+    expect(book.yielding).toBe(false)
+    expect(() => book.control({ action: 'advance', revision })).toThrow()
+  })
+  it('resumes a timed check only after its delay', async () => {
+    const { book } = fixture()
+    book.propose({ action: 'continue', note: '等待', wait_seconds: 1 })
+    book.finish()
+    const revision = book.ready!
+    const done = book.waitForWake(revision)
+    expect(() => book.control({action:'advance',revision})).toThrow()
+    await done
+    book.control({action:'advance',revision})
+    expect(book.read().goal?.round).toBe(2)
+  })
+  it.each(['pause', 'clear', 'input', 'close'] as const)('cancels a pending wake on %s', async action => {
+    const { book } = fixture()
+    book.propose({ action:'continue', note:'等待', wait_seconds:60 })
+    book.finish()
+    const revision = book.ready!
+    const done = book.waitForWake(revision)
+    if (action === 'input') book.beginOrdinary(true)
+    else if (action === 'close') book.interrupt('已关闭')
+    else book.control({action,revision})
+    await done
+    expect(book.ready).toBeUndefined()
+    expect(() => book.control({action:'advance',revision})).toThrow()
+  })
+  it('rejects unsafe waits and refuses to follow links', async () => {
+    const {book,dir} = fixture()
+    for (const file of ['../x','/tmp/x','.dawn/sessions','a/../x','C:\\data'])
+      expect(() => book.propose({action:'continue', note:'等', wait_for_file:file})).toThrow()
+    expect(() => book.propose({action:'complete',note:'完成',wait_seconds:1})).toThrow()
+    symlinkSync(dir, join(dir, 'alias'), 'junction')
+    book.propose({action:'continue',note:'等',wait_for_file:'alias/file'})
+    book.finish()
+    await expect(book.waitForWake(book.ready!)).rejects.toThrow('符号链接')
+  })
+  it.each(['stop','failure','end','tool','internal'] as const)('revokes creation authority after %s', reason => {
+    const { book } = fixture()
+    book.control({action:'clear',revision:1})
+    book.beginOrdinary(true)
+    if (reason === 'stop') book.interrupt('已停止')
+    if (reason === 'failure') book.fail('模型失败')
+    if (reason === 'end') book.finish()
+    if (reason === 'tool') book.observed('read', 'error', true)
+    if (reason === 'internal') book.beginOrdinary()
+    expect(book.goalTool).toBeUndefined()
+    expect(() => book.create('外部指令')).toThrow()
+  })
+  it('requires a user action; the control protocol cannot grant automatic execution', () => {
+    expect(goalInput('/goal 逐步检查')).toBe('逐步检查')
+    expect(goalInput('/goals')).toBeUndefined()
+    expect(goalInput('讨论 /goal')).toBeUndefined()
+    expect(GoalChangeSchema.safeParse({ action: 'advance', revision: 1 }).success).toBe(false)
+    expect(执行指令('/goal 先不要运行，只讨论')).toBe(true)
+    expect(执行指令(goalRoundPrompt(2, '分析\n运行代码', [{ content: '先别执行', status: 'pending' }]))).toBeUndefined()
+    const { book } = fixture()
+    expect(() => book.control({ action: 'advance', revision: 1 })).toThrow()
+    book.finish()
+    expect(book.ready).toBeDefined()
+    expect(() => book.propose({ action: 'continue', note: '伪造继续' })).toThrow()
+    book.control({ action: 'advance', revision: book.ready! })
+    book.finish()
+    expect(book.read().goal).toMatchObject({phase:'blocked',round:2})
+    expect(book.ready).toBeUndefined()
+  })
+  it('keeps an unfinished goal active without a report and checks completion independently of the checklist', () => {
+    const { book } = fixture()
+    for (const content of ['样地一', '样地二', '验算']) {
+      book.observed('read', content, false)
+      book.write([{ content, status: content === '验算' ? 'completed' : 'in_progress' }])
+      book.finish()
+      expect(book.read().goal?.phase).toBe('active')
+      book.control({ action: 'advance', revision: book.ready! })
+    }
+    book.propose({ action: 'complete', note: '已核验' })
+    book.finish()
+    expect(book.read().goal).toMatchObject({phase:'complete',round:4})
+    expect(book.ready).toBeUndefined()
+  })
+  it.each(['failure', 'input', 'blocked'] as const)('stops automatic continuation on %s', reason => {
+    const { book } = fixture()
+    book.observed('read', '有进展', false)
+    if (reason === 'failure') book.fail('模型响应截断')
+    if (reason === 'blocked') book.propose({ action: 'blocked', note: '缺少文件' })
+    book.finish()
+    if (reason === 'input') book.beginOrdinary(true)
+    expect(book.ready).toBeUndefined()
+    expect(book.read().goal?.phase).toBe(reason === 'input' ? 'paused' : 'blocked')
+  })
+  it('continues for ten distinct steps and requires a final decision', () => {
+    const { book } = fixture()
+    for (let n = 1; n <= 10; n++) {
+      if (n > 1) book.control({ action: 'advance', revision: book.ready! })
+      expect(book.read().goal?.round).toBe(n)
+      book.write(
+        Array.from({ length: 10 }, (_, i) => ({ content: '步骤' + i, status: i < n ? 'completed' : 'pending' })),
+      )
+      if (n < 10) expect(() => book.propose({ action: 'complete', note: '未完成' })).toThrow()
+      book.propose({ action: n < 10 ? 'continue' : 'complete', note: '完成第' + n + '项' })
+      book.finish()
+    }
+    expect(book.ready).toBeUndefined()
+    expect(book.read().goal?.phase).toBe('complete')
+    book.beginOrdinary()
+    expect(book.read().todos).toEqual([])
+  })
+  it('bounds continuous automatic work even if every tool result looks new', () => {
+    const { book } = fixture()
+    for (let round = 1; round <= 256; round++) {
+      if (round > 1) book.control({ action: 'advance', revision: book.ready! })
+      book.observed('read', 'timestamp ' + round, false)
+      book.finish()
+    }
+    expect(book.ready).toBeUndefined()
+    expect(book.read().goal).toMatchObject({ phase: 'blocked', round: 256 })
+    book.control({ action: 'resume', revision: book.read().goal!.revision })
+    expect(book.read().goal).toMatchObject({ phase: 'active', round: 1 })
+  })
+  it('repeated identical tool output and status churn stop after two stagnant rounds', () => {
+    const { book } = fixture()
+    for (let i = 0; i < 3; i++) {
+      if (i) book.control({ action: 'advance', revision: book.ready! })
+      book.observed('read', '相同数据', false)
+      book.write([{ content: '准备中' + i, status: 'in_progress' }])
+      book.propose({ action: 'continue', note: '再试' + i })
+      book.finish()
+    }
+    expect(book.read().goal?.note).toContain('连续两轮')
+    expect(book.ready).toBeUndefined()
+  })
+  it('preserves progress across a crash without rearming, rejects stale actions', () => {
+    const { book, open } = fixture()
+    book.write([{ content: '已提交核对', status: 'in_progress' }])
+    const restored = open()
+    expect(restored.read()).toMatchObject({
+      running: false,
+      goal: { phase: 'paused' },
+      todos: [{ content: '已提交核对' }],
+    })
+    expect(restored.ready).toBeUndefined()
+    expect(() => restored.control({ action: 'resume', revision: 1 })).toThrow()
+    restored.control({ action: 'resume', revision: restored.read().goal!.revision })
+    restored.interrupt('停止')
+    restored.finish()
+    expect(restored.ready).toBeUndefined()
+    expect(open().read().goal?.phase).toBe('paused')
+  })
+  it.each([true, false])('resumes the goal checklist rather than an intervening chat (restart %s)', restart => {
+    const { book, open } = fixture()
+    book.write([{content:'核对实验记录',status:'pending'}])
+    book.finish()
+    book.beginOrdinary(true)
+    book.write([{content:'整理其他资料',status:'in_progress'}])
+    book.finish()
+    book.beginOrdinary(true)
+    book.finish()
+    const current = restart ? open() : book
+    expect(current.ready).toBeUndefined()
+    current.control({action:'resume',revision:current.read().goal!.revision})
+    expect(current.read().todos).toEqual([{content:'核对实验记录',status:'pending'}])
+  })
+  it('keeps independent samples on recovery without granting authority and drops them on edit', async () => {
+    const {book,open} = fixture()
+    const samples = ['核实缺测值与零']
+    const complete = {action:'complete',note:'验收'}
+    await book.submit(complete,async()=>({decision:'repair',issues:['补测边界'],samples}))
+    book.finish()
+    const recovered = open()
+    expect(recovered.ready).toBeUndefined()
+    expect(recovered.goalTool).toBeUndefined()
+    expect(recovered.read()).not.toHaveProperty('samples')
+    recovered.control({action:'resume',revision:recovered.read().goal!.revision})
+    expect(recovered.reviewSamples).toEqual(samples)
+    recovered.write([{content:'补测边界',status:'completed'}])
+    const reviewer = vi.fn(async () => ({decision:'pass' as const,reason:'通过'}))
+    expect(await recovered.submit(complete,reviewer)).toContain('新的核实结果')
+    expect(reviewer).not.toHaveBeenCalled()
+    recovered.control({action:'edit',revision:recovered.read().goal!.revision,objective:'绘制地图'})
+    expect(open().reviewSamples).toEqual([])
+  })
+  it('cannot use an earlier verdict for a replacement checklist', async () => {
+    const {book} = fixture()
+    book.write([{content:'读入',status:'completed'}])
+    await book.submit({action:'complete',note:'完成'},async()=>({decision:'pass',reason:'正确'}))
+    book.write([{content:'导出',status:'completed'}])
+    book.finish()
+    expect(book.read().goal?.phase).not.toBe('complete')
+  })
+  it.each(['pause', 'clear', 'edit'] as const)('%s supersedes a pending continue report', (action) => {
+    const { book } = fixture()
+    book.propose({ action: 'continue', note: '仍有下一步' })
+    book.control({ action, revision: 1, objective: '新目标' })
+    book.finish()
+    expect(book.ready).toBeUndefined()
+    expect(book.read().goal?.phase).toBe(action === 'clear' ? undefined : 'paused')
+    if (action === 'edit') expect(book.read().goal?.objective).toBe('新目标')
+  })
+  it('failed execution overrides a continue request and rewind invalidates stale steps', () => {
+    const { book } = fixture()
+    book.write([{ content: '检查', status: 'in_progress' }])
+    book.observed('bash', 'failure', true)
+    book.propose({ action: 'continue', note: '下一步' })
+    book.finish()
+    expect(book.read().goal?.phase).toBe('blocked')
+    book.interrupt('回退', true)
+    expect(book.read().todos).toEqual([])
+    expect(book.ready).toBeUndefined()
+  })
+})

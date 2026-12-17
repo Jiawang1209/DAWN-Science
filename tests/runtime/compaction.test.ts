@@ -35,6 +35,8 @@ function 摆一段(o: { messages?: unknown[]; pi用量?: pi用量; 自动?: bool
   }
   内部.sessions.set("s1", {
     session: pi,
+    // Synthetic turn_end events have no persisted assistant entry.
+    sessionManager: { ...pi.sessionManager, getLeafEntry: () => undefined },
     inFlight: o.inFlight ?? 0,
     pending: undefined,
     lastUsage: undefined,

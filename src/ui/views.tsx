@@ -3795,6 +3795,7 @@ function 等着({ 从, 在想 }: { 从: number; 在想: boolean }) {
 
 export function ConversationView({
   analysisRoute,
+  progressDock,
   onOpenRoute,
   onOpenWeb,
   artifacts,
@@ -4021,6 +4022,7 @@ export function ConversationView({
    * @param behavior 上一轮**还在跑**时这一条怎么进去（协议 8.0，2026-09-25）：
    *   `followUp` 排队（回车）、`redirect` 调整方向（Cmd/Ctrl+回车，只有 native）。不忙时不给。
    */
+  progressDock?: React.ReactNode
   analysisRoute?: AnalysisRoute | undefined
   onOpenRoute?: (() => void) | undefined
   allowBotDispatch?: boolean | undefined
@@ -4033,6 +4035,7 @@ export function ConversationView({
     text: string,
     images?: readonly 图片来源[],
     behavior?: "followUp" | "redirect",
+    origin?: "composer",
   ) => void | Promise<void>
   /**
    * **人按下发送的那一帧先把这句画出来**（2026-09-29，A1，学自 dsh 的 `PendingSubmissionBubble`）。
@@ -4362,7 +4365,10 @@ export function ConversationView({
   }, [退回的图, session.sessionId])
   const 全部斜杠 = useStore($slashItems)
   // `/compact` 那一条只给能压的那段（native）；外部 agent 那边 `/compact` 原样发给它，不替它列
-  const 斜杠单 = useMemo(() => 按能压滤(全部斜杠, !!onCompact).filter(x => x.kind !== "bot" || allowBotDispatch), [全部斜杠, onCompact, allowBotDispatch])
+  const allowGoal = !!progressDock
+  const 斜杠单 = useMemo(() => 按能压滤(全部斜杠, !!onCompact).filter(x =>
+    (x.kind !== "bot" || allowBotDispatch) && (x.kind !== "command" || x.name !== "goal" || allowGoal)
+  ), [全部斜杠, onCompact, allowBotDispatch, allowGoal])
   const [斜杠选中, 设斜杠选中] = useState(0)
   const [斜杠关了, 设斜杠关了] = useState(false)
   // `@` 菜单：光标位置由输入框报（onSelect），选中下标与 `/` 那份同理由输入框管
@@ -5471,7 +5477,9 @@ export function ConversationView({
               ? onSend(终文, 这次的图.map(报给协议), ...(送法 ? [送法] : []))
               : 送法
                 ? onSend(终文, undefined, 送法)
-                : onSend(终文)
+                : allowGoal && !先开方案 && !scriptEnvelope && !这次的引用.length
+                  ? onSend(终文, undefined, undefined, "composer")
+                  : onSend(终文)
           })().then(() => finishSelectionQuotes(session.sessionId, 这次的引用)).catch((e: unknown) => {
             restoreSelectionQuotes(session.sessionId, 这次的引用)
             撤回显?.()
@@ -5494,6 +5502,7 @@ export function ConversationView({
          * 聚焦环因此挂在**卡**上（`:focus-within`）而不是 textarea 上：
          * 环画在里面的话，卡的边缘和环会成为两条相距 8px 的线。
          */}
+        {!questionTakeover ? progressDock : null}
         {onEditQueue ? (
           <待发条 items={待发} onEdit={onEditQueue} onToDock={onQueueToDock} onNewSession={onNewSession} onError={设发送出错} disabled={queueLocked} />
         ) : null}

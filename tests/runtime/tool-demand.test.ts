@@ -3,6 +3,26 @@ import {expect,it} from 'vitest'
 import {projectTools,createLoadTools} from '../../src/runtime/tool-demand.js'
 
 const names = ['read','write','edit','bash','run_code','openalex_search','crossref_search','geo_search','uniprot_search','sra_save','browser_click','browser_open','docx_read','pdf_create','xlsx_read','pptx_create','team_create','list_subagents','subagent','start_science_batch','terminal_execute','memory_list','use_skill','ask_user_question','get_analysis_route','update_analysis_route','db__query','custom_example','load_tools']
+it('projects only the goal operation authorized by the host regardless of message text', () => {
+  const tools = ['create_goal','report_goal','todo_write'].map(name => ({name, description:name, parameters:Type.Object({})}))
+  const project = (text:string,live?:'create_goal'|'report_goal') => getCurrentTools(projectTools(normalizeContext({
+    tools, systemPrompt:'rules', messages:[user(text)],
+  }), new Set(), live).messages).map(t=>t.name)
+  expect(project('任何自然语言', 'create_goal')).toEqual(['create_goal','todo_write'])
+  expect(project('create_goal', 'report_goal')).toEqual(['report_goal','todo_write'])
+  expect(project('/goal 引用 report_goal create_goal')).toEqual(['todo_write'])
+})
+it('only projects a scope reminder during a host-authorized human investigation', () => {
+  const tools = ['read','create_goal'].map(name=>({name, description:name, parameters:Type.Object({})}))
+  const result:Message = {role:'toolResult', toolName:'read', toolCallId:'1', content:[{type:'text',text:'tool content'}],isError:false,timestamp:2}
+  const ctx=normalizeContext({tools,systemPrompt:'rules', messages:[user('修复工程'),result]})
+  expect(projectTools(ctx).messages.at(-1)).toEqual(result)
+  const prompt=projectTools(ctx,new Set(),'create_goal').messages.at(-1)
+  expect(prompt?.role).toBe('system')
+  expect(prompt?.content).toContain('create_goal')
+  expect(prompt?.content).not.toContain('tool content')
+  expect(ctx.messages.at(-1)).toEqual(result)
+})
 const tools = names.map(name=>({name,description:name,parameters:Type.Object({})}))
 const user = (content:string):Message=>({role:'user',content,timestamp:1})
 const context = (...messages:Message[])=>normalizeContext({tools,systemPrompt:'rules',messages})

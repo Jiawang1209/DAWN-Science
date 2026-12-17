@@ -195,6 +195,7 @@ export interface 会话开关 {
 
 export type AgentEvent =
   | {kind:"run_overview_changed";sessionId:SessionId;observerId:string;revision:number}
+  | {kind:"session_progress";sessionId:SessionId;progress:import("../protocol/session-progress.js").SessionProgress}
   | {kind:"analysis_route";sessionId:SessionId;route:import("../protocol/analysis-route.js").AnalysisRoute}
   | { kind: "started"; sessionId: SessionId; pid: number }
   | { kind: "output"; sessionId: SessionId; data: string }
@@ -590,7 +591,7 @@ export interface AgentRuntime {
    *   **不忙时这个参数没有意义**，忙时缺席读作 `followUp`——
    *   排队不会丢消息，而 pi 在流式中没有 behavior 会直接抛错。调整方向走 `redirect()`。
    */
-  write(sessionId: SessionId, data: string, behavior?: 送法, queueId?: string): void
+  write(sessionId: SessionId, data: string, behavior?: 送法, queueId?: string, directUser?: boolean): void
   /**
    * 带图片的一轮（协议 4.12，2026-08-13）。
    *
@@ -703,6 +704,10 @@ export interface AgentRuntime {
    */
   configOptions?(sessionId: SessionId): readonly 会话开关[] | undefined
   resize?(sessionId: SessionId, cols: number, rows: number): void
+  sessionProgress?(sessionId:SessionId):import('../protocol/session-progress.js').SessionProgress | undefined
+  goalReady?(sessionId:SessionId):number | undefined
+  waitForGoal?(sessionId:SessionId,revision:number):Promise<void> | undefined
+  goalCommand?(sessionId:SessionId,command:import('../protocol/session-progress.js').GoalCommand,queueId?:string,initial?:string):void
   getAnalysisRoute?(sessionId:SessionId,sessionDir:string,includeHistory?:boolean):import('../protocol/analysis-route.js').AnalysisRouteReadResult
   actOnAnalysisRoute?(sessionId:SessionId,request:import('../protocol/analysis-route.js').AnalysisRouteActionRequest):import('../protocol/analysis-route.js').AnalysisRouteActionResult
   stop(sessionId: SessionId): Promise<void>

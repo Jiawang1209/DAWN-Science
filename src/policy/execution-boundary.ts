@@ -21,7 +21,7 @@ export const 讨论执行指引 =
   '提供未执行的代码时如实说明未运行。已有方案审批与权限要求继续生效。'
 
 /** 类型明确的读取工具；inspect_data 会起内核，因此不属于纯讨论的只读入口。 */
-const 讨论只读 = new Set([科研契约目录工具名,"subagent_context_sources", "list_subagents", "wait_subagents", "science_pipeline_status", 'terminal_list', 'terminal_snapshot', 'terminal_wait', 'read', 'ls', 'grep', 'find', 'look_at_image', 'read_main_session', 'literature_search_local', 'openalex_search', 'openalex_lookup_doi', 'crossref_search', 'crossref_lookup_doi', 'geo_search', 'geo_get_series', 'sra_search', 'sra_get_accession', 'uniprot_search', 'uniprot_get_accession', 'ask_user_question', 'propose_plan', 'get_analysis_route', 'update_analysis_route'])
+const 讨论只读 = new Set([科研契约目录工具名,"subagent_context_sources", "list_subagents", "wait_subagents", "science_pipeline_status", 'terminal_list', 'terminal_snapshot', 'terminal_wait', 'read', 'ls', 'grep', 'find', 'look_at_image', 'read_main_session', 'literature_search_local', 'openalex_search', 'openalex_lookup_doi', 'crossref_search', 'crossref_lookup_doi', 'geo_search', 'geo_get_series', 'sra_search', 'sra_get_accession', 'uniprot_search', 'uniprot_get_accession', 'ask_user_question', 'propose_plan', 'get_analysis_route', 'update_analysis_route', 'todo_write', 'report_goal'])
 
 type Entry = { type?: string; message?: { role?: string; content?: unknown } }
 
@@ -37,7 +37,7 @@ export function executionRequest(content: unknown) {
   if (!script && text.includes('<!-- dawn-script-edit:')) {
     text = text.replace(/^(?:用户所指的脚本与选区：|Script and selection for this question: |请根据我的要求为 .+ 生成新代码，插入位置为原稿 |Generate new code for .+ according to my instructions\.)[^\n]*\n\n(?:完整草稿（包含未保存修改）：|Full draft \(including unsaved changes\):)\n\n[\s\S]*?\n\n<!-- dawn-script-edit:[\w-]+ -->/gm, '')
   }
-  return { text: plainInstruction(text), kernel }
+  return { text: plainInstruction(text.replace(/^\s*\/goal\s+/u, '')), kernel }
 }
 
 function plainInstruction(text: string): string {

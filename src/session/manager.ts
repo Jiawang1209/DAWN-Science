@@ -530,6 +530,7 @@ export class SessionManager {
     behavior?: 送法,
     /** 进待发单时的 id（2026-09-23）。只在 `supportsQueue` 为真时给 */
     queueId?: string,
+    directUser = false,
   ): void {
     this.assertAdmission()
     const lease = this.leases.current(sessionId)
@@ -541,7 +542,8 @@ export class SessionManager {
     const rt = this.bound.get(sessionId)
     if (!rt) throw new Error(`会话 "${sessionId}" 未在本进程中活动`)
     if (!images || images.length === 0) {
-      rt.write(sessionId, data, behavior, queueId)
+      if (directUser && as === 'user' && queueId && !behavior) rt.write(sessionId, data, behavior, queueId, true)
+      else rt.write(sessionId, data, behavior, queueId)
       return
     }
     /**
@@ -673,6 +675,14 @@ export class SessionManager {
     if (!rt) throw new Error(`会话 "${sessionId}" 未在本进程中活动`)
     if (!rt.redirect) throw new Error("这类会话不能调整方向")
     return rt.redirect(sessionId, 那句)
+  }
+
+  goalCommand(sessionId:SessionId,command:import('../protocol/session-progress.js').GoalCommand,queueId?:string,initial?:string) {
+    this.assertAdmission()
+    if(this.leases.current(sessionId)?.holder!=='user') throw new Error('未持有当前会话的写入租约')
+    const rt=this.bound.get(sessionId)
+    if(!rt?.goalCommand) throw new Error('持续目标仅支持活动的原生 API 主会话')
+    rt.goalCommand(sessionId,command,queueId,initial)
   }
 
   getAnalysisRoute(sessionId: SessionId, includeHistory = false): import('../protocol/analysis-route.js').AnalysisRouteReadResult {

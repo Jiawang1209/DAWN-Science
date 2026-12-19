@@ -631,7 +631,8 @@
 /** 8.75: turn-scoped file change summaries and on-demand checkpoint diffs. */
 /** 8.76: read-only project layout preview and optional revision check before applying. */
 /** 8.77: layout preview includes activation of automatic analysis reports. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.77"
+/** 8.78: optional in-depth analysis report with a reviewable input summary. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.78"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

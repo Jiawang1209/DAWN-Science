@@ -27,6 +27,7 @@ function backend(): WorkbenchBackend {
     analyzeCode: async()=>{throw Error()},
     searchScripts: async () => ({ matches:[], truncated:false }),
     formatScript: async ({text}) => ({text}),
+    deepAnalysisReport:async()=>({path:"results/reports/deep.md",cached:true}),
     codeProgress:async()=>({text:""}),
     suggestCode: async () => ({ text: 'x', model: 'mock' }),
     readCodeDocument: async () => ({ path: '/w/code.py', text: '', version: '0'.repeat(64) }),

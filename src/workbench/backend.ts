@@ -151,6 +151,7 @@ import { 探测远端解释器, 读远端事实 } from "../remote/interpreters.j
 import { discoverKernelSpecs } from "../kernel/specs.js"
 import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subagent/definitions.js"
 import { 会话全文搜索 } from "./session-search.js"
+import { deepReport } from "../project/deep-report.js"
 import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
 import { 补子agent组, 子运行目录, 读元, 读子转录, 会话文件, 没跑完, 子转录过大 } from "../subagent/run-dir.js"
 import { 拆子转录id } from "../protocol/subagent-id.js"
@@ -376,7 +377,7 @@ export interface WorkbenchBackendOptions {
    */
   askOnce?: (
     目标: { sessionId: string } | { provider: string; model: string },
-    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void },
+    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:{input:number; output:number})=>void },
   ) => Promise<{ text: string; model: string }>
   /**
    * 用**给定的 key**问一句（「测试」按钮，协议 8.7，2026-09-28）。就是 `NativeRuntime.试一次key`。
@@ -5261,6 +5262,31 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       if(job?.sessionId!==sessionId)return {text:''}
       if(stop)job.controller.abort()
       return {text:job.text}
+    },
+    deepAnalysisReport: async ({sessionId, revision}) => {
+      const rec = sessions.get(sessionId)
+      if (!rec?.projectId || rec.connectionId || registry.agents[rec.agentId]?.kind !== "native" || !askOnce)
+        throw fault("invalid_request", "深度撰写需要本机项目和内置模型。")
+      const root = resolve(rec.workspace)
+      const valid = () => {
+        const current = sessions.get(sessionId)
+        const project = projectStore.get(rec.projectId!)
+        return !!project && !project.temporary && current?.projectId === rec.projectId &&
+          !!current && !current.connectionId && resolve(current.workspace) === root && resolve(project.workspace) === root
+      }
+      if (!valid()) throw fault("invalid_request", "请在当前本机项目中打开分析总报告。")
+      try {
+        const result = await deepReport(root,revision,req => {
+          credentials.warm?.()
+          return askOnce({sessionId},req)
+        },valid)
+        if ("path" in result && !result.cached) events.invalidateArtifacts(sessionId)
+        return result
+      } catch (e) {
+        if (e instanceof Error && /Provider is not configured/.test(e.message))
+          throw new UserFacingError("当前模型没有可用的 API 密钥，请在设置中核对。")
+        throw new UserFacingError(e instanceof Error ? e.message : "深度撰写未完成，已保留基础报告。")
+      }
     },
     suggestCode: async ({ sessionId, kind, context, ticket }) => {
       const rec = sessions.get(sessionId)

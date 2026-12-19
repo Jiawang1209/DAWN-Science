@@ -356,3 +356,13 @@ export function installSummary(root: string, result: CompletedReport) {
   publish(root, changes.filter(c => c.before.text !== c.text))
   return true
 }
+
+export function readReportFile(root: string, path: string) {
+  if (posix.dirname(path) !== 报告目录) throw Error("报告路径无效")
+  return inspect(root,path)?.text
+}
+
+export function saveReportCopy(root: string, path: string, text: string) {
+  if (posix.dirname(path) !== 报告目录) throw Error("报告路径无效")
+  publish(root, [{path, before:undefined, text}])
+}

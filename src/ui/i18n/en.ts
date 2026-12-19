@@ -2336,6 +2336,13 @@ export const EN: Readonly<Record<string, string>> = {
   "报错": "error",
 
   /* ── 确认框 ─────────────────────────────────────────────────── */
+  "深度撰写分析报告": "Write in-depth report",
+  "确认撰写": "Generate report",
+  "查看发送给当前模型的摘要（{0} 字符）": "Review text for the current model ({0} characters)",
+  "正在撰写，可继续对话": "Writing in the background",
+  "正在核对分析记录": "Checking analysis records",
+  "调用一次模型，可能计费。另存深度版。": "One model request may incur charges. Saved as a separate report.",
+  "保留原报告，复用已有分析": "Uses existing results and keeps the original",
   "取消": "Cancel",
   "会停掉它的进程，并删掉这个会话与它的对话记录。":
     "This stops its process and deletes the chat along with its transcript.",

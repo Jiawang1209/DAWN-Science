@@ -35,6 +35,14 @@ export const BrowserSearchSchema = z.object({
 
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
+  deepAnalysisReport: {
+    request: z.object({sessionId:z.string().min(1), revision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict(),
+    response: z.union([
+      z.object({revision:z.string(), evidence:z.string().max(8000)}).strict(),
+      z.object({path:z.string(), cached:z.boolean()}).strict(),
+    ]),
+    mutating:true,
+  },
   debugCode:{request:debugInput,response:debugResult,mutating:true},
   analyzeCode:{request:assistInput,response:assistResult,mutating:true},
   searchScripts: {

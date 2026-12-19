@@ -3772,7 +3772,7 @@ ${描述}`
   async 问一句(
     目标: { sessionId: SessionId } | { provider: string; model: string },
     /** `temperature: null` = 不带这个参数、用服务商自己的默认（验 key 用；有的模型只收一个值，2026-09-28）；不给 = 0.3 */
-    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void },
+    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:{input:number; output:number})=>void },
   ): Promise<{ text: string; model: string }> {
     const runtime = await this.runtime()
     const model =
@@ -3802,6 +3802,12 @@ ${描述}`
       for await(const event of response) if(event.type==='text_delta') req.onText(event.delta)
     }
     const msg='result' in response ? await response.result() : await response
+    if (req.onUsage && msg.usage) {
+      const {input,output,cacheRead,cacheWrite} = msg.usage
+      const totalInput = input + (cacheRead ?? 0) + (cacheWrite ?? 0)
+      if (totalInput || output) req.onUsage({input:totalInput,output})
+    }
+    if (req.onUsage && msg.stopReason === "length") throw Error("模型输出被截断，未保存深度版。")
     if(req.onText && msg.stopReason==='length') throw new Error("代码建议超过输出限制，未应用，请缩小范围")
     if (msg.stopReason === "error") throw new Error(msg.errorMessage ?? "模型报错但没说原因")
     if (msg.stopReason === "aborted") throw Object.assign(new Error("已取消"), { name: "AbortError" })

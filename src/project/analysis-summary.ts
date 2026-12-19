@@ -111,7 +111,7 @@ async function tablePreview(bytes: Buffer, path: string) {
     ...(sheet || truncated ? ["", sheet + description] : [])]
 }
 
-export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[]): Promise<CompletedReport | undefined> {
+export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[], deep = false): Promise<CompletedReport | undefined> {
   const snapshot = summarySnapshot(root)
   if (!snapshot) return
   const index = indexSchema.parse(JSON.parse(snapshot.original.text))
@@ -125,11 +125,13 @@ export async function renderAnalysisSummary(root: string, answers: AnalysisAnswe
     const note = extractAnalysisNote({text: answer.text, executions})
     if (note) notes.push(note)
   }
-  const body = await compose(root, index, notes, purpose(snapshot.readme.text))
+  const body = await compose(root, index, notes, purpose(snapshot.readme.text), deep)
+  if (deep && !snapshot.summary.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + body + "\n<!-- dawn:analysis:end -->"))
+    throw Error("总报告与最新分析记录不一致，请先核对自动生成区。")
   return {revision: snapshot.revision, body, notes: notes.slice(-100)}
 }
 
-async function compose(root: string, index: Index, notes: AnalysisNote[], objective?: string) {
+async function compose(root: string, index: Index, notes: AnalysisNote[], objective?: string, deep = false) {
   const {steps} = index
   const successful = steps.filter(s => !s.failed)
   const unfinished = !!index.remaining?.length || successful.length !== steps.length
@@ -197,6 +199,8 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
       }
     }
   }
+  if (deep && (unfinished || stale || changed))
+    throw Error("部分步骤尚未完成或文件版本无法核对，请先检查基础报告。")
   const pending = index.remaining?.length ? ["待执行 · " + index.remaining.map(inline).join("、")] : []
   lines.push("## 结果解读", "")
   const interpretations = prose("interpretation")

@@ -532,7 +532,9 @@ export function FilePreview({
   readFile,
   onOpenFile,
   onLocate,
+  reportActions,
 }: {
+  reportActions?: React.ReactNode
   onLocate?: (() => void) | undefined
   path: string | undefined
   content: FileContent | undefined
@@ -592,7 +594,7 @@ export function FilePreview({
       </header>
 
       {script ? <FilePreviewContent path={path} content={content} onOpenExternally={onOpenExternally} /> : (
-        <div className="preview-body"><FilePreviewContent path={path} content={content} readFile={readFile} onOpenFile={onOpenFile} onOpenExternally={onOpenExternally} /></div>
+        <div className="preview-body">{reportActions}<FilePreviewContent path={path} content={content} readFile={readFile} onOpenFile={onOpenFile} onOpenExternally={onOpenExternally} /></div>
       )}
     </div>
   )
@@ -800,6 +802,7 @@ export function FilesView({
   onSelect,
   onOpenExternally,
   onInitLayout,
+  reportActions,
   机器,
   初始根,
   onDownload,
@@ -839,6 +842,7 @@ export function FilesView({
    * **入口放在文件这一屏**，因为它做的事就是在这棵树上建目录——
    * 放进设置里的话，人得先想到「这是个设置」才找得到它。
    */
+  reportActions?: React.ReactNode
   onInitLayout?: () => void
   /**
    * 这棵树长在哪台机器上（批 2，2026-08-17）。
@@ -1397,6 +1401,7 @@ export function FilesView({
       </div>
       {previewOpen ? <section className="file-preview">
         <FilePreview
+          reportActions={reportActions}
           path={selected}
           content={content}
           readFile={readFile}

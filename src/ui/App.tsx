@@ -33,6 +33,7 @@ import type { TerminalAgentState } from '../protocol/terminal.js'
 import { TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
 import { 本轮产物 } from "./generated-strip.js"
+import { DeepReport } from "./deep-report.js"
 import { FileTurnContext } from "./change-hover.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
 import {beginDelivery,deliverySelectionPaths} from './state/delivery.js'
@@ -4110,6 +4111,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     <CodeEditingContext.Provider value={codeEditing}>
       <FileTurnContext.Provider value={fileTurn}>
       <FilesView
+        reportActions={sessionId && session?.kind === "native" && !文件所在 && selectedBrowserPath &&
+          browserWorkspaceRelative(selectedBrowserPath) === "results/reports/分析总报告.md" &&
+          fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->") ?
+          <DeepReport key={sessionId} client={client} sessionId={sessionId}
+            open={path=>openBrowserFile(absoluteFilePath(path, browserProjectPath))} /> : undefined}
         previewOpen={filePreviewOpen && !!selectedBrowserPath}
         onClosePreview={() => {
           setFilePreviewOpen(false)

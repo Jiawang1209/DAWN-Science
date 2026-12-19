@@ -1,3 +1,4 @@
+import { deepReport, evidenceText } from "../../src/project/deep-report.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -72,6 +73,67 @@ describe("后台分析总报告", () => {
     const latest = (await renderAnalysisSummary(root,[]))!
     expect(latest.body).not.toContain("比较结果已更新")
     expect(latest.body).toContain("未提供独立的结果解读")
+  })
+
+  const draft = "## 分析方法\n以样地为单位。\n## 结果解读\n组间差值为 0.6。\n## 主要结论\n两组均值不同。\n## 局限性\n限于样本。"
+  const load = async () => (await renderAnalysisSummary(root,[],true))!
+  async function prepare() {
+    record([table,plot])
+    expect(installSummary(root,(await renderAnalysisSummary(root,[answer]))!)).toBe(true)
+    writeFileSync(path(summaryPath),read(summaryPath)+"\n研究者私有备忘")
+    return (await load()).revision
+  }
+
+  it("深度撰写只发可预览的摘要，保留原文、图表及用户编辑，重复点击直接复用", async () => {
+    const revision = await prepare()
+    const original = read(summaryPath)
+    let calls = 0
+    const preview = await deepReport(root,undefined,async()=>{throw Error("预览不应调用模型")},()=>true,load)
+    if (!preview.evidence) throw Error("缺少预览")
+    expect(preview.evidence).toContain("2.1")
+    expect(preview.evidence).not.toMatch(/研究者私有备忘|svg|results\/|figures\/|<svg|Python|print\(/)
+    const generate = () => deepReport(root,revision,async req=>{
+      ++calls
+      expect(req.user).toBe(preview.evidence)
+      req.onUsage({input:60,output:25})
+      return {model:"model", text:draft}
+    },()=>true,load)
+    const result = await generate()
+    if (!result.path) throw Error("缺少深度报告")
+    const deep = read(result.path)
+    expect(deep).toContain("![组别 #1](../figures/")
+    expect(deep).toContain("查看基础版")
+    expect(deep).toContain("输入 60 / 输出 25 token")
+    expect(deep).toContain("组间差值为 0.6。")
+    expect(deep).not.toContain("研究者私有备忘")
+    expect(read(summaryPath)).toBe(original)
+    writeFileSync(path(result.path),deep+"补充")
+    expect(await generate()).toEqual({path:result.path,cached:true})
+    expect(read(result.path)).toBe(deep+"补充")
+    expect(calls).toBe(1)
+    writeFileSync(path(result.path),"同名用户文件")
+    await expect(generate()).rejects.toThrow("已有同名文件")
+    expect(calls).toBe(1)
+  })
+
+  it("限制单项目并发，在提交前和返回后同时检查版本", async () => {
+    const revision = await prepare()
+    await expect(deepReport(root,revision,async()=>{
+      await expect(deepReport(root,revision,async()=>{throw Error("不应再次调用")},()=>true,load)).rejects.toThrow("正在撰写")
+      writeFileSync(path(table),"x\n8\n")
+      return {model:"model", text:draft}
+    },()=>true,load)).rejects.toThrow("无法核对")
+    await expect(deepReport(root,revision,async()=>{throw Error("不应发送")},()=>true,load)).rejects.toThrow("无法核对")
+  })
+
+  it("拒绝多余数值、不完整回复、超出长度的摘要和失效的确认", async () => {
+    const revision = await prepare()
+    const generate = (text:string) => deepReport(root,revision,async()=>({model:"m",text}),()=>true,load)
+    await expect(generate(draft.replace("0.6","0.91"))).rejects.toThrow("数值")
+    await expect(generate("## 分析方法")).rejects.toThrow("章节")
+    expect(()=>evidenceText("## 分析方法\n"+"测".repeat(8001))).toThrow("8000")
+    writeFileSync(path(summaryPath),read(summaryPath)+"新备注")
+    await expect(generate(draft)).rejects.toThrow("已变化")
   })
 
   it("只复用相关执行的公开文字，表格、图片和步骤可直接阅读", async () => {

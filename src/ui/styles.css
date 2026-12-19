@@ -11024,3 +11024,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .change-hover p { margin: var(--dawn-space-3); }
 .change-hover .diff { overflow: auto; overscroll-behavior: contain; border-radius: 0; font-size: var(--dawn-fs-sub); }
+
+.deep-report { padding: 8px 0; border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3); font-size: var(--dawn-fs-meta); color: var(--dawn-text-2); }
+.deep-report-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.deep-report-actions > span { flex: 1 1 120px; }
+.deep-report-actions button:last-child:not(.primary), .deep-report summary { cursor: pointer; }
+.deep-report summary { padding-bottom: 6px; color: var(--dawn-accent); }
+.deep-report pre { max-height: 200px; overflow: auto; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
+.deep-report [role="alert"] { padding: 6px 0; overflow-wrap: anywhere; }

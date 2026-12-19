@@ -104,7 +104,7 @@ test.describe("原始输入保护", () => {
 
 test.describe("自动分析报告", () => {
   const python = process.env.DAWN_E2E_PYTHON
-  test.use({ dawnOptions: { reply: "## 结果解读\n三项观测的均值为 4。\n## 结论\n本例均值与中间一项相同。", toolCall: {
+  test.use({ dawnOptions: { reply: "## 分析方法\n用算术平均值描述样本。\n## 结果解读\n三项观测的均值为 4。\n## 主要结论\n本例均值与中间一项相同。\n## 局限性\n只作描述性比较。", toolCall: {
     toolName: "bash", args: { command: python + " analysis/scripts/01_分组统计.py" }, once: true,
   } } })
 
@@ -134,6 +134,25 @@ test.describe("自动分析报告", () => {
     await expect(dock.getByRole("cell", {name: "4.0", exact:true})).toBeVisible()
     await expect(dock.getByRole("img", {name:"mean"})).toBeVisible()
     expect(dawn.requests).toHaveLength(2)
+    const write = dock.getByRole("button", {name:"深度撰写分析报告"})
+    const original = readFileSync(join(workspace,"results/reports/分析总报告.md"),"utf8")
+    await write.click()
+    await dock.locator(".deep-report summary").click()
+    const evidence = await dock.locator(".deep-report pre").innerText()
+    expect(evidence).toContain("mean = 4.0")
+    expect(evidence).not.toMatch(/\.py|<svg|from pathlib|mean\.svg/)
+    expect(dawn.requests).toHaveLength(2)
+    await dock.getByRole("button",{name:"确认撰写"}).click()
+    const deep = dock.getByText("分析总报告 · 深度版",{exact:true})
+    await expect(deep).toBeVisible()
+    await expect(dock.getByRole("cell",{name:"4.0",exact:true})).toBeVisible()
+    await expect(dock.getByRole("img",{name:"mean"})).toBeVisible()
+    expect(readFileSync(join(workspace,"results/reports/分析总报告.md"),"utf8")).toBe(original)
+    expect(dawn.requests).toHaveLength(3)
+    await dock.getByText("查看基础版",{exact:true}).click()
+    await write.click()
+    await expect(deep).toBeVisible()
+    await dock.getByText("查看基础版",{exact:true}).click()
     await dock.getByText("1. 分组统计", {exact:true}).click()
     await expect(dock.getByText("调用命令", {exact:true})).toBeVisible()
     await dock.getByText("analysis/scripts/01_分组统计.py", {exact:true}).first().click()
@@ -141,7 +160,7 @@ test.describe("自动分析报告", () => {
     await pane.locator(".cm-lineNumbers").getByText("2", {exact:true}).click()
     await pane.getByRole("button", {name:"让 AI 改写"}).click()
     await expect(page.locator("main.main")).toContainText("01_分组统计.py · L2")
-    expect(dawn.requests).toHaveLength(2)
+    expect(dawn.requests).toHaveLength(3)
     await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()
   })
 })

@@ -50,7 +50,18 @@ function material(results) {
 }
 export function reviewMockTool(body) {
   const t = turn(body)
-  if (!t || t.failed || t.missing.length || t.request.includes('只讨论')) return
+  if (!t || t.failed || t.request.includes('只讨论')) return
+  if (t.missing.length) {
+    // The runtime initially declares only relevant groups. Ask once for missing
+    // declarations, and stop if any group is disabled or still unavailable.
+    const loader = body.tools?.find(tool => tool.function?.name === 'load_tools')
+    const available = loader?.function.description?.split('可选组：')[1]?.split(', ') ?? []
+    const groups = [...new Set(t.missing.map(name =>
+      name === 'pdf_read' ? 'pdf' : name.startsWith('xlsx_') ? 'excel' : name === 'write' ? 'edit' : 'files'
+    ))]
+    if (t.results.length || !groups.every(group => available.includes(group))) return
+    return {toolName: 'load_tools', args: {groups}}
+  }
   const read = t.results.filter(r => r.name === 'pdf_read').length
   if (read < inputs.length) return {toolName: 'pdf_read', args: {file_path: inputs[read], start_page: 1, end_page: 2}, say: '按物理页读取合成验收材料。'}
   const data = material(t.results)

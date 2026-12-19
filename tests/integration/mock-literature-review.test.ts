@@ -3,6 +3,15 @@ import { expect, it } from 'vitest'
 import { reviewMockTool, reviewMockReply } from '../../scripts/mock-literature-review.mjs'
 const tools = ['pdf_read', 'xlsx_write', 'xlsx_edit', 'xlsx_read', 'write', 'read'].map(name => ({function: {name}}))
 const user = {role: 'user', content: '文献对照验收'}
+it('文献交付按需加载缺少的工具组，禁用时不请求，加载后不重复请求', () => {
+  const catalog = (groups: string) => ({function: {name: 'load_tools', description: '可选组：' + groups}})
+  const available = [catalog('files, edit, excel, pdf')]
+  expect(reviewMockTool({messages: [user], tools: available})).toEqual({
+    toolName: 'load_tools', args: {groups: ['pdf', 'excel', 'edit', 'files']},
+  })
+  expect(reviewMockTool({messages: [user], tools: [catalog('files, edit, excel')]})).toBeUndefined()
+  expect(reviewMockTool({messages: [user, {role: 'tool', name: 'load_tools', content: '未找到'}], tools: available})).toBeUndefined()
+})
 it('技能正文中的只讨论规则不会劫持实际用户要求导出的场景', () => {
   const expanded = '<skill name="literature-review" location="/skills/literature-review/SKILL.md">\n用户只讨论时不导出。\n</skill>\n\n文献对照验收，导出表格。'
   expect(reviewMockTool({messages: [{role: 'user', content: expanded}], tools})?.toolName).toBe('pdf_read')

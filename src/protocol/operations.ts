@@ -450,6 +450,12 @@ export const OPERATIONS = {
     request: z.object({ sessionId: z.string().min(1) }).strict(),
     response: z
       .object({
+        analysisSteps: z.array(z.object({
+          execution:z.string(), title:z.string(), summary:z.string(), failed:z.boolean(), attempts:NonNegInt,
+          tool:z.string().optional(), run:z.string().optional(), latestRun:z.string().optional(),
+          script:z.string().optional(), version:z.string().optional(), outputs:z.array(z.string()),
+          dependencies:z.array(z.string()), stale:z.boolean(),
+        }).strict()).optional(),
         artifacts: z.array(ArtifactSchema),
         changes: z.array(TurnChangeSchema).optional(),
         taskArtifacts:z.array(TaskArtifactSchema).optional(),

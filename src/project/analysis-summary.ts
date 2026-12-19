@@ -111,12 +111,21 @@ async function tablePreview(bytes: Buffer, path: string) {
     ...(sheet || truncated ? ["", sheet + description] : [])]
 }
 
-export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[], deep = false): Promise<CompletedReport | undefined> {
+export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[], deep = false, publishing = false): Promise<CompletedReport | undefined> {
   const snapshot = summarySnapshot(root)
   if (!snapshot) return
   const index = indexSchema.parse(JSON.parse(snapshot.original.text))
   const {steps} = index
   if (!steps.length) return
+  if (publishing) {
+    // A saved edit is not an execution. Avoid publishing results for stale code.
+    for (const step of steps) {
+      const path=step.script
+      if (!path || !step.versions?.[path]) continue
+      try { verifiedBytes(root,path,step.versions[path],{left:8*1024*1024}) }
+      catch { throw Error("请核对并重新运行脚本后再生成报告 " + path) }
+    }
+  }
   const latest = new Map(steps.map(s => [s.execution, s]))
   const notes = (index.notes ?? []).filter(n => n.executions.every(id => latest.has(id)))
   for (const answer of answers) {
@@ -126,8 +135,8 @@ export async function renderAnalysisSummary(root: string, answers: AnalysisAnswe
     if (note) notes.push(note)
   }
   const body = await compose(root, index, notes, purpose(snapshot.readme.text), deep)
-  if (deep && !snapshot.summary.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + body + "\n<!-- dawn:analysis:end -->"))
-    throw Error("总报告与最新分析记录不一致，请先核对自动生成区。")
+  if (deep && !snapshot.summary?.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + body + "\n<!-- dawn:analysis:end -->"))
+    throw Error("总报告与最新分析记录不一致，请先重新生成分析报告。")
   return {revision: snapshot.revision, body, notes: notes.slice(-100)}
 }
 
@@ -207,9 +216,10 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
   if (stale) lines.push("部分步骤使用的输入与上游最新输出版本不同。请重跑相关步骤，再解读结果。", "")
   else if (changed) lines.push("部分结果文件无法核对，以下结论暂缓发布。", "")
   else if (!unfinished && interpretations.length) lines.push(...interpretations, "")
-  else if (unfinished) lines.push("部分步骤尚未完成，当前只列出已经获得的结果。", "", ...pending, "")
+  else if (unfinished) lines.push("部分步骤尚未完成，当前只列出已经获得的结果。", "")
   else lines.push("当前记录只有执行输出，未提供独立的结果解读。", "")
 
+  if (pending.length) lines.push(...pending, "")
   lines.push("## 主要结论", "")
   const conclusions = prose("conclusion")
   if (unfinished || changed || stale) lines.push("请先核对步骤状态和文件版本，再确认综合结论。", "")

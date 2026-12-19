@@ -27,6 +27,8 @@ export const indexSchema = z.object({
     key: z.string().max(64),
     title: z.string().min(1).max(100),
     execution: z.string(),
+    origin: z.string().optional(),
+    pending: z.string().optional(),
     attempts: z.number().int().positive(),
     time: z.string().datetime(),
     failed: z.boolean(),
@@ -82,6 +84,13 @@ export function rerunInputs(root: string, path: string, load: (id: string) => Ar
   const files = load(steps[0]!.execution).filter(f => f.workspace === root && f.relation === "declared_input")
   if (!files.some(f => f.path === script)) return []
   return files.filter(f => f.path !== script).map(f => f.path)
+}
+
+export function capturedScript(ex: ArtifactExecution, inputs: ArtifactObservation[]) {
+  if (ex.tool === "bash") return describe(ex, [])?.script
+  const scripts = inputs.filter(f => /\.(py|r)$/i.test(f.path) && f.sha256 &&
+    (f.sha256 === ex.codeSha256 || (ex.code && hash(ex.code + "\n") === f.sha256)))
+  return scripts.length === 1 ? scripts[0]!.path : undefined
 }
 
 // A script may publish explicitly labelled findings, never inferred from arbitrary stdout.
@@ -163,34 +172,23 @@ function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typ
   return lines.join("\n")
 }
 
-function overview(index: Index, time: string, full: boolean) {
+function overview(index: Index) {
+  const time = index.steps.map(s=>s.time).sort().at(-1)!
   const steps = index.steps
   const failed = steps.filter(s => s.failed).length
   const lines = [
-    full ? "# 分析总报告" : "## 分析进度", "",
+    "## 分析进度", "",
     "**" + (steps.length - failed) + " 步已运行**" + (failed ? " · " + failed + " 步失败" : "") + " · 更新于 " + clock(time), "",
   ]
   if (index.remaining?.length) lines.push("本次计划待执行 · " + index.remaining.map(inline).join("、"), "")
   const environments = [...new Set(steps.map(s => s.environment))].map(inline)
-  if (!full) {
-    lines.push(link(summaryPath, "查看分析总报告", ""), "",
-      "| 分析步骤 | 状态 | 执行次数 |", "| --- | --- | --- |")
-    steps.forEach((s, i) => {
-      lines.push("| " + link(stepPath(s, i), (i + 1) + ". " + s.title, "") + " | " +
-        (s.failed ? "失败" : "已运行") + " | " + s.attempts + " |")
-    })
-    lines.push("", "运行环境 · " + environments.join("、"))
-  } else {
-    steps.forEach((s, i) => {
-      lines.push("## " + link(stepPath(s, i), (i + 1) + ". " + s.title), "")
-      if (s.method) lines.push(inline(s.method), "")
-      lines.push((s.failed ? "**执行失败** · " : "") + inline(s.summary), "",
-        ...s.outputs.map(p => "- " + link(p)), "")
-    })
-    lines.push("## 环境与复核", "",
-      ...environments.map(s => "- " + s), "",
-      "以上为各步骤最新执行摘要。点击步骤标题查看代码、输入版本和历史记录。重跑上游步骤后请核对下游结果。尚未独立验证科学结论。")
-  }
+  lines.push(link(summaryPath, "查看分析总报告", ""), "",
+    "| 分析步骤 | 状态 | 执行次数 |", "| --- | --- | --- |")
+  steps.forEach((s, i) => {
+    lines.push("| " + link(stepPath(s, i), (i + 1) + ". " + s.title, "") + " | " +
+      (s.failed ? "失败" : "已运行") + " | " + s.attempts + " |")
+  })
+  lines.push("", "运行环境 · " + environments.join("、"))
   return lines.join("\n")
 }
 
@@ -266,9 +264,7 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   if (!info) return
   const index = indexSchema.parse(JSON.parse(original.text))
   if (index.steps.some(s => s.execution === ex.id)) return
-  const scripts = inputs.filter(f => /\.(py|r)$/i.test(f.path) && f.sha256 &&
-    (f.sha256 === ex.codeSha256 || (ex.code && hash(ex.code + "\n") === f.sha256)))
-  const script = info.script ?? (scripts.length === 1 ? scripts[0]!.path : undefined)
+  const script = capturedScript(ex,inputs)
   const matches = script ? index.steps.filter(s => s.script === script) : []
   // Explicit plans can legitimately reuse one file for multiple steps.
   const previous = ex.tool === "notebook" && matches.length === 1 ? matches[0] :
@@ -294,6 +290,7 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
     ...(published ? {findings: published.result} : {}),
     ...(packages?.length ? {packages} : {}),
     key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
+    ...(previous ? {origin:previous.origin ?? previous.execution} : {}),
     execution: ex.id, attempts: (previous?.attempts ?? 0) + 1, time, failed,
     ...(info.method ? {method: shorten(clean(info.method), 240)} : {}),
     summary: shorten((failed ? log : result).replace(/\s+/g, " ") || (failed ? "未记录错误详情" :
@@ -304,20 +301,25 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   index.steps[i] = entry
   if (previous && index.notes) index.notes = index.notes.filter(n => !n.executions.includes(previous.execution))
   if (step) index.remaining = step.plan.slice(step.number).map(clean)
-  const path = stepPath(entry, i)
-  const old = inspect(root, path), summary = inspect(root, summaryPath), readme = inspect(root, "README.md")
-  if (!readme || (old && !previous) || (summary && !previous && i === 0))
-    throw new Error("项目说明缺失或报告与已有文件同名，已保留现有文件")
-  const body = executionReport(ex, info, inputs, outputs, entry, log, step) +
-    (previous && !old ? "\n\n早期报告已移走，历史正文未恢复。" : "")
-  const md = old?.text ?? "# " + inline(entry.title) + "\n"
-  const changes = [
-    { path, before: old, text: replaceSection(md, body, !old, !!old) },
-    { path: summaryPath, before: summary, text: replaceSection(summary?.text ?? "", overview(index, time, true), !summary) },
-    { path: "README.md", before: readme, text: replaceSection(readme.text, overview(index, time, false), true) },
-  ]
-  publish(root, [...changes, {path: reportIndex, before: original, text: JSON.stringify(indexSchema.parse(index)) + "\n"}])
-  return { filesWritten: changes.map(c => c.path), filesCreated: changes.filter(c => !c.before).map(c => c.path) }
+  // Bound unpublished history while a script is being revised. Public files are published together on request.
+  const body = executionReport(ex, info, inputs, outputs, entry, log, step)
+  entry.pending = previous?.pending && previous.pending.length + body.length < 64000
+    ? body + "\n\n---\n\n" + previous.pending : body
+  writeIndex(root, original, index)
+  return {filesWritten: [] as string[], filesCreated: [] as string[]}
+}
+
+function writeIndex(root:string, original:NonNullable<ReturnType<typeof inspect>>, index:Index) {
+  publish(root, [{path:reportIndex, before:original, text:JSON.stringify(indexSchema.parse(index))+"\n"}])
+}
+
+export function recordAnalysisNote(root:string, note:AnalysisNote) {
+  const snapshot = summarySnapshot(root)
+  if (!snapshot) return
+  const index = indexSchema.parse(JSON.parse(snapshot.original.text))
+  if (!note.executions.every(id=>index.steps.some(s=>s.execution===id && !s.failed))) return
+  index.notes = [...(index.notes ?? []), note].slice(-100)
+  writeIndex(root, snapshot.original, index)
 }
 
 // Keep the worker read-only. Never install a result computed against an older
@@ -329,10 +331,10 @@ export function summarySnapshot(root: string) {
   const original = inspect(root, reportIndex)
   const readme = inspect(root, "README.md")
   const summary = inspect(root, summaryPath)
-  if (!original || !readme || !summary) return
+  if (!original || !readme) return
   return {
     original, readme, summary,
-    revision: hash(JSON.stringify([original.text, readme.text, summary.text])),
+    revision: hash(JSON.stringify([original.text, readme.text, summary?.text])),
   }
 }
 
@@ -345,15 +347,26 @@ export interface CompletedReport {
 export function installSummary(root: string, result: CompletedReport) {
   const current = summarySnapshot(root)
   if (!current || current.revision !== result.revision) return false
-  const { original, summary } = current
+  const { original, summary, readme } = current
   const index = indexSchema.parse(JSON.parse(original.text))
-  const text = replaceSection(summary.text, result.body, false)
-  const changes = [{ path: summaryPath, before: summary, text }]
-  if (result.notes.length) {
-    index.notes = result.notes
-    changes.push({path: reportIndex, before: original, text: JSON.stringify(indexSchema.parse(index)) + "\n"})
-  }
-  publish(root, changes.filter(c => c.before.text !== c.text))
+  const changes: Parameters<typeof publish>[1] = []
+  index.steps.forEach((entry, i) => {
+    if (!entry.pending) return
+    const path = stepPath(entry, i)
+    const before = inspect(root, path)
+    const body = entry.pending
+    if (body.includes(start) || body.includes(end)) throw Error("分步记录包含无效标记")
+    const md = before?.text ?? "# " + inline(entry.title) + "\n"
+    changes.push({path, before, text:replaceSection(md, body, !before, !!before)})
+    delete entry.pending
+  })
+  if (result.notes.length) index.notes = result.notes
+  changes.push(
+    {path:summaryPath, before:summary, text:replaceSection(summary?.text ?? "",result.body,!summary)},
+    {path:"README.md", before:readme, text:replaceSection(readme.text, overview(index), true)},
+    {path:reportIndex, before:original, text:JSON.stringify(indexSchema.parse(index))+"\n"},
+  )
+  publish(root, changes.filter(c => c.before?.text !== c.text))
   return true
 }
 

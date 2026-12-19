@@ -25,7 +25,7 @@ export function splitPlot(text: string) {
 }
 
 // 手动执行的脚本和输出都可能含任意文字。保留实际首行，便于识别分析路线指令。
-const notebookHeader = /^(?:（更早的 \d+ 条已省略）\n\n)?\[用户在 (?:Python|R) 内核里跑了\]/
+const notebookHeader = /^(?:（更早的 \d+ 条已省略）\n\n)?\[用户(?:在 (?:Python|R) 内核里跑了|已保存脚本)\]/
 
 export function markNotebookContext(context: string) {
   return notebookHeader.test(context) ? context + '\n<!-- dawn-notebook-end:' + context.length + ' -->' : context

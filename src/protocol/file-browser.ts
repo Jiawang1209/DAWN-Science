@@ -35,6 +35,11 @@ export const BrowserSearchSchema = z.object({
 
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
+  generateAnalysisReport: {
+    request: z.object({sessionId:z.string().min(1)}).strict(),
+    response: z.object({path:z.string()}).strict(),
+    mutating:true,
+  },
   deepAnalysisReport: {
     request: z.object({sessionId:z.string().min(1), revision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict(),
     response: z.union([
@@ -63,7 +68,7 @@ export const fileBrowserOperations = {
     request: z.object({
       sessionId: z.string().min(1),
       ticket:z.string().uuid().optional(),
-      kind: z.enum(['inline', 'selection', 'project']),
+      kind: z.enum(['inline', 'selection', 'project', 'explain']),
       context: z.string().min(1).max(160_000),
     }).strict().refine(r => r.kind !== 'inline' || r.context.length <= 16_000),
     response: z.object({ text: z.string().max(256_000), model: z.string() }).strict(),

@@ -126,15 +126,15 @@ export function composeDeep(body:string, evidence:string, answer:string, model:s
   ].join("\n")
 }
 
-function loadSource(root:string): Promise<Source> {
+export function loadSource(root:string, deep = true): Promise<CompletedReport> {
   return new Promise((resolve,reject) => {
     const worker = new Worker(new URL("../../dist/native/analysis-summary-worker.mjs", import.meta.url), {
-      workerData:{root,answers:[],deep:true},resourceLimits:{maxOldGenerationSizeMb:192},
+      workerData:{root,answers:[],deep},resourceLimits:{maxOldGenerationSizeMb:192},
     })
     const timer = setTimeout(() => { reject(Error("核对分析记录超时。")); void worker.terminate() }, 15000)
     worker.once("message", ({report,error}) => {
       if (report) resolve(report)
-      else reject(Error(error || "没有完整的分析总报告。"))
+      else reject(Error(error || "没有可用于报告的分析步骤。"))
     })
     worker.once("error",reject)
     worker.once("exit",() => {clearTimeout(timer);reject(Error("核对分析记录未完成。"))})
@@ -142,7 +142,7 @@ function loadSource(root:string): Promise<Source> {
 }
 
 const busy = new Set<string>()
-export async function deepReport(root:string, revision:string | undefined, ask:Ask, valid:()=>boolean, load=loadSource) {
+export async function deepReport(root:string, revision:string | undefined, ask:Ask, valid:()=>boolean, load:(root:string)=>Promise<Source>=loadSource) {
   if (busy.has(root)) throw Error("当前项目正在撰写深度版，请稍后查看。")
   busy.add(root)
   try {

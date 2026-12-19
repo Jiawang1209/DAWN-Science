@@ -117,3 +117,24 @@ export function executedInTurn(
       return cell
   }
 }
+
+// Attach each execution once, below the last answer of its user turn.
+export function analysisTools(items:readonly import("../protocol/index.js").TranscriptItem[],replyId:string,scriptTools:Set<string>) {
+  const end=items.findIndex(o=>o.type==="turn" && o.id===replyId)
+  const answer=items[end]
+  if (answer?.type!=="turn" || answer.who!=="agent" || !answer.final) return []
+  for (let i=end+1;i<items.length;i++) if (items[i]?.type==="turn") {
+    if ((items[i] as typeof answer).who==="agent") return []
+    break
+  }
+  const tools:string[]=[]
+  for (let i=end-1;i>=0;i--) {
+    const o=items[i]!
+    if(o.type==="turn" && o.who==="user") break
+    if(o.type!=="tool" || o.status==="running") continue
+    const code=(o.input as {code?:string}|undefined)?.code
+    if(o.name==="run_code" && typeof code==="string" && code.trim() && answer.text.includes(code.trim())) continue
+    if(scriptTools.has(o.id) || o.name==="run_code") tools.push(o.id)
+  }
+  return tools.reverse()
+}

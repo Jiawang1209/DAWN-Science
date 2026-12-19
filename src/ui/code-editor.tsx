@@ -49,12 +49,12 @@ const lastLayout = new WeakMap<CodeEditorStore, {
   zoom: number
 }>()
 const histories = new WeakMap<CodeEditorStore, UndoCache>()
-function historyFor(store: CodeEditorStore) {
+export function historyFor(store: CodeEditorStore) {
   let cache = histories.get(store)
   if (!cache) { cache = new Map(); histories.set(store, cache) }
   return cache
 }
-function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
+export function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
   undoCache: UndoCache
   control?: RefObject<(() => void) | null>
   auto?: boolean
@@ -145,7 +145,10 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
           if (update.docChanged || update.selectionSet || (update.focusChanged && !update.view.hasFocus)) cancel()
           if (config.current.auto && update.docChanged && update.transactions.some(tr => tr.isUserEvent('input.type')))
             timer = setTimeout(() => void predict(true), 900)
-          if (update.docChanged) buffer=updateBuffer(buffer,update.changes,update.state)
+          if(update.docChanged) {
+            buffer=updateBuffer(buffer,update.changes,update.state)
+            if(store.$documents.get()[document.id]?.text===buffer)return
+          }
           if (update.docChanged || update.selectionSet) {
             const { from, to } = update.state.selection.main
             const line = update.state.doc.lineAt(from)
@@ -175,6 +178,14 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
     // The view owns its draft while mounted. Wrapping is reconfigured separately below;
     // changing a display preference must not reset undo or selection.
   }, [document.id, document.language, document.reloadRevision, store, editor])
+  // More than one surface can now display a draft. Never let a stale view
+  // overwrite an edit made in the other one on the next keystroke.
+  useLayoutEffect(() => {
+    const view = editor.current
+    if (view && view.state.sliceDoc() !== document.text) {
+      view.dispatch({changes:{from:0,to:view.state.doc.length,insert:document.text}, annotations:isolateHistory.of('full')})
+    }
+  }, [document.text,editor])
   useEffect(() => {
     editor.current?.dispatch({effects:guides.current.reconfigure(displayGuides(document.savedText,document.language))})
   },[document.savedText,document.language,document.id,document.reloadRevision,editor])

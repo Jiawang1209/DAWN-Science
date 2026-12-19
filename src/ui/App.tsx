@@ -19,6 +19,7 @@ import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { withResearchRules } from './research-rules.js'
 import { outputIndex, resultDraft, recentPlotMessage, type ResultLinks } from './science-results.js'
+import { analysisTools } from "./chat-edits.js"
 import { CodeEditingContext } from './code-editing-context.js'
 import { executedInTurn, watchChatEdits } from './chat-edits.js'
 import { scriptEditForReply, scriptEditReplyHasContext } from './code-editor-ai.js'
@@ -3886,7 +3887,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const editorScope: EditorScope | undefined = browserOwner ? {
     key: JSON.stringify([sessionId, projectId, 文件所在?.connectionId, 文件所在?.cwd, 当前工作区路径 ?? currentWorkspace]),
     owner: browserOwner, sessionId, kind: session?.kind,
-    label: 文件所在?.label ?? t("本机"), cwd: 文件所在?.cwd,
+    label: 文件所在?.label ?? t("本机"), cwd: 文件所在 ? 文件所在.cwd : 当前工作区路径,
   } : undefined
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
@@ -3931,8 +3932,26 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     for(const cell of 笔记本cells)if(cell.language)map.set(cell.language,cell.id)
     return map
   },[笔记本cells])
+  const steps = artifacts?.analysisSteps ?? []
+  const scriptTools = new Set(steps.flatMap(s=>s.tool ? [s.tool] : []))
   const results: ResultLinks | undefined = editorScope?.kind==='native' && sessionId ? {
     scope:editorScope,store:codeEditor,outputs:resultOutputs,editing,
+    conversation: !文件所在 ? {
+      steps,
+      tools:reply=>analysisTools(主槽.$items.get(),reply,scriptTools),
+      read:读产物,
+      active:()=>editorScopeRef.current?.key===editorScope.key && !$回合进行中.get(),
+      refresh:async()=>{
+        if ($activeSessionId.get()!==sessionId) return []
+        await loadArtifacts(client,sessionId)
+        return $activeSessionId.get()===sessionId ? $artifacts.get()?.analysisSteps ?? [] : []
+      },
+      interrupt:language=>client.get("interruptKernel",{sessionId,language}),
+      report:async()=>{
+        const {path}=await client.get<{path:string}>("generateAnalysisReport",{sessionId})
+        if ($activeSessionId.get()===sessionId) openBrowserFile(absoluteFilePath(path,browserProjectPath))
+      },
+    } : undefined,
     projectKey:文件所在?.cwd || 当前工作区路径 ? JSON.stringify([文件所在?.connectionId??null,文件所在?.cwd??当前工作区路径]) : undefined,
     cells:笔记本cells,cellIndex,
     insertNote:text=>{

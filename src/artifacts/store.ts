@@ -132,6 +132,26 @@ export class ArtifactStore {
       .get(id, projectId) as Payload | undefined
     return row ? ExecutionSchema.parse(JSON.parse(row.payload)) : undefined
   }
+  // Group declared inputs for a conversation in one pass instead of scanning
+  // the observation table again for every step on every file panel refresh.
+  analysisInputs(projectId: string, workspace: string, sessionId: string, executions: string[]) {
+    const grouped = new Map<string, ArtifactObservation[]>()
+    if (!executions.length) return grouped
+    const rows = this.db.prepare(
+      `SELECT payload FROM artifact_observations WHERE project_id=? AND workspace=?
+       AND json_extract(payload,'$.relation')='declared_input'
+       AND json_extract(payload,'$.sessionId')=?
+       AND json_extract(payload,'$.executionId') IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+    ).all(projectId, resolve(workspace), sessionId, JSON.stringify(executions)) as Payload[]
+    for (const row of rows) {
+      const file = ObservationSchema.parse(JSON.parse(row.payload))
+      if (!file.executionId) continue
+      const files = grouped.get(file.executionId) ?? []
+      files.push(file)
+      grouped.set(file.executionId, files)
+    }
+    return grouped
+  }
   executionInputs(
     projectId: string,
     executionId: string,

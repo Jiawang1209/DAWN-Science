@@ -107,6 +107,7 @@ import { t, tf, msgid, $lang } from "./i18n/index.js"
 import { SideSash } from "./sash.js"
 import { EnhanceControl, type EnhanceMode, type EnhanceOutcome } from "./enhance.js"
 import { 按类分组 } from "./agent-groups.js"
+import { PublishAnalysis, CellScript, ReplyScripts, StepOutputRow } from "./conversation-code.js"
 import { GeneratedStrip, 本轮产物, type 轮产物 } from "./generated-strip.js"
 import { 分组转录, 汇总工具组, 工具组人话 } from "./tool-group.js"
 import { 会话提到的案例, type 本轮案例 } from "./case-cards.js"
@@ -162,7 +163,8 @@ export function use现在(): number {
  * **常驻，不做悬停才出现**：本项目已经为「悬停才出现的入口」被报过两次
  * 「没有这个功能」，而两次代码都是好的。
  */
-function ComposerEnvironment({ children, remote }: {
+function ComposerEnvironment({ children, remote, report }: {
+  report?: React.ReactNode
   children: React.ReactNode
   remote?: SessionSummary["remote"] | undefined
 }) {
@@ -173,6 +175,7 @@ function ComposerEnvironment({ children, remote }: {
         {remote ? <服务器图标 /> : <电脑图标 />}
         <span>{remote?.label ?? t("本机")}</span>
       </span>
+      {report}
     </div>
   )
 }
@@ -5094,7 +5097,9 @@ export function ConversationView({
           * 而写在 `.turn` 上是「每加一种行就得记得再写一遍」，
           * 那种规则迟早会漏，这一次就是。
           */}
-        <StickToBottom.Content className="turns-inner">
+        <StickToBottom.Content className="turns-inner" onPointerDownCapture={event=>{
+          if((event.target as Element).closest(".conversation-script,[data-editable=true]")) 贴底.current?.stopScroll()
+        }}>
           {terminalTrimmed ? <p className="hint">{t("终端只保留最近的输出，更早的已滚出缓冲")}</p> : null}
           {/**
             * **更早的那些没有渲染，这件事必须写在屏幕上**（2026-09-22）。
@@ -5511,7 +5516,7 @@ export function ConversationView({
         {onAnswerQuestion ? pendingQuestions.map((record) => <QuestionCard key={record.requestId} sessionId={session.sessionId} record={record} onAnswer={(answer) => onAnswerQuestion(record.requestId, answer)} />) : null}
         <div className="composer-card" hidden={questionTakeover}>
         <SelectionQuoteCards quotes={selectionQuotes} onRemove={id => removeSelectionQuote(session.sessionId, id)} />
-        <ComposerEnvironment remote={session.remote}>
+        <ComposerEnvironment remote={session.remote} report={!紧凑 && <PublishAnalysis disabled={disabled || busy}/>}>
             {session.remote || onPickWorkspace || workspace ? (
               <WorkspaceEntry key={session.sessionId}
                 {...(!session.remote ? { menu: workspaceMenu, onSelect: onSelectWorkspace } : {})}
@@ -6306,11 +6311,12 @@ function TranscriptRowImpl({
     return <SubagentChips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
   }
   if (item.type === "kernelOutput") {
-    return <ResultActions id={item.id}><KernelOutputRow item={item} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
+    const output=<ResultActions id={item.id}><KernelOutputRow item={item} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
+    return 搜索命中 ? output : <StepOutputRow id={item.id}>{output}</StepOutputRow>
   }
   // 笔记本（2026-08-26）：笔记本里有完整 cell，对话里只留一行痕迹（没有不可见的行动）
   if (item.type === "cell") {
-    return <CellNoteRow item={item} />
+    return <CellScript id={item.id}><CellNoteRow item={item} /></CellScript>
   }
   // 压缩标记（2026-09-27，spec §2.3）：一条分界线，不是发言、不是工具
   if (item.type === "compaction") {
@@ -6594,6 +6600,7 @@ function TranscriptRowImpl({
          */}
       </div>
       {/** **这一轮生成了什么**（2026-08-26）：紧贴气泡下面，点一条进坞的「产物」格 */}
+      {!mine && item.final && <ReplyScripts id={item.id}/>}
       {generated && onOpenArtifact ? <GeneratedStrip 产物={generated} onOpen={onOpenArtifact} review={turnReview} /> : null}
       {mine && (回显 || !item.final) ? <div className="turn-actions">{时间}</div> : null}
 

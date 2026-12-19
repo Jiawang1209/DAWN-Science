@@ -101,7 +101,7 @@ export function ProjectDialog({ client, project, defaultParent, onSaved, onClose
               </div>
             })}</dl>
             <LayoutNotes />
-            <p className="field-hint">{t("分析后自动更新 README、分步报告与总报告。")}</p>
+            <p className="field-hint">{t("点击「生成报告」时更新 README、分步报告与总报告。")}</p>
           </section>
           {!showScienceLayout ? <p className="field-hint project-science-hint">{scienceLayout ? t("将添加分析目录、README.md 和 AGENTS.md。") : t("可选。也可以稍后从项目菜单补齐分析目录。")}</p> : null}
         </div> : null}

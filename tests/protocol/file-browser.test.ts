@@ -4,6 +4,7 @@ import { WORKBENCH_PROTOCOL_VERSION } from '../../src/protocol/version.js'
 
 describe('user browser protocol', () => {
   it('only accepts a session and optional preview revision for deep reports', () => {
+    expect(只读模式该拦("generateAnalysisReport")).toBe(true)
     const request = OPERATIONS.deepAnalysisReport.request
     expect(只读模式该拦('deepAnalysisReport')).toBe(true)
     expect(request.safeParse({sessionId:'s',revision:'a'.repeat(64)}).success).toBe(true)
@@ -11,7 +12,7 @@ describe('user browser protocol', () => {
     expect(request.safeParse({sessionId:'s',evidence:'injected text'}).success).toBe(false)
   })
   it('registers the browser operations with one explicit owner', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.79')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.80')
     for (const op of ['browseDirectory', 'readBrowserFile', 'searchBrowserFiles'] as const) {
       const request = OPERATIONS[op].request
       const fields = { path: '/tmp/data.txt', ...(op === 'searchBrowserFiles' ? { query: 'data' } : {}) }
@@ -43,7 +44,7 @@ describe('user browser protocol', () => {
 
 describe('code document protocol', () => {
   it('requires one explicit owner, full text and expected version; blocks saves in readonly mode', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.79')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.80')
     for (const owner of [{ projectId: 'p' }, { sessionId: 's' }, { connectionId: 'c' }]) {
       expect(OPERATIONS.readCodeDocument.request.safeParse({ ...owner, path: '/tmp/x.py' }).success).toBe(true)
       expect(OPERATIONS.saveCodeDocument.request.safeParse({ ...owner, path: 'x.py', text: '', expectedVersion: null }).success).toBe(true)

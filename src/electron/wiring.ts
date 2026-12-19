@@ -408,10 +408,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       const project = projectStore.get(projectId)
       return !opts.readOnly && !!project && !project.temporary && resolve(project.workspace) === root
     },
-    updated: ({projectId}) => {
-      for (const session of sessionStore.listByProject(projectId)) events.invalidateArtifacts(session.id)
-    },
-    failed: (sessionId, reason) => events.notice(sessionId, "分析总报告未能更新。" + reason),
+    failed: (sessionId, reason) => events.notice(sessionId, "分析解读未能记录。" + reason),
   })
   const artifactCapture = new ArtifactCapture({store:artifactStore,
     report: (execution, files, step, output) => {
@@ -423,7 +420,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
         return result
       }
       catch (error) {
-        events.notice(execution.sessionId as SessionId, "分析报告未更新。" + (error instanceof Error ? error.message : String(error)))
+        events.notice(execution.sessionId as SessionId, "分析步骤未能记录。" + (error instanceof Error ? error.message : String(error)))
         return
       }
     },
@@ -536,7 +533,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
         const session = sessionStore.get(request.sessionId)
         if (session?.projectId && !session.connectionId) {
           try {
-            const prior = rerunInputs(resolve(session.workspace), inputPaths[0]!, id => artifactStore.executionInputs(session.projectId!, id))
+            const prior = rerunInputs(resolve(session.workspace), inputPaths[0]!, id => artifactStore.executionInputs(session.projectId!, id).filter(o => o.sessionId === request.sessionId))
             inputPaths = [...inputPaths, ...prior]
           } catch { /* A missing or damaged index cannot prevent a kernel run. */ }
         }

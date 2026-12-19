@@ -89,7 +89,7 @@ export function AnalysisLayoutDialog({ client, projectId, onClose, onSaved }: {
         </div>
         {plan.instructions === "custom" && !plan.conflicts.includes(plan.guide) &&
           <p className="hint">{tf("已保留 {0}，可自行复制需要的约定。", plan.guide)}</p>}
-        {plan.enableReports && !ready && <p className="field-hint">{t("启用自动报告。分析执行后，README.md 会增加进度区，分步报告和总报告保存在 results/reports/。")}</p>}
+        {plan.enableReports && !ready && <p className="field-hint">{t("执行时记录分析步骤。点击「生成报告」后更新 README.md，并将分步报告和总报告保存到 results/reports/。")}</p>}
         <LayoutNotes plan={plan} />
         <p className="field-hint">{t("仅在项目根目录补齐缺失内容，不移动或覆盖已有文件。")}</p>
       </> : !error && <p role="status">{t("正在检查项目目录…")}</p>}

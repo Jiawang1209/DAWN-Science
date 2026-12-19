@@ -31,7 +31,7 @@ export function 项目约定(plots: string = 图目录) {
 使用 inspect_data 或 R、Python 检查数据结构、缺失值与分布，避免用 read 将 CSV、TSV 或 Excel 原始数据整段读入对话。
 
 正式分析请保留脚本。多步分析使用 run_code 的 analysisStep 指定步骤名称和顺序，提供 inputPaths。每步用简短注释写明目的、方法和参数，打印可公开的样本量、统计量、单位及检查结果，避免打印原始明细、隐私或凭据。脚本和图表用稳定文件名。
-DAWN 根据实际执行自动维护 README.md 的分析进度和 results/reports/ 下的分步报告、分析总报告。只在自动区外补充研究问题、数据字典、依赖版本、方法依据、解读与限制。不要将未验证的结果写为已复现，未知信息不要推测。
+DAWN 记录实际执行。仅在用户点击「生成报告」后，DAWN 才更新 README.md 的分析进度和 results/reports/ 下的分步报告、分析总报告。只在自动区外补充研究问题、数据字典、依赖版本、方法依据、解读与限制。不要将未验证的结果写为已复现，未知信息不要推测。
 `
 }
 export const 约定正文 = 项目约定()
@@ -46,7 +46,7 @@ export function 项目说明模板(plots: string = 图目录) {
 <!-- dawn:analysis:start -->
 ## 分析进度
 
-尚无执行记录。完成分析步骤后，这里将列出过程、结果和总报告。
+点击「生成报告」后，这里将列出分析步骤和总报告。
 <!-- dawn:analysis:end -->
 
 ## 数据来源与字典

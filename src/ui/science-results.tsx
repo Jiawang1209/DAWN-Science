@@ -20,6 +20,15 @@ import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
 
 export interface ResultLinks {
+  conversation?: {
+    steps:import("./conversation-code.js").AnalysisStep[]
+    tools:(reply:string)=>string[]
+    read:(path:string)=>Promise<import("./files.js").FileContent>
+    refresh:()=>Promise<import("./conversation-code.js").AnalysisStep[]>
+    active:()=>boolean
+    interrupt:(language:"python"|"R")=>Promise<unknown>
+    report:()=>Promise<void>
+  } | undefined
   scope: EditorScope
   store: CodeEditorStore
   outputs: Map<string, Cell>

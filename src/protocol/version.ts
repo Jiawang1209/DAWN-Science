@@ -633,7 +633,8 @@
 /** 8.77: layout preview includes activation of automatic analysis reports. */
 /** 8.78: optional in-depth analysis report with a reviewable input summary. */
 /** 8.79: optional session token ledger on getContextUsage. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.79"
+/** 8.80: conversation analysis steps, selection explanations and explicit report publishing. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.80"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

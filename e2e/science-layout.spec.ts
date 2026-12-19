@@ -102,13 +102,13 @@ test.describe("原始输入保护", () => {
   })
 })
 
-test.describe("自动分析报告", () => {
+test.describe("手动生成报告", () => {
   const python = process.env.DAWN_E2E_PYTHON
   test.use({ dawnOptions: { reply: "## 分析方法\n用算术平均值描述样本。\n## 结果解读\n三项观测的均值为 4。\n## 主要结论\n本例均值与中间一项相同。\n## 局限性\n只作描述性比较。", toolCall: {
     toolName: "bash", args: { command: python + " analysis/scripts/01_分组统计.py" }, once: true,
   } } })
 
-  test("执行脚本后原位更新已打开的 README，可从总报告打开分步记录", async ({ dawn }) => {
+  test("点击生成后更新 README，可从总报告打开分步记录", async ({ dawn }) => {
     test.skip(!python || !existsSync(python), "需设置 DAWN_E2E_PYTHON")
     const { page, workspace } = dawn
     await 在项目里开会话(page)
@@ -127,8 +127,11 @@ test.describe("自动分析报告", () => {
     ].join("\n"))
     await page.locator("main.main textarea.composer-field").fill("运行已有的分析脚本")
     await page.keyboard.press("Enter")
-    await expect(dock.getByText("查看分析总报告")).toBeVisible({timeout: 10000})
-    await dock.getByText("查看分析总报告").click()
+    const publish = page.getByRole("button",{name:"生成报告",exact:true})
+    await expect(publish).toBeEnabled({timeout: 15000})
+    expect(existsSync(join(workspace,"results/reports/分析总报告.md"))).toBe(false)
+    await publish.click()
+    await expect.poll(()=>readFileSync(join(workspace,"README.md"),"utf8")).toContain("查看分析总报告")
     await expect(dock.getByText("mean = 4.0", {exact:true})).toBeVisible()
     await expect(dock.getByText("本例均值与中间一项相同。", {exact:true})).toBeVisible()
     await expect(dock.getByRole("cell", {name: "4.0", exact:true})).toBeVisible()

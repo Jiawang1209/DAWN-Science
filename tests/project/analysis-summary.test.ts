@@ -54,6 +54,8 @@ describe("后台分析总报告", () => {
       return inputs
     }
     const inputs = run("first", "# 以植株为单位\nx <- 1", "n=3\n【结果解读】组间存在差异。\n【主要结论】旧的组间比较。")
+    writeFileSync(path(script), "x <- 999")
+    await expect(renderAnalysisSummary(root,[],false,true)).rejects.toThrow("重新运行脚本")
     expect(rerunInputs(root,path(script),() => inputs)).toEqual([data])
     expect(rerunInputs(root,script,() => inputs.slice(1))).toEqual([])
     const first = (await renderAnalysisSummary(root,[]))!
@@ -68,6 +70,7 @@ describe("后台分析总报告", () => {
     const index = JSON.parse(read(reportIndex))
     expect(index.steps).toHaveLength(1)
     expect(index.steps[0]).toMatchObject({attempts:2,title:"按产地比较"})
+    expect(installSummary(root,next)).toBe(true)
     expect(read("results/reports/01_按产地比较.md")).toContain("第 1 次执行")
     run("last","x <- 3","n=9")
     const latest = (await renderAnalysisSummary(root,[]))!
@@ -158,6 +161,7 @@ describe("后台分析总报告", () => {
 
   it("只复用相关执行的公开文字，表格、图片和步骤可直接阅读", async () => {
     record([table,plot])
+    expect(installSummary(root,(await renderAnalysisSummary(root,[]))!)).toBe(true)
     writeFileSync(path(summaryPath),read(summaryPath)+"\n研究者补充")
     const result = (await renderAnalysisSummary(root, [answer, {executions:["other"], text:"结论：无关信息"}]))!
     expect(result.body).toContain("比较样地多样性。")

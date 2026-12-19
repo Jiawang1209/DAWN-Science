@@ -32,7 +32,7 @@ export interface CodeDocument {
   outputOpen: boolean
   lastEdit?:number
   reloadRevision?: number
-  lastRun?: { elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
+  lastRun?: { inline?:boolean; elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
   environment?: (sessionId:string, language:'python'|'R', instanceId:string) => Promise<import('../panels.js').EnvironmentState>
@@ -43,12 +43,12 @@ export interface EditorServices {
   searchScripts?: (sessionId:string,query:string,content:boolean)=>Promise<{matches:{path:string;line:number;snippet:string}[];truncated:boolean}>
   formatScript?: (sessionId:string,language:'python'|'R',text:string)=>Promise<string>
   variables?: (sessionId: string, language: 'python' | 'R',sample?:string,probe?:"inventory"|{symbol:string},offset?:number,column?:number) => Promise<VariablesState>
-  suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project', context: string, ticket?: string) => Promise<string>
+  suggest?: (sessionId: string, kind: 'inline' | 'selection' | 'project' | 'explain', context: string, ticket?: string) => Promise<string>
   debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
-  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }) => Promise<{ cellId: string }>
+  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }, inline?:boolean) => Promise<{ cellId: string }>
 }
 
 export function codeLanguage(language: string): string {
@@ -198,7 +198,7 @@ export function createCodeEditorStore(services: EditorServices) {
     debug:services.debug,progress:services.progress,analyze:services.analyze,
     searchScripts: services.searchScripts, formatScript: services.formatScript,
     environment:services.environment, $diagnostic, $location, $runs, $versions, checkpoint, variables: services.variables,
-    async suggest(id: string, kind: 'inline' | 'selection' | 'project', payload: unknown,ticket?:string) {
+    async suggest(id: string, kind: 'inline' | 'selection' | 'project' | 'explain', payload: unknown,ticket?:string) {
       const doc = get(id)
       if (!services.suggest || doc.scope.kind !== 'native' || !doc.scope.sessionId) throw new Error(t("代码建议需要当前会话的内置模型"))
       const context = JSON.stringify(payload)
@@ -441,7 +441,7 @@ export function createCodeEditorStore(services: EditorServices) {
       try{return await services.run(doc.scope,language,code)}
       finally{finish()}
     },
-    async run(id: string, selection?: CodeSelection, expectedCellId?:string) {
+    async run(id: string, selection?: CodeSelection, expectedCellId?:string, inline=false) {
       const before = get(id)
       if (before.running) return
       if (before.scope.kind !== 'native' || !before.scope.sessionId) throw new Error(t("当前会话不支持共享内核运行，可编辑和保存脚本"))
@@ -450,13 +450,15 @@ export function createCodeEditorStore(services: EditorServices) {
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
       const started=performance.now()
-      const lastRun: NonNullable<CodeDocument['lastRun']> = { snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
+      const lastRun: NonNullable<CodeDocument['lastRun']> = { ...(inline?{inline:true}:{}), snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       const finish = beginRun(before,before.language)
       try {
         patch(id, { running: true, error: undefined, lastRun })
         // A fragment or unsaved file is exploratory, even if it writes a known output.
         const exploratory = selected || (before.path && before.savedText !== code)
-        const result = exploratory || before.path
+        const result = inline ? await services.run(before.scope,before.language,code,expectedCellId,
+          exploratory ? {previewOnly:true} : before.path ? {script:before.path} : undefined,true)
+          : exploratory || before.path
           ? await services.run(before.scope, before.language, code, expectedCellId, exploratory ? {previewOnly:true} : {script: before.path!})
           : expectedCellId ? await services.run(before.scope, before.language, code, expectedCellId)
           : await services.run(before.scope, before.language, code)

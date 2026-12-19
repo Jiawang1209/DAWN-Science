@@ -104,7 +104,7 @@ test.describe("原始输入保护", () => {
 
 test.describe("自动分析报告", () => {
   const python = process.env.DAWN_E2E_PYTHON
-  test.use({ dawnOptions: { toolCall: {
+  test.use({ dawnOptions: { reply: "## 结果解读\n三项观测的均值为 4。\n## 结论\n本例均值与中间一项相同。", toolCall: {
     toolName: "bash", args: { command: python + " analysis/scripts/01_分组统计.py" }, once: true,
   } } })
 
@@ -118,12 +118,22 @@ test.describe("自动分析报告", () => {
     await dialog.getByRole("button", { name: "知道了" }).click()
     const dock = page.locator(".right-dock")
     await dock.locator(".file-tree").getByText("README.md", { exact: true }).click()
-    writeFileSync(join(workspace, "analysis/scripts/01_分组统计.py"), 'print("mean =", sum([2, 4, 6]) / 3)\n')
+    writeFileSync(join(workspace, "analysis/scripts/01_分组统计.py"), [
+      'from pathlib import Path',
+      'mean = sum([2, 4, 6]) / 3',
+      'print("mean =", mean)',
+      'Path("results/tables/mean.csv").write_text(f"group,mean\\nA,{mean}\\n")',
+      `Path("results/figures/mean.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="20" height="40" /></svg>')`,
+    ].join("\n"))
     await page.locator("main.main textarea.composer-field").fill("运行已有的分析脚本")
     await page.keyboard.press("Enter")
     await expect(dock.getByText("查看分析总报告")).toBeVisible({timeout: 10000})
     await dock.getByText("查看分析总报告").click()
     await expect(dock.getByText("mean = 4.0", {exact:true})).toBeVisible()
+    await expect(dock.getByText("本例均值与中间一项相同。", {exact:true})).toBeVisible()
+    await expect(dock.getByRole("cell", {name: "4.0", exact:true})).toBeVisible()
+    await expect(dock.getByRole("img", {name:"mean"})).toBeVisible()
+    expect(dawn.requests).toHaveLength(2)
     await dock.getByText("1. 分组统计", {exact:true}).click()
     await expect(dock.getByText("调用命令", {exact:true})).toBeVisible()
     await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()

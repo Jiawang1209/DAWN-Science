@@ -12,6 +12,14 @@ const start = "<!-- dawn:analysis:start -->"
 const end = "<!-- dawn:analysis:end -->"
 export const summaryPath = 报告目录 + "/分析总报告.md"
 const limit = 2 * 1024 * 1024
+const noteSchema = z.object({
+  executions: z.array(z.string()).max(1000),
+  methods: z.string().max(1600),
+  interpretation: z.string().max(2200),
+  conclusion: z.string().max(1200),
+  limitations: z.string().max(1000),
+})
+export type AnalysisNote = z.infer<typeof noteSchema>
 export const indexSchema = z.object({
   version: z.literal(1),
   steps: z.array(z.object({
@@ -25,29 +33,34 @@ export const indexSchema = z.object({
     summary: z.string().max(320),
     environment: z.string().max(180),
     outputs: z.array(ArtifactPath),
+    inputs: z.array(ArtifactPath).optional(),
+    versions: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)).optional(),
+    script: ArtifactPath.optional(),
+    packages: z.array(z.string().max(120)).max(25).optional(),
   })).max(1000),
+  notes: z.array(noteSchema).max(100).optional(),
   remaining: z.array(z.string().max(80)).optional(),
 })
-type Index = z.infer<typeof indexSchema>
+export type Index = z.infer<typeof indexSchema>
 type Entry = Index["steps"][number]
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
-const clock = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZoneName: "shortOffset" })
-const shorten = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s
-const clean = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r\n?/g, "\n")
+export const clock = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZoneName: "shortOffset" })
+export const shorten = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s
+export const clean = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r\n?/g, "\n")
   .replace(/^.*(?:api[_-]?key|access[_-]?key|password|passwd|authorization|bearer\s|secret|token\s*[:=]|sk-[\w-]{16,}|私钥|密码|令牌|:\/\/[^\s/]+:[^\s/]+@).*$/gim, "[敏感行已隐藏]")
   .replaceAll(start, "").replaceAll(end, "").trim()
-const inline = (s: string) => reportText(clean(s).replace(/\s+/g, " ")).replace(/([|*_~!])/g, "\\$1")
+export const inline = (s: string) => reportText(clean(s).replace(/\s+/g, " ")).replace(/([|*_~!])/g, "\\$1")
 const fence = (s: string) => {
   const ticks = "`".repeat(Math.max(3, ...Array.from(s.matchAll(/`+/g), m => m[0].length + 1)))
   return [ticks, s, ticks].join("\n")
 }
-function link(path: string, label = path, from = 报告目录) {
+export function link(path: string, label = path, from = 报告目录) {
   const href = posix.relative(from || ".", path).split("/").map(s => encodeURIComponent(s)
     .replaceAll("(", "%28").replaceAll(")", "%29")).join("/")
   return "[" + inline(label) + "](" + href + ")"
 }
-function stepPath(entry: Entry, i: number) {
+export function stepPath(entry: Entry, i: number) {
   const slug = entry.title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 46)
   return 报告目录 + "/" + String(i + 1).padStart(2, "0") + "_" + slug + ".md"
 }
@@ -67,12 +80,16 @@ function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: 
   }
   if (ex.tool !== "notebook" && ex.tool !== "run_code") return
   const name = step?.plan[step.number - 1]?.trim()
-  const comment = raw.match(/^\s*#(?![!])\s*(.+)$/m)?.[1]?.trim()
+  const comments = raw.split(/\r?\n/).flatMap(line => {
+    const text = line.match(/^\s*#(?![!])\s*(.+)$/)?.[1]?.trim()
+    return text && !/coding[:=]/.test(text) ? [text] : []
+  })
+  const comment = comments[0]
   const primary = outputs.find(f => /^(?:results|figures|data\/processed)\//.test(f.path))?.path ?? outputs[0]?.path
   const label = comment || (primary && basename(primary).replace(/\.[^.]+$/, ""))
   const title = name || label || (ex.language ?? "代码") + " 分析 " + (ex.sequence ?? ex.id.slice(0, 6))
   const identity = name ? ["plan", step?.number, step?.plan] : primary ? ["output", primary] : ["code", ex.codeSha256]
-  return { title, key: hash(JSON.stringify(identity)), source: raw, script: undefined, method: comment !== title ? comment : undefined }
+  return { title, key: hash(JSON.stringify(identity)), source: raw, script: undefined, method: comments.filter(c => c !== title).slice(0, 4).join(" · ") }
 }
 
 function environment(ex: ArtifactExecution) {
@@ -106,9 +123,7 @@ function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typ
   lines.push("", info.script ? "### 调用命令" : "### 代码与参数", "",
     info.source ? fence(shorten(clean(info.source), 8000)) : "代码未完整保留。",
     "", "### 复现记录", "", "- " + inline(entry.environment))
-  const env = ex.environment as { packages?: {name: string; version: string}[] } | undefined
-  const packages = env?.packages?.filter(p => p.name && info.source.includes(p.name)).slice(0, 25)
-  if (packages?.length) lines.push("- 代码中同名的环境包 · " + packages.map(p => inline(p.name + " " + p.version)).join("、"))
+  if (entry.packages?.length) lines.push("- 代码中同名的环境包 · " + entry.packages.map(inline).join("、"))
   lines.push("- 调用内容 SHA-256 前 12 位 `" + ex.codeSha256.slice(0, 12) + "`",
     "- 运行记录 `" + ex.id + "`",
     ...ex.gaps.slice(0, 8).map(g => "- " + inline(shorten(g, 240))),
@@ -224,7 +239,15 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   const result = clean(output ?? log).replace(/\s*\n+\s*/g, " · ")
   const failed = ex.dispatch === "failed"
   const time = ex.finishedAt ?? ex.createdAt
+  const env = ex.environment as { packages?: {name: string; version: string}[] } | undefined
+  const tokens = new Set(info.source.slice(0, 32000).match(/[A-Za-z][\w.]*/g)?.flatMap(token => [token, token.split(".")[0]]))
+  const packages = env?.packages?.filter(p => tokens.has(p.name)).slice(0, 25)
+    .map(p => shorten(p.name + " " + p.version, 120))
   const entry: Entry = {
+    inputs: inputs.map(f => f.path),
+    versions: Object.fromEntries([...inputs, ...outputs].filter(f => f.sha256).map(f => [f.path, f.sha256!])),
+    ...(info.script ? {script: info.script} : {}),
+    ...(packages?.length ? {packages} : {}),
     key: info.key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
     execution: ex.id, attempts: (previous?.attempts ?? 0) + 1, time, failed,
     ...(info.method ? {method: shorten(clean(info.method), 240)} : {}),
@@ -234,6 +257,7 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   }
   const i = previous ? index.steps.indexOf(previous) : index.steps.length
   index.steps[i] = entry
+  if (previous && index.notes) index.notes = index.notes.filter(n => !n.executions.includes(previous.execution))
   if (step) index.remaining = step.plan.slice(step.number).map(clean)
   const path = stepPath(entry, i)
   const old = inspect(root, path), summary = inspect(root, summaryPath), readme = inspect(root, "README.md")
@@ -249,4 +273,41 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   ]
   publish(root, [...changes, {path: reportIndex, before: original, text: JSON.stringify(indexSchema.parse(index)) + "\n"}])
   return { filesWritten: changes.map(c => c.path), filesCreated: changes.filter(c => !c.before).map(c => c.path) }
+}
+
+// Keep the worker read-only. Never install a result computed against an older
+// execution, a different workspace or an independently edited document.
+export function summarySnapshot(root: string) {
+  for (const dir of [root, join(root, "results"), join(root, 报告目录)]) {
+    if (!lstatSync(dir, {throwIfNoEntry: false})?.isDirectory()) return
+  }
+  const original = inspect(root, reportIndex)
+  const readme = inspect(root, "README.md")
+  const summary = inspect(root, summaryPath)
+  if (!original || !readme || !summary) return
+  return {
+    original, readme, summary,
+    revision: hash(JSON.stringify([original.text, readme.text, summary.text])),
+  }
+}
+
+export interface CompletedReport {
+  revision: string
+  body: string
+  notes: AnalysisNote[]
+}
+
+export function installSummary(root: string, result: CompletedReport) {
+  const current = summarySnapshot(root)
+  if (!current || current.revision !== result.revision) return false
+  const { original, summary } = current
+  const index = indexSchema.parse(JSON.parse(original.text))
+  const text = replaceSection(summary.text, result.body, false)
+  const changes = [{ path: summaryPath, before: summary, text }]
+  if (result.notes.length) {
+    index.notes = result.notes
+    changes.push({path: reportIndex, before: original, text: JSON.stringify(indexSchema.parse(index)) + "\n"})
+  }
+  publish(root, changes.filter(c => c.before.text !== c.text))
+  return true
 }

@@ -224,6 +224,7 @@ export interface NativeRuntimeOptions {
   /** Trusted host-owned planning contracts; never sourced from model JSON or other sessions. */
   planningContracts?: (sessionId:string)=>Record<string,import('../protocol/task-contract.js').TaskContract>
   artifactCapture?: import('../artifacts/capture.js').ArtifactCapture
+  analysisReports?: Pick<import("../project/analysis-background.js").AnalysisBackground, "idle">
   terminals?: TerminalControl
   /**
    * 压缩参数的覆盖（2026-09-27）。**只在内存里改**（pi 的 `SettingsManager.applyOverrides`），不写 pi 的 `settings.json`
@@ -3419,6 +3420,23 @@ ${描述}`
       this.interruptAnalysisRoute(sessionId, '本轮已结束，步骤仍未交付；请核对当前状态与阻塞原因')
       this.updateProgress(sessionId,b=>b.finish())
       this.emit({ kind: "idle", sessionId })
+      // Only inspect messages after an actual reportable execution. Match the
+      // final public answer to the very same turn, including queued follow-ups.
+      this.opts.analysisReports?.idle(sessionId, () => {
+        const branch = s.sessionManager.getBranch()
+        const leaf = branch.at(-1)
+        if (leaf?.type !== "message" || leaf.message.role !== "assistant" ||
+            leaf.message.stopReason !== "stop" || s.中止中) return
+        const toolIds = new Set<string>()
+        for (let i = branch.length - 2; i >= 0; i--) {
+          const item = branch[i]!
+          if (item.type !== "message") continue
+          if (item.message.role === "user") break
+          if (item.message.role === "toolResult") toolIds.add(item.message.toolCallId)
+        }
+        const text = leaf.message.content.filter(block => block.type === "text").map(block => block.text).join("\n")
+        return {text, toolIds}
+      })
       this.orchestrationControls.get(sessionId)?.flush()
     }
     // 记下这一轮，供 `waitForIdle` 等待。catch 就地挂上，所以它永不 reject

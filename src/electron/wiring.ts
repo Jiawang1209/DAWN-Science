@@ -69,6 +69,7 @@ import { KERNEL_PACKAGE } from "../protocol/kernel-package.js"
 import { 造一台假服务器 } from "../remote/fake-ssh.js"
 import type { RemoteState, SshClientLike } from "../remote/ssh.js"
 import type { SessionId } from "../runtime/types.js"
+import { AnalysisBackground } from "../project/analysis-background.js"
 import { updateAnalysisReports } from "../project/analysis-reports.js"
 import { WorkbenchServer } from "../workbench/server.js"
 import { MemoryStore, gitBranch } from "../memory/store.js"
@@ -402,11 +403,25 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   const kernelEnvironmentIds=new Map<string,{snapshotId:string;instanceId:string|undefined}>()
   artifactStore.recover()
   const artifactRetention = new ArtifactRetention({store:artifactStore,directory:opts.artifactStoreDir ?? join(dirname(opts.dbPath),'artifact-store')})
+  const analysisReports = new AnalysisBackground({
+    valid: ({projectId, root}) => {
+      const project = projectStore.get(projectId)
+      return !opts.readOnly && !!project && !project.temporary && resolve(project.workspace) === root
+    },
+    updated: ({projectId}) => {
+      for (const session of sessionStore.listByProject(projectId)) events.invalidateArtifacts(session.id)
+    },
+    failed: (sessionId, reason) => events.notice(sessionId, "分析总报告未能更新。" + reason),
+  })
   const artifactCapture = new ArtifactCapture({store:artifactStore,
     report: (execution, files, step, output) => {
       const project = projectStore.get(execution.projectId)
       if (!project || project.temporary || resolve(project.workspace) !== execution.workspace) return
-      try { return updateAnalysisReports(execution, files, step, output) }
+      try {
+        const result = updateAnalysisReports(execution, files, step, output)
+        if (result) analysisReports.record(execution)
+        return result
+      }
       catch (error) {
         events.notice(execution.sessionId as SessionId, "分析报告未更新。" + (error instanceof Error ? error.message : String(error)))
         return
@@ -747,6 +762,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
     localToolEnvironment,
     artifactCapture,
+    analysisReports,
     terminals: terminalControl,
     credentials: piCredentials,
     /** 压缩参数（2026-09-27）：只有测试旋钮会给；只在内存里覆盖，不写 pi 的 settings.json */
@@ -1957,6 +1973,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       // 幂等：Electron 的 will-quit 与显式关闭可能都会走到这里
       if (closed) return
       closed = true
+      analysisReports.dispose()
       events.dispose()
       // **不等也要发出去**（2026-08-23 审查抓的）：没有内核会话时走的是同步 `close()`，此前连 `stopAll` / MCP 全关 / 定时器都没动——
       // 子 agent、团队成员、MCP 服务器全成孤儿。这里 fire-and-forget：能收多少收多少，不让退出卡住

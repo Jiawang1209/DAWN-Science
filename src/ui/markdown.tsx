@@ -1,4 +1,3 @@
-import { InlineCode } from "./conversation-code.js"
 import { BlockRun } from './chat-block.js'
 import {parsePdfReference} from './pdf-reading-model.js'
 import {requestPdfJump} from './pdf-reading-context.js'
@@ -38,7 +37,7 @@ import {requestPdfJump} from './pdf-reading-context.js'
  * （`streamdown` / `shiki` / `use-stick-to-bottom`），
  * 放弃项是自己维护消息、工具调用、审批三类渲染器——**那正是我们本来就要自己定的东西**。
  */
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react"
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react"
 import {
   CodeBlock,
   CodeBlockContainer,
@@ -88,26 +87,8 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
   const run = executable && (!reply || reviewable) && !deferHighlight && editing?.results?.runBlock &&
     /^(python3?|py|r)$/.test(language) && code.trim() && code.length<=128000 ?
     <BlockRun links={editing.results} replyId={prefix} source={source} language={language} code={code}/> : null
-  const [inline,setInline]=useState(false)
-  const links = run && !reply && editing?.results?.conversation ? editing.results : undefined
-  const cell=links?.executed?.(prefix,language,code)
-  const step=cell && links?.conversation?.steps.find(s=>s.tool===cell.id)
-  const docs=links?.store.$documents
-  const draftText=useSyncExternalStore(
-    docs?.listen ?? (()=>()=>{}),
-    ()=>{
-      if (!docs || !links) return code
-      if (!step?.script) return docs.get()[JSON.stringify([links.scope.key,"source",source])]?.text ?? code
-      return Object.values(docs.get()).find(d=>d.scope.key===links.scope.key &&
-        d.path===links.scope.cwd+"/"+step.script)?.text ?? code
-    },
-    ()=>code,
-  )
-  if (inline && links) {
-    return <section ref={element} className="conversation-script" data-code-highlighted="true">
-      <InlineCode links={links} entry={{source,language,code,cell,step,embedded:true}} close={()=>setInline(false)}/>
-    </section>
-  }
+  const matched = run && !reply ? editing?.results?.executed?.(prefix,language,code) : undefined
+  const script = matched && editing?.results?.conversation?.steps.find(s=>s.tool===matched.id)?.script
   const editLabel = reply?.status === 'expired' ? t("修改请求已失效") : reply?.status === 'applied' ? t("回到原脚本") : t("查看差异")
   const edit = !editing ? null : reply ? (
     <Button
@@ -131,34 +112,29 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
     </Button>
   ) : (
     <Button className="code-block-label" variant="ghost" size="sm" disabled={waitForTurn || isIncomplete}
-      onClick={() => editing.openCode({ code, language, source })}>
+      onClick={() => script ? editing.openFile(script) : editing.openCode({ code, language, source })}>
       {t("在旁边编辑")}
     </Button>
   )
   return (
-    <div data-code-highlighted={String(!deferHighlight)} ref={element} data-editable={!!links}
-      onClick={event=>{
-        if (!links || !window.getSelection()?.isCollapsed || !(event.target as Element).closest("pre")) return
-        setInline(true)
-      }}>
+    <div data-code-highlighted={String(!deferHighlight)} ref={element}>
       {deferHighlight ? (
         <CodeBlockContainer language={language} isIncomplete={waitForTurn || isIncomplete}>
           <CodeBlockHeader language={language} />
           <div>
             <div data-streamdown="code-block-actions">
               {edit}
-              <CodeBlockDownloadButton code={draftText} language={language} />
-              <CodeBlockCopyButton code={draftText} />
+              <CodeBlockDownloadButton code={code} language={language} />
+              <CodeBlockCopyButton code={code} />
             </div>
           </div>
           <pre><code>{code}</code></pre>
         </CodeBlockContainer>
       ) : (
-        <CodeBlock code={draftText} language={language}>
-          {links && <Button variant="ghost" size="sm" className="code-block-label" onClick={()=>setInline(true)}>{t("打开脚本")}</Button>}
-          {run}{edit}
-          <CodeBlockDownloadButton code={draftText} language={language} />
-          <CodeBlockCopyButton code={draftText} />
+        <CodeBlock code={code} language={language}>
+          {!script && run}{edit}
+          <CodeBlockDownloadButton code={code} language={language} />
+          <CodeBlockCopyButton code={code} />
         </CodeBlock>
       )}
     </div>

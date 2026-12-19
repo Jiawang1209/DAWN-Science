@@ -26,7 +26,6 @@ export interface ResultLinks {
     read:(path:string)=>Promise<import("./files.js").FileContent>
     refresh:()=>Promise<import("./conversation-code.js").AnalysisStep[]>
     active:()=>boolean
-    interrupt:(language:"python"|"R")=>Promise<unknown>
     report:()=>Promise<void>
   } | undefined
   scope: EditorScope

@@ -1,3 +1,4 @@
+import { SelectionReview, StepResults } from "./editor-analysis.js"
 import { ConfirmDialog, type ConfirmRequest } from './confirm.js'
 import { AnalysisMemory } from './analysis-memory.js'
 import { AutoRepair } from './code-auto-repair.js'
@@ -35,7 +36,7 @@ import { useDirectEdit } from './code-direct-edit.js'
 import { AppliedDiff, CodeEditorDiff } from './code-editor-diff.js'
 import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
-import type { CodeDocument, CodeEditorStore } from './state/code-editor.js'
+import { matchesScript, type CodeDocument, type CodeEditorStore } from './state/code-editor.js'
 
 // Only keep undo state for the most recent tabs in this editor window.
 type UndoCache = Map<string, { text: string; history: unknown; scroll: ReturnType<EditorView['scrollSnapshot']>; revision: number; selection: EditorSelection }>
@@ -49,12 +50,12 @@ const lastLayout = new WeakMap<CodeEditorStore, {
   zoom: number
 }>()
 const histories = new WeakMap<CodeEditorStore, UndoCache>()
-export function historyFor(store: CodeEditorStore) {
+function historyFor(store: CodeEditorStore) {
   let cache = histories.get(store)
   if (!cache) { cache = new Map(); histories.set(store, cache) }
   return cache
 }
-export function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
+function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor, control, auto, report, errorLine, added, undoCache }: {
   undoCache: UndoCache
   control?: RefObject<(() => void) | null>
   auto?: boolean
@@ -178,14 +179,6 @@ export function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt,
     // The view owns its draft while mounted. Wrapping is reconfigured separately below;
     // changing a display preference must not reset undo or selection.
   }, [document.id, document.language, document.reloadRevision, store, editor])
-  // More than one surface can now display a draft. Never let a stale view
-  // overwrite an edit made in the other one on the next keystroke.
-  useLayoutEffect(() => {
-    const view = editor.current
-    if (view && view.state.sliceDoc() !== document.text) {
-      view.dispatch({changes:{from:0,to:view.state.doc.length,insert:document.text}, annotations:isolateHistory.of('full')})
-    }
-  }, [document.text,editor])
   useEffect(() => {
     editor.current?.dispatch({effects:guides.current.reconfigure(displayGuides(document.savedText,document.language))})
   },[document.savedText,document.language,document.id,document.reloadRevision,editor])
@@ -361,7 +354,12 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const selected = Boolean(doc.selection && doc.selection.to > doc.selection.from)
   const language = doc.language === 'python' || doc.language === 'R' ? doc.language : undefined
   const runReason = doc.scope.kind !== 'native' || !doc.scope.sessionId ? t("当前会话不支持共享内核运行，可编辑和保存脚本") : !language ? t("选区运行支持 Python 和 R，其他脚本可编辑保存") : undefined
-  const cell = doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) : undefined
+  const step = doc.path ? results?.conversation?.steps.find(s => matchesScript(doc, s.script)) : undefined
+  const stale = step && (step.stale || doc.text!==doc.savedText || (step.version && step.version!==doc.version))
+  const cell = doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
+    step?.latestRun ? cells.find(c=>c.runId===step.latestRun) : step?.tool ? results?.cellIndex?.get(step.tool) : undefined
+  const kernelOutput = cell?.outputs.filter(output => !isKernelPlotOutput(output)).map(output =>
+    <KernelOutputRow key={output.id} item={output} interrupted={cell.interrupted === true} />)
   const save = async (confirmed = false) => {
     if (!confirmed && doc.path && doc.savedText !== doc.text &&
         /\.(?:csv|tsv|xlsx?|ods|parquet|feather|rds|rdata|dta|sav|gpkg|shp|tiff?|nc|h5|hdf5|sqlite3?)(?:\.gz)?$/i.test(doc.path)) {
@@ -390,14 +388,31 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const interrupt = doc.running && onInterrupt && language ? () => void onInterrupt(language).catch(e => {
     if (currentId.current === doc.id) setLocalError(String(e))
   }) : undefined
-  const run = async (mode?: 'smart'|ReviewRun) => {
-    if (doc.running) return
+  const run = async (mode?: 'smart'|ReviewRun, acceptAndRun=false) => {
+    if (doc.running || doc.saving) return
     setLocalError(undefined); setNotice(undefined)
     try {
       const view = editor.current, state = view?.state
       if (typeof mode !== 'object' && mode!=='all' && state && state.selection.ranges.length!==1) throw new Error(t("请先保留一个光标或选区"))
       const smart = mode === 'smart' && state ? smartRange(state, doc.language) : undefined
-      await store.run(doc.id, mode === 'all' ? undefined : typeof mode === 'object' ? mode : smart?.range ?? doc.selection)
+      const range = mode === 'all' ? undefined : typeof mode === 'object' ? mode : smart?.range ?? doc.selection
+      const wholeStep = !!step && !range?.text
+      if ((wholeStep || acceptAndRun) && results?.conversation) {
+        const api=results.conversation
+        const before=store.current(scopeKey)
+        if (!api.active() || before?.id!==doc.id) throw Error(t("请在当前对话空闲时操作"))
+        if (!before.path && !(language==='R' ? /\.r$/i : /\.py$/i).test(path))
+          throw Error(t("请使用与代码语言一致的脚本扩展名"))
+        if (!before.path || before.savedText!==before.text) await store.save(doc.id,path)
+        const disk=await store.disk(doc.id)
+        const current=store.current(scopeKey)
+        if (!api.active() || current?.id!==doc.id || current.text!==before.text ||
+            current.text!==current.savedText || current.version!==disk.version)
+          throw Error(t("文件内容或状态已变，请重新生成建议"))
+        if (!current.outputOpen) store.toggleOutput(doc.id)
+        await store.run(doc.id,undefined,undefined,true)
+        await api.refresh()
+      } else await store.run(doc.id, range)
       if (smart && view && state && editor.current === view && view.state.doc === state.doc && view.state.selection.eq(state.selection))
         view.dispatch({selection:{anchor:smart.next},scrollIntoView:true})
     } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
@@ -644,12 +659,16 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
         onAsk(text)
       }:undefined} /> : null}
+    {results?.conversation && !runReason && !editPreview && <SelectionReview key={doc.id}
+      links={results} doc={doc} view={editor} run={()=>run("all",true)}/>}
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
       {selected && !runReason && onAsk && <Button size="sm" variant="ghost" className="editor-request-edit"
         disabled={doc.running || doc.saving} onClick={() => ask('edit')}>{t("让 AI 改写")}</Button>}
+      {step && <Button variant="ghost" size="sm" aria-expanded={doc.outputOpen}
+        onClick={()=>store.toggleOutput(doc.id)}>{step.stale ? t("待更新") : t("运行结果")}</Button>}
       {!runReason && !dock ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={false}
         onClick={()=>setDock('environment')}>{t("环境")}<下拉图标 /></Button> : null}
       {direct.current ? <>
@@ -665,11 +684,12 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     {direct.current && direct.open ? <AppliedDiff lines={direct.current.lines} close={() => direct.setOpen(false)} /> : null}
     {notice && !savedNotice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} canRun={!runReason} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
-    {!direct.current && doc.lastRun && doc.lastRun.snapshot !== doc.text ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
+    {!direct.current && (stale || (doc.lastRun && doc.lastRun.snapshot !== doc.text)) ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
     {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
       {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
-      {!doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
+      {step && results && !doc.running && !doc.lastRun?.selection && <StepResults step={step} links={results} blocked={!!stale || doc.saving}/>}
+      {!step && !doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
       <KernelPlotGallery results={results} key={scopeKey} cells={cells} source={cellId=>{
         const run=runs.find(r=>r.cellId===cellId && docs[r.id]?.scope.key===scopeKey)
         if (!run) return
@@ -684,7 +704,10 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           }
         }
       }}/>
-      {cell?.outputs.filter(output => !isKernelPlotOutput(output)).map(output => <KernelOutputRow key={output.id} item={output} interrupted={cell.interrupted === true} />)}
+      {step && !doc.lastRun?.selection && cell?.status==="ok" && kernelOutput?.length ? <details key={cell.id}>
+        <summary>{tf("{0} 内核输出", language==="R" ? "R" : "Python")}</summary>
+        {kernelOutput}
+      </details> : kernelOutput}
       {cell?.status === 'error' ? <p className="field-error">{t("执行失败，请检查当前会话中的错误详情")}</p> : null}
       {cell?.interrupted ? <p>{t("（已中断）")}</p> : null}
       {cell?.status === 'ok' && !cell.outputs.length ? <p className="hint">{t("执行完成，无输出")}</p> : null}

@@ -5098,7 +5098,7 @@ export function ConversationView({
           * 那种规则迟早会漏，这一次就是。
           */}
         <StickToBottom.Content className="turns-inner" onPointerDownCapture={event=>{
-          if((event.target as Element).closest(".conversation-script,[data-editable=true]")) 贴底.current?.stopScroll()
+          if((event.target as Element).closest(".conversation-script")) 贴底.current?.stopScroll()
         }}>
           {terminalTrimmed ? <p className="hint">{t("终端只保留最近的输出，更早的已滚出缓冲")}</p> : null}
           {/**

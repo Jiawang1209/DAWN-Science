@@ -1,11 +1,12 @@
-import { lazy, Suspense, useContext, useState, type ReactNode } from "react"
+import { useContext, useState, type ReactNode } from "react"
+import { matchesScript } from "./state/code-editor.js"
 import { CodeEditingContext } from "./code-editing-context.js"
 import type { ResultLinks } from "./science-results.js"
 import type { ResponseOf } from "../protocol/index.js"
 import type { Cell } from "../protocol/notebook-cells.js"
 import { Button } from "./primitives.js"
 import { t } from "./i18n/index.js"
-import { 下拉图标, 代码文件图标 } from "./icons.js"
+import { 代码文件图标 } from "./icons.js"
 
 export function PublishAnalysis({disabled}:{disabled:boolean}) {
   const links = useContext(CodeEditingContext)?.results
@@ -21,7 +22,7 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
         if (!api.active() || !links) return
         const drafts=Object.values(links.store.$documents.get()).filter(d=>d.scope.key===links.scope.key)
         if (drafts.some(d=>d.running || d.saving || (d.path && d.text!==d.savedText &&
-          api.steps.some(s=>s.script && d.path===links.scope.cwd+"/"+s.script)))) {
+          api.steps.some(s=>matchesScript(d,s.script))))) {
           setError(t("代码或输入已修改，结果待更新"))
           return
         }
@@ -34,37 +35,25 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
   </div>
 }
 
-const Editor = lazy(() => import("./conversation-editor.js"))
 export type AnalysisStep = NonNullable<ResponseOf<"listArtifacts">["analysisSteps"]>[number]
-export interface ConversationSource {
-  embedded?:boolean
-  source:string
-  code:string
-  language:string
-  step?:AnalysisStep | undefined
-  cell?:Cell | undefined
-}
 
-export function InlineCode({links, entry, close}: {links:ResultLinks;entry:ConversationSource;close:()=>void}) {
-  return <Suspense fallback={<p className="hint">{t("正在加载编辑器…")}</p>}>
-    <Editor key={JSON.stringify([links.scope.key,entry.source])} links={links} entry={entry} close={close}/>
-  </Suspense>
-}
-
-function ScriptRow({links,step,cell}: {links:ResultLinks;step?:AnalysisStep | undefined;cell?:Cell | undefined}) {
-  const [open,setOpen]=useState(false)
+function ScriptRow({step,cell}: {step?:AnalysisStep | undefined;cell?:Cell | undefined}) {
+  const editing=useContext(CodeEditingContext)
   const language = step?.script ? (/\.r$/i.test(step.script)?"R":"python") : cell?.language
-  if (!language || (!step?.script && !cell?.code)) return null
+  if (!editing || !language || (!step?.script && !cell?.code)) return null
   const title = step?.script?.split("/").pop() ?? (step?.title || cell?.code.split("\n").find(line=>line.trim())?.slice(0,75))
   const label = step?.stale ? t("待更新") : step?.failed || cell?.status==="error" ? t("运行失败") :
     cell?.status==="running" ? t("运行中") : t("已运行")
+  function open() {
+    if (step?.script) editing?.openFile(step.script)
+    else if (cell?.code && language) editing?.openCode({source:"cell:"+cell.id,language,code:cell.code})
+  }
   return <section className="conversation-script turn-cellnote" data-cell-id={cell?.id}>
-    <Button className="conversation-script-head" variant="ghost" aria-expanded={open} onClick={()=>setOpen(!open)}>
+    <Button className="conversation-script-head" variant="ghost" onClick={open}>
       <代码文件图标/><strong>{title}</strong>
-      <span>{label}</span><span>{open?t("折叠脚本"):t("打开脚本")}</span><下拉图标/>
+      <span>{label}</span><span>{t("打开脚本")}</span>
     </Button>
-    {!open && step && <p className="ce-summary">{step.summary}</p>}
-    {open && <InlineCode links={links} entry={{source:step?.script ?? "cell:"+cell?.id,language,step,cell,code:cell?.code??""}} close={()=>setOpen(false)}/>}
+    {step && <p className="ce-summary">{step.summary}</p>}
   </section>
 }
 
@@ -74,9 +63,9 @@ export function CellScript({id,children}:{id:string;children:ReactNode}) {
   if (!links?.conversation || !cell?.languageKnown || !cell.code || cell.status==="running") return children
   const step=cell.runId ? links.conversation.steps.find(s=>s.run===cell.runId && !s.tool) : undefined
   if (!step && groupedRun(links,cell)) return null
-  if (!step && (links.store.$runs.get().some(run=>run.cellId===id && run.inline) ||
+  if (!step && (links.store.$runs.get().some(run=>run.cellId===id && run.stepRun) ||
     links.conversation.steps.some(s=>s.latestRun && s.latestRun===cell.runId))) return children
-  return <ScriptRow links={links} step={step} cell={cell}/>
+  return <ScriptRow step={step} cell={cell}/>
 }
 
 export function ReplyScripts({id}:{id:string}) {
@@ -86,18 +75,18 @@ export function ReplyScripts({id}:{id:string}) {
     const step=links.conversation!.steps.find(s=>s.tool===tool)
     const cell=links.cellIndex?.get(tool)
     if (!step?.script && (!cell?.languageKnown || cell.status==="running" || cell.orphan)) return null
-    return <ScriptRow key={tool} links={links} step={step} cell={cell}/>
+    return <ScriptRow key={tool} step={step} cell={cell}/>
   })}</>
 }
 
 // Intervening reruns have their own notebook cells, but a single step in chat.
 function groupedRun(links:ResultLinks,cell:Cell){
   if(!cell.runId || !links.conversation || cell.status!=="ok")return false
-  const run=links.store.$runs.get().find(r=>r.cellId===cell.id && r.inline && !r.selection)
+  const run=links.store.$runs.get().find(r=>r.cellId===cell.id && r.stepRun && !r.selection)
   const draft=run && links.store.$documents.get()[run.id]
   return links.conversation.steps.some(s=>s.script && (s.run || s.tool) &&
     (s.latestRun===cell.runId || s.run===cell.runId ||
-      (draft?.scope.key===links.scope.key && (draft.path===s.script || draft.path===links.scope.cwd+"/"+s.script))))
+      (draft?.scope.key===links.scope.key && matchesScript(draft,s.script))))
 }
 
 // These outputs already live inside their bound analysis step. Leave unrelated

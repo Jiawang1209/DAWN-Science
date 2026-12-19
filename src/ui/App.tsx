@@ -3946,7 +3946,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         await loadArtifacts(client,sessionId)
         return $activeSessionId.get()===sessionId ? $artifacts.get()?.analysisSteps ?? [] : []
       },
-      interrupt:language=>client.get("interruptKernel",{sessionId,language}),
       report:async()=>{
         const {path}=await client.get<{path:string}>("generateAnalysisReport",{sessionId})
         if ($activeSessionId.get()===sessionId) openBrowserFile(absoluteFilePath(path,browserProjectPath))

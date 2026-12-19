@@ -1,56 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react"
-import { computed } from "nanostores"
-import { useStore } from "@nanostores/react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import type { EditorView } from "@codemirror/view"
 import { isolateHistory } from "@codemirror/commands"
-import { CodeInput, historyFor } from "./code-editor.js"
 import { selectionContext, relatedDefinitions } from "./code-buffer.js"
 import { scriptEditDiff, type ScriptDiffLine } from "./code-editor-ai.js"
 import { unfence } from "./code-revisions.js"
-import { smartRange } from "./code-intelligence.js"
-import type { CodeDocument, CodeSelection } from "./state/code-editor.js"
-import type { AnalysisStep, ConversationSource } from "./conversation-code.js"
+import type { CodeDocument } from "./state/code-editor.js"
+import type { AnalysisStep } from "./conversation-code.js"
 import type { ResultLinks } from "./science-results.js"
 import type { FileContent } from "./files.js"
-import { KernelOutputRow } from "./kernel-output-row.js"
 import { Button } from "./primitives.js"
-import { t, tf } from "./i18n/index.js"
+import { t } from "./i18n/index.js"
 
-type Props = {links:ResultLinks; entry:ConversationSource; close:()=>void}
 type Proposal = {baseline:string;version:string|null;from:number;to:number;first:number;replacement:string;lines:ScriptDiffLine[]}
 const message=(e:unknown)=>e instanceof Error ? e.message : String(e)
 
-export default function ConversationEditor(props:Props) {
-  const {entry,links:{store,scope}}=props
-  const [id,setId]=useState<string>()
-  const [error,setError]=useState("")
-  const script=entry.step?.script
-  useEffect(()=>{
-    let live=true
-    async function load(){
-      try {
-        const id=script ? await store.openFile(scope,script) : store.openSource(scope,entry.source,entry.code,entry.language)
-        if(!live)return
-        if(!store.$documents.get()[id])throw Error(t("脚本状态已改变，请重试"))
-        setId(id)
-      }catch(e){if(live)setError(message(e))}
-    }
-    void load()
-    return ()=>{live=false}
-  },[store,scope.key,script,entry.source])
-  const doc=useStore(useMemo(()=>computed(store.$documents,docs=>id ? docs[id] : undefined),[id,store]))
-  return doc ? <EditorBody {...props} doc={doc}/> :
-    <p className="hint" role="status">{error || t("正在加载编辑器…")}</p>
-}
-
-function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
-  const {store,scope}=links
+// Attach to the active IDE view; the transcript never mounts an editor.
+export function SelectionReview({links,doc,view,run}:{
+  links:ResultLinks
+  doc:CodeDocument
+  view:RefObject<EditorView|null>
+  run:()=>Promise<void>
+}) {
+  const {store}=links
   const api=links.conversation!
-  const view=useRef<EditorView|null>(null)
-  const complete=useRef<(()=>void)|null>(null)
-  const wrap=useStore(store.$wordWrap)
-  const versions=useStore(useMemo(()=>computed(store.$versions,v=>v[doc.id]),[store,doc.id]))
-  const [history,setHistory]=useState(false)
   const [question,setQuestion]=useState<string>()
   const [answer,setAnswer]=useState("")
   const [proposal,setProposal]=useState<Proposal>()
@@ -59,53 +31,22 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
   const [pending,setPending]=useState(false)
   const mounted=useRef(true)
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
-  const changed=doc.savedText!==undefined ? doc.text!==doc.savedText : doc.text!==entry.code
-  const last=doc.lastRun
-  const step=entry.step
-  const cell=last?.cellId ? links.cellIndex?.get(last.cellId) : step?.latestRun && step.latestRun!==entry.cell?.runId
-    ? links.cells?.find(c=>c.runId===step.latestRun) : entry.cell
   const selection=doc.selection && doc.selection.from!==doc.selection.to ? doc.selection : undefined
+  useEffect(()=>{
+    setAnswer("")
+    setStatus("")
+    setError("")
+    if(!selection)setQuestion(undefined)
+  },[selection?.from,selection?.to,selection?.text])
   const busy=doc.running||doc.saving||pending
-  const stale=step?.stale || (step?.version && step.version!==doc.version) ||
-    (last && !last.selection ? last.snapshot!==doc.text : changed)
   const current=()=>store.$documents.get()[doc.id]!
   function check() {
-    if(!mounted.current || !api.active())throw Error(t("请在当前对话空闲时操作"))
+    if(!mounted.current || !api.active() || store.current(doc.scope.key)?.id!==doc.id)throw Error(t("请在当前对话空闲时操作"))
   }
   async function perform(action:()=>Promise<void>){
     if(busy)return
     setPending(true);setError("");setStatus("")
     try {check(); await action()}catch(e){setError(message(e))}finally{setPending(false)}
-  }
-  async function save(){
-    const d=current()
-    if(d.path && d.text===d.savedText)return
-    const filename=d.path ?? d.draftPath ?? ""
-    if(!(d.language==="R"?/\.r$/i:/\.py$/i).test(filename))throw Error(t("请使用与代码语言一致的脚本扩展名"))
-    await store.save(d.id,filename)
-    setStatus(t("已保存脚本"))
-  }
-  async function run(range?:CodeSelection, persist=false){
-    const before=current()
-    if(!range && (persist || before.path))await save()
-    check()
-    const d=current()
-    if(d.text!==before.text || (d.path && !range && (await store.disk(d.id)).version!==d.version))
-      throw Error(t("文件内容或状态已变，请重新生成建议"))
-    check()
-    if(current().text!==d.text)throw Error(t("脚本状态已改变，请重试"))
-    await store.run(d.id,range,undefined,true)
-    await api.refresh()
-    setStatus("")
-  }
-  function execute(mode?:"smart"|"all"){
-    void perform(async()=>{
-      const state=view.current?.state
-      if(!state || (mode!=="all" && state.selection.ranges.length!==1))throw Error(t("请先保留一个光标或选区"))
-      const smart=mode==="smart" ? smartRange(state,doc.language) : undefined
-      await run(mode==="all"?undefined:smart?.range ?? selection)
-      if(smart && view.current?.state.doc===state.doc)view.current.dispatch({selection:{anchor:smart.next},scrollIntoView:true})
-    })
   }
   function request(explain=false){
     void perform(async()=>{
@@ -121,7 +62,7 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
         ...context,related:relatedDefinitions(state,from,to,doc.language)
       })
       check()
-      if(view.current?.state.doc!==state.doc || current().version!==doc.version)
+      if(view.current?.state.doc!==state.doc || current().version!==doc.version || !view.current.state.selection.eq(state.selection))
         throw Error(t("文件内容或状态已变，请重新生成建议"))
       if(explain){setAnswer(response);return}
       let replacement=unfence(response)
@@ -138,7 +79,7 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
     if(!editor || editor.composing || editor.state.sliceDoc()!==current().text)throw Error(t("脚本状态已改变，请重试"))
     store.checkpoint(doc.id)
     editor.dispatch({changes:{from,to,insert},selection:{anchor:from},annotations:isolateHistory.of("full"),userEvent:"input.aiEdit"})
-    setProposal(undefined);setQuestion(undefined);setHistory(false);setAnswer("")
+    setProposal(undefined);setQuestion(undefined);setAnswer("")
   }
   function accept(execute:boolean){
     void perform(async()=>{
@@ -148,31 +89,15 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
       check()
       if(current().text!==proposal.baseline)throw Error(t("脚本状态已改变，请重试"))
       replace(proposal.from,proposal.to,proposal.replacement)
-      if(execute)await run(undefined,true)
+      if(execute)await run()
     })
   }
   const range=selection && ("L"+selection.fromLine+(selection.fromLine===selection.toLine?"":"–"+selection.toLine))
-  return <div className="conversation-editor" onKeyDown={event=>event.stopPropagation()}>
-    <div className="ce-bar">
-      {doc.path ? <span className="ce-name" title={doc.path}>{step?.script ? doc.language : doc.path.split("/").pop()}</span> :
-        <input className="control" aria-label={t("脚本保存路径")} value={doc.draftPath??""} onChange={e=>store.setDraftPath(doc.id,e.target.value)}/>}
-      {changed && <span className="hint">{t("未保存")}</span>}
-      <Button size="sm" variant="ghost" disabled={!versions?.length} onClick={()=>setHistory(!history)}>{t("版本记录")}</Button>
-      <Button size="sm" variant="ghost" disabled={busy||!!doc.path&&!changed} onClick={()=>void perform(save)}>{t("保存")}</Button>
-      {doc.running ? <Button size="sm" onClick={()=>void api.interrupt(doc.lastRun!.language).catch(e=>setError(message(e)))}>{t("中断")}</Button> :
-        <Button size="sm" variant="primary" disabled={busy} onClick={()=>execute()}>{selection ? t("运行选区"):t("运行脚本")}</Button>}
-      {entry.embedded && <Button size="sm" variant="ghost" onClick={close}>{t("折叠脚本")}</Button>}
-    </div>
-    {history && <div className="ce-history">{versions?.map((v,i)=><details key={i}>
-      <summary>{new Date(v.at).toLocaleTimeString()} · {v.text.split("\n")[0]?.slice(0,60)}</summary>
-      <pre>{v.text}</pre>
-      <Button size="sm" disabled={busy} onClick={()=>void perform(async()=>replace(0,view.current!.state.doc.length,v.text))}>{t("恢复到草稿")}</Button>
-    </details>)}</div>}
-    <CodeInput document={doc} store={store} editor={view} control={complete} wordWrap={wrap} undoCache={historyFor(store)}
-      report={msg=>setError(msg??"")} onRun={execute} onSave={()=>void perform(save)} interrupt={undefined}/>
+  if(!selection && !proposal && !pending && !answer && !error && !status)return null
+  return <section className="studio-tools selection-review">
     {selection && !proposal && <div className="ce-bar ce-selection">
       <span>{range}</span>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion("")}>{t("AI 重写")}</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion("")}>{t("局部建议")}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={()=>request(true)}>{t("解释代码")}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion(t("保持结果和接口不变，优化选中代码的可读性和效率。"))}>{t("优化选区")}</Button>
     </div>}
@@ -196,18 +121,13 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
     {error && <p className="ce-error" role="alert">{error}</p>}
     {pending && !doc.running && <p role="status">{t("处理中…")}</p>}
     {status && <p className="hint">{status}</p>}
-    {stale && <p className="ce-stale">{t("代码或输入已修改，结果待更新")}</p>}
-    {!doc.running && <div className="ce-results">
-      {step && !last?.selection && !step.failed && <>
-        <p>{step.summary}</p>
-        <StepOutputs step={step} links={links}/>
-      </>}
-      {cell && cell.outputs.length>0 && <details open={!step || last?.selection || cell.status==="error"}>
-        <summary>{tf("{0} 内核输出", cell.language === "R" ? "R" : "Python")}</summary>
-        {cell.outputs.map(item=><KernelOutputRow key={item.id} item={item} interrupted={!!cell.interrupted}/>)}
-      </details>}
-    </div>}
-    {step && <Dependencies step={step} links={links} blocked={!!stale || busy || step.failed}/>}
+  </section>
+}
+
+export function StepResults({step,links,blocked}:{step:AnalysisStep;links:ResultLinks;blocked:boolean}) {
+  return <div className="ce-results">
+    {!step.failed && <><p>{step.summary}</p><StepOutputs step={step} links={links}/></>}
+    <Dependencies step={step} links={links} blocked={blocked || step.failed || step.stale}/>
   </div>
 }
 
@@ -254,7 +174,7 @@ function Dependencies({step,links,blocked}:{step:AnalysisStep;links:ResultLinks;
         if(steps.some(s=>current.dependencies.includes(s.execution) && (s.stale || s.failed)))
           throw Error(t("步骤未完成，已停止后续更新"))
         if(!api.active() || !next.script || !next.version)throw Error(t("请在当前对话空闲时操作"))
-        const id=await store.openFile(scope,next.script)
+        const id=await store.openFile(scope,next.script,false)
         const doc=store.$documents.get()[id]
         if(!doc || doc.version!==next.version || doc.text!==doc.savedText || doc.running || doc.saving ||
           (await store.disk(id)).version!==next.version || store.$documents.get()[id]?.text!==doc.text)

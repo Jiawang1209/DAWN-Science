@@ -11048,8 +11048,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .deep-report pre { max-height: 200px; overflow: auto; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
 .deep-report [role="alert"] { padding: 6px 0; overflow-wrap: anywhere; }
 
-/* Executable scripts live inside the transcript and use the dock's CodeMirror theme. */
-[data-editable="true"] pre { cursor: text; }
+/* Transcript entries only navigate to the corresponding IDE document. */
 .conversation-script {
   min-width: 0;
   max-width: 100%;
@@ -11082,23 +11081,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .conversation-script-head:hover { background: var(--dawn-row-hover); }
 .conversation-script-head svg { width: 1.1em; height: 1.1em; flex: none; color: var(--dawn-accent); }
-.conversation-script-head[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
-.conversation-script-head strong,.ce-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dawn-text-1); }
+.conversation-script-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dawn-text-1); }
 .conversation-script-head span { font-size: var(--dawn-fs-meta); white-space: nowrap; }
 .conversation-script-head span:last-of-type,.ce-selection { color: var(--dawn-accent); }
-.conversation-editor .code-editor-code { min-height: 0; border-block: var(--dawn-hairline) solid var(--dawn-stroke-4); }
-.conversation-editor .cm-editor { height: auto; }
-.conversation-editor .cm-scroller { max-height: min(38vh, 23rem); overscroll-behavior: contain; }
 .ce-bar .control { min-width: 0; flex: 1 1 10rem; }
 .ce-summary { padding: var(--dawn-space-2) var(--dawn-space-3); margin: 0; line-height: 1.65; color: var(--dawn-text-2); }
-.ce-results summary,.ce-history summary { cursor: pointer; color: var(--dawn-text-3); }
 .ce-results p { margin: 0 0 var(--dawn-space-2); }
 .ce-results details { margin-top: var(--dawn-space-2); }
 .ce-selection { background: var(--dawn-accent-soft); }
 .ce-selection span,.ce-review .ce-bar span { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
-.ce-history,.ce-review,.ce-results:not(:empty),.ce-answer,.conversation-editor > p { padding: var(--dawn-space-2) var(--dawn-space-3); }
-.ce-answer,.ce-history,.ce-results { overflow: auto; overflow-wrap: anywhere; max-height: 42vh; }
-.ce-history pre,.ce-answer { white-space: pre-wrap; }
+.ce-review,.ce-answer,.selection-review > p { padding: var(--dawn-space-2) var(--dawn-space-3); }
+.ce-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-editor-output summary { cursor: pointer; color: var(--dawn-text-3); }
 .ce-review .code-editor-diff-lines { max-height: 30vh; --mix-diff: 12%; }
 .ce-review .code-editor-diff-line { grid-template-columns: 3ch 3ch 2ch minmax(0,1fr); }
 .ce-review code { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@ import type { VariablesState } from '../panels.js'
 import { acceptBlocks, type Revision } from '../code-revisions.js'
 import { atom } from 'nanostores'
 import { t } from '../i18n/index.js'
-import { isAbsoluteFilePath } from '../file-navigation.js'
+import { isAbsoluteFilePath, relativeFilePath } from '../file-navigation.js'
 import { directReply, type ScriptDiffLine, scriptEditMarker, createLinkedScriptEditRequest, createScriptEditRequest, createScriptInsertRequest, scriptEditResult, splitLinkedScriptPrompt, type ScriptEditRequest } from '../code-editor-ai.js'
 
 export type CodeOwner = { projectId?: string; sessionId?: string; connectionId?: string }
@@ -20,6 +20,7 @@ export interface CodeDocument {
   scope: EditorScope
   draftPath?: string | undefined
   path?: string | undefined
+  workspacePath?: string | undefined
   text: string
   savedText?: string | undefined
   version: string | null
@@ -32,7 +33,7 @@ export interface CodeDocument {
   outputOpen: boolean
   lastEdit?:number
   reloadRevision?: number
-  lastRun?: { inline?:boolean; elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
+  lastRun?: { stepRun?:boolean; elapsedMs?:number; snapshot: string; code: string; selection: boolean; from?: number; firstLine?: number; language: 'python' | 'R'; cellId?: string; error?: string } | undefined
 }
 export interface EditorServices {
   environment?: (sessionId:string, language:'python'|'R', instanceId:string) => Promise<import('../panels.js').EnvironmentState>
@@ -48,7 +49,7 @@ export interface EditorServices {
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
-  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }, inline?:boolean) => Promise<{ cellId: string }>
+  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }, stepRun?:boolean) => Promise<{ cellId: string }>
 }
 
 export function codeLanguage(language: string): string {
@@ -56,6 +57,14 @@ export function codeLanguage(language: string): string {
   if (/^r$/i.test(language)) return 'R'
   return language.toLowerCase() || 'text'
 }
+// The reader can resolve symlinks in the workspace root. Keep the project
+// name used by analysis steps separately from the canonical path used for I/O.
+export function matchesScript(doc: CodeDocument, script: string | undefined): boolean {
+  if (!script || !doc.path) return false
+  return doc.path === script || doc.workspacePath === script ||
+    (!!doc.scope.cwd && relativeFilePath(doc.scope.cwd, doc.path) === script)
+}
+
 export function pathLanguage(path: string): string { return codeLanguage(path.split('.').at(-1) ?? '') }
 
 /** Browser-picked absolute identities stay intact; remote draft paths belong to the session cwd. */
@@ -391,8 +400,8 @@ export function createCodeEditorStore(services: EditorServices) {
       }
       return id
     },
-    async openFile(scope: EditorScope, path: string) {
-      const request = ticket(scope.key)
+    async openFile(scope: EditorScope, path: string, activate=true) {
+      const request = activate ? ticket(scope.key) : requests.get(scope.key)
       const initial = new Map(Object.values($documents.get()).filter(d => d.scope.key === scope.key).map(d => [d.id, d]))
       const loaded = await services.read(scope, path)
       const existing = Object.values($documents.get()).find(d => d.scope.key === scope.key && d.path === loaded.path)
@@ -400,9 +409,10 @@ export function createCodeEditorStore(services: EditorServices) {
       if (requests.get(scope.key) !== request) return id
       // Never replace dirty or in-flight drafts when a file is opened again.
       if (!existing || (initial.get(id) === existing && !existing.saving && !existing.running && existing.text === existing.savedText)) {
-        put({ id, scope, path: loaded.path, text: loaded.text, savedText: loaded.text, version: loaded.version, language: pathLanguage(loaded.path), saving: false, running: false, outputOpen: existing?.outputOpen ?? false, lastRun: existing?.lastRun, reloadRevision: existing ? (existing.reloadRevision ?? 0) + 1 : 0 })
+        const workspacePath = isAbsoluteFilePath(path) ? existing?.workspacePath : path
+        put({ id, scope, path: loaded.path, workspacePath, text: loaded.text, savedText: loaded.text, version: loaded.version, language: pathLanguage(loaded.path), saving: false, running: false, outputOpen: existing?.outputOpen ?? false, lastRun: existing?.lastRun, reloadRevision: existing ? (existing.reloadRevision ?? 0) + 1 : 0 })
       }
-      if (requests.get(scope.key) === request) select(scope.key, id)
+      if (activate && requests.get(scope.key) === request) select(scope.key, id)
       return id
     },
     edit(id: string, text: string, selection?:CodeSelection) {
@@ -430,7 +440,7 @@ export function createCodeEditorStore(services: EditorServices) {
         const result = await services.save(before.scope, path, before.text, before.version)
         if (before.savedText !== undefined) checkpoint(id, before.savedText)
         checkpoint(id, before.text)
-        patch(id, { path: result.path, version: result.version, savedText: before.text, saving: false, language: before.path ? get(id).language : pathLanguage(result.path) })
+        patch(id, { path: result.path, workspacePath: before.path ? before.workspacePath : path, version: result.version, savedText: before.text, saving: false, language: before.path ? get(id).language : pathLanguage(result.path) })
       } catch (error) { patch(id, { saving: false, error: message(error) }); throw error }
     },
     async runObjectAction(id:string,language:'python'|'R',code:string){
@@ -441,7 +451,7 @@ export function createCodeEditorStore(services: EditorServices) {
       try{return await services.run(doc.scope,language,code)}
       finally{finish()}
     },
-    async run(id: string, selection?: CodeSelection, expectedCellId?:string, inline=false) {
+    async run(id: string, selection?: CodeSelection, expectedCellId?:string, stepRun=false) {
       const before = get(id)
       if (before.running) return
       if (before.scope.kind !== 'native' || !before.scope.sessionId) throw new Error(t("当前会话不支持共享内核运行，可编辑和保存脚本"))
@@ -450,13 +460,13 @@ export function createCodeEditorStore(services: EditorServices) {
       const code = selected ? selection!.text : before.text
       if (!code.trim()) throw new Error(t("没有可运行的代码"))
       const started=performance.now()
-      const lastRun: NonNullable<CodeDocument['lastRun']> = { ...(inline?{inline:true}:{}), snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
+      const lastRun: NonNullable<CodeDocument['lastRun']> = { ...(stepRun?{stepRun:true}:{}), snapshot: before.text, code, selection: selected, ...(selected ? { from: selection!.from } : {}), firstLine: selected ? selection!.fromLine ?? 1 : 1, language: before.language }
       const finish = beginRun(before,before.language)
       try {
         patch(id, { running: true, error: undefined, lastRun })
         // A fragment or unsaved file is exploratory, even if it writes a known output.
         const exploratory = selected || (before.path && before.savedText !== code)
-        const result = inline ? await services.run(before.scope,before.language,code,expectedCellId,
+        const result = stepRun ? await services.run(before.scope,before.language,code,expectedCellId,
           exploratory ? {previewOnly:true} : before.path ? {script:before.path} : undefined,true)
           : exploratory || before.path
           ? await services.run(before.scope, before.language, code, expectedCellId, exploratory ? {previewOnly:true} : {script: before.path!})

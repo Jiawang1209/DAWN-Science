@@ -153,8 +153,7 @@ import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subag
 import { 会话全文搜索 } from "./session-search.js"
 import { interpretStep } from "../project/analysis-reading.js"
 import { conversationSteps } from "../project/conversation-steps.js"
-import { installSummary, summaryPath } from "../project/analysis-reports.js"
-import { deepReport, loadSource, type ReportUsage } from "../project/deep-report.js"
+import { deepReport, publishAnalysis, type ReportUsage, type Ask } from "../project/deep-report.js"
 import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
 import { 补子agent组, 子运行目录, 读元, 读子转录, 会话文件, 没跑完, 子转录过大 } from "../subagent/run-dir.js"
 import { 拆子转录id } from "../protocol/subagent-id.js"
@@ -1298,6 +1297,37 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
    * 中断 agent 的 `run_code` 时排在后面的用户 cell 会被误标 `interrupted`。
    */
   const 真在跑 = new Map<string, string>()
+  // One ledger entry per actual model call, including failed validation.
+  // Previews, partial records and cache hits never enter the callback.
+  async function trackedReport<T>(projectId:string,sessionId:string,requestType:"deep_report"|"analysis_report",
+    generate:(ask:Ask)=>Promise<T>) {
+    let runId:string|undefined, receipt:ReportUsage|undefined, model:string|undefined, saved=false
+    try {
+      const result=await generate(async req=>{
+        if (!askOnce) throw Error("生成综合报告需要配置可用模型。")
+        credentials.warm?.()
+        const id=randomUUID()
+        runs.insert({runId:id,projectId,sessionId,origin:"user",requestType,
+          status:"running",startedAt:new Date().toISOString(),hasError:false})
+        runId=id
+        const reply=await askOnce({sessionId},{...req,onUsage:usage=>{receipt=usage;req.onUsage(usage)}})
+        model=reply.model
+        return reply
+      })
+      saved=true
+      return result
+    } finally {
+      if (runId) {
+        model ??= receipt?.model
+        runs.finish(runId,{
+          status:saved?"completed":"failed",hasError:!saved,finishedAt:new Date().toISOString(),
+          ...(model ? {model} : {}),
+          ...(receipt ? {cost:{visible:false,reason:"模型未提供金额",inputTokens:receipt.input,
+            outputTokens:receipt.output,...(receipt.cacheRead!==undefined ? {cacheReadTokens:receipt.cacheRead} : {})}} : {}),
+        })
+      }
+    }
+  }
   const readings = new Map<string,Promise<{cached:boolean}>>()
   /** 按「中断」那一刻 `真在跑` 的是哪个 cell（agent 的段在跑就是 undefined）；那段收尾时若 id 对得上才标 */
   const 中断请求 = new Map<string, string | undefined>()
@@ -5346,10 +5376,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       }
       if (!valid()) throw fault("invalid_request","请在本机科研项目中生成报告。")
       try {
-        const result = await loadSource(root,false)
-        if (!valid() || !installSummary(root,result)) throw Error("项目或分析记录已变化，请重新生成。")
+        const result = await trackedReport(rec.projectId,sessionId,"analysis_report", ask=>publishAnalysis(root,ask,valid))
         for (const session of sessions.listByProject(rec.projectId)) events.invalidateArtifacts(session.id)
-        return {path:summaryPath}
+        return {path:result.path}
       } catch (e) {
         throw new UserFacingError(e instanceof Error ? e.message : "分析报告未生成。")
       }
@@ -5366,43 +5395,14 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           !!current && !current.connectionId && resolve(current.workspace) === root && resolve(project.workspace) === root
       }
       if (!valid()) throw fault("invalid_request", "请在当前本机项目中打开分析总报告。")
-      // One ledger entry per model call, even when the draft fails validation.
-      // Preview and cache hits never enter the callback.
-      let runId: string | undefined
-      let receipt: ReportUsage | undefined
-      let model: string | undefined
-      let saved = false
       try {
-        const result = await deepReport(root,revision,async req => {
-          credentials.warm?.()
-          const id = randomUUID()
-          runs.insert({runId:id, projectId:rec.projectId!, sessionId, origin:"user", requestType:"deep_report",
-            status:"running", startedAt:new Date().toISOString(), hasError:false})
-          runId = id
-          const reply = await askOnce({sessionId},{...req, onUsage: usage => {
-            receipt = usage
-            req.onUsage(usage)
-          }})
-          model = reply.model
-          return reply
-        },valid)
-        saved = "path" in result && !result.cached
-        if (saved) events.invalidateArtifacts(sessionId)
+        const result = await trackedReport(rec.projectId,sessionId,"deep_report", ask=>deepReport(root,revision,ask,valid))
+        if ("path" in result && !result.cached) events.invalidateArtifacts(sessionId)
         return result
       } catch (e) {
         if (e instanceof Error && /Provider is not configured/.test(e.message))
           throw new UserFacingError("当前模型没有可用的 API 密钥，请在设置中核对。")
         throw new UserFacingError(e instanceof Error ? e.message : "深度撰写未完成，已保留基础报告。")
-      } finally {
-        if (runId) {
-          model ??= receipt?.model
-          runs.finish(runId, {
-            status: saved ? "completed" : "failed", hasError: !saved, finishedAt:new Date().toISOString(),
-            ...(model ? {model} : {}),
-            ...(receipt ? {cost:{visible:false, reason:"模型未提供金额", inputTokens:receipt.input,
-              outputTokens:receipt.output, ...(receipt.cacheRead !== undefined ? {cacheReadTokens:receipt.cacheRead} : {})}} : {}),
-          })
-        }
       }
     },
     suggestCode: async ({ sessionId, kind, context, ticket }) => {

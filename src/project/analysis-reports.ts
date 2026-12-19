@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { basename, join, posix } from "node:path"
+import { assetPath, installAssets, type ReportAsset } from "./report-assets.js"
 import { z } from "zod"
 import type { AnalysisStep } from "../artifacts/capture.js"
 import { ArtifactPath, type ArtifactExecution, type ArtifactObservation } from "../artifacts/model.js"
@@ -42,6 +43,9 @@ export const indexSchema = z.object({
     script: ArtifactPath.optional(),
     packages: z.array(z.string().max(120)).max(25).optional(),
   })).max(1000),
+  synthesis: z.object({
+    key:z.string().regex(/^[a-f0-9]{64}$/), model:z.string().min(1).max(240), text:z.string().max(16000),
+  }).optional(),
   notes: z.array(noteSchema).max(100).optional(),
   remaining: z.array(z.string().max(80)).optional(),
 })
@@ -158,11 +162,13 @@ function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typ
   if (outputs.length) {
     lines.push("", "运行期间变动的文件", "")
     for (const f of outputs) {
-      lines.push("- " + link(f.path) + (f.sha256 ? " · `" + f.sha256.slice(0, 12) + "`" : " · 版本未核实"))
+      const chart = /\.(png|jpe?g|svg|webp|gif|csv|tsv|xlsx)$/i.test(f.path) && !/^data\//i.test(f.path)
+      // The marker is resolved only if this exact version is available at publication.
+      const name = chart ? inline(f.path) : link(f.path)
+      const marker = chart && f.sha256 ? " <!-- dawn:asset:" + f.sha256 + " -->" : ""
+      lines.push("- " + name + (f.sha256 ? " · `" + f.sha256.slice(0, 12) + "`" : " · 版本未核实") + marker)
     }
-    for (const f of outputs.filter(f => /\.(png|jpe?g|svg|webp)$/i.test(f.path) && f.sha256).slice(0, 4))
-      lines.push("", "!" + link(f.path, basename(f.path)))
-    lines.push("", "链接指向工作区当前版本，可能包含同时发生的编辑。文件名旁为执行时的 SHA-256 前 12 位。")
+    lines.push("", "图表快照对应本次执行，其余文件链接指向工作区。文件名旁为执行时的 SHA-256 前 12 位。")
   }
   lines.push("", ex.tool === "bash" ? "### 调用命令" : "### 代码与参数", "",
     info.source ? fence(shorten(clean(info.source), 8000)) : "代码未完整保留。",
@@ -355,6 +361,9 @@ export interface CompletedReport {
   revision: string
   body: string
   notes: AnalysisNote[]
+  assets: ReportAsset[]
+  request?: {key:string; user:string}
+  synthesis?: NonNullable<Index["synthesis"]>
 }
 
 export function installSummary(root: string, result: CompletedReport) {
@@ -367,18 +376,27 @@ export function installSummary(root: string, result: CompletedReport) {
     if (!entry.pending) return
     const path = stepPath(entry, i)
     const before = inspect(root, path)
-    const body = entry.pending
+    const body = entry.pending.replace(/^(- .+) <!-- dawn:asset:([a-f0-9]{64}) -->$/gm, (_,line:string,digest:string) => {
+      const asset = result.assets.find(a=>a.digest===digest && line==="- "+inline(a.path)+" · `"+digest.slice(0,12)+"`")
+      if (!asset) return line + " · 未保存快照"
+      const name=basename(asset.path), target=assetPath(asset)
+      return line + " · " + link(target,"查看快照") +
+        (/\.(png|jpe?g|svg|webp|gif)$/i.test(name) ? "\n\n!" + link(target,name) + "\n" : "")
+    })
     if (body.includes(start) || body.includes(end)) throw Error("分步记录包含无效标记")
     const md = before?.text ?? "# " + inline(entry.title) + "\n"
     changes.push({path, before, text:replaceSection(md, body, !before, !!before)})
     delete entry.pending
   })
+  if (result.synthesis) index.synthesis=result.synthesis
+  else delete index.synthesis
   if (result.notes.length) index.notes = result.notes
   changes.push(
     {path:summaryPath, before:summary, text:replaceSection(summary?.text ?? "",result.body,!summary)},
     {path:"README.md", before:readme, text:replaceSection(readme.text, overview(index), true)},
     {path:reportIndex, before:original, text:JSON.stringify(indexSchema.parse(index))+"\n"},
   )
+  installAssets(root,result.assets)
   publish(root, changes.filter(c => c.before?.text !== c.text))
   return true
 }

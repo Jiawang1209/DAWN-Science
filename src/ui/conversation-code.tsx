@@ -20,9 +20,10 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
   if (!api?.steps.length) return null
   const stale = api.steps.some(s=>s.stale)
   const reading = api.steps.some(s=>jobs[s.execution]?.pending)
+  const description=stale ? t("请先更新受影响的分析步骤") : t("用当前模型综合分析摘要和结果表，更新报告与 README。内容未变时复用已有报告。")
   return <div className="ce-publish">
     <Button type="button" variant="ghost" size="sm" disabled={pending || disabled || stale || reading}
-      aria-description={stale ? t("请先更新受影响的分析步骤") : t("生成分步报告、总报告并更新 README")}
+      aria-description={description} data-tooltip={description}
       onClick={async()=>{
         if (!api.active() || !links) return
         const drafts=Object.values(links.store.$documents.get()).filter(d=>d.scope.key===links.scope.key)

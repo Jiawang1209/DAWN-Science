@@ -324,9 +324,9 @@ export class RunStore {
              SUM(cost_cache_read_tokens) AS cacheRead,
              COUNT(*) - COUNT(cost_input_tokens + cost_output_tokens) AS incomplete
       FROM runs WHERE session_id = ? AND status <> 'running'
-        AND request_type IN ('agent_turn','deep_report','analysis_reading')
+        AND request_type IN ('agent_turn','deep_report','analysis_reading','analysis_report')
       GROUP BY request_type ORDER BY request_type`).all(sessionId) as {
-        kind: "agent_turn" | "deep_report" | "analysis_reading"; calls: number; incomplete: number
+        kind: "agent_turn" | "deep_report" | "analysis_reading" | "analysis_report"; calls: number; incomplete: number
         input: number | null; output: number | null; cacheRead: number | null
       }[]
   }

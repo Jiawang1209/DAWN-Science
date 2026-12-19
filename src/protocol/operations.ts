@@ -2182,7 +2182,7 @@ export const OPERATIONS = {
       model: z.string().optional(),
       /** Settled usage is distinct from current context occupancy. */
       ledger: z.array(z.object({
-        kind: z.enum(["agent_turn","deep_report","analysis_reading"]), calls: NonNegInt, incomplete: NonNegInt,
+        kind: z.enum(["agent_turn","deep_report","analysis_reading","analysis_report"]), calls: NonNegInt, incomplete: NonNegInt,
         input: NonNegInt.nullable(), output: NonNegInt.nullable(), cacheRead: NonNegInt.nullable(),
       }).strict()).optional(),
       /** 模型自带的上下文上限（token）。**真数**；缺省 = 不知道 */

@@ -1,4 +1,4 @@
-import { composeDeep, deepReport, evidenceText } from "../../src/project/deep-report.js"
+import { composeDeep, deepReport, evidenceText, publishAnalysis } from "../../src/project/deep-report.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -104,7 +104,7 @@ describe("后台分析总报告", () => {
     const result = await generate()
     if (!result.path) throw Error("缺少深度报告")
     const deep = read(result.path)
-    expect(deep).toContain("![组别 #1](../figures/")
+    expect(deep).toContain("![组别 #1](assets/")
     expect(deep).toContain("查看基础版")
     expect(deep).toContain("输入 60 / 输出 25 token")
     expect(deep).toContain("组间差值为 0.6。")
@@ -168,8 +168,8 @@ describe("后台分析总报告", () => {
     expect(result.body).toContain("按样地汇总。")
     expect(result.body).toContain("按组计算平均值")
     expect(result.body).toContain("| A \\| B | 4 | 2.1 |")
-    expect(result.body).toContain("![组别 #1](../figures/")
-    expect(result.body).toContain("%20%231.svg")
+    expect(result.body).toContain("![组别 #1](assets/")
+    expect(result.body).toMatch(/assets\/[0-9a-f]{64}\.svg/)
     expect(result.body).toContain("两组均值不同。")
     expect(result.body).toContain("仅为描述性比较。")
     expect(result.body).not.toContain("无关信息")
@@ -178,6 +178,91 @@ describe("后台分析总报告", () => {
     expect((await renderAnalysisSummary(root,[]))!.body).toContain("两组均值不同。")
     record([table,plot],"v2")
     expect((await renderAnalysisSummary(root,[]))!.body).not.toContain("两组均值不同。")
+  })
+
+  it("只综合一次，复用分步解读。重跑覆盖图表时已发布的报告和历史快照不变", async () => {
+    record([table,plot])
+    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
+    expect(installSummary(root,(await renderAnalysisSummary(root,[answer]))!)).toBe(true)
+    let calls=0
+    const generate=()=>publishAnalysis(root,async req=>{
+      calls++
+      expect(req.user).not.toMatch(/<svg|results\/|print\(|组别 #1/)
+      if (calls===1) expect(req.user).toContain("步骤 1 笔记")
+      return {model:"test/model",text:draft.replace("组间差值为 0.6。","比较依据为表 1 中的均值。")}
+    },()=>true,loader)
+    expect((await generate()).called).toBe(true)
+    const original=read(summaryPath)
+    expect(original).toContain("综合撰写 · test/model")
+    expect(original).not.toContain("B 组比 A 组高")
+    expect((await generate()).called).toBe(false)
+    expect(read(summaryPath)).toBe(original)
+    const files=original.match(/assets\/[a-f0-9]{64}\.(?:svg|csv)/g)!
+    expect(new Set(files).size).toBe(2)
+    const svg=files.find(p=>p.endsWith(".svg"))!
+    const csv=files.find(p=>p.endsWith(".csv"))!
+    const step="results/reports/01_按组计算平均值.md"
+    expect(read(step)).toContain(svg)
+    expect((await load()).body).toContain("比较依据为表 1")
+    writeFileSync(path(plot),"<svg>new</svg>")
+    writeFileSync(path(table),"x,y\nA,3.5\n")
+    record([table,plot],"v2")
+    expect(read(summaryPath)).toBe(original)
+    expect(read("results/reports/"+svg)).toBe("<svg/>")
+    expect(read("results/reports/"+csv)).toContain("2.1")
+    expect((await generate()).called).toBe(true)
+    expect(calls).toBe(2)
+    expect(read(summaryPath)).not.toContain(svg)
+    expect(read(summaryPath)).toContain("3.5")
+    expect(read(step)).toContain(svg)
+    expect(read(step)).not.toContain("../figures/")
+    expect(read("results/reports/"+svg)).toBe("<svg/>")
+  })
+
+  it("综合失败或等待撰写期间图表变化时保留上次报告和 README", async () => {
+    await prepare()
+    const old=[read(summaryPath), read("README.md")]
+    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
+    await expect(publishAnalysis(root,async()=>({text:"无效",model:"m"}),()=>true,loader)).rejects.toThrow("章节")
+    await expect(publishAnalysis(root,async()=>{
+      writeFileSync(path(plot),"<svg>different</svg>")
+      return {text:draft,model:"m"}
+    },()=>true,loader)).rejects.toThrow("版本无法核对")
+    expect([read(summaryPath),read("README.md")]).toEqual(old)
+  })
+
+  it("依赖关系进入模型摘要，数据准备步骤的局部结论不覆盖下游实测比较", async () => {
+    record([table])
+    record([plot],"v2",false,table)
+    const first={executions:["v1"],text:"## 分析方法\n按组处理。\n## 主要结论\n本步尚未比较。"}
+    const second={executions:["v2"],text:"## 主要结论\n已完成均值比较。"}
+    const result=(await renderAnalysisSummary(root,[first,second]))!
+    expect(result.request?.user).toContain("步骤 2 使用步骤 1 处理后的数据")
+    expect(result.request?.user).toContain("按组处理")
+    expect(result.request?.user).toContain("已完成均值比较")
+    expect(result.request?.user).not.toContain("本步尚未比较")
+    expect(result.request?.user).toContain("2.1")
+  })
+
+  it("只在局限性保留重复验证的提示，拒绝给已有数字套用错误单位", async () => {
+    await prepare()
+    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
+    const run=(text:string)=>publishAnalysis(root,async()=>({model:"model",text}),()=>true,loader)
+    await expect(run(draft.replace("0.6","0.6 μmol"))).rejects.toThrow("单位")
+    await run(draft.replace("为单位。","为单位；同一批样本并非独立验证。")
+      .replace("0.6。","0.6。复核不提供独立样本的验证。")
+      .replace("限于样本。","同批样本复核不构成独立验证。"))
+    expect(read(summaryPath)).toContain("以样地为单位。")
+    expect(read(summaryPath)).toContain("组间差值为 0.6。")
+    expect(read(summaryPath).match(/验证/g)).toHaveLength(1)
+  })
+
+  it("报告图表目录不能跳转到用户目录，快照异常不覆盖已有报告", async () => {
+    record([plot])
+    const result=(await renderAnalysisSummary(root,[]))!
+    symlinkSync(path("data/raw"),path("results/reports/assets"),"dir")
+    expect(()=>installSummary(root,result)).toThrow("图表目录")
+    expect(read(reportIndex)).toContain("pending")
   })
 
   it("运行失败时不复述成功结论，也不展示失败遗留的图表", async () => {

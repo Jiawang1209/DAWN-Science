@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto"
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs"
-import { basename, join } from "node:path"
+import { synthesisRequest, withSynthesis } from "./report-writing.js"
+import { verifiedBytes, assetPath, type ReportAsset } from "./report-assets.js"
+export { verifiedBytes } from "./report-assets.js"
+import { basename } from "node:path"
 import { 读成表 } from "../files/table.js"
 import {
   clean, clock, indexSchema, inline, link, shorten, stepPath, summarySnapshot,
@@ -52,25 +53,6 @@ function purpose(readme: string) {
   const stop = rest.findIndex(s => /^#/.test(s))
   const text = clean(rest.slice(0, stop < 0 ? undefined : stop).join(" "))
   if (text && !/^(?:待补充|TODO|请填写)/i.test(text)) return inline(shorten(text, 480))
-}
-
-// Only embed files whose bytes match the captured output version. Never
-// follow links, or read a source data directory to populate the results.
-export function verifiedBytes(root: string, path: string, digest: string, budget: {left: number}) {
-  let file = root
-  for (const part of path.split("/")) {
-    file = join(file, part)
-    if (lstatSync(file).isSymbolicLink()) throw Error("路径是链接")
-  }
-  const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK)
-  try {
-    const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > Math.min(8 * 1024 * 1024, budget.left)) throw Error("超出预览范围")
-    budget.left -= stat.size
-    const bytes = readFileSync(fd)
-    if (createHash("sha256").update(bytes).digest("hex") !== digest) throw Error("版本变化")
-    return bytes
-  } finally { closeSync(fd) }
 }
 
 const imageType = /\.(?:png|jpe?g|webp|svg|gif)$/i
@@ -134,13 +116,20 @@ export async function renderAnalysisSummary(root: string, answers: AnalysisAnswe
     const note = extractAnalysisNote({text: answer.text, executions})
     if (note) notes.push(note)
   }
-  const body = await compose(root, index, notes, purpose(snapshot.readme.text), deep)
-  if (deep && !snapshot.summary?.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + body + "\n<!-- dawn:analysis:end -->"))
+  const assets: ReportAsset[] = []
+  const {body, ready, unverified} = await compose(root, index, notes, assets, purpose(snapshot.readme.text), deep)
+  if (publishing && unverified) throw Error("图表或上游数据版本无法核对，请先检查并重跑相关步骤。")
+  let report:CompletedReport = {revision:snapshot.revision,body,assets,notes:notes.slice(-100)}
+  if (ready) {
+    report.request = synthesisRequest(body,index,report.notes)
+    if (index.synthesis?.key===report.request.key) report=withSynthesis(report,index.synthesis)
+  }
+  if (deep && !snapshot.summary?.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + report.body + "\n<!-- dawn:analysis:end -->"))
     throw Error("总报告与最新分析记录不一致，请先重新生成分析报告。")
-  return {revision: snapshot.revision, body, notes: notes.slice(-100)}
+  return report
 }
 
-async function compose(root: string, index: Index, notes: AnalysisNote[], objective?: string, deep = false) {
+async function compose(root: string, index: Index, notes: AnalysisNote[], assets:ReportAsset[], objective?: string, deep = false) {
   const {steps} = index
   const successful = steps.filter(s => !s.failed)
   const unfinished = !!index.remaining?.length || successful.length !== steps.length
@@ -192,13 +181,17 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
       }
       try {
         const bytes = verifiedBytes(root, path, version, budget)
+        const asset = {path,digest:version}
+        const frozen = assetPath(asset)
+        const download = link(frozen,name)
         const title = name.replace(/\.[^.]+$/, "")
         if (picture) {
-          lines.push("!" + link(path, title), "", "**图 " + (++figures) + "**　" + open, "")
+          lines.push("!" + link(frozen, title), "", "**图 " + (++figures) + "**　" + download, "")
         } else {
           const preview = await tablePreview(bytes, path)
-          lines.push("**表 " + (++tables) + "**　" + open, "", ...preview, "")
+          lines.push("**表 " + (++tables) + "**　" + download, "", ...preview, "")
         }
+        assets.push(asset)
       } catch {
         changed = true
         lines.push(open + " · 文件版本、格式或大小未满足预览条件，请核对原件。", "")
@@ -229,5 +222,5 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
     ...distinct(steps.map(s => s.environment)).map(e => "- " + inline(e)),
     ...distinct(steps.flatMap(s => s.packages ?? [])).map(p => "- " + inline(p)),
     ...scripts.map(p => "- " + link(p)), "")
-  return lines.join("\n")
+  return {body:lines.join("\n"),ready:!unfinished && !stale && !changed,unverified:stale || changed}
 }

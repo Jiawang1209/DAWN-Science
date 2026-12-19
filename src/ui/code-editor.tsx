@@ -114,7 +114,17 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
         EditorState.lineSeparator.of(document.text.includes('\r\n') ? '\r\n' : '\n'),
         indentUnit.of(document.language === 'R' ? '  ' : '    '),
         EditorState.tabSize.of(document.language === 'R' ? 2 : 4),
-        EditorState.allowMultipleSelections.of(true), lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(),
+        EditorState.allowMultipleSelections.of(true), lineNumbers({
+          domEventHandlers: { mousedown(view, block, event) {
+            const mouse = event as MouseEvent
+            if (mouse.button !== 0 || mouse.ctrlKey || mouse.metaKey || mouse.altKey) return false
+            const line = view.state.doc.lineAt(block.from)
+            const anchor = mouse.shiftKey ? view.state.selection.main.anchor : line.from
+            view.focus()
+            view.dispatch({selection: {anchor, head: anchor > line.to ? line.from : line.to}, userEvent: 'select.pointer'})
+            return true
+          } },
+        }), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(),
         bracketMatching(), closeBrackets(), foldGutter(), indentOnInput(), highlightSelectionMatches(),
         syntaxHighlighting(codeHighlighting), language, codeCompletion(document.language, load), intelligence(document.language, load),
         EditorView.contentAttributes.of({ role: 'textbox', 'aria-label': t("脚本代码编辑器"), 'aria-multiline': 'true', spellcheck: 'false' }),
@@ -390,7 +400,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       const request = store.prepareEdit(doc.id, path, action === 'edit' ? 'selection' : action)
       if (action === 'edit') {
         const {fromLine, toLine, text} = request.selection
-        const label = request.label + ' · L' + fromLine + (toLine === fromLine ? '' : '–' + toLine)
+        const label = request.label.split(/[\\/]/).pop() + ' · L' + fromLine + (toLine === fromLine ? '' : '–' + toLine)
         onAsk(request.prompt, { kind: 'selection', label, action: t("解释选中代码"), context: request.prompt,
           preview: text, question: contextDraft(JSON.stringify({file:request.label, fromLine, toLine, language:doc.language, text}).replaceAll('<','\\u003c') + '\n' + t("请根据引用回答，不要修改或运行代码。")) })
       } else {
@@ -627,6 +637,8 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
+      {selected && !runReason && onAsk && <Button size="sm" variant="ghost" className="editor-request-edit"
+        disabled={doc.running || doc.saving} onClick={() => ask('edit')}>{t("让 AI 改写")}</Button>}
       {!runReason && !dock ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={false}
         onClick={()=>setDock('environment')}>{t("环境")}<下拉图标 /></Button> : null}
       {direct.current ? <>
@@ -635,7 +647,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       </> : null}
       {doc.running ? <RunTimer /> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
-      {!direct.current ? <span className="code-editor-meta">
+      {!direct.current && !selected ? <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
       </span> : null}
     </footer>

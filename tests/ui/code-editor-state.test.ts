@@ -145,10 +145,20 @@ describe('conversation code document lifecycle', () => {
     expect(api.save).toHaveBeenCalledWith(scope, 'analysis.py', 'print(42)', null)
   })
 
+  it('identifies complete saved files and treats a modified draft as a preview', async () => {
+    const api = services(), store = createCodeEditorStore(api)
+    const id = await store.openFile(scope, 'a.py')
+    await store.run(id)
+    expect(api.run).toHaveBeenLastCalledWith(scope, 'python', 'x = 1\n', undefined, {script: '/work/a.py'})
+    store.edit(id, 'x = 2')
+    await store.run(id)
+    expect(api.run).toHaveBeenLastCalledWith(scope, 'python', 'x = 2', undefined, {previewOnly:true})
+  })
+
   it('runs only selected code in the original session and preserves the exact executed snapshot', async () => {
     const api = services(), store = createCodeEditorStore(api), id = store.openSource(scope, 'c', 'x = 1\nprint(x)', 'python')
     await store.run(id, { from: 6, to: 14, text: 'print(x)' })
-    expect(api.run).toHaveBeenCalledWith(scope, 'python', 'print(x)')
+    expect(api.run).toHaveBeenCalledWith(scope, 'python', 'print(x)', undefined, {previewOnly:true})
     expect(store.current(scope.key)?.lastRun).toMatchObject({ cellId: 'cell-a', code: 'print(x)', snapshot: 'x = 1\nprint(x)', selection: true })
     store.edit(id, 'x = 2\nprint(x)')
     expect(store.current(scope.key)?.lastRun?.snapshot).toBe('x = 1\nprint(x)')

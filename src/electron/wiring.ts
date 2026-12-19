@@ -70,7 +70,7 @@ import { 造一台假服务器 } from "../remote/fake-ssh.js"
 import type { RemoteState, SshClientLike } from "../remote/ssh.js"
 import type { SessionId } from "../runtime/types.js"
 import { AnalysisBackground } from "../project/analysis-background.js"
-import { updateAnalysisReports } from "../project/analysis-reports.js"
+import { rerunInputs, updateAnalysisReports } from "../project/analysis-reports.js"
 import { WorkbenchServer } from "../workbench/server.js"
 import { MemoryStore, gitBranch } from "../memory/store.js"
 import { GITHUB_LATEST, github发布源 } from "../update/发布源.js"
@@ -529,7 +529,24 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
    * 没人跑代码时它一个进程都不占。
    */
   const 对话的内核 = new 对话内核({
-    captureExecution:async request=>{await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId);return artifactCapture.begin(request.sessionId,{tool:request.toolCallId?'run_code':'notebook',code:request.code,language:request.language,kernelId:request.kernelId,sequence:request.sequence,toolCallId:request.toolCallId,runId:request.runId,inputPaths:request.inputPaths,analysisStep:request.analysisStep,inspection:request.inspection,snapshotOutputs:true})},
+    captureExecution: async request => {
+      await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId)
+      let inputPaths = request.inputPaths
+      if (!request.toolCallId && !request.inspection && inputPaths?.length === 1) {
+        const session = sessionStore.get(request.sessionId)
+        if (session?.projectId && !session.connectionId) {
+          try {
+            const prior = rerunInputs(resolve(session.workspace), inputPaths[0]!, id => artifactStore.executionInputs(session.projectId!, id))
+            inputPaths = [...inputPaths, ...prior]
+          } catch { /* A missing or damaged index cannot prevent a kernel run. */ }
+        }
+      }
+      return artifactCapture.begin(request.sessionId, {
+        tool: request.toolCallId ? "run_code" : "notebook", code: request.code, language: request.language,
+        kernelId: request.kernelId, sequence: request.sequence, toolCallId: request.toolCallId, runId: request.runId,
+        inputPaths, analysisStep: request.analysisStep, inspection: request.inspection, snapshotOutputs: true,
+      })
+    },
     runtime: 内核运行时,
     // **工作区从会话表取**：代码总得有个地方跑，取不到就起不了（那时如实报错）
     workspaceOf: (对话) => sessionStore.get(对话)?.workspace,

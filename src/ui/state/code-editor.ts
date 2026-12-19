@@ -48,7 +48,7 @@ export interface EditorServices {
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
   save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
-  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string) => Promise<{ cellId: string }>
+  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }) => Promise<{ cellId: string }>
 }
 
 export function codeLanguage(language: string): string {
@@ -454,8 +454,11 @@ export function createCodeEditorStore(services: EditorServices) {
       const finish = beginRun(before,before.language)
       try {
         patch(id, { running: true, error: undefined, lastRun })
-        const result = expectedCellId
-          ? await services.run(before.scope, before.language, code, expectedCellId)
+        // A fragment or unsaved file is exploratory, even if it writes a known output.
+        const exploratory = selected || (before.path && before.savedText !== code)
+        const result = exploratory || before.path
+          ? await services.run(before.scope, before.language, code, expectedCellId, exploratory ? {previewOnly:true} : {script: before.path!})
+          : expectedCellId ? await services.run(before.scope, before.language, code, expectedCellId)
           : await services.run(before.scope, before.language, code)
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})
         patch(id, { running: false, lastRun: { ...lastRun, cellId: result.cellId } })

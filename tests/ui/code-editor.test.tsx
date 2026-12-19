@@ -142,7 +142,7 @@ describe('chat-first editor', () => {
     expect(store.$documents.get()[id]?.text).toBe(edited.text)
     expect(view.state.selection.main.eq(selection)).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /^运行选区$/ }))
-    await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', original.split('\r\n')[1]))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', original.split('\r\n')[1], undefined, {previewOnly:true}))
     expect(save).not.toHaveBeenCalled()
     act(() => { undo(view) })
     expect(store.$documents.get()[id]?.text).toBe(original)
@@ -282,7 +282,7 @@ describe('chat-first editor', () => {
     const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: '脚本代码编辑器' }))!
     act(() => view.dispatch({ selection: { anchor: 6, head: 14 } }))
     fireEvent.click(screen.getByRole('button', { name: '运行选区' }))
-    await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', 'print(x)'))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(scope, 'python', 'print(x)', undefined, {previewOnly:true}))
     fireEvent.click(screen.getByRole('button', { name: '编程工具' }))
     expect(screen.getByRole('button', { name: '运行结果' }).getAttribute('aria-expanded')).toBe('false')
     act(() => view.dispatch({ changes: { from: 4, to: 5, insert: '2' } }))

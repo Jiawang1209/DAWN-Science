@@ -2338,6 +2338,7 @@ export const OPERATIONS = {
     request: z
       .object({
         expectedCellId: z.string().min(1).max(256).optional(),
+        previewOnly: z.boolean().optional(),
         sessionId: z.string().min(1),
         language: z.enum(["python", "R"]),
         code: z.string().min(1),

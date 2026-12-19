@@ -4,6 +4,7 @@ import { basename, join, posix } from "node:path"
 import { z } from "zod"
 import type { AnalysisStep } from "../artifacts/capture.js"
 import { ArtifactPath, type ArtifactExecution, type ArtifactObservation } from "../artifacts/model.js"
+import { 工作区内相对路径 } from "../files/paths.js"
 import { reportText } from "../delivery/report.js"
 import { 报告目录 } from "../policy/science-layout.js"
 export const reportIndex = 报告目录 + "/.dawn-analysis.json"
@@ -36,6 +37,11 @@ export const indexSchema = z.object({
     inputs: z.array(ArtifactPath).optional(),
     versions: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)).optional(),
     script: ArtifactPath.optional(),
+    findings: z.object({
+      interpretation: z.string().max(2200),
+      conclusion: z.string().max(1200),
+      limitations: z.string().max(1000),
+    }).optional(),
     packages: z.array(z.string().max(120)).max(25).optional(),
   })).max(1000),
   notes: z.array(noteSchema).max(100).optional(),
@@ -63,6 +69,32 @@ export function link(path: string, label = path, from = 报告目录) {
 export function stepPath(entry: Entry, i: number) {
   const slug = entry.title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 46)
   return 报告目录 + "/" + String(i + 1).padStart(2, "0") + "_" + slug + ".md"
+}
+
+// Recheck prior declared inputs at capture time. Never trust paths from an editable index alone.
+export function rerunInputs(root: string, path: string, load: (id: string) => ArtifactObservation[]) {
+  const script = 工作区内相对路径(root, path)
+  if (!script || !/\.(py|r)$/i.test(script)) return []
+  const snapshot = summarySnapshot(root)
+  if (!snapshot) return []
+  const steps = indexSchema.parse(JSON.parse(snapshot.original.text)).steps.filter(s => s.script === script)
+  if (steps.length !== 1) return []
+  const files = load(steps[0]!.execution).filter(f => f.workspace === root && f.relation === "declared_input")
+  if (!files.some(f => f.path === script)) return []
+  return files.filter(f => f.path !== script).map(f => f.path)
+}
+
+// A script may publish explicitly labelled findings, never inferred from arbitrary stdout.
+function scriptFindings(output: string) {
+  const result = {interpretation: "", conclusion: "", limitations: ""}
+  const summary: string[] = []
+  for (const line of clean(output).split("\n")) {
+    const match = line.match(/^【(结果解读|主要结论|局限性)】\s*(.+)$/)
+    if (!match) { summary.push(line); continue }
+    const key = match[1] === "结果解读" ? "interpretation" : match[1] === "主要结论" ? "conclusion" : "limitations"
+    result[key] = shorten((result[key] + " " + match[2]).trim(), {interpretation:2200, conclusion:1200, limitations:1000}[key])
+  }
+  if (Object.values(result).some(Boolean)) return {result, summary: summary.join("\n")}
 }
 
 function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: AnalysisStep) {
@@ -106,7 +138,7 @@ function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typ
     "", "### 分析过程", "",
   ]
   if (entry.method) lines.push(inline(entry.method), "")
-  if (info.script) lines.push("执行脚本 " + link(info.script), "")
+  if (entry.script) lines.push("执行脚本 " + link(entry.script), "")
   lines.push(...inputs.map(f => "- " + link(f.path) + (f.sha256 ? " · `" + f.sha256.slice(0, 12) + "`" : " · 版本未核实")),
     inputs.length ? "\n以上为声明的输入，读取范围以实际代码为准。" : "未声明输入文件。请结合脚本或内核上下文核对数据来源。",
     "", "### " + (entry.failed ? "错误记录" : "执行结果"), "",
@@ -120,7 +152,7 @@ function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typ
       lines.push("", "!" + link(f.path, basename(f.path)))
     lines.push("", "链接指向工作区当前版本，可能包含同时发生的编辑。文件名旁为执行时的 SHA-256 前 12 位。")
   }
-  lines.push("", info.script ? "### 调用命令" : "### 代码与参数", "",
+  lines.push("", ex.tool === "bash" ? "### 调用命令" : "### 代码与参数", "",
     info.source ? fence(shorten(clean(info.source), 8000)) : "代码未完整保留。",
     "", "### 复现记录", "", "- " + inline(entry.environment))
   if (entry.packages?.length) lines.push("- 代码中同名的环境包 · " + entry.packages.map(inline).join("、"))
@@ -234,21 +266,34 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   if (!info) return
   const index = indexSchema.parse(JSON.parse(original.text))
   if (index.steps.some(s => s.execution === ex.id)) return
-  const previous = index.steps.find(s => s.key === info.key)
+  const scripts = inputs.filter(f => /\.(py|r)$/i.test(f.path) && f.sha256 &&
+    (f.sha256 === ex.codeSha256 || (ex.code && hash(ex.code + "\n") === f.sha256)))
+  const script = info.script ?? (scripts.length === 1 ? scripts[0]!.path : undefined)
+  const matches = script ? index.steps.filter(s => s.script === script) : []
+  // Explicit plans can legitimately reuse one file for multiple steps.
+  const previous = ex.tool === "notebook" && matches.length === 1 ? matches[0] :
+    index.steps.find(s => s.key === (script && !step ? hash("script:" + script) : info.key))
+  const key = previous?.key ?? (script && !step ? hash("script:" + script) : info.key)
   const log = shorten(clean(ex.log?.head ?? output ?? ""), 4000)
-  const result = clean(output ?? log).replace(/\s*\n+\s*/g, " · ")
+  const published = script && ex.dispatch === "completed" ? scriptFindings(output ?? "") : undefined
+  const result = clean(published?.summary ?? output ?? log).replace(/\s*\n+\s*/g, " · ")
   const failed = ex.dispatch === "failed"
   const time = ex.finishedAt ?? ex.createdAt
   const env = ex.environment as { packages?: {name: string; version: string}[] } | undefined
-  const tokens = new Set(info.source.slice(0, 32000).match(/[A-Za-z][\w.]*/g)?.flatMap(token => [token, token.split(".")[0]]))
+  const source = info.source.slice(0, 32000)
+  // A variable named "ids" or a call to base R's png() is not a package dependency.
+  const tokens = ex.language === "R"
+    ? new Set(Array.from(source.matchAll(/(?:\b(?:library|require|requireNamespace)\s*\(\s*["']?([\w.]+)|\b([\w.]+)\s*::)/g), m => m[1] ?? m[2]))
+    : new Set(source.match(/[A-Za-z][\w.]*/g)?.flatMap(token => [token, token.split(".")[0]]))
   const packages = env?.packages?.filter(p => tokens.has(p.name)).slice(0, 25)
     .map(p => shorten(p.name + " " + p.version, 120))
   const entry: Entry = {
     inputs: inputs.map(f => f.path),
     versions: Object.fromEntries([...inputs, ...outputs].filter(f => f.sha256).map(f => [f.path, f.sha256!])),
-    ...(info.script ? {script: info.script} : {}),
+    ...(script ? {script} : {}),
+    ...(published ? {findings: published.result} : {}),
     ...(packages?.length ? {packages} : {}),
-    key: info.key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
+    key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
     execution: ex.id, attempts: (previous?.attempts ?? 0) + 1, time, failed,
     ...(info.method ? {method: shorten(clean(info.method), 240)} : {}),
     summary: shorten((failed ? log : result).replace(/\s+/g, " ") || (failed ? "未记录错误详情" :

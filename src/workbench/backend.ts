@@ -4603,7 +4603,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 等内核这一轮吐完（内核输出经 `转发` 自己进转录），再把 cell 收成 ok / error、
      * 账本记一条 user 的 Run、把「代码 + 输出摘要」攒进不在场缓冲——下一条你发给模型的话会带上它。
      */
-    runInKernel: async ({ sessionId, language, code, inputPaths, expectedCellId }) => {
+    runInKernel: async ({ sessionId, language, code, inputPaths, expectedCellId, previewOnly }) => {
       const k = opts.kernels
       if (!k) throw fault("internal_error", "这台没有接对话内核")
       拒远端(sessionId)
@@ -4630,7 +4630,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const startedAt = new Date().toISOString()
       const notebookRunId=runRecorder?.beginNotebook(sessionId,language)
       try {
-        const r = await k.执行(sessionId, language, code, { cellId, expectedCellId, evidence:{runId:notebookRunId,inputPaths},开始了: () => 真在跑.set(键, cellId) })
+        const r = await k.执行(sessionId, language, code, { cellId, expectedCellId, evidence:{runId:notebookRunId,inputPaths,inspection:previewOnly},开始了: () => 真在跑.set(键, cellId) })
         const s = 输出摘要(r.输出)
         // 出错时 Run 的原因只取 `ename: evalue`——traceback 是给人看的，账本要的是一句能检索的话
         const 原因 = s.出错了 ? 首个错误(r.输出) : undefined

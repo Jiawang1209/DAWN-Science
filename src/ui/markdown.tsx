@@ -146,6 +146,15 @@ const MARKDOWN_PLUGINS = {
   renderers: [{ language: [...new Set(["", "plain", "plaintext", "text", "txt", ...CODE_LANGUAGES].flatMap(language => [language, language.toUpperCase(), language.charAt(0).toUpperCase() + language.slice(1)]))], component: LazyCodeRenderer }],
 }
 
+function ReportScript({path, open, children}: {path: string; open: (path: string) => void; children: React.ReactNode}) {
+  const editing = useContext(CodeEditingContext)
+  return <a href="#" title={path} onClick={event => {
+    event.preventDefault()
+    if (editing) editing.openFile(path)
+    else open(path)
+  }}>{children}</a>
+}
+
 /**
  * 把语义标签换回真的 HTML 标签。
  *
@@ -177,6 +186,8 @@ function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileConte
       const pdf = parsePdfReference(href)
       if (pdf) return <a href={href} onClick={event => { event.preventDefault(); requestPdfJump(pdf) }}>{children}</a>
       const path = file ? markdownFilePath(href) : undefined
+      if (path && file && /(?:^|\/)results\/reports\/[^/]+\.md$/i.test(file.path) && /\.(?:py|r)$/i.test(path))
+        return <ReportScript path={path} open={file.onOpenFile}>{children}</ReportScript>
       if (path && file) return <a href="#" onClick={e => { e.preventDefault(); file.onOpenFile(path) }}>{children}</a>
       return (
       <a

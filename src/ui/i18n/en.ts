@@ -785,6 +785,7 @@ export const EN: Readonly<Record<string, string>> = {
   "执行完成，无输出": "Execution finished with no output",
   "执行已记录，正在同步输出": "Execution recorded; synchronizing output",
   "在旁边编辑": "Open beside chat",
+  "让 AI 改写": "Request changes",
   "编辑脚本": "Modify script",
   "代码草稿不存在": "Code draft no longer exists",
   "请先填写脚本保存路径": "Enter a script destination first",

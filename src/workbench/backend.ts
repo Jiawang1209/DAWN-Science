@@ -152,7 +152,7 @@ import { discoverKernelSpecs } from "../kernel/specs.js"
 import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subagent/definitions.js"
 import { 会话全文搜索 } from "./session-search.js"
 import { interpretStep } from "../project/analysis-reading.js"
-import { conversationSteps } from "../project/conversation-steps.js"
+import { analysisForSession } from "../project/conversation-steps.js"
 import { deepReport, publishAnalysis, type ReportUsage, type Ask } from "../project/deep-report.js"
 import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
 import { 补子agent组, 子运行目录, 读元, 读子转录, 会话文件, 没跑完, 子转录过大 } from "../subagent/run-dir.js"
@@ -2788,9 +2788,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const { artifacts, unknown } = runs.artifactsOf(sessionId)
       const records = 会话?.projectId && !会话.connectionId && opts.artifactStore ?
         opts.artifactStore.latest({projectId:会话.projectId,workspace:会话.workspace},sessionId) : undefined
-      let analysisSteps: ReturnType<typeof conversationSteps> | undefined
+      let analysis: ReturnType<typeof analysisForSession> | undefined
       if (会话?.projectId && !会话.connectionId && opts.artifactStore) {
-        try { analysisSteps = conversationSteps(会话.workspace,会话.projectId,sessionId,opts.artifactStore,records) }
+        try { analysis = analysisForSession(会话.workspace,会话.projectId,sessionId,opts.artifactStore,records) }
         catch { /* An unavailable report index must not hide the file list. */ }
       }
       const 远端 = Boolean(会话?.connectionId)
@@ -2820,7 +2820,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
             : { exists: 文件仍在(拼路径(会话.workspace, a.path)) }),
         })),
         unknown,
-        ...(analysisSteps?.length ? {analysisSteps} : {}),
+        ...(analysis?.analysisSteps.length ? {analysisSteps:analysis.analysisSteps} : {}),
+        ...(analysis?.hasProjectAnalysis ? {hasProjectAnalysis:true} : {}),
         ...(会话 && records ? { observedArtifacts: records.map(o=>({path:o.path,kind:产物类型(o.path),observationId:o.id,observedAt:o.createdAt,exists:文件仍在(拼路径(会话.workspace,o.path))})) } : {}),
         ...(routeArtifacts.length ? { routeArtifacts } : {}),
       }

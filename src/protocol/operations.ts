@@ -450,6 +450,7 @@ export const OPERATIONS = {
     request: z.object({ sessionId: z.string().min(1) }).strict(),
     response: z
       .object({
+        hasProjectAnalysis: z.boolean().optional(),
         analysisSteps: z.array(z.object({
           execution:z.string(), title:z.string(), summary:z.string(), failed:z.boolean(), attempts:NonNegInt,
           tool:z.string().optional(), run:z.string().optional(), latestRun:z.string().optional(),

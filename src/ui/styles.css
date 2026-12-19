@@ -11153,4 +11153,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .ce-deps { border-top: var(--dawn-hairline) solid var(--dawn-stroke-4); }
 .ce-deps > div,.ce-deps strong { flex-basis: 100%; overflow-wrap: anywhere; }
 .ce-deps strong { color: var(--dawn-warning); }
-.ce-publish { margin-inline-start:auto; min-width:0; overflow-wrap:anywhere; }
+.files-publish { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dawn-space-1); margin-inline-start: auto; max-width: 100%; }
+.files-publish .btn { flex: none; white-space: nowrap; }
+.files-publish .ce-error { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+.files-where > .files-publish + [role="group"]:has(> .project-actions) { margin-inline-start: 0; }

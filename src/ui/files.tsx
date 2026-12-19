@@ -802,6 +802,7 @@ export function FilesView({
   onSelect,
   onOpenExternally,
   onInitLayout,
+  publishAction,
   reportActions,
   机器,
   初始根,
@@ -842,6 +843,7 @@ export function FilesView({
    * **入口放在文件这一屏**，因为它做的事就是在这棵树上建目录——
    * 放进设置里的话，人得先想到「这是个设置」才找得到它。
    */
+  publishAction?: React.ReactNode
   reportActions?: React.ReactNode
   onInitLayout?: () => void
   /**
@@ -1282,15 +1284,16 @@ export function FilesView({
           * 那会在人只想瞄一眼文件名的时候把对话挤窄。
           */}
         {onExpand ? (
-          <Button variant="primary" size="sm" onClick={onExpand}>
+          <Button variant={publishAction ? "ghost" : "primary"} size="sm" onClick={onExpand}>
             {t("加宽")}
           </Button>
         ) : null}
         {onShrink ? (
-          <Button variant="primary" size="sm" onClick={onShrink}>
+          <Button variant={publishAction ? "ghost" : "primary"} size="sm" onClick={onShrink}>
             {t("收窄")}
           </Button>
         ) : null}
+        {!readingExpanded && publishAction}
         {navigation ? <FileNavigationBar path={navigation.directory?.path ?? ""} projectPath={navigation.directory?.projectPath ?? 根目录路径} navigate={navigation.navigate} projectAction={onInitLayout ? <ProjectActions name={根目录名称} menuLabel={tf("文件栏项目操作：{0}", 根目录名称)} onLayout={onInitLayout} /> : undefined} /> : null}
         {navigation?.busy ? <span className="hint" role="status">{t("正在读目录")}</span> : null}
         {navigation?.error ? <p className="caveat files-navigation-error" role="alert">{navigation.error}</p> : null}
@@ -1401,7 +1404,7 @@ export function FilesView({
       </div>
       {previewOpen ? <section className="file-preview">
         <FilePreview
-          reportActions={reportActions}
+          reportActions={readingExpanded && reportActions ? <>{publishAction}{reportActions}</> : reportActions}
           path={selected}
           content={content}
           readFile={readFile}

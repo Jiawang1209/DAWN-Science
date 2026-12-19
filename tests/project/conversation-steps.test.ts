@@ -6,7 +6,7 @@ import { expect, it } from "vitest"
 import type { ArtifactExecution, ArtifactObservation } from "../../src/artifacts/model.js"
 import { applyLayout } from "../../src/project/science-layout.js"
 import { reportIndex, updateAnalysisReports } from "../../src/project/analysis-reports.js"
-import { conversationSteps } from "../../src/project/conversation-steps.js"
+import { analysisForSession } from "../../src/project/conversation-steps.js"
 
 it("区分跨会话记录，验证脚本版本，重跑保留原位置且仅标记依赖数据变化的步骤", () => {
   const root = mkdtempSync(join(tmpdir(), "dawn-steps-"))
@@ -15,9 +15,11 @@ it("区分跨会话记录，验证脚本版本，重跑保留原位置且仅标�
     const executions = new Map<string,ArtifactExecution>()
     const declared = new Map<string,ArtifactObservation[]>()
     const latest = new Map<string,ArtifactObservation>()
-    const list = (session="s")=>conversationSteps(root,"p",session,{
+    const analysis = (session="s")=>analysisForSession(root,"p",session,{
       execution:(_,id)=>executions.get(id), latest:()=>[...latest.values()], analysisInputs:()=>declared,
     })
+    const list = () => analysis().analysisSteps
+    expect(analysis().hasProjectAnalysis).toBe(false)
     const hash = (text:string)=>createHash("sha256").update(text).digest("hex")
     function run(id:string, script:string, input:string, output:string, data:string) {
       const code = "# " + script
@@ -41,7 +43,7 @@ it("区分跨会话记录，验证脚本版本，重跑保留原位置且仅标�
     run("two","b.R","x.csv","y.csv","2")
     run("three","c.R","y.csv","z.csv","3")
     run("four","d.R","raw.csv","other.csv","0")
-    expect(list("different")).toEqual([])
+    expect(analysis("different")).toEqual({analysisSteps:[],hasProjectAnalysis:true})
     run("again","a.R","raw.csv","x.csv","1")
     expect(list().some(s=>s.stale)).toBe(false)
     run("change","a.R","raw.csv","x.csv","5")

@@ -7,18 +7,27 @@ type Step = NonNullable<ResponseOf<"listArtifacts">["analysisSteps"]>[number]
 
 // The project index can be edited. A runnable path and its version must also
 // belong to the host's capture for this project, workspace and conversation.
-export function conversationSteps(root: string, project: string, session: string,
+export function conversationSteps(...args: Parameters<typeof analysisForSession>) {
+  return analysisForSession(...args).analysisSteps
+}
+
+export function analysisForSession(root: string, project: string, session: string,
   store: Pick<ArtifactStore, "execution" | "analysisInputs" | "latest">, latest = store.latest({projectId:project,workspace:root},session)) {
   const snapshot = summarySnapshot(root)
-  if (!snapshot) return []
+  const result: Step[] = []
+  let hasProjectAnalysis = false
+  if (!snapshot) return {analysisSteps:result, hasProjectAnalysis}
   const { steps, notes } = indexSchema.parse(JSON.parse(snapshot.original.text))
   const declared = store.analysisInputs(project,root,session,steps.map(s=>s.execution))
-  const result: Step[] = []
   const outputs = new Map(latest.map(o => [o.path,o]))
   const owner = new Map<string,Step>()
   const execution = (id:string) => {
     const ex = store.execution(project,id)
-    return ex?.sessionId === session && ex.workspace === resolve(root) ? ex : undefined
+    if (!ex || ex.workspace !== resolve(root)) return
+    // Report availability belongs to the project. Do not expose another
+    // session's scripts, readings or execution IDs in the conversation.
+    hasProjectAnalysis = true
+    return ex.sessionId === session ? ex : undefined
   }
   const paths = new Set<string>()
   const ambiguous = new Set<string>()
@@ -59,5 +68,5 @@ export function conversationSteps(root: string, project: string, session: string
     for (const path of step.outputs) owner.set(path,step)
     result.push(step)
   }
-  return result
+  return {analysisSteps:result, hasProjectAnalysis}
 }

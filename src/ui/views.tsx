@@ -107,7 +107,7 @@ import { t, tf, msgid, $lang } from "./i18n/index.js"
 import { SideSash } from "./sash.js"
 import { EnhanceControl, type EnhanceMode, type EnhanceOutcome } from "./enhance.js"
 import { 按类分组 } from "./agent-groups.js"
-import { PublishAnalysis, CellScript, ReplyScripts, StepOutputRow } from "./conversation-code.js"
+import { CellScript, ReplyScripts, StepOutputRow } from "./conversation-code.js"
 import { GeneratedStrip, 本轮产物, type 轮产物 } from "./generated-strip.js"
 import { 分组转录, 汇总工具组, 工具组人话 } from "./tool-group.js"
 import { 会话提到的案例, type 本轮案例 } from "./case-cards.js"
@@ -163,8 +163,7 @@ export function use现在(): number {
  * **常驻，不做悬停才出现**：本项目已经为「悬停才出现的入口」被报过两次
  * 「没有这个功能」，而两次代码都是好的。
  */
-function ComposerEnvironment({ children, remote, report }: {
-  report?: React.ReactNode
+function ComposerEnvironment({ children, remote }: {
   children: React.ReactNode
   remote?: SessionSummary["remote"] | undefined
 }) {
@@ -175,7 +174,6 @@ function ComposerEnvironment({ children, remote, report }: {
         {remote ? <服务器图标 /> : <电脑图标 />}
         <span>{remote?.label ?? t("本机")}</span>
       </span>
-      {report}
     </div>
   )
 }
@@ -5522,7 +5520,7 @@ export function ConversationView({
         {onAnswerQuestion ? pendingQuestions.map((record) => <QuestionCard key={record.requestId} sessionId={session.sessionId} record={record} onAnswer={(answer) => onAnswerQuestion(record.requestId, answer)} />) : null}
         <div className="composer-card" hidden={questionTakeover}>
         <SelectionQuoteCards quotes={selectionQuotes} onRemove={id => removeSelectionQuote(session.sessionId, id)} />
-        <ComposerEnvironment remote={session.remote} report={!紧凑 && <PublishAnalysis disabled={disabled || busy}/>}>
+        <ComposerEnvironment remote={session.remote}>
             {session.remote || onPickWorkspace || workspace ? (
               <WorkspaceEntry key={session.sessionId}
                 {...(!session.remote ? { menu: workspaceMenu, onSelect: onSelectWorkspace } : {})}

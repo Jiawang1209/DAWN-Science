@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
 import JSZip from "jszip"
-import { test, expect, 在项目里开会话, type DawnFixture } from "./fixtures.js"
+import { test, expect, 在项目里开会话, 进坞, type DawnFixture } from "./fixtures.js"
 import type { Page } from "@playwright/test"
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
 async function send(page: Page, text: string) {
@@ -260,7 +260,7 @@ for (const language of ["R", "python"] as const)
     test.use({
       dawnOptions: {
         realKernels: true,
-        reply: "已完成连续计算",
+        reply: "## 分析方法\n准备样本并复核。\n## 结果解读\n修复后得到计算结果。\n## 主要结论\n复核值为 42。\n## 局限性\n仅作运行验证。",
         toolCall: steps.map((code,i) => ({ toolName: "run_code", args: { language, code, analysisStep:i===0?{number:1,plan:["准备样本","计算","复核结果"]}:{number:i===4?3:2} } })),
       },
     })
@@ -280,7 +280,8 @@ for (const language of ["R", "python"] as const)
       const read = (path: string) => readFileSync(join(dawn.workspace, path), "utf8")
       const report = "results/reports/分析总报告.md"
       expect(existsSync(join(dawn.workspace, report))).toBe(false)
-      await button(dawn.page,"生成报告").click()
+      await 进坞(dawn.page,"文件")
+      await dawn.page.locator(".right-dock .files-where").getByRole("button",{name:"生成报告",exact:true}).click()
       await expect.poll(()=>existsSync(join(dawn.workspace, report))).toBe(true)
       const overview = read(report)
       expect(overview).toContain("3 步已运行")

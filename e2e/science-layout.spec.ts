@@ -118,6 +118,8 @@ test.describe("手动生成报告", () => {
     await dialog.getByRole("button", { name: "知道了" }).click()
     const dock = page.locator(".right-dock")
     await dock.locator(".file-tree").getByText("README.md", { exact: true }).click()
+    const reportButton = dock.getByRole("button",{name:"生成报告",exact:true})
+    await expect(reportButton).toHaveCount(0)
     writeFileSync(join(workspace, "analysis/scripts/01_分组统计.py"), [
       'from pathlib import Path',
       'mean = sum([2, 4, 6]) / 3',
@@ -127,8 +129,10 @@ test.describe("手动生成报告", () => {
     ].join("\n"))
     await page.locator("main.main textarea.composer-field").fill("运行已有的分析脚本")
     await page.keyboard.press("Enter")
-    const publish = page.getByRole("button",{name:"生成报告",exact:true})
+    await expect(page.locator(".composer-card").getByRole("button",{name:"生成报告",exact:true})).toHaveCount(0)
+    const publish = dock.locator(".files-where").getByRole("button",{name:"生成报告",exact:true})
     await expect(publish).toBeEnabled({timeout: 15000})
+    await expect(publish).toBeInViewport()
     expect(existsSync(join(workspace,"results/reports/分析总报告.md"))).toBe(false)
     await publish.click()
     await expect.poll(()=>readFileSync(join(workspace,"README.md"),"utf8")).toContain("查看分析总报告")
@@ -136,7 +140,11 @@ test.describe("手动生成报告", () => {
     await expect(dock.getByText("本例均值与中间一项相同。", {exact:true})).toBeVisible()
     await expect(dock.getByRole("cell", {name: "4.0", exact:true})).toBeVisible()
     await expect(dock.getByRole("img", {name:"mean"})).toBeVisible()
-    await publish.click()
+    await dock.getByRole("button",{name:"展开阅读",exact:true}).click()
+    await expect(reportButton).toHaveCount(1)
+    await reportButton.click()
+    await expect(reportButton).toBeEnabled()
+    await dock.getByRole("button",{name:"还原",exact:true}).click()
     await expect(publish).toBeEnabled()
     expect(dawn.requests).toHaveLength(3)
     const write = dock.getByRole("button", {name:"深度撰写分析报告"})

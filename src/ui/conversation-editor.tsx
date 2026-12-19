@@ -203,7 +203,7 @@ function EditorBody({links,entry,close,doc}: Props & {doc:CodeDocument}) {
         <StepOutputs step={step} links={links}/>
       </>}
       {cell && cell.outputs.length>0 && <details open={!step || last?.selection || cell.status==="error"}>
-        <summary>{t("内核输出")}</summary>
+        <summary>{tf("{0} 内核输出", cell.language === "R" ? "R" : "Python")}</summary>
         {cell.outputs.map(item=><KernelOutputRow key={item.id} item={item} interrupted={!!cell.interrupted}/>)}
       </details>}
     </div>}

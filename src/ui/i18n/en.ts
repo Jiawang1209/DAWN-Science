@@ -2379,7 +2379,7 @@ export const EN: Readonly<Record<string, string>> = {
   "更新受影响的步骤": "Update affected steps",
   "仅接受": "Keep suggestion",
   "正在更新步骤…": "Updating steps…",
-  "内核输出": "Kernel output",
+  "{0} 内核输出": "{0} kernel output",
   "深度撰写分析报告": "Write in-depth report",
   "确认撰写": "Generate report",
   "查看发送给当前模型的摘要（{0} 字符）": "Review text for the current model ({0} characters)",

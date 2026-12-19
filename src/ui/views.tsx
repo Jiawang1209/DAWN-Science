@@ -5128,6 +5128,9 @@ export function ConversationView({
              */
             可见块.map((块, visibleIndex) => {
               const absoluteIndex = 起点 + visibleIndex
+              const previous = 可见块[visibleIndex - 1]
+              const priorOutput = previous?.kind === "item" && previous.item.type === "kernelOutput"
+                ? previous.item : undefined
               const process = 过程标题在.get(absoluteIndex)
               const open = process ? 过程开着吗(process.turnId) : false
               const header = process ? <>
@@ -5175,6 +5178,9 @@ export function ConversationView({
                 agentId={agentLabel ? agentLabel(session.agentId) : session.agentId}
                 currentKernel={kernelInstanceId}
                 currentKernels={currentKernels}
+                {...(item.type === "kernelOutput" && priorOutput && item.id !== 搜索命中id &&
+                  item.language === priorOutput.language && item.kernelInstanceId === priorOutput.kernelInstanceId &&
+                  item.kernelRevision === priorOutput.kernelRevision ? {continuedOutput: true} : {})}
                 nameOf={行回调.nameOf}
                 {...(onOpenSubagent ? { onOpenSubagent: 行回调.onOpenSubagent } : {})}
                 {...(onOpenWeb ? { onOpenWeb } : {})}
@@ -6197,6 +6203,7 @@ type 行Props = Parameters<typeof TranscriptRowImpl>[0]
 
 function TranscriptRowImpl({
   item,
+  continuedOutput,
   agentId,
   nameOf,
   currentKernel,
@@ -6256,6 +6263,7 @@ function TranscriptRowImpl({
    * **缺省时用 id**——那不好看，但**是实话**。
    */
   nameOf?: ((providerId: string) => string | undefined) | undefined
+  continuedOutput?: boolean
   currentKernel?: string | undefined
   currentKernels?: readonly KernelState[] | undefined
   /**
@@ -6311,7 +6319,7 @@ function TranscriptRowImpl({
     return <SubagentChips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
   }
   if (item.type === "kernelOutput") {
-    const output=<ResultActions id={item.id}><KernelOutputRow item={item} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
+    const output=<ResultActions id={item.id}><KernelOutputRow item={item} showSource={!continuedOutput} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
     return 搜索命中 ? output : <StepOutputRow id={item.id}>{output}</StepOutputRow>
   }
   // 笔记本（2026-08-26）：笔记本里有完整 cell，对话里只留一行痕迹（没有不可见的行动）

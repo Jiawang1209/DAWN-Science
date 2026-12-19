@@ -69,16 +69,7 @@ describe("陈旧标记", () => {
   })
 })
 
-/**
- * 内核输出的语言徽标（②，2026-08-14 作者要的）。
- *
- * 作者：*「如果是 R 语言的话，那么界面就标记一个 R 的 logo，
- * 如果是 python 的话，那就 python 的 logo。」*
- *
- * 最要紧的一条是**不填时什么都不画**——`kind: kernel` 那条既有的路
- * 一段会话只有一台内核，不标；多画一个徽标就是改了旧功能。
- */
-describe("内核输出 · 哪台内核吐的", () => {
+describe("内核输出 · 运行环境与作者分开显示", () => {
   /** 走 `ConversationView`——**不为了测试把内部组件导出来** */
   const 画 = (over: Record<string, unknown> = {}) =>
     render(
@@ -98,24 +89,27 @@ describe("内核输出 · 哪台内核吐的", () => {
       />,
     ).container
 
-  it("R 的输出画 R 的徽标", () => {
-    const 徽 = 画({ language: "R" }).querySelector(".kout-lang")
-    expect(徽, "R 的输出没有徽标").toBeTruthy()
-    expect(徽!.getAttribute("title")).toMatch(/R/)
+  it("跨分段的解读、结论、局限只标一次来源，换语言、执行或实例时重新标注", () => {
+    const output = (id: string, text: string, language: "R" | "python", revision: number, instance = "inst-1"): TranscriptItem => ({
+      type: "kernelOutput", id, language, kernelInstanceId: instance, kernelRevision: revision,
+      output: { kind: "stream", stream: "stdout", text },
+    })
+    const {container} = render(<ConversationView session={SESSION} onSend={() => {}} items={[
+      output("k1", "【结果解读】处理组均值较低。", "R", 1),
+      output("k2", "【主要结论】两地变化方向一致。", "R", 1),
+      output("k3", "【局限性】样本较少。", "R", 1),
+      output("k4", "42", "R", 2),
+      output("k5", "43", "python", 2),
+      output("k6", "44", "python", 2, "inst-2"),
+    ]}/>)
+    expect([...container.querySelectorAll(".kout-lang")].map(el=>el.textContent))
+      .toEqual(["R 内核输出", "R 内核输出", "Python 内核输出", "Python 内核输出"])
+    expect(container.querySelectorAll(".kout svg")).toHaveLength(0)
+    expect(container.querySelectorAll(".kout-text")).toHaveLength(6)
   })
 
-  it("Python 的输出画 Python 的徽标", () => {
-    expect(画({ language: "python" }).querySelector(".kout-lang")!.getAttribute("title")).toMatch(
-      /Python/,
-    )
-  })
-
-  /**
-   * **不填就什么都不画。** 这是作者那条纪律（加新功能别改旧功能）的落点：
-   * `kind: kernel` 那条路不填 `language`，它的布局必须与从前逐像素一致。
-   */
-  it("**没标语言就不画徽标** —— 既有那条路一个像素不变", () => {
-    expect(画().querySelector(".kout-lang"), "不该凭空多出一个徽标").toBeNull()
+  it("未记录语言时不推测来源", () => {
+    expect(画().querySelector(".kout-lang")).toBeNull()
   })
 })
 

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { KernelState, TranscriptItem } from "../protocol/index.js"
 import { t, tf } from "./i18n/index.js"
-import { Python图标, R图标, 三角图标 } from "./icons.js"
+import { 三角图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { AgentMarkdown } from "./markdown.js"
 import { AnsiText } from "./ansi-text.js"
@@ -21,9 +21,11 @@ export function KernelOutputRow({
   item,
   currentKernel,
   currentKernels,
+  showSource = false,
   interrupted,
 }: {
   item: Extract<TranscriptItem, { type: "kernelOutput" }>
+  showSource?: boolean
   currentKernel?: string | undefined
   currentKernels?: readonly KernelState[] | undefined
   /**
@@ -46,23 +48,13 @@ export function KernelOutputRow({
     ? currentKernels?.find(k => k.language === item.language)?.kernelInstanceId
     : currentKernel
   const stale = instance !== undefined && item.kernelInstanceId !== instance
-  /**
-   * **这条输出是哪台内核吐的**（②，作者要的徽标）。
-   *
-   * 只有「普通对话挂内核」那条路会带 `language`——一段对话可以同时挂
-   * Python 与 R，不标的话两台的输出混在一起就没有判据。
-   * **`kind: kernel` 那条既有的路不填，于是这里什么都不画**，与从前一模一样。
-   */
-  const 来源 =
-    item.language === "python" ? (
-      <span className="kout-lang" title={t("Python 内核")}>
-        <Python图标 className="kout-lang-icon" />
-      </span>
-    ) : item.language === "R" ? (
-      <span className="kout-lang" title={t("R 内核")}>
-        <R图标 className="kout-lang-icon" />
-      </span>
-    ) : null
+  // Language identifies the execution environment, never the author of the prose.
+  // Editors and notebook cells already identify their own execution context.
+  const 来源 = showSource && item.language ? (
+    <div className="kout-lang" title={item.language === "R" ? t("R 内核") : t("Python 内核")}>
+      {tf("{0} 内核输出", item.language === "R" ? "R" : "Python")}
+    </div>
+  ) : null
 
   const 陈旧记号 = stale ? (
     <p className="kout-stale">

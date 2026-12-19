@@ -5,9 +5,8 @@ import { 新增文件夹图标, 新建会话图标, 更多图标, 设置图标 }
 import { t, tf } from "./i18n/index.js"
 
 /** 项目行直接新建会话；管理菜单沿用原删除确认流程。 */
-export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout, menuLabel, disabled = false }: {
+export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout, disabled = false }: {
   name: string
-  menuLabel?: string
   disabled?: boolean
   onLayout?: (() => void) | undefined
   onEdit?: (() => void) | undefined
@@ -49,11 +48,11 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
   if (!onNew && !hasMenu) return null
   return <div className="row-actions project-actions">
     {onNew ? <Button disabled={disabled} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><新建会话图标 /></Button> : null}
-    {hasMenu ? <Button ref={trigger} disabled={disabled} variant="ghost" size="row-action" className="row-more" aria-label={menuLabel ?? tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
+    {hasMenu ? <Button ref={trigger} disabled={disabled} variant="ghost" size="row-action" className="row-more" aria-label={tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={e => {
         if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true) }
       }}>{onEdit ? <更多图标 /> : '⋯'}</Button> : null}
-    {open && hasMenu ? createPortal(<div ref={menu} className="project-actions-menu" role="menu" aria-label={menuLabel ?? tf("项目操作：{0}", name)} style={position}
+    {open && hasMenu ? createPortal(<div ref={menu} className="project-actions-menu" role="menu" aria-label={tf("项目操作：{0}", name)} style={position}
       onKeyDown={e => {
         if (e.key === "Escape" || e.key === "Tab") {
           if (e.key === "Escape") e.preventDefault()

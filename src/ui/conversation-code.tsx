@@ -9,7 +9,7 @@ import { atom } from "nanostores"
 import { useStore } from "@nanostores/react"
 import { ServiceMark } from "./service-mark.js"
 import { t, tf } from "./i18n/index.js"
-import { 代码文件图标, 文本文件图标 } from "./icons.js"
+import { 代码文件图标, 分析报告图标 } from "./icons.js"
 
 export function PublishAnalysis({disabled}:{disabled:boolean}) {
   const links = useContext(CodeEditingContext)?.results
@@ -21,11 +21,15 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
   const stale = api.steps.some(s=>s.stale)
   const reading = api.steps.some(s=>jobs[s.execution]?.pending)
   const description=stale ? t("请先更新受影响的分析步骤") : t("用当前模型综合分析摘要和结果表，更新报告与 README。内容未变时复用已有报告。")
+  const blocked = pending || disabled || stale || reading
+  const label = t("生成报告")
+  const hint = pending ? t("正在生成报告…") : stale ? label + " · " + t("步骤待更新") :
+    reading ? label + " · " + t("正在解读…") : label
   return <div className="files-publish">
-    <Button type="button" variant="ghost" size="sm" aria-busy={pending} disabled={pending || disabled || stale || reading}
-      aria-description={description} data-tooltip={description}
+    <Button type="button" variant="ghost" size="icon" aria-busy={pending} aria-disabled={blocked}
+      aria-label={label} aria-description={description} data-tooltip={hint}
       onClick={async()=>{
-        if (!api.active() || !links) return
+        if (blocked || !api.active() || !links) return
         const drafts=Object.values(links.store.$documents.get()).filter(d=>d.scope.key===links.scope.key)
         if (drafts.some(d=>d.running || d.saving || (d.path && d.text!==d.savedText &&
           api.steps.some(s=>matchesScript(d,s.script))))) {
@@ -36,7 +40,7 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
         try { await api.report() }
         catch (e) { setError(e instanceof Error ? e.message : String(e)) }
         finally { setPending(false) }
-      }}><文本文件图标 />{pending ? t("正在生成报告…") : stale ? t("步骤待更新") : t("生成报告")}</Button>
+      }}>{pending ? <span className="enhance-spin" aria-hidden="true" /> : <分析报告图标 />}</Button>
     {error && <span className="ce-error" role="alert">{error}</span>}
   </div>
 }

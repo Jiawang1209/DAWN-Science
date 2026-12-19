@@ -14,7 +14,7 @@ export function FileNavigationControls({ navigation }: { navigation: DirectoryNa
   </div>
 }
 
-export function FileNavigationBar({ path, projectPath, navigate, projectAction, resizeAction }: { path: string; projectPath: string; navigate: (path: string) => unknown; projectAction?: ReactNode; resizeAction?: ReactNode }) {
+export function FileNavigationBar({ path, projectPath, navigate, resizeAction }: { path: string; projectPath: string; navigate: (path: string) => unknown; resizeAction?: ReactNode }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(path)
   const [copied, setCopied] = useState(false), [copying, setCopying] = useState(false), [note, setNote] = useState("")
   const input = useRef<HTMLInputElement>(null), current = useRef(path), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -67,12 +67,15 @@ export function FileNavigationBar({ path, projectPath, navigate, projectAction, 
         </nav>
         <Button variant="ghost" size="icon" aria-label={t("输入目录路径")} data-tooltip={t("输入目录路径")} disabled={!path} onClick={edit}><铅笔图标 /></Button>
       </>}
-      <Button variant="ghost" size="icon" data-tooltip={copied ? t("已复制") : t("复制路径")} aria-label={t("复制当前目录完整路径")} disabled={!path || copying} onClick={() => void copy()}>{copied ? <勾图标 /> : <复制图标 />}</Button>
+      <Button variant="ghost" size="icon" aria-label={t("复制当前目录完整路径")}
+        data-tooltip={copied ? t("已复制") : t("复制路径")}
+        disabled={!path || copying} onClick={() => void copy()}>
+        {copied ? <勾图标 /> : <复制图标 />}
+      </Button>
       {resizeAction}
-      {inProject && projectAction ? <div role="group" aria-label={t("文件根目录")}>{projectAction}</div> : null}
     </div>
-    {!inProject && <div className="files-project-shortcut" role="group" aria-label={t("文件根目录")}><span><文件夹描边图标 />{tf("项目：{0}", projectPath.split("/").filter(Boolean).at(-1) || projectPath)}</span><div className="files-project-actions">{projectAction}<Button variant="text" size="inline" onClick={() => navigate(projectPath)}><返回图标 />{t("回到项目")}</Button></div></div>}
+    {!inProject && <div className="files-project-shortcut" role="group" aria-label={t("文件根目录")}><span><文件夹描边图标 />{tf("项目：{0}", projectPath.split("/").filter(Boolean).at(-1) || projectPath)}</span><Button variant="text" size="inline" onClick={() => navigate(projectPath)}><返回图标 />{t("回到项目")}</Button></div>}
     {path && projectPath && !inProject ? <p className="hint files-browser-scope">{t("项目外 · 会话工作目录保持不变")}</p> : null}
-    {note ? <p className="hint files-copy-note" role="status">{note}</p> : null}
+    {note ? <p className={copied ? "sr-only" : "hint files-copy-note"} role="status">{note}</p> : null}
   </div>
 }

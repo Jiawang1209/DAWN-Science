@@ -412,8 +412,6 @@ pre {
 .project-folder-row .btn { flex-shrink: 0; }
 .project-target { font-family: var(--dawn-font-mono); font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); overflow-wrap: anywhere; margin: var(--dawn-space-2) 0 0; }
 .project-dialog-actions { display: flex; flex-shrink: 0; justify-content: flex-end; gap: var(--dawn-space-2); margin-top: var(--dawn-space-3); padding-top: var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
-.files-where .project-actions .row-more { opacity: 1; }
-.layout-empty { padding-block: var(--dawn-space-3); }
 .layout-dialog .project-target { margin: 0 0 var(--dawn-space-3); }
 .layout-dialog .field-error { overflow-wrap: anywhere; }
 .layout-notes:not(:has(details)) { display: none; }
@@ -2662,8 +2660,6 @@ textarea[data-moving-text] { cursor: move; }
 .files-project-shortcut { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--dawn-space-2); color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
 .files-project-shortcut > span { display: flex; align-items: center; gap: var(--dawn-space-1); min-width: 0; overflow-wrap: anywhere; }
 .files-project-shortcut > .btn { color: var(--dawn-accent); }
-.files-project-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dawn-space-2); }
-.files-project-actions > .btn-text { color: var(--dawn-accent); }
 .files-copy-note, .files-browser-scope, .files-navigation-error { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .files-navigation-error { flex-basis: 100%; }
 .tree-node > .tree-browse-button { position: absolute; top: 3px; right: 32px; color: var(--dawn-text-3); }
@@ -2693,7 +2689,6 @@ textarea[data-moving-text] { cursor: move; }
 .files-root-name { display: grid; gap: var(--dawn-space-1); min-width: 0; }
 .files-root-name strong { color: var(--dawn-text-1); font-size: var(--dawn-ui-size); font-weight: var(--dawn-weight-medium); overflow-wrap: anywhere; }
 .files-root-label { color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
-.files-root-header .tree-actions { flex: 0 0 auto; min-width: 0; }
 .files-root-location { display: flex; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); min-width: 0; color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
 .files-root-parent { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .files-root-location > .btn { flex: 0 0 auto; }
@@ -11154,15 +11149,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .ce-deps { border-top: var(--dawn-hairline) solid var(--dawn-stroke-4); }
 .ce-deps > div,.ce-deps strong { flex-basis: 100%; overflow-wrap: anywhere; }
 .ce-deps strong { color: var(--dawn-warning); }
-.files-publish { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dawn-space-1); margin-inline-start: auto; max-width: 100%; }
-.files-publish .btn { flex: none; white-space: nowrap; background: var(--dawn-accent-soft); color: var(--dawn-accent); font-weight: var(--dawn-weight-medium); }
-.files-publish .btn:enabled:hover { background: var(--dawn-accent-solid); color: var(--dawn-on-accent); }
+/* Keep both project commands together even when the dock is narrow. */
+.files-tools, .files-publish {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dawn-space-1);
+  max-width: 100%;
+}
+.files-tools { margin-inline-start: auto; }
+.files-publish { min-width: 0; flex-wrap: wrap; }
+.files-tools .btn, .files-publish .btn { color: var(--dawn-accent); }
+.files-tools .btn:hover, .files-publish .btn:hover { background: var(--dawn-accent-soft); }
+.files-publish .btn[aria-disabled="true"] { opacity: .55; cursor: default; background: none; }
 .files-publish .ce-error { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
 .files-where:has(.files-navigation-controls) .files-search { order: 1; flex-basis: 100%; }
 @container files (max-width: 300px) {
   .files-where:has(.files-navigation-controls) { column-gap: 0; padding-inline: var(--dawn-space-2); }
   .files-navigation-controls { gap: 0; }
-  .files-publish .btn > svg { display: none; }
   .files-address-bar { gap: 0; }
 }
 @container files (max-width: 380px) {

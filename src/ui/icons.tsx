@@ -863,6 +863,13 @@ export function 键盘图标({ className }: 图标属性 = {}) {
   </描边壳>
 }
 
+export function 分析报告图标() {
+  return <描边壳>
+    <path d="M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5Z" />
+    <path d="M9.5 1.5v4h4M5.5 11.5V10M8 11.5v-4M10.5 11.5V9" />
+  </描边壳>
+}
+
 /** 加入工作区：可选已有文件夹，也可在系统选择器中新建。 */
 export function 新增文件夹图标({ className }: 图标属性 = {}) {
   return <描边壳 {...(className ? { className } : {})}>

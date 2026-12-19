@@ -5,8 +5,7 @@ import type { Page } from "@playwright/test"
 import { test, expect, 在项目里开会话, 进坞 } from "./fixtures.js"
 
 async function preview(page: Page) {
-  await page.locator(".right-dock").getByRole("button", { name: /项目操作/ }).click()
-  await page.getByRole("menuitem", { name: "补齐分析目录…" }).click()
+  await page.locator(".right-dock").getByRole("button", { name: "补齐文件夹", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "补齐分析目录" })
   await expect(dialog.locator(".layout-paths")).toBeVisible()
   return dialog
@@ -68,14 +67,14 @@ test("显示冲突并允许再次检查，已有自定义指令能查看和复�
   expect(readFileSync(join(workspace,"CLAUDE.md"),"utf8")).toBe("keep my rules")
 })
 
-test("空项目在文件树提供轻量入口，创建后消失", async ({dawn}) => {
+test("空项目从工具栏补齐文件夹，创建后空状态消失", async ({dawn}) => {
   const {page, workspace} = dawn
   unlinkSync(join(workspace, "README.md"))
   await 在项目里开会话(page)
   await 进坞(page, "文件")
-  const hint=page.getByRole("button", {name:"创建数据分析目录"})
-  await hint.click()
-  const dialog=page.getByRole("dialog",{name:"补齐分析目录"})
+  const hint=page.locator(".file-tree").getByText("暂无可显示的文件")
+  await expect(hint).toBeVisible()
+  const dialog=await preview(page)
   await dialog.getByText("确认添加").click()
   await dialog.getByRole("button", { name: "知道了", exact: true }).click()
   await expect(hint).toHaveCount(0)
@@ -133,9 +132,25 @@ test.describe("手动生成报告", () => {
     const publish = dock.locator(".files-where").getByRole("button",{name:"生成报告",exact:true})
     await expect(publish).toBeEnabled({timeout: 15000})
     await expect(publish).toBeInViewport()
+    const folders = dock.getByRole("button", {name:"补齐文件夹",exact:true})
+    const tooltip = page.locator('.topbar-tooltip[data-scope="files-view"]')
+    for (const [button,label] of [[publish,"生成报告"],[folders,"补齐文件夹"]] as const) {
+      await expect(button).toHaveText("")
+      await expect(button.locator("svg")).toBeVisible()
+      await button.hover()
+      await expect(tooltip).toHaveText(label)
+      await page.keyboard.press("Escape")
+      await expect(tooltip).toHaveCount(0)
+    }
+    await publish.focus()
+    await expect(tooltip).toHaveText("生成报告")
+    await page.keyboard.press("Tab")
+    await expect(folders).toBeFocused()
+    await expect(tooltip).toHaveText("补齐文件夹")
     const row = dock.locator(".files-where-name")
     const action = (await publish.boundingBox())!
     const host = (await row.boundingBox())!
+    expect(Math.abs(action.y - (await folders.boundingBox())!.y)).toBeLessThan(2)
     expect(Math.abs(action.y + action.height / 2 - host.y - host.height / 2)).toBeLessThan(2)
     await expect(dock.locator(".files-breadcrumbs button")).toHaveCount(1)
     await expect(dock.locator(".file-tree .tree-row").getByText("workspace", {exact:true})).toHaveCount(0)

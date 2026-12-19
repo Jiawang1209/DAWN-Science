@@ -31,7 +31,7 @@ export interface 仪表读数 {
   能压: boolean
 }
 
-/** 提醒档从自动压缩线的 85% 起。按线算、不按上限算：线随模型不同（上限 − 留给摘要的那份） */
+/** 提醒档从自动压缩线的 85% 起。按线算、不按上限算：线随模型不同（上限 − 预留空间） */
 export const 提醒比例 = 0.85
 
 /**
@@ -46,7 +46,7 @@ export function 读仪表(kind: SessionSummary["kind"], u: ContextUsage | undefi
   if (!u) return { 档: "dim", 值: "—", 细节: [t("还没取到")], 能压: true }
   const 上限 = u.contextWindow
   const 线 = u.compactAt
-  const 线说 = 线 !== undefined && 上限 !== undefined ? [tf("到 {0} tokens 会自动压缩（给摘要留 {1}）", formatTokens(线), formatTokens(上限 - 线))] : []
+  const 线说 = 线 !== undefined && 上限 !== undefined ? [tf("到 {0} tokens 会自动压缩（预留 {1}）", formatTokens(线), formatTokens(上限 - 线))] : []
   if (u.afterCompaction) {
     return { 档: "normal", 值: t("已压缩"), 细节: [t("刚压缩过，等下一次回复才知道现在用了多少"), ...线说], 上限, 线, 能压: true }
   }

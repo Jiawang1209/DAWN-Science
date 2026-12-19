@@ -4,6 +4,7 @@ import {
   clampThinkingLevel, getCurrentTools, getSupportedThinkingLevels,
   type Api, type Model, type SimpleStreamOptions, type TranscriptContext,
 } from '@earendil-works/pi-ai'
+import { SUMMARY_OUTPUT_LIMIT } from './compaction-policy.js'
 import type { GoalTool } from './session-progress.js'
 import {projectTools, withTools} from './tool-demand.js'
 import type {AgentSession, AgentSessionEvent} from '@earendil-works/pi-coding-agent'
@@ -110,6 +111,9 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
   let eligible = false
 
   agent.streamFunction = (model, context, options) => {
+    if (session.isCompacting && options?.maxTokens && options.maxTokens > SUMMARY_OUTPUT_LIMIT) {
+      options = { ...options, maxTokens: SUMMARY_OUTPUT_LIMIT }
+    }
     const candidate = eligible ? quickRequest(model, context, options, session.messages) : undefined
     const goal = goalTool()
     const quick = candidate && goal !== 'report_goal' && !planning() ? candidate : undefined

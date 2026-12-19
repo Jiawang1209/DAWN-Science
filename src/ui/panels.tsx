@@ -315,7 +315,7 @@ export function ContextPanel({ usage }: { usage: ContextUsage | undefined }) {
         <span>{pct > 0 && pct < 1 ? "<1" : Math.floor(pct)}%</span>
       </div>}
       {usage.compactAt !== undefined && usage.contextWindow ? (
-        <p className="hint">{tf("到 {0} tokens 会自动压缩（给摘要留 {1}）", formatTokens(usage.compactAt), formatTokens(usage.contextWindow - usage.compactAt))}</p>
+        <p className="hint">{tf("到 {0} tokens 会自动压缩（预留 {1}）", formatTokens(usage.compactAt), formatTokens(usage.contextWindow - usage.compactAt))}</p>
       ) : null}
       <details className="context-bytes">
         <summary>{t("查看字节构成")}</summary>

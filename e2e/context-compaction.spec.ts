@@ -73,7 +73,7 @@ test.describe("内置对话", () => {
     await 钮.hover()
     const 层 = 主区(page).locator(".ctx-meter-pop")
     await expect(层).toContainText("20 / 128k tokens")
-    await expect(层).toContainText("到 111.6k tokens 会自动压缩")
+    await expect(层).toContainText("到 102.4k tokens 会自动压缩")
     // 移开就收；点一下钉住
     await page.mouse.move(0, 0)
     await expect(层).toHaveCount(0)

@@ -536,7 +536,7 @@ export interface ContextUsage {
   estimated?: true
   /** 刚压缩过、还没有新回复（此时不给 `usedTokens`）。只在 true 时出现 */
   afterCompaction?: true
-  /** 自动压缩线（上限 − 留给摘要的那份）。缺省 = 自动压缩关着，或上限不知道 */
+  /** 自动压缩线（上限 − 预留空间）。缺省 = 自动压缩关着，或上限不知道 */
   compactAt?: number
   /** 三档内容的字节数。**不是 token** */
   bytes: { system: number; tools: number; history: number }

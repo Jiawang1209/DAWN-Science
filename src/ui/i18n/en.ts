@@ -3473,7 +3473,7 @@ export const EN: Readonly<Record<string, string>> = {
   "这是外部 agent，它自己管上下文与压缩；DAWN 读不到它用了多少": "This is an external agent that manages its own context and compaction; DAWN can't read how much it has used",
   "没取到：{0}": "Couldn't fetch: {0}",
   "还没取到": "Not fetched yet",
-  "到 {0} tokens 会自动压缩（给摘要留 {1}）": "Compacts automatically at {0} tokens ({1} kept free for the summary)",
+  "到 {0} tokens 会自动压缩（预留 {1}）": "Compacts automatically at {0} tokens ({1} reserved)",
   "已压缩": "compacted",
   "刚压缩过，等下一次回复才知道现在用了多少": "Just compacted; the next reply will show how much is in use now",
   "第一次回复之后才知道——系统提示词与工具说明也占地方，只数对话会少算": "Known after the first reply — the system prompt and tool descriptions take room too, so counting only the chat would undercount",

@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
@@ -438,14 +438,32 @@ describe("工具权限门 · 接线", () => {
     return exec("call-1", params, undefined, undefined, undefined)
   }
 
-  it("**deny-risky 档下，写 data/raw 被门拦下**，且理由到了模型手里", async () => {
-    const 全部 = 工具们(造运行时("deny-risky"), "/w/proj")
+  // 工作区外的普通文件可以逐次授权。两个路径都留在本次测试的临时目录里。
+  function 临时项目() {
+    const root = mkdtempSync(join(tmpdir(), "dawn-gate-"))
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }))
+    const dir = join(root, "project")
+    mkdirSync(dir)
+    return { dir, outside: join(root, "outside.csv") }
+  }
+
+  it.each(["allow-all", "ask-risky", "deny-risky"] as const)("%s 档直接拒绝覆盖原始数据，并提示衍生数据位置", async (档) => {
+    const { dir } = 临时项目()
+    mkdirSync(join(dir, "data/raw"), { recursive: true })
+    const raw = join(dir, "data/raw/a.csv")
+    writeFileSync(raw, "原始值")
+    const rt = 造运行时(档)
+    const 事件: AgentEvent[] = []
+    rt.attach("s1" as never, (e) => 事件.push(e))
+    const 全部 = 工具们(rt, dir)
     const write = 全部.find((t) => t.name === "write")
     expect(write, "pi 的 write 工具没在包装名单里——判据键的名字可能对不上").toBeDefined()
 
     const r = await 跑(write!, { path: "data/raw/a.csv", content: "x" })
     expect(r.isError, "门没拦住").toBe(true)
     expect(r.content?.[0]?.text, "拒绝理由要能让模型改道").toMatch(/data\/processed/)
+    expect(事件.some(e => e.kind === "permission_request")).toBe(false)
+    expect(readFileSync(raw, "utf8")).toBe("原始值")
   })
 
   /**
@@ -454,15 +472,14 @@ describe("工具权限门 · 接线", () => {
    * 用一个真目录，而不是靠「报了别的错」来证明没被拦——
    * 后者是拿一个失败去证明另一个失败，读的人分不清哪个是判据。
    */
-  it("**allow-all 档下不拦** —— 默认档不改变现有手感", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "dawn-gate-"))
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  it("allow-all 档允许写入工作区外的普通文件", async () => {
+    const { dir, outside } = 临时项目()
     const 全部 = 工具们(造运行时("allow-all"), dir)
     const write = 全部.find((t) => t.name === "write")
 
-    await 跑(write!, { path: "data/raw/a.csv", content: "让它写" })
+    await 跑(write!, { path: outside, content: "让它写" })
     expect(
-      readFileSync(join(dir, "data/raw/a.csv"), "utf8"),
+      readFileSync(outside, "utf8"),
       "全放行这一档竟然没写进去",
     ).toBe("让它写")
   })
@@ -486,11 +503,13 @@ describe("工具权限门 · 接线", () => {
     const 拿 = (wb.nativeRuntime as unknown as {
       gatedTools(cwd: string, sessionId: string): Record<string, unknown>[] | undefined
     }).gatedTools.bind(wb.nativeRuntime)
-    const write = 拿("/w/proj", "s1")?.find((t) => t.name === "write")
+    const { dir, outside } = 临时项目()
+    const write = 拿(dir, "s1")?.find((t) => t.name === "write")
     expect(write, "装配出来的运行时没有包装过的 write").toBeDefined()
 
-    const r = await 跑(write!, { path: "data/raw/a.csv", content: "x" })
+    const r = await 跑(write!, { path: outside, content: "x" })
     expect(r.isError, "wiring 里那句 gate 没接上——门在运行时那层是好的，但没装上去").toBe(true)
+    expect(existsSync(outside)).toBe(false)
   })
 
   /**
@@ -499,41 +518,39 @@ describe("工具权限门 · 接线", () => {
    */
   describe("ask-risky 档：问一句", () => {
     it("**允许这一次 → 真的写进去**；卡的形状与 ACP 的一样、答完卡会消失", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "dawn-ask-"))
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+      const { dir, outside } = 临时项目()
       const rt = 造运行时("ask-risky")
       const 事件: AgentEvent[] = []
       rt.attach("s1" as never, (e) => 事件.push(e))
       const write = 工具们(rt, dir).find((t) => t.name === "write")!
-      const p = 跑(write, { path: "data/raw/a.csv", content: "人点了允许" })
+      const p = 跑(write, { path: outside, content: "人点了允许" })
       // 等卡弹出来
       await new Promise((r) => setTimeout(r, 50))
       const 问 = 事件.find((e) => e.kind === "permission_request") as Extract<AgentEvent, { kind: "permission_request" }> | undefined
       expect(问, "问一句档没发出权限询问").toBeDefined()
-      expect(问!.title).toMatch(/data\/raw/)
+      expect(问!.title).toContain("outside.csv")
       expect(问!.options.map((o) => o.optionId)).toEqual(["allow_once", "reject"])
       rt.answerPermission("s1" as never, 问!.requestId, "allow_once")
       const r = await p
       expect(r.isError).toBeUndefined()
-      expect(readFileSync(join(dir, "data/raw/a.csv"), "utf8")).toBe("人点了允许")
+      expect(readFileSync(outside, "utf8")).toBe("人点了允许")
       expect(事件.some((e) => e.kind === "permission_settled" && e.requestId === 问!.requestId), "答完了卡要消失").toBe(true)
     })
 
     it("**拒绝 → 不写，理由回给模型**，说清是人拒的", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "dawn-ask-"))
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+      const { dir, outside } = 临时项目()
       const rt = 造运行时("ask-risky")
       const 事件: AgentEvent[] = []
       rt.attach("s1" as never, (e) => 事件.push(e))
       const write = 工具们(rt, dir).find((t) => t.name === "write")!
-      const p = 跑(write, { path: "data/raw/a.csv", content: "x" })
+      const p = 跑(write, { path: outside, content: "x" })
       await new Promise((r) => setTimeout(r, 50))
       const 问 = 事件.find((e) => e.kind === "permission_request") as Extract<AgentEvent, { kind: "permission_request" }>
       rt.answerPermission("s1" as never, 问.requestId, "reject")
       const r = await p
       expect(r.isError).toBe(true)
       expect(r.content?.[0]?.text).toMatch(/人拒绝了/)
-      expect(existsSync(join(dir, "data/raw/a.csv"))).toBe(false)
+      expect(existsSync(outside)).toBe(false)
     })
 
     it("**硬拒不问**：sudo 在问一句档也直接拒，不发询问", async () => {

@@ -38,7 +38,7 @@ test("刷新当前文件夹和文件内容，包含已展开目录与正文未�
   writePlot(80)
   writeFileSync(join(dir, "data.csv"), "value\n10\n")
   await refresh.hover()
-  await expect(page.locator('.topbar-tooltip[data-scope="files-view"]')).toHaveText("刷新当前文件夹和文件内容")
+  await expect(page.locator('.topbar-tooltip[data-scope="files-view"]')).toHaveText("刷新")
   await refresh.click()
   await expect(tree.getByText("data.csv", {exact:true})).toBeVisible()
   await expect.poll(imageWidth).toBe(80)

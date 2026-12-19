@@ -1274,7 +1274,7 @@ export function FilesView({
         <Button
           variant="ghost"
           size="icon"
-          data-tooltip={t("刷新当前文件夹和文件内容")}
+          data-tooltip={t("刷新")}
           aria-label={t("刷新当前文件夹和文件内容")}
           aria-busy={refreshing}
           disabled={refreshing}

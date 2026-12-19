@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import type { TurnChange } from "../protocol/entities.js"
 import { useChangeHover, useTurnDiff } from "./change-hover.js"
 import { 文件类按名字 } from "./file-kind.js"
-import { ResultFile, type LoadThumbnail } from "./result-file.js"
+import { ResultFile } from "./result-file.js"
 import { 关闭图标 } from "./icons.js"
 import { Button, Loader } from "./primitives.js"
 import { Diff, 行数统计 } from "./review.js"
@@ -58,14 +58,14 @@ export function ChangeTotals({ files }: { files: TurnChange[] }) {
   </span>
 }
 
-export function ChangedFile({ file, review, loadThumb }: { file: TurnChange; review: TurnReview; loadThumb?: LoadThumbnail | undefined }) {
+export function ChangedFile({ file, review }: { file: TurnChange; review: TurnReview }) {
   const [show, setShow] = useState(false)
   const showDiff = file.stats.kind === "text"
   const hover = useChangeHover(file, review)
   return <>
     <ResultFile path={file.path} kind={文件类按名字(file.path, "file")}
       label={showDiff ? tf("查看本轮差异 {0}", file.path) : tf("查看当前文件 {0}", file.path)}
-      hover={hover?.handlers} loadThumb={loadThumb} onOpen={() => showDiff ? setShow(true) : review.open(file.path)}>
+      hover={hover?.handlers} onOpen={() => showDiff ? setShow(true) : review.open(file.path)}>
       <ChangeStats stats={file.stats} />
     </ResultFile>
     {!show && hover?.preview}

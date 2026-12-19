@@ -1423,7 +1423,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   /**
    * 图片产物的缩略图源（2026-08-27）：走 `读产物` 同一条 readFile，图片响应回 data URL，其余回 undefined。
-   * **失败一律回 undefined**（chip / 格子据此退回徽标 / 占位方块，绝不画断图）。身份跟着 `读产物` 稳定。
+   * **失败一律回 undefined**（产物面板显示占位方块）。身份跟着 `读产物` 稳定。
    */
   const 读产物缩略 = useCallback(
     async (path: string): Promise<string | undefined> => {
@@ -6211,7 +6211,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 artifacts={artifacts}
                 onOpenArtifact={openArtifact}
                 turnReview={turnReview}
-                loadThumb={读产物缩略}
                 {...(当前任务 && !session.remote
                   ? /**
                      * **只给「选 / 换」，不给「改回普通对话」**（2026-08-13，

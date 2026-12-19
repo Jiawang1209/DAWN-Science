@@ -3801,7 +3801,6 @@ export function ConversationView({
   artifacts,
   onOpenArtifact,
   turnReview,
-  loadThumb,
   loadLocalImage,
   loadGalleryRoots,
   onOpenSubagent,
@@ -3911,8 +3910,6 @@ export function ConversationView({
   artifacts?: ArtifactList | undefined
   onOpenArtifact?: ((path: string) => void) | undefined
   turnReview?: import("./turn-changes.js").TurnReview | undefined
-  /** 图片产物的缩略图源（2026-08-27）：透传给产物条，让图片 chip 显示小图；缺省就退回「IMAGE」徽标 */
-  loadThumb?: ((path: string) => Promise<string | undefined>) | undefined
   /** 案例卡片的封面源（7.34）：主进程从本机地址取图 → data URL；失败回 undefined */
   loadLocalImage?: ((url: string) => Promise<string | undefined>) | undefined
   /** 问一次「MCP 服务器名 → 图廊根地址」（案例卡片出现时才问）。只有 HTTP 接的那种有 */
@@ -5191,7 +5188,7 @@ export function ConversationView({
                       onPickCase: 行回调.onPickCase,
                     })}
                 {...(artifacts && onOpenArtifact && item.type === "turn" && item.who === "agent" && item.final
-                  ? { generated: 本轮产物(items, item.id, artifacts, session.kind, 下标), onOpenArtifact, turnReview, ...(loadThumb ? { loadThumb } : {}) }
+                  ? { generated: 本轮产物(items, item.id, artifacts, session.kind, 下标), onOpenArtifact, turnReview }
                   : {})}
                 {...(disabled
                   ? {}
@@ -6206,7 +6203,6 @@ function TranscriptRowImpl({
   generated,
   onOpenArtifact,
   turnReview,
-  loadThumb,
   loadLocalImage,
   onPickCase,
   cases,
@@ -6247,8 +6243,6 @@ function TranscriptRowImpl({
   generated?: 轮产物 | undefined
   onOpenArtifact?: ((path: string) => void) | undefined
   turnReview?: import("./turn-changes.js").TurnReview | undefined
-  /** 图片产物的缩略图源（2026-08-27）：透传给产物条里的图片 chip */
-  loadThumb?: ((path: string) => Promise<string | undefined>) | undefined
   /**
    * provider id → 该怎么称呼（`deepseek` → `DeepSeek`）。
    * **缺省时用 id**——那不好看，但**是实话**。
@@ -6597,7 +6591,7 @@ function TranscriptRowImpl({
          */}
       </div>
       {/** **这一轮生成了什么**（2026-08-26）：紧贴气泡下面，点一条进坞的「产物」格 */}
-      {generated && onOpenArtifact ? <GeneratedStrip 产物={generated} onOpen={onOpenArtifact} loadThumb={loadThumb} review={turnReview} /> : null}
+      {generated && onOpenArtifact ? <GeneratedStrip 产物={generated} onOpen={onOpenArtifact} review={turnReview} /> : null}
       {mine && (回显 || !item.final) ? <div className="turn-actions">{时间}</div> : null}
 
       {/**

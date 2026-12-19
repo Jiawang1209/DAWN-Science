@@ -2,7 +2,7 @@
  * 产物条的渲染（2026-08-26，审查 B / D）：取失败要出声、chip 的可达名不与坞里清单行同名。
  */
 import { describe, expect, it, vi } from "vitest"
-import { render, screen, waitFor, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent } from "@testing-library/react"
 import { $lang } from "../../src/ui/i18n/index.js"
 import { GeneratedStrip } from "../../src/ui/generated-strip.js"
 
@@ -37,55 +37,24 @@ describe("GeneratedStrip", () => {
     expect(名字).toEqual(["打开产物 out/b.csv", "打开产物 out/a.csv"])
   })
 
-  it("图片 chip：loadThumb 有结果就在徽标那格画 <img>（src 是 data URL），保留格式", async () => {
-    const { container } = render(
-      <GeneratedStrip
-        产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image")] }}
-        onOpen={vi.fn()}
-        loadThumb={() => Promise.resolve("data:image/png;base64,AAAA")}
-      />,
-    )
-    await waitFor(() => expect(container.querySelector(".generated-chip img")).toBeTruthy())
-    expect(container.querySelector(".generated-chip img")!.getAttribute("src")).toBe("data:image/png;base64,AAAA")
+  it("图片只列文件图标、路径和格式，点击才打开", () => {
+    const onOpen = vi.fn()
+    render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image")] }} onOpen={onOpen} />)
+    const row = screen.getByRole("button", { name: "打开产物 figures/p.png" })
+    expect(row.querySelector(".row-icon")).toBeTruthy()
+    expect(row.querySelector("img")).toBeNull()
+    expect(row.textContent).toContain("figures/p.png")
     expect(screen.getByText("PNG")).toBeTruthy()
+    fireEvent.mouseEnter(row)
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.click(row)
+    expect(onOpen).toHaveBeenCalledWith("figures/p.png")
   })
 
-  it("图片 chip：loadThumb 返回 undefined 或没给 → 退回文件图标，绝不画 img", async () => {
-    const { container, rerender } = render(
-      <GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image")] }} onOpen={vi.fn()} loadThumb={() => Promise.resolve(undefined)} />,
-    )
-    await Promise.resolve()
-    expect(container.querySelector(".generated-chip .row-icon")).toBeTruthy()
-    expect(container.querySelector(".generated-chip img")).toBeNull()
-    // 根本没给 loadThumb 也一样
-    rerender(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image")] }} onOpen={vi.fn()} />)
-    expect(container.querySelector(".generated-chip .row-icon")).toBeTruthy()
-    expect(container.querySelector(".generated-chip img")).toBeNull()
-  })
-
-  it("图片 chip：img 触发 error（读得到但解码不出）→ 退回文件图标，不留断图", async () => {
-    const { container } = render(
-      <GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image")] }} onOpen={vi.fn()} loadThumb={() => Promise.resolve("data:image/png;base64,AAAA")} />,
-    )
-    const img = await waitFor(() => {
-      const el = container.querySelector(".generated-chip img")
-      if (!el) throw new Error("还没画出 img")
-      return el as HTMLImageElement
-    })
-    fireEvent.error(img)
-    expect(container.querySelector(".generated-chip img")).toBeNull()
-    expect(container.querySelector(".generated-chip .row-icon")).toBeTruthy()
-  })
-
-  it("已不存在的图片 chip：即便给了 loadThumb 也不加载、退回图标 + 「已不存在」，不画断图", () => {
-    const loadThumb = vi.fn().mockResolvedValue("data:image/png;base64,AAAA")
-    const { container } = render(
-      <GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image", false)] }} onOpen={vi.fn()} loadThumb={loadThumb} />,
-    )
-    expect(loadThumb).not.toHaveBeenCalled()
-    expect(container.querySelector(".generated-chip .row-icon")).toBeTruthy()
+  it("已不存在的图片保留文件名和状态，禁止打开", () => {
+    render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts: [art("figures/p.png", "image", false)] }} onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "打开产物 figures/p.png" })).toHaveProperty("disabled", true)
     expect(screen.getByText("已不存在")).toBeTruthy()
-    expect(container.querySelector(".generated-chip img")).toBeNull()
   })
 })
 
@@ -109,16 +78,14 @@ it("短清单直接显示，已删除的文件不可点，查看产物跳过已�
 
 it("默认列前四个，展开后能打开第十个文件，收起后保留前四个", () => {
   const onOpen = vi.fn()
-  const loadThumb = vi.fn().mockResolvedValue(undefined)
   const artifacts = [...Array.from({ length: 9 }, (_, i) => art(`out/${i}.csv`)), art("figures/last.png", "image")]
-  render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts }} onOpen={onOpen} loadThumb={loadThumb} />)
+  render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts }} onOpen={onOpen} />)
   expect(screen.getAllByRole("listitem")).toHaveLength(4)
-  expect(loadThumb).not.toHaveBeenCalled()
   const toggle = screen.getByRole("button", { name: "展开文件列表", expanded: false })
   expect(toggle.textContent).toContain("全部 10 个文件")
   fireEvent.click(toggle)
   expect(screen.getAllByRole("listitem")).toHaveLength(10)
-  expect(loadThumb).toHaveBeenCalledWith("figures/last.png")
+  expect(screen.getByRole("list").querySelector("img")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "打开产物 figures/last.png" }))
   expect(onOpen).toHaveBeenCalledWith("figures/last.png")
   fireEvent.click(screen.getByRole("button", { name: "收起文件列表", expanded: true }))
@@ -138,18 +105,19 @@ it("英文单文件标题使用单数，全部缺失时没有查看入口", () =
   }
 })
 
-it("混合修改仅汇总文本行数，图片展示当前缩略图并打开文件", async () => {
+it("混合修改仅汇总文本行数，修改过的图片点击才打开", () => {
   const open = vi.fn()
   const load = vi.fn()
   const base = { toolCallId: "write", mayIncludeUserEdits: false }
   const { container } = render(<GeneratedStrip 产物={{ kind: "some", artifacts: [], unknownCount: 0, changes: [
     { ...base, path: "report.md", stats: { kind: "text", added: 6, removed: 2 } },
     { ...base, path: "figure.png", stats: { kind: "image" } },
-  ] }} onOpen={vi.fn()} review={{ open, load }} loadThumb={async () => "data:image/png;base64,AAAA"} />)
+  ] }} onOpen={vi.fn()} review={{ open, load }} />)
   expect(screen.queryByRole("group", { name: "本轮生成的文件" })).toBeNull()
   expect(container.querySelector(".generated-head")?.textContent).toContain("+6 −2 · 仅统计 1 个文本文件")
   const image = screen.getByRole("button", { name: "查看当前文件 figure.png" })
-  await waitFor(() => expect(image.querySelector("img")).toBeTruthy())
+  expect(image.querySelector("img")).toBeNull()
+  expect(image.querySelector(".row-icon")).toBeTruthy()
   fireEvent.click(image)
   expect(open).toHaveBeenCalledWith("figure.png")
   expect(load).not.toHaveBeenCalled()

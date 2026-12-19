@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ConversationView } from "../../src/ui/views.js"
 import { $workStepMode } from "../../src/ui/state/work-steps.js"
 import { resetAllState } from "../../src/ui/state/index.js"
@@ -27,7 +27,6 @@ function renderConversation() {
         unknown: [],
       }}
       onOpenArtifact={() => {}}
-      loadThumb={async () => "data:image/png;base64,AAAA"}
       onOpenWeb={() => {}}
       onSend={() => {}}
       取上下文用量={async () => ({ bytes: { system: 0, tools: 0, history: 0 } })}
@@ -43,7 +42,7 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("完成回合的过程收纳", () => {
-  it("简洁模式默认收起过程，但最终答案、图片、方案与产物仍显示在外面", async () => {
+  it("简洁模式默认收起过程，但最终答案、图片、方案与产物仍显示在外面", () => {
     const { container } = renderConversation()
     expect(screen.getByText(/最终答案/)).toBeTruthy()
     expect(screen.getByText("方案仍可见")).toBeTruthy()
@@ -52,7 +51,8 @@ describe("完成回合的过程收纳", () => {
     expect(container.querySelector(".kout-rich")).toBeTruthy()
     expect(container.querySelector(".generated-strip")).toBeTruthy()
     expect(container.querySelector(".kout-rich img")).toBeTruthy()
-    await waitFor(() => expect(container.querySelector(".generated-chip img")).toBeTruthy())
+    expect(container.querySelector(".generated-chip img")).toBeNull()
+    expect(screen.getByRole("button", { name: "打开产物 plots/result.png" })).toBeTruthy()
     expect(container.querySelector('[data-item-id="tool1"]')).toBeNull()
     expect(container.querySelector(".thought")).toBeNull()
   })

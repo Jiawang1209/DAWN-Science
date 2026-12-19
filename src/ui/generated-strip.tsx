@@ -22,7 +22,7 @@ import type { Artifact, TranscriptItem } from "../protocol/index.js"
 import type { ArtifactList } from "./state/catalog.js"
 import type { TurnChange } from "../protocol/entities.js"
 import { ChangedFile, ChangeTotals, type TurnReview } from "./turn-changes.js"
-import { ResultFile, type LoadThumbnail } from "./result-file.js"
+import { ResultFile } from "./result-file.js"
 import { 下拉图标, 文件夹图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -114,19 +114,19 @@ function 分类摘要(artifacts: Artifact[]) {
   return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
 }
 
-function GeneratedChip({ a, onOpen, loadThumb }: { a: Artifact; onOpen: (path: string) => void; loadThumb?: LoadThumbnail | undefined }) {
+function GeneratedChip({ a, onOpen }: { a: Artifact; onOpen: (path: string) => void }) {
   const name = a.path.split(/[\\/]/).pop() ?? a.path
   const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
   return (
     <ResultFile path={a.path} kind={a.kind} label={tf("打开产物 {0}", a.path)}
-      disabled={a.exists === false} onOpen={() => onOpen(a.path)} loadThumb={loadThumb}>
+      disabled={a.exists === false} onOpen={() => onOpen(a.path)}>
       {a.exists === false ? <span className="caveat">{t("已不存在")}</span>
         : format ? <span className="generated-format">{format}</span> : null}
     </ResultFile>
   )
 }
 
-export function GeneratedStrip({ 产物, onOpen, loadThumb, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: (path: string) => void; loadThumb?: LoadThumbnail | undefined }) {
+export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: (path: string) => void }) {
   const [expanded, setExpanded] = useState(false)
   if (产物.kind === "none") return null
   if (产物.kind === "unknown") {
@@ -174,8 +174,8 @@ export function GeneratedStrip({ 产物, onOpen, loadThumb, review }: { review?:
       </div>
       <ul className="generated-chips">
         {(expanded ? rows : rows.slice(0, 折叠阈值)).map(file => {
-          if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} loadThumb={loadThumb} />
-          return <GeneratedChip key={file.path} a={file} onOpen={onOpen} loadThumb={loadThumb} />
+          if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} />
+          return <GeneratedChip key={file.path} a={file} onOpen={onOpen} />
         })}
       </ul>
       {count > 折叠阈值 ? (

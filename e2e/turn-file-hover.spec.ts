@@ -5,6 +5,7 @@ test.use({ dawnOptions: {
   toolCall: [
     { toolName: "write", args: { path: "README.md", content: "修改后的说明\n第二行\n" } },
     { toolName: "write", args: { path: "result.csv", content: "sample,value\nA,1\n" } },
+    { toolName: "write", args: { path: "plot.svg", content: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><circle cx="20" cy="20" r="10"/></svg>' } },
     { toolName: "todo_write", args: { todos: ["整理数据", "更新说明"].map(content => ({ content, status: "completed" })) } },
   ],
 } })
@@ -58,4 +59,25 @@ test("对话和文件树悬停可读差异，滚动消息不移动任务与输�
   await expect(input).toBeInViewport()
   await expect(tasks).toBeInViewport()
   await expect(scroller).toBeInViewport()
+})
+
+test("图片与表格同高，点击图片文件后才在侧栏预览", async ({ dawn }) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  const input = page.locator("main.main textarea.composer-field")
+  await input.fill("保存结果和图表")
+  await input.press("Enter")
+  const list = page.getByRole("group", { name: "本轮文件" })
+  const plot = list.getByRole("button", { name: "打开产物 plot.svg" })
+  const table = list.getByRole("button", { name: "打开产物 result.csv" })
+  await plot.hover()
+  await expect(list.locator("img")).toHaveCount(0)
+  await expect(page.locator(".preview-img")).toHaveCount(0)
+  expect((await plot.boundingBox())!.height).toEqual((await table.boundingBox())!.height)
+  await plot.click()
+  const preview = page.locator(".right-dock .visual-preview .preview-img")
+  await expect(preview).toBeVisible()
+  await expect.poll(() => preview.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(80)
+  await expect(list.locator("img")).toHaveCount(0)
+  await expect(input).toBeInViewport()
 })

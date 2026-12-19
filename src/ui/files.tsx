@@ -803,6 +803,7 @@ function SearchResults({
 export function FilesView({
   previewOpen = true,
   onClosePreview,
+  onRefreshPreview,
   selected,
   content,
   loadDir,
@@ -838,6 +839,7 @@ export function FilesView({
   navigation?: DirectoryNavigation | undefined
   canModifyPath?: ((path: string) => boolean) | undefined
   previewOpen?: boolean
+  onRefreshPreview?: (path: string) => Promise<void>
   onClosePreview?: (() => void) | undefined
   selected: string | undefined
   content: FileContent | undefined
@@ -1027,6 +1029,21 @@ export function FilesView({
   const [手动刷新, 设手动刷新] = useState(0)
   const 合令牌 = (刷新令牌 ?? 0) + 手动刷新
   const [directoryLoads, setDirectoryLoads] = useState(0)
+  const [refreshingPreview, setRefreshingPreview] = useState(false)
+  const refreshing = directoryLoads > 0 || 搜忙 || refreshingPreview
+  const refresh = async () => {
+    设手动刷新(n => n + 1)
+    if (!previewOpen || !selected || !onRefreshPreview) return
+    setRefreshingPreview(true)
+    try {
+      await onRefreshPreview(selected)
+    } finally {
+      setRefreshingPreview(false)
+    }
+  }
+  // An unchanged Markdown document may reference a newly overwritten figure.
+  // Scope its image reads to the current snapshot, not to every tree render.
+  const readPreviewAsset = useMemo(() => readFile && ((path: string) => readFile(path)), [readFile, content])
   const trackedLoadDir = useMemo(() => async (path: string) => {
     setDirectoryLoads(n => n + 1)
     try {
@@ -1257,13 +1274,13 @@ export function FilesView({
         <Button
           variant="ghost"
           size="icon"
-          data-tooltip={t("刷新当前文件夹")}
-          aria-label={t("刷新当前文件夹")}
-          aria-busy={directoryLoads > 0 || 搜忙}
-          disabled={directoryLoads > 0 || 搜忙}
-          onClick={() => 设手动刷新((n) => n + 1)}
+          data-tooltip={t("刷新当前文件夹和文件内容")}
+          aria-label={t("刷新当前文件夹和文件内容")}
+          aria-busy={refreshing}
+          disabled={refreshing}
+          onClick={refresh}
         >
-          <刷新图标 /><span className="files-refresh-label">{directoryLoads > 0 || 搜忙 ? t("正在刷新") : t("刷新")}</span>
+          <刷新图标 /><span className="files-refresh-label">{refreshing ? t("正在刷新") : t("刷新")}</span>
         </Button>
         {onUpload ? <FileUploadMenu onFile={() => onUpload(根)} {...(onUploadDirectory ? { onFolder: () => onUploadDirectory(根) } : {})} /> : null}
         {!navigation && 根 !== (初始根 ?? "") ? (
@@ -1397,7 +1414,7 @@ export function FilesView({
           reportAction={readingExpanded && previewingReport ? publishAction : null}
           path={selected}
           content={content}
-          readFile={readFile}
+          readFile={readPreviewAsset}
           onOpenFile={onSelect}
           onOpenExternally={onOpenExternally}
           onLocate={navigation && selected ? () => { const parent = parentFilePath(selected); if (parent) 设根(parent) } : undefined}

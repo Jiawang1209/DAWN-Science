@@ -18,6 +18,45 @@ const PNG = Buffer.from(
   "base64",
 )
 
+test("刷新当前文件夹和文件内容，包含已展开目录与正文未变的引用图片", async ({ dawn }) => {
+  const { page, workspace } = dawn
+  const dir = join(workspace, "out")
+  mkdirSync(dir)
+  const writePlot = (width: number) => writeFileSync(join(dir, "plot.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="20"><rect width="20" height="20"/></svg>')
+  writePlot(40)
+  writeFileSync(join(dir, "report.md"), "# 第一次\n\n![结果](plot.svg)")
+  await 进坞(page, "文件")
+  const files = page.locator(".right-dock .files-view")
+  const tree = files.locator(".file-tree")
+  const preview = files.locator(".file-preview")
+  const refresh = files.getByRole("button", { name:"刷新当前文件夹和文件内容", exact:true })
+  await tree.getByRole("button", { name:"out", exact:true }).click()
+  await tree.getByText("report.md", {exact:true}).click()
+  const imageWidth = () => preview.locator("img").evaluate(el => (el as HTMLImageElement).naturalWidth)
+  await expect.poll(imageWidth).toBe(40)
+  writePlot(80)
+  writeFileSync(join(dir, "data.csv"), "value\n10\n")
+  await refresh.hover()
+  await expect(page.locator('.topbar-tooltip[data-scope="files-view"]')).toHaveText("刷新当前文件夹和文件内容")
+  await refresh.click()
+  await expect(tree.getByText("data.csv", {exact:true})).toBeVisible()
+  await expect.poll(imageWidth).toBe(80)
+  writeFileSync(join(dir, "report.md"), "# 第二次")
+  await refresh.click()
+  await expect(preview.locator("h1")).toHaveText("第二次")
+  await tree.getByText("data.csv", {exact:true}).click()
+  await expect(preview.locator(".table-preview")).toContainText("10")
+  writeFileSync(join(dir, "data.csv"), "value\n42\n")
+  await refresh.click()
+  await expect(preview.locator(".table-preview")).toContainText("42")
+  await preview.getByRole("button", {name:"收起预览"}).click()
+  writeFileSync(join(dir, "after.txt"), "new")
+  await refresh.click()
+  await expect(tree.getByText("after.txt", {exact:true})).toBeVisible()
+  await expect(preview).toHaveCount(0)
+})
+
 test("目录树能翻，图片直接显示在应用里", async ({ dawn }) => {
   const { page, workspace } = dawn
 
@@ -513,7 +552,7 @@ test("**窄坞：顶行按钮都在、先缩时间戳、预览头不竖排**", a
   // ① 三颗都在面板的可视范围里
   // 第三颗是「加宽」还是「收窄」取决于此刻坞的宽度（顶到窗口上限时两颗都不给，那是设计）
   const 宽窄 = (await 面板.getByRole("button", { name: "收窄", exact: true }).count()) > 0 ? "收窄" : (await 面板.getByRole("button", { name: "加宽", exact: true }).count()) > 0 ? "加宽" : undefined
-  for (const 名 of ["搜文件名", "刷新当前文件夹", ...(宽窄 ? [宽窄] : [])]) {
+  for (const 名 of ["搜文件名", "刷新当前文件夹和文件内容", ...(宽窄 ? [宽窄] : [])]) {
     const b = 面板.getByRole("button", { name: 名, exact: true })
     await expect(b).toBeVisible()
     const 框 = (await b.boundingBox())!
@@ -599,7 +638,7 @@ test("**坞宽过了窗口能给的：坞被压进窗口里，按钮都看得见
    * 快出曲线之后，坞更早到位，用例更早来读，就撞上了那一帧。
    * **产品没坏，是等待条件挑错了**：要等只有目标状态才有的东西。
    */
-  for (const 名 of ["搜文件名", "刷新当前文件夹"]) {
+  for (const 名 of ["搜文件名", "刷新当前文件夹和文件内容"]) {
     const 键 = 面板.getByRole("button", { name: 名, exact: true })
     await expect
       .poll(async () => {

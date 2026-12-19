@@ -12,7 +12,7 @@ test('合法 PDF 预览后主窗口仍存活，且可以切换文件', async ({ 
   writeFileSync(join(workspace, 'preview-next.txt'), 'After PDF preview')
   await 在项目里开会话(page)
   await 进坞(page, '文件')
-  await page.getByRole('button', { name: '刷新当前文件夹', exact: true }).click()
+  await page.getByRole('button', { name: '刷新当前文件夹和文件内容', exact: true }).click()
   await page.getByText('preview-stability.pdf', { exact: true }).click()
   await expect(page.locator('.preview canvas')).toHaveAttribute('data-rendered', 'true')
   // 阅读器异步初始化后再交互，不能只检查瞬间挂载便退出测试。

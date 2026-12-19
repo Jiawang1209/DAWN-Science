@@ -222,7 +222,7 @@ test("**文件行写着修改时间与类型图标；按「刷新」不切窗口
   writeFileSync(join(目标, 新的), "x\n")
 
   // 没切窗口、没上传、没删除——只按了这颗
-  await 坞.getByRole("button", { name: "刷新当前文件夹" }).click()
+  await 坞.getByRole("button", { name: "刷新当前文件夹和文件内容" }).click()
 
   const 行 = 坞.getByRole("button", { name: new RegExp(`^${新的}`) })
   await expect(行, "按了刷新，刚写的文件还是看不见").toBeVisible({ timeout: 15_000 })

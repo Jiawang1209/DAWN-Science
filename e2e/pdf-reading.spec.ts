@@ -22,7 +22,7 @@ test('PDF reading keeps selectable evidence, annotations and the original bytes'
  const {page,workspace}=dawn,file=join(workspace,'reading.pdf'),hash=await makePdf(file)
  const pageErrors:string[]=[];page.on('pageerror',error=>pageErrors.push(error.message))
  await 在项目里开会话(page);await 进坞(page,'文件')
- await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+ await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
  await page.getByText('reading.pdf',{exact:true}).click()
  await expect(page.locator('.preview canvas[data-rendered="true"]').first()).toBeVisible()
  await expect(page.getByRole('spinbutton',{name:'PDF 页码',exact:true})).toBeVisible()
@@ -110,7 +110,7 @@ test('long PDFs search incrementally and keep the live page count bounded',async
  const {page,workspace}=dawn
  await makePdf(join(workspace,'long-reading.pdf'),300)
  await 在项目里开会话(page);await 进坞(page,'文件')
- await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click();await page.getByText('long-reading.pdf',{exact:true}).click()
+ await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click();await page.getByText('long-reading.pdf',{exact:true}).click()
  await expect(page.locator('.preview canvas[data-rendered="true"]').first()).toBeVisible()
  await page.getByRole('button',{name:'展开 PDF 阅读',exact:true}).click()
  await pdfOption(page,'连续阅读')

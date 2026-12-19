@@ -4079,13 +4079,23 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     }, 150)
     return () => { active = false; clearTimeout(timer) }
   }, [刷新令牌, artifacts, filePath, selectedBrowserPath, readBrowserFile, rightDockOpen, rightDockTenant, filePreviewOpen, 文件所在])
+  // Manual refresh keeps the previous preview visible while reading. Opening
+  // another file or closing the preview invalidates the pending response.
+  const loadBrowserPreview = async (path: string) => {
+    const ticket = ++读票.current
+    try {
+      const content = await readBrowserFile(path)
+      if (ticket === 读票.current) setFileContent(content)
+    } catch (error) {
+      if (ticket === 读票.current) fail(error)
+    }
+  }
   const openBrowserFile = (path: string) => {
     点开文件面板()
     setFilePreviewOpen(true)
     setFilePath(文件所在 ? path : relativeFilePath(browserProjectPath, path) ?? path)
     setFileContent(undefined)
-    const ticket = ++读票.current
-    void readBrowserFile(path).then(content => { if (ticket === 读票.current) setFileContent(content) }).catch(error => { if (ticket === 读票.current) fail(error) })
+    void loadBrowserPreview(path)
   }
   const browserSearch = useCallback(async (query: string, path: string) => {
     if (!browserOwner) throw new Error(t("还没有选中项目"))
@@ -4144,12 +4154,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           browserWorkspaceRelative(selectedBrowserPath) === "results/reports/分析总报告.md" &&
           fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->"))}
         previewOpen={filePreviewOpen && !!selectedBrowserPath}
+        onRefreshPreview={loadBrowserPreview}
         onClosePreview={() => {
+          ++读票.current
           setFilePreviewOpen(false)
           if (fileContent?.kind === "pdf") {
             // A closed PDF must release its source bytes and read the current
             // file on reopen, including when navigating from an old citation.
-            ++读票.current
             setFileContent(undefined)
           }
         }}

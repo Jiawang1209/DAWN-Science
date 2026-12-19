@@ -12,7 +12,7 @@ test('PDF controls stay responsive while an AI response streams',async({dawn},in
  const processReady=await app.evaluate(()=>({processReadyUptimeMs:Math.round(process.uptime()*1000),platform:process.platform,arch:process.arch,electron:process.versions.electron}))
  writeFileSync(join(workspace,'performance.pdf'),fixture)
  await 在项目里开会话(page);await 进坞(page,'文件')
- await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+ await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
  const baselineWorkers=page.workers().length
  const memoryBeforePdf=await app.evaluate(({app})=>app.getAppMetrics().map(metric=>({type:metric.type,pid:metric.pid,memory:metric.memory})))
  const opened=Date.now();await page.getByText('performance.pdf',{exact:true}).click()
@@ -88,7 +88,7 @@ test('a project with 1000 PDFs can locate and open a selected paper without inde
  const bytes=await pdfBytes()
  for(let index=0;index<1000;index++)writeFileSync(join(folder,`paper-${String(index).padStart(4,'0')}.pdf`),bytes)
  await 在项目里开会话(page);await 进坞(page,'文件')
- await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+ await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
  await page.getByRole('button',{name:'搜文件名',exact:true}).click()
  const start=Date.now();await page.getByRole('textbox',{name:'搜文件名',exact:true}).fill('paper-0999')
  await page.getByText('paper-0999.pdf',{exact:true}).click()

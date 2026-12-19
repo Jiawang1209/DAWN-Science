@@ -11,7 +11,7 @@ async function paper(version:string,pages:number,large=false){
  return document.save()
 }
 async function openFiles(page:Parameters<typeof 在项目里开会话>[0]){
- await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+ await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
 }
 
 test('a closed PDF is read again and rejects its stale citation after the file changes',async({dawn},info)=>{

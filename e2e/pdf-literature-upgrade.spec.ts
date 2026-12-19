@@ -15,7 +15,7 @@ async function seed(workspace:string,scan=false,pages=3){
  }
  writeFileSync(join(workspace,'upgrade.pdf'),await pdf.save())
 }
-async function open(page:Page){await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click();await page.getByText('upgrade.pdf',{exact:true}).click();await expect(page.locator('.pdf-page canvas')).toHaveAttribute('data-rendered','true');await page.getByRole('button',{name:'展开 PDF 阅读',exact:true}).click()}
+async function open(page:Page){await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click();await page.getByText('upgrade.pdf',{exact:true}).click();await expect(page.locator('.pdf-page canvas')).toHaveAttribute('data-rendered','true');await page.getByRole('button',{name:'展开 PDF 阅读',exact:true}).click()}
 test('inferred sections progressively navigate to the same PDF.js text',async({dawn},info)=>{
  const {page,workspace}=dawn;await seed(workspace);await open(page)
  await page.getByRole('button',{name:'文献章节',exact:true}).click()

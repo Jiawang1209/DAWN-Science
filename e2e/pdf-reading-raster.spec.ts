@@ -30,7 +30,7 @@ test('an image-heavy PDF renders actual raster pages and releases its worker on 
  }
  const bytes=await document.save();expect(bytes.length).toBeGreaterThan(35*1024*1024);expect(bytes.length).toBeLessThan(45*1024*1024)
  writeFileSync(join(workspace,'raster-heavy.pdf'),bytes)
- await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+ await 在项目里开会话(page);await 进坞(page,'文件');await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
  const workers=page.workers().length,start=Date.now();await page.getByText('raster-heavy.pdf',{exact:true}).click()
  await expect(page.locator('.pdf-page canvas')).toHaveAttribute('data-rendered','true')
  const firstOpenMs=Date.now()-start

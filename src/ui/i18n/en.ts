@@ -2677,7 +2677,7 @@ export const EN: Readonly<Record<string, string>> = {
   "测试失败：{0}": "Test failed: {0}",
   "已就绪": "Ready",
   "已启用但未配置齐": "Enabled but not fully configured",
-  "刷新当前文件夹": "Refresh this folder",
+  "刷新当前文件夹和文件内容": "Refresh this folder and file contents",
   "有 {0} 个拖进来的东西拿不到本机路径，没有传":
     "{0} of the dropped items have no local path, so they were not uploaded",
   "覆盖": "Replace",

@@ -29,7 +29,7 @@ for(const preopen of [false,true])test(`moving a duplicate paper preserves its s
     return{from:from.id,to:to.id}
   },{document,preopen})
   await 进坞(page,'文件')
-  await page.getByRole('button',{name:'刷新当前文件夹',exact:true}).click()
+  await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
   await page.getByText('transfer.pdf',{exact:true}).click()
   await expect(page.locator('.pdf-page canvas').first()).toHaveAttribute('data-rendered','true')
   await page.getByRole('button',{name:'展开 PDF 阅读',exact:true}).click()

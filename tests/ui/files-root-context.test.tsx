@@ -83,7 +83,7 @@ it("shows a labeled refresh, keeps expanded folders and preview, and reports ref
   render(<FilesView {...p} loadDir={loadDir} selected="folder/a.txt" content={{ kind: "text", text: "preview survives", bytes: 16, mediaType: "text/plain" }} previewOpen />)
   fireEvent.click(await screen.findByRole("button", { name: "folder" }))
   await screen.findByRole("button", { name: /a\.txt/ })
-  const refresh = screen.getByRole("button", { name: "刷新当前文件夹" })
+  const refresh = screen.getByRole("button", { name: "刷新当前文件夹和文件内容" })
   expect(refresh.textContent).toContain("刷新")
   refreshing = true
   fireEvent.click(refresh)
@@ -99,6 +99,26 @@ it("shows a labeled refresh, keeps expanded folders and preview, and reports ref
 })
 
 
+it("刷新等到预览也读完，关闭预览后只刷新目录", async () => {
+  const p = props()
+  let finish!: () => void
+  const read = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const view = render(<FilesView {...p} selected="/project/demo.R" onRefreshPreview={read} />)
+  const refresh = screen.getByRole("button", {name:"刷新当前文件夹和文件内容"})
+  await waitFor(() => expect(refresh.hasAttribute("disabled")).toBe(false))
+  fireEvent.click(refresh)
+  expect(read).toHaveBeenCalledWith("/project/demo.R")
+  await waitFor(() => expect(p.loadDir).toHaveBeenCalledTimes(2))
+  expect(refresh.getAttribute("aria-busy")).toBe("true")
+  finish()
+  await waitFor(() => expect(refresh.hasAttribute("disabled")).toBe(false))
+  view.rerender(<FilesView {...p} selected="/project/demo.R" onRefreshPreview={read} previewOpen={false} />)
+  fireEvent.click(refresh)
+  await waitFor(() => expect(p.loadDir).toHaveBeenCalledTimes(3))
+  expect(read).toHaveBeenCalledOnce()
+  expect(p.onSelect).not.toHaveBeenCalled()
+})
+
 it("keeps expanded descendants mounted when the current root refresh fails", async () => {
   let failRoot = false
   const p = props()
@@ -110,11 +130,11 @@ it("keeps expanded descendants mounted when the current root refresh fails", asy
   fireEvent.click(await screen.findByRole("button", { name: "folder" }))
   const leaf = await screen.findByRole("button", { name: /a\.txt/ })
   failRoot = true
-  fireEvent.click(screen.getByRole("button", { name: "刷新当前文件夹" }))
+  fireEvent.click(screen.getByRole("button", { name: "刷新当前文件夹和文件内容" }))
   expect((await screen.findByRole("alert")).textContent).toContain("root unavailable")
   expect(screen.getByRole("button", { name: /a\.txt/ })).toBe(leaf)
   failRoot = false
-  fireEvent.click(screen.getByRole("button", { name: "刷新当前文件夹" }))
+  fireEvent.click(screen.getByRole("button", { name: "刷新当前文件夹和文件内容" }))
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   expect(screen.getByRole("button", { name: /a\.txt/ })).toBe(leaf)
 })

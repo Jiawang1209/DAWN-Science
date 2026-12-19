@@ -1418,6 +1418,7 @@ export class NativeRuntime implements AgentRuntime {
           // 这正是 Spike A-2 选「包装工具定义」而非 pi 文件扩展的原因之一：
           // 包装器天然是同步点，而普通事件订阅不阻塞
           const handle = await probe?.begin(name, params)
+          let logText: string | undefined
           let source: import('../artifacts/capture.js').CaptureHandle | undefined
           let failed = true
           try { if(!remote) source=await thisCapture?.begin(sessionId,{tool:name,toolCallId,code:JSON.stringify(params),reading:name==='read',inputPaths:name==='read'&&typeof params.path==='string'?[params.path]:[],direct:['write','edit','multiedit','apply_patch'].includes(name)}) }
@@ -1427,6 +1428,10 @@ export class NativeRuntime implements AgentRuntime {
             if (!remote && ['read','ls','grep','find'].includes(name) && !signal?.aborted) admittedRead(toolCallId)
             const r = await original(toolCallId, params, signal, onUpdate, ctx)
             failed=Boolean((r as {isError?:boolean}|undefined)?.isError)
+            if (name === "bash") {
+              const content = (r as {content?: {type?:string; text?:string}[]})?.content
+              if (Array.isArray(content)) logText = content.filter(c => c.type === "text").map(c => c.text).join("\n")
+            }
             if (!(r as { isError?: boolean } | undefined)?.isError) {
               for (const [p, 有] of 之前) 产物.登记新建(p, 有)
               /**
@@ -1441,6 +1446,9 @@ export class NativeRuntime implements AgentRuntime {
               if (probe && !isProducing(name)) emit({ kind: "tool_files", sessionId, toolCallId, ...只读工具的空事实() })
             }
             return r
+          } catch (error) {
+            if (name === "bash") logText = String(error)
+            throw error
           } finally {
             if (handle) {
               const facts = await handle.finish()
@@ -1463,10 +1471,10 @@ export class NativeRuntime implements AgentRuntime {
                 // 清理动作则更保守，只清它确认安全的那部分。
                 const 登记到的 = 之前.filter(([p, 有]) => !有 && 产物登记.存在(p)).map(([p]) => p)
                 emit({ kind: "tool_files", sessionId, toolCallId, ...并进登记新建(facts, 登记到的, cwd) })
-                await source?.finish({paths:facts.filesWritten,failed,ambiguous:facts.mayIncludeUserEdits})
+                await source?.finish({paths:facts.filesWritten,created:facts.filesCreated,failed,ambiguous:facts.mayIncludeUserEdits,reportOutput:logText})
               }
             }
-            await source?.finish({failed})
+            await source?.finish({failed,reportOutput:logText})
           }
         },
       }

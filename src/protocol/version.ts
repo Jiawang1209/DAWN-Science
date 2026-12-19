@@ -630,7 +630,8 @@
 /** 8.74: per-session checklist, direct composer provenance, goal controls and review stages. */
 /** 8.75: turn-scoped file change summaries and on-demand checkpoint diffs. */
 /** 8.76: read-only project layout preview and optional revision check before applying. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.76"
+/** 8.77: layout preview includes activation of automatic analysis reports. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.77"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

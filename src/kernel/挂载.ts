@@ -38,7 +38,7 @@ export const 静默超时 = 5 * 60_000
 export type 内核语言 = "python" | "R"
 
 export interface 挂载选项 {
-  captureExecution?: (request: { sessionId: string; language: string; code: string; kernelId: string; sequence: number; toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined }) => Promise<import('../artifacts/capture.js').CaptureHandle | undefined>
+  captureExecution?: (request: { sessionId: string; language: string; code: string; kernelId: string; sequence: number; toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined; analysisStep?: import("../artifacts/capture.js").AnalysisStep | undefined; inspection?: boolean | undefined }) => Promise<import('../artifacts/capture.js').CaptureHandle | undefined>
   /**
    * 起内核用的运行时。**注入进来的**——测试塞 `FakeRuntime`，生产是 `KernelRuntime`。
    * 不在这里 `new` 一个：那会让这一层没法脱离真内核测试。
@@ -540,7 +540,7 @@ export class 对话内核 {
        * 已经在跑的那段归调用方去中断（`run_code` 收到中止信号时调 `中断`）——这里只管「还没开始的别开始」。
        */
       signal?: AbortSignal
-      evidence?: { toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined }
+      evidence?: { toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined; analysisStep?: import("../artifacts/capture.js").AnalysisStep | undefined; inspection?: boolean | undefined }
     },
   ): Promise<{ 内核会话: SessionId; 语言: 内核语言; 输出: unknown[] }> {
     const 代 = this.清理代.get(对话) ?? 0
@@ -588,10 +588,23 @@ export class 对话内核 {
       if(opts?.signal?.aborted){await capture?.finish({failed:true});throw new Error('这一轮已经停了，这段没有跑')}
       try {
         const result=await this.真执行(一,语言,代码,()=>{capture?.dispatched();opts?.开始了?.()})
-        await capture?.finish({failed:result.输出.some(o=>typeof o==='object'&&o!==null&&(o as {kind?:string}).kind==='error'),ambiguous:true,logText:result.输出.flatMap(o=>{const x=o as {kind?:string;text?:string;ename?:string;evalue?:string;traceback?:string[]};return x.kind==='stream'?[x.text??'']:x.kind==='error'?[x.ename??'',x.evalue??'',...(x.traceback??[])]:[]}).join('\n')})
+        if (capture) {
+          const outputs = result.输出 as {kind?:string;stream?:string;text?:string;ename?:string;evalue?:string;traceback?:string[];mediaType?:string;data?:string}[]
+          const text = (x: typeof outputs[number]) => {
+            if (x.kind === "stream") return [x.text ?? ""]
+            if (x.kind === "error") return [x.ename ?? "", x.evalue ?? "", ...(x.traceback ?? [])]
+            return x.mediaType === "text/plain" && x.data ? [x.data] : []
+          }
+          await capture.finish({
+            failed: !!opts?.signal?.aborted || outputs.some(x => x.kind === "error"),
+            ambiguous: true,
+            logText: outputs.flatMap(text).join("\n"),
+            reportOutput: outputs.filter(x => x.stream !== "stderr").flatMap(text).join("\n"),
+          })
+        }
         if (opts?.cellId) this.lastCell.set(一, opts.cellId)
         return result
-      }catch(e){await capture?.finish({failed:true,ambiguous:true});throw e}
+      }catch(e){await capture?.finish({failed:true,ambiguous:true,logText:String(e)});throw e}
     })
     一.队列 = 跑.catch(() => {})
     return 跑

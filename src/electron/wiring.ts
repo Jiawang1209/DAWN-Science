@@ -69,6 +69,7 @@ import { KERNEL_PACKAGE } from "../protocol/kernel-package.js"
 import { 造一台假服务器 } from "../remote/fake-ssh.js"
 import type { RemoteState, SshClientLike } from "../remote/ssh.js"
 import type { SessionId } from "../runtime/types.js"
+import { updateAnalysisReports } from "../project/analysis-reports.js"
 import { WorkbenchServer } from "../workbench/server.js"
 import { MemoryStore, gitBranch } from "../memory/store.js"
 import { GITHUB_LATEST, github发布源 } from "../update/发布源.js"
@@ -402,6 +403,15 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   artifactStore.recover()
   const artifactRetention = new ArtifactRetention({store:artifactStore,directory:opts.artifactStoreDir ?? join(dirname(opts.dbPath),'artifact-store')})
   const artifactCapture = new ArtifactCapture({store:artifactStore,
+    report: (execution, files, step, output) => {
+      const project = projectStore.get(execution.projectId)
+      if (!project || project.temporary || resolve(project.workspace) !== execution.workspace) return
+      try { return updateAnalysisReports(execution, files, step, output) }
+      catch (error) {
+        events.notice(execution.sessionId as SessionId, "分析报告未更新。" + (error instanceof Error ? error.message : String(error)))
+        return
+      }
+    },
     scope:sessionId=>{const rec=sessionStore.get(sessionId);return !opts.readOnly&&rec?.projectId&&!rec.connectionId&&registry.agents[rec.agentId]?.kind==='native'?{projectId:rec.projectId,workspace:rec.workspace,sessionId}:undefined},
     environment:(sessionId,request)=>{if(request.language){const inner=`${sessionId}::${request.language}` as SessionId,entry=kernelEnvironmentIds.get(inner),instanceId=内核运行时.kernelInstanceId(inner);return instanceId&&entry?.instanceId===instanceId?environments.get(entry.snapshotId):undefined}const id=会话环境.get(sessionId);return id?environments.get(id):undefined},
     changed:(sessionId,facts,execution)=>{const environment=execution?.environment as{id?:string;kind?:string}|undefined;if(execution?.runId&&execution.language&&environment?.kind==='kernel'&&environment.id)runStore.patchEnvironment(execution.runId,environment.id);if(facts?.toolCallId)nativeRuntime.recordArtifactFiles(sessionId as SessionId,facts.toolCallId,facts);else if(facts?.runId)runStore.patchFiles(facts.runId,{filesWritten:facts.filesWritten,filesCreated:facts.filesCreated,mayIncludeUserEdits:facts.mayIncludeUserEdits});const rec=sessionStore.get(sessionId);if(rec?.projectId)for(const s of sessionStore.listByProject(rec.projectId))events.invalidateArtifacts(s.id as SessionId)},
@@ -504,7 +514,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
    * 没人跑代码时它一个进程都不占。
    */
   const 对话的内核 = new 对话内核({
-    captureExecution:async request=>{await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId);return artifactCapture.begin(request.sessionId,{tool:request.toolCallId?'run_code':'notebook',code:request.code,language:request.language,kernelId:request.kernelId,sequence:request.sequence,toolCallId:request.toolCallId,runId:request.runId,inputPaths:request.inputPaths,snapshotOutputs:true})},
+    captureExecution:async request=>{await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId);return artifactCapture.begin(request.sessionId,{tool:request.toolCallId?'run_code':'notebook',code:request.code,language:request.language,kernelId:request.kernelId,sequence:request.sequence,toolCallId:request.toolCallId,runId:request.runId,inputPaths:request.inputPaths,analysisStep:request.analysisStep,inspection:request.inspection,snapshotOutputs:true})},
     runtime: 内核运行时,
     // **工作区从会话表取**：代码总得有个地方跑，取不到就起不了（那时如实报错）
     workspaceOf: (对话) => sessionStore.get(对话)?.workspace,

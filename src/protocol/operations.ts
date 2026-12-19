@@ -2544,7 +2544,7 @@ export const OPERATIONS = {
   previewScienceLayout: {
     request: z.object({ projectId: z.string().min(1) }).strict(),
     response: z.object({
-      root: z.string(), revision: z.string(), guide: z.string(), snippet: z.string(), readme: z.string(),
+      root: z.string(), enableReports: z.boolean().optional(), revision: z.string(), guide: z.string(), snippet: z.string(), readme: z.string(),
       instructions: z.enum(["new", "ready", "custom"]),
       missing: z.array(z.string()), existing: z.array(z.string()), conflicts: z.array(z.string()),
     }).strict(),

@@ -5,6 +5,7 @@ import {
   DEFAULT_LIMITS,
   type ArtifactScope,
   type ArtifactExecution,
+  type ArtifactObservation,
   type ArtifactLimits,
 } from "./model.js"
 import { fileIdentity } from "./blobs.js"
@@ -12,7 +13,14 @@ import { ArtifactStore } from "./store.js"
 import { fsSnapshot, fsDiff } from "../project/fs-facts.js"
 import { 工作区内相对路径 } from "../files/paths.js"
 
+export interface AnalysisStep {
+  number: number
+  plan: string[]
+}
+
 export interface CaptureRequest {
+  analysisStep?: AnalysisStep | undefined
+  inspection?: boolean | undefined
   tool: string
   code: string
   inputPaths?: string[] | undefined
@@ -29,9 +37,11 @@ export interface CaptureHandle {
   dispatched(): void
   finish(result: {
     paths?: string[] | undefined
+    created?: string[] | undefined
     failed: boolean
     ambiguous?: boolean | undefined
     logText?: string | undefined
+    reportOutput?: string | undefined
   }): Promise<void>
 }
 export interface CapturedFileFacts {
@@ -54,6 +64,8 @@ export class ArtifactCapture {
         facts?: CapturedFileFacts,
         execution?: ArtifactExecution,
       ) => void
+      report?: (execution: ArtifactExecution, files: ArtifactObservation[], step?: AnalysisStep, output?: string) =>
+        Pick<CapturedFileFacts, "filesWritten" | "filesCreated"> | undefined
       limits?: Partial<ArtifactLimits>
     },
   ) {
@@ -115,6 +127,10 @@ export class ArtifactCapture {
     const environment = this.options.environment?.(sessionId, request)
     if (environment !== undefined) execution.environment = environment
     else execution.gaps.push("未记录环境快照")
+    const observations: ArtifactObservation[] = []
+    const observe = (input: Parameters<ArtifactStore["observe"]>[1]) => {
+      observations.push(this.options.store.observe(scope, input))
+    }
     let hashSpentMs = 0,
       capturedBytes = 0,
       capturedFiles = 0
@@ -158,7 +174,7 @@ export class ArtifactCapture {
         try {
           const value = await identity(path)
           inputs.set(path, value)
-          this.options.store.observe(scope, {
+          observe({
             path,
             ...value,
             executionId: execution.id,
@@ -174,7 +190,7 @@ export class ArtifactCapture {
           const reason = String(e instanceof Error ? e.message : e)
           execution.gaps.push(`${path}：${reason}`)
           try {
-            this.options.store.observe(scope, {
+            observe({
               path,
               ...partialMetadata(e),
               executionId: execution.id,
@@ -231,7 +247,7 @@ export class ArtifactCapture {
               if (now.sha256 !== initial.sha256)
                 execution.gaps.push(`输入在执行期间发生变化：${path}`)
               else if (request.reading && !result.failed)
-                this.options.store.observe(scope, {
+                observe({
                   path,
                   ...now,
                   executionId: execution.id,
@@ -272,7 +288,7 @@ export class ArtifactCapture {
                 : [],
             }
             try {
-              this.options.store.observe(scope, {
+              observe({
                 ...input,
                 ...(await identity(path)),
               })
@@ -280,7 +296,7 @@ export class ArtifactCapture {
               const reason = String(e instanceof Error ? e.message : e)
               execution.gaps.push(`${path}：${reason}`)
               try {
-                this.options.store.observe(scope, {
+                observe({
                   ...input,
                   ...partialMetadata(e),
                   gaps: [...input.gaps, reason],
@@ -332,6 +348,22 @@ export class ArtifactCapture {
           }
           try {
             this.options.store.putExecution(execution)
+            if (!request.inspection && this.options.report && ["run_code", "notebook", "bash"].includes(request.tool)) {
+              try {
+                const report = this.options.report(execution, observations, request.analysisStep, result.reportOutput?.slice(0, 16 * 1024))
+                if (report) {
+                  outputFacts = {
+                    toolCallId: request.toolCallId,
+                    runId: request.runId,
+                    filesWritten: [...new Set([...(outputFacts?.filesWritten ?? result.paths ?? []), ...report.filesWritten])],
+                    filesCreated: [...new Set([...(outputFacts?.filesCreated ?? result.created ?? []), ...report.filesCreated])],
+                    mayIncludeUserEdits: true,
+                  }
+                }
+              } catch (error) {
+                console.error("[分析报告] 自动整理失败", error)
+              }
+            }
             this.options.changed?.(sessionId, outputFacts, execution)
           } catch (e) {
             console.error(

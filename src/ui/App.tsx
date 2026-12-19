@@ -4038,6 +4038,21 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const 切展开 = useCallback((path: string, open: boolean) => 设树记忆(memory => ({ ...memory, expanded: toggleExpandedFiles(memory.expanded, path, open, browserProjectPath) })), [设树记忆, browserProjectPath])
   const 展开集合 = useMemo(() => new Set(树记忆.expanded.map(path => 文件所在 || !browserProjectPath ? path : absoluteFilePath(path, browserProjectPath))), [树记忆.expanded, 文件所在, browserProjectPath])
   const selectedBrowserPath = 树记忆身份.current === 文件面板身份 && filePath ? absoluteFilePath(filePath, browserProjectPath) : undefined
+  // Update a visible generated document in place. Never reopen a closed preview or
+  // replace the content of a file selected while this read was in flight.
+  useEffect(() => {
+    if (!rightDockOpen || rightDockTenant !== "files" || !filePreviewOpen || 文件所在 ||
+        !selectedBrowserPath || !filePath || !/^(README\.md|results\/reports\/[^/]+\.md)$/.test(filePath)) return
+    let active = true
+    const ticket = 读票.current
+    const timer = setTimeout(() => {
+      void readBrowserFile(selectedBrowserPath).then(next => {
+        if (!active || ticket !== 读票.current || next.kind !== "text") return
+        setFileContent(old => old?.kind === "text" && old.text !== next.text ? next : old)
+      }).catch(() => { /* A transient read failure leaves the previous preview visible. */ })
+    }, 150)
+    return () => { active = false; clearTimeout(timer) }
+  }, [刷新令牌, artifacts, filePath, selectedBrowserPath, readBrowserFile, rightDockOpen, rightDockTenant, filePreviewOpen, 文件所在])
   const openBrowserFile = (path: string) => {
     点开文件面板()
     setFilePreviewOpen(true)

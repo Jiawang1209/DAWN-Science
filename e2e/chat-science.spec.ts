@@ -1,3 +1,4 @@
+import { applyLayout } from "../src/project/science-layout.js"
 import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
@@ -266,6 +267,7 @@ for (const language of ["R", "python"] as const)
     test("feeds quality back, blocks duplicate side effects and continues after correction", async ({
       dawn,
     }) => {
+      applyLayout(dawn.workspace)
       await prepare(dawn, language)
       await expect
         .poll(() => JSON.stringify(dawn.requests).includes("缺失标记 1"), { timeout: 18000 })
@@ -275,6 +277,16 @@ for (const language of ["R", "python"] as const)
         .toBe(true)
       await expect(dawn.page.locator(".conversation .kout-text").last()).toContainText("42", { timeout: 15000 })
       await expect.poll(()=>JSON.stringify(dawn.requests).includes("计划步骤已执行完毕")).toBe(true)
+      const read = (path: string) => readFileSync(join(dawn.workspace, path), "utf8")
+      const overview = read("results/reports/分析总报告.md")
+      expect(overview).toContain("3 步已运行")
+      expect(overview).toContain("42")
+      expect(overview).not.toContain("待执行")
+      expect(read("README.md")).toContain("查看分析总报告")
+      const retry = read("results/reports/02_计算.md")
+      expect(retry).toContain("第 1 次执行 · 失败")
+      expect(retry).toContain("第 2 次执行 · 已运行")
+      expect(retry).not.toContain("第 3 次执行")
       await expect(dawn.page.locator(".code-editor-panel")).toHaveCount(0)
     })
   })

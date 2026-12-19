@@ -91,7 +91,7 @@ export function ProjectDialog({ client, project, defaultParent, onSaved, onClose
             <dl className="project-science-tree">{[
               { folder: 'data', detail: t("原始数据与处理后数据") },
               { folder: 'analysis', detail: t("可复现的分析脚本") },
-              { folder: 'results', detail: t("图形和统计表格") },
+              { folder: 'results', detail: t("图形、统计表与分析报告") },
             ].map(({ folder, detail }) => {
               const paths = 科研目录.filter(path => path === folder || path.startsWith(folder + '/'))
               return <div className="project-science-tree-row" key={folder}>
@@ -101,7 +101,7 @@ export function ProjectDialog({ client, project, defaultParent, onSaved, onClose
               </div>
             })}</dl>
             <LayoutNotes />
-            <p className="field-hint">{t("笔记本、模型和报告目录按需创建。")}</p>
+            <p className="field-hint">{t("分析后自动更新 README、分步报告与总报告。")}</p>
           </section>
           {!showScienceLayout ? <p className="field-hint project-science-hint">{scienceLayout ? t("将添加分析目录、README.md 和 AGENTS.md。") : t("可选。也可以稍后从项目菜单补齐分析目录。")}</p> : null}
         </div> : null}

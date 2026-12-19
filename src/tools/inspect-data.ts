@@ -188,6 +188,7 @@ export function createInspectDataTool(opts: {
   中断等待毫秒?: number
 }) {
   const 跑 = createRunCodeTool({
+    inspection: true,
     对话: opts.对话,
     内核: opts.内核,
     ...(opts.中断等待毫秒 !== undefined ? { 中断等待毫秒: opts.中断等待毫秒 } : {}),

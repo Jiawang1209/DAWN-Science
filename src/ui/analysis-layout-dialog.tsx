@@ -56,7 +56,7 @@ export function AnalysisLayoutDialog({ client, projectId, onClose, onSaved }: {
     return () => { live = false }
   }, [client, projectId, attempt])
   const save = async () => {
-    if (!plan || busy || done || plan.conflicts.length || !plan.missing.length) return
+    if (!plan || busy || done || plan.conflicts.length || (!plan.missing.length && !plan.enableReports)) return
     setBusy(true)
     try {
       await client.get("initScienceLayout", { projectId, revision: plan.revision })
@@ -66,7 +66,7 @@ export function AnalysisLayoutDialog({ client, projectId, onClose, onSaved }: {
     finally { setBusy(false) }
   }
   const blocked = !!plan?.conflicts.length || !!error
-  const ready = done || (!blocked && plan?.missing.length === 0)
+  const ready = done || (!blocked && plan?.missing.length === 0 && !plan.enableReports)
   return createPortal(<dialog ref={ref} className="project-dialog layout-dialog" aria-labelledby="layout-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <header><h2 id="layout-title">{t("补齐分析目录")}</h2>
@@ -89,6 +89,7 @@ export function AnalysisLayoutDialog({ client, projectId, onClose, onSaved }: {
         </div>
         {plan.instructions === "custom" && !plan.conflicts.includes(plan.guide) &&
           <p className="hint">{tf("已保留 {0}，可自行复制需要的约定。", plan.guide)}</p>}
+        {plan.enableReports && !ready && <p className="field-hint">{t("启用自动报告。分析执行后，README.md 会增加进度区，分步报告和总报告保存在 results/reports/。")}</p>}
         <LayoutNotes plan={plan} />
         <p className="field-hint">{t("仅在项目根目录补齐缺失内容，不移动或覆盖已有文件。")}</p>
       </> : !error && <p role="status">{t("正在检查项目目录…")}</p>}

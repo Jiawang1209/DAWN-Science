@@ -101,3 +101,31 @@ test.describe("原始输入保护", () => {
     expect(readFileSync(input, "utf8")).toBe("original")
   })
 })
+
+test.describe("自动分析报告", () => {
+  const python = process.env.DAWN_E2E_PYTHON
+  test.use({ dawnOptions: { toolCall: {
+    toolName: "bash", args: { command: python + " analysis/scripts/01_分组统计.py" }, once: true,
+  } } })
+
+  test("执行脚本后原位更新已打开的 README，可从总报告打开分步记录", async ({ dawn }) => {
+    test.skip(!python || !existsSync(python), "需设置 DAWN_E2E_PYTHON")
+    const { page, workspace } = dawn
+    await 在项目里开会话(page)
+    await 进坞(page, "文件")
+    const dialog = await preview(page)
+    await dialog.getByText("确认添加").click()
+    await dialog.getByRole("button", { name: "知道了" }).click()
+    const dock = page.locator(".right-dock")
+    await dock.locator(".file-tree").getByText("README.md", { exact: true }).click()
+    writeFileSync(join(workspace, "analysis/scripts/01_分组统计.py"), 'print("mean =", sum([2, 4, 6]) / 3)\n')
+    await page.locator("main.main textarea.composer-field").fill("运行已有的分析脚本")
+    await page.keyboard.press("Enter")
+    await expect(dock.getByText("查看分析总报告")).toBeVisible({timeout: 10000})
+    await dock.getByText("查看分析总报告").click()
+    await expect(dock.getByText("mean = 4.0", {exact:true})).toBeVisible()
+    await dock.getByText("1. 分组统计", {exact:true}).click()
+    await expect(dock.getByText("调用命令", {exact:true})).toBeVisible()
+    await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()
+  })
+})

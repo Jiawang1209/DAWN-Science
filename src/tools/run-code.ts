@@ -180,6 +180,7 @@ export function createRunCodeTool(opts: {
   /** Runtime evidence hook: fires only when the kernel actually starts this call. */
   onExecutionStarted?: (toolCallId:string)=>void
   turnKey?: () => string | undefined
+  inspection?: boolean
 }) {
   // Only the native conversation supplies a user-turn identity. Independent
   // inspection calls and manual runs must not consume this retry allowance.
@@ -270,7 +271,12 @@ export function createRunCodeTool(opts: {
       const 放手了 = new Promise<"没跑" | "超时">((r) => (放手 = r))
       const 跑 = Promise.resolve().then(()=>opts.内核.执行(opts.对话, lang, code, {
         cellId: _toolCallId,
-        evidence: {toolCallId:_toolCallId,inputPaths:Array.isArray((params as Params).inputPaths)?((params as Params).inputPaths as unknown[]).filter((v):v is string=>typeof v==='string').slice(0,50):[]},
+        evidence: {
+          toolCallId: _toolCallId,
+          ...(step && plan ? { analysisStep: { number: step.number, plan: plan.steps } } : {}),
+          ...(opts.inspection ? { inspection: true } : {}),
+          inputPaths:Array.isArray((params as Params).inputPaths)?((params as Params).inputPaths as unknown[]).filter((v):v is string=>typeof v==='string').slice(0,50):[],
+        },
         开始了: () => {
           已开始 = true
           opts.onExecutionStarted?.(_toolCallId)

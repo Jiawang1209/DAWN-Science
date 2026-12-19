@@ -1,0 +1,252 @@
+import { createHash, randomUUID } from "node:crypto"
+import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { basename, join, posix } from "node:path"
+import { z } from "zod"
+import type { AnalysisStep } from "../artifacts/capture.js"
+import { ArtifactPath, type ArtifactExecution, type ArtifactObservation } from "../artifacts/model.js"
+import { reportText } from "../delivery/report.js"
+import { 报告目录 } from "../policy/science-layout.js"
+export const reportIndex = 报告目录 + "/.dawn-analysis.json"
+
+const start = "<!-- dawn:analysis:start -->"
+const end = "<!-- dawn:analysis:end -->"
+export const summaryPath = 报告目录 + "/分析总报告.md"
+const limit = 2 * 1024 * 1024
+export const indexSchema = z.object({
+  version: z.literal(1),
+  steps: z.array(z.object({
+    key: z.string().max(64),
+    title: z.string().min(1).max(100),
+    execution: z.string(),
+    attempts: z.number().int().positive(),
+    time: z.string().datetime(),
+    failed: z.boolean(),
+    method: z.string().max(240).optional(),
+    summary: z.string().max(320),
+    environment: z.string().max(180),
+    outputs: z.array(ArtifactPath),
+  })).max(1000),
+  remaining: z.array(z.string().max(80)).optional(),
+})
+type Index = z.infer<typeof indexSchema>
+type Entry = Index["steps"][number]
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex")
+const clock = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZoneName: "shortOffset" })
+const shorten = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s
+const clean = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r\n?/g, "\n")
+  .replace(/^.*(?:api[_-]?key|access[_-]?key|password|passwd|authorization|bearer\s|secret|token\s*[:=]|sk-[\w-]{16,}|私钥|密码|令牌|:\/\/[^\s/]+:[^\s/]+@).*$/gim, "[敏感行已隐藏]")
+  .replaceAll(start, "").replaceAll(end, "").trim()
+const inline = (s: string) => reportText(clean(s).replace(/\s+/g, " ")).replace(/([|*_~!])/g, "\\$1")
+const fence = (s: string) => {
+  const ticks = "`".repeat(Math.max(3, ...Array.from(s.matchAll(/`+/g), m => m[0].length + 1)))
+  return [ticks, s, ticks].join("\n")
+}
+function link(path: string, label = path, from = 报告目录) {
+  const href = posix.relative(from || ".", path).split("/").map(s => encodeURIComponent(s)
+    .replaceAll("(", "%28").replaceAll(")", "%29")).join("/")
+  return "[" + inline(label) + "](" + href + ")"
+}
+function stepPath(entry: Entry, i: number) {
+  const slug = entry.title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 46)
+  return 报告目录 + "/" + String(i + 1).padStart(2, "0") + "_" + slug + ".md"
+}
+
+function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: AnalysisStep) {
+  const raw = ex.code ?? ""
+  if (ex.tool === "bash") {
+    let command: unknown, description: unknown
+    try { ({ command, description } = JSON.parse(raw)) } catch { return }
+    if (typeof command !== "string") return
+    // Only direct script invocations, never a script merely named in a shell string.
+    const match = command.trim().match(/^(?:[^\s;&|]*\/)?(python(?:3(?:\.\d+)?)?|Rscript)\s+(?:--vanilla\s+)?(["']?)([^"'\n;&|<>]+?\.(?:py|r))\2(?:\s|$)/i)
+    const script = match?.[3]?.replace(/^\.\//, "")
+    if (!script || !ArtifactPath.safeParse(script).success || /[;&|\n]/.test(command)) return
+    const title = basename(script).replace(/\.[^.]+$/, "").replace(/^\d+[_-]/, "")
+    return { title, key: hash("script:" + script), script, source: command, method: typeof description === "string" ? description : "" }
+  }
+  if (ex.tool !== "notebook" && ex.tool !== "run_code") return
+  const name = step?.plan[step.number - 1]?.trim()
+  const comment = raw.match(/^\s*#(?![!])\s*(.+)$/m)?.[1]?.trim()
+  const primary = outputs.find(f => /^(?:results|figures|data\/processed)\//.test(f.path))?.path ?? outputs[0]?.path
+  const label = comment || (primary && basename(primary).replace(/\.[^.]+$/, ""))
+  const title = name || label || (ex.language ?? "代码") + " 分析 " + (ex.sequence ?? ex.id.slice(0, 6))
+  const identity = name ? ["plan", step?.number, step?.plan] : primary ? ["output", primary] : ["code", ex.codeSha256]
+  return { title, key: hash(JSON.stringify(identity)), source: raw, script: undefined, method: comment !== title ? comment : undefined }
+}
+
+function environment(ex: ArtifactExecution) {
+  const env = ex.environment as { version?: string; platform?: string; os?: string; arch?: string; kind?: string } | undefined
+  const label = ex.language === "python" ? "Python" : ex.language ?? (ex.tool === "bash" ? "命令行" : ex.tool)
+  return shorten([label, env?.version, env?.platform ?? env?.os, env?.arch, !env?.version && "解释器版本未记录"].filter(Boolean).join(" · "), 180)
+}
+
+function executionReport(ex: ArtifactExecution, info: NonNullable<ReturnType<typeof describe>>,
+  inputs: ArtifactObservation[], outputs: ArtifactObservation[], entry: Entry, log: string, step?: AnalysisStep) {
+  const lines = [
+    "## 第 " + entry.attempts + " 次执行 · " + (entry.failed ? "失败" : "已运行"),
+    "", clock(entry.time) + (step ? " · 计划第 " + step.number + " 步，共 " + step.plan.length + " 步" : ""),
+    "", "### 分析过程", "",
+  ]
+  if (entry.method) lines.push(inline(entry.method), "")
+  if (info.script) lines.push("执行脚本 " + link(info.script), "")
+  lines.push(...inputs.map(f => "- " + link(f.path) + (f.sha256 ? " · `" + f.sha256.slice(0, 12) + "`" : " · 版本未核实")),
+    inputs.length ? "\n以上为声明的输入，读取范围以实际代码为准。" : "未声明输入文件。请结合脚本或内核上下文核对数据来源。",
+    "", "### " + (entry.failed ? "错误记录" : "执行结果"), "",
+    log ? fence(log) : "未记录文本输出。")
+  if (outputs.length) {
+    lines.push("", "运行期间变动的文件", "")
+    for (const f of outputs) {
+      lines.push("- " + link(f.path) + (f.sha256 ? " · `" + f.sha256.slice(0, 12) + "`" : " · 版本未核实"))
+    }
+    for (const f of outputs.filter(f => /\.(png|jpe?g|svg|webp)$/i.test(f.path) && f.sha256).slice(0, 4))
+      lines.push("", "!" + link(f.path, basename(f.path)))
+    lines.push("", "链接指向工作区当前版本，可能包含同时发生的编辑。文件名旁为执行时的 SHA-256 前 12 位。")
+  }
+  lines.push("", info.script ? "### 调用命令" : "### 代码与参数", "",
+    info.source ? fence(shorten(clean(info.source), 8000)) : "代码未完整保留。",
+    "", "### 复现记录", "", "- " + inline(entry.environment))
+  const env = ex.environment as { packages?: {name: string; version: string}[] } | undefined
+  const packages = env?.packages?.filter(p => p.name && info.source.includes(p.name)).slice(0, 25)
+  if (packages?.length) lines.push("- 代码中同名的环境包 · " + packages.map(p => inline(p.name + " " + p.version)).join("、"))
+  lines.push("- 调用内容 SHA-256 前 12 位 `" + ex.codeSha256.slice(0, 12) + "`",
+    "- 运行记录 `" + ex.id + "`",
+    ...ex.gaps.slice(0, 8).map(g => "- " + inline(shorten(g, 240))),
+    "- 尚未独立复现。统计解释和适用范围需结合研究设计核对。")
+  return lines.join("\n")
+}
+
+function overview(index: Index, time: string, full: boolean) {
+  const steps = index.steps
+  const failed = steps.filter(s => s.failed).length
+  const lines = [
+    full ? "# 分析总报告" : "## 分析进度", "",
+    "**" + (steps.length - failed) + " 步已运行**" + (failed ? " · " + failed + " 步失败" : "") + " · 更新于 " + clock(time), "",
+  ]
+  if (index.remaining?.length) lines.push("本次计划待执行 · " + index.remaining.map(inline).join("、"), "")
+  const environments = [...new Set(steps.map(s => s.environment))].map(inline)
+  if (!full) {
+    lines.push(link(summaryPath, "查看分析总报告", ""), "",
+      "| 分析步骤 | 状态 | 执行次数 |", "| --- | --- | --- |")
+    steps.forEach((s, i) => {
+      lines.push("| " + link(stepPath(s, i), (i + 1) + ". " + s.title, "") + " | " +
+        (s.failed ? "失败" : "已运行") + " | " + s.attempts + " |")
+    })
+    lines.push("", "运行环境 · " + environments.join("、"))
+  } else {
+    steps.forEach((s, i) => {
+      lines.push("## " + link(stepPath(s, i), (i + 1) + ". " + s.title), "")
+      if (s.method) lines.push(inline(s.method), "")
+      lines.push((s.failed ? "**执行失败** · " : "") + inline(s.summary), "",
+        ...s.outputs.map(p => "- " + link(p)), "")
+    })
+    lines.push("## 环境与复核", "",
+      ...environments.map(s => "- " + s), "",
+      "以上为各步骤最新执行摘要。点击步骤标题查看代码、输入版本和历史记录。重跑上游步骤后请核对下游结果。尚未独立验证科学结论。")
+  }
+  return lines.join("\n")
+}
+
+// Automatic sections leave the surrounding Markdown byte-for-byte intact.
+function replaceSection(old: string, content: string, append: boolean, history = false) {
+  const a = old.indexOf(start), b = old.indexOf(end)
+  const eol = old.includes("\r\n") ? "\r\n" : "\n"
+  const block = (s: string) => start + eol + s.replace(/\r?\n/g, eol) + eol + end
+  if (a < 0 && b < 0 && append)
+    return old + (old.length ? (old.endsWith("\n") ? eol : eol + eol) : "") + block(content) + eol
+  if (a < 0 || b < a || old.lastIndexOf(start) !== a || old.lastIndexOf(end) !== b)
+    throw new Error("自动报告区缺失或重复，已保留原文件")
+  const previous = history ? "\n\n---\n\n" + old.slice(a + start.length, b).trim() : ""
+  return old.slice(0, a) + block(content + previous) + old.slice(b + end.length)
+}
+
+function inspect(root: string, path: string) {
+  const file = join(root, path)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) throw new Error("不能安全更新 " + path)
+  const bytes = readFileSync(file)
+  const text = bytes.toString("utf8")
+  if (text.includes("\0") || !bytes.equals(Buffer.from(text))) throw new Error("需要 UTF-8 文本 " + path)
+  return { text, mode: stat.mode & 0o777 }
+}
+
+// Stage all files first. Recheck for external edits before replacing each file.
+function publish(root: string, changes: { path: string; before: ReturnType<typeof inspect>; text: string }[]) {
+  const batch = changes.map(c => ({ ...c, tmp: join(root, posix.dirname(c.path), ".dawn-" + randomUUID()) }))
+  const written: typeof batch = []
+  try {
+    for (const c of batch) {
+      if (Buffer.byteLength(c.text) > limit) throw new Error("报告超过大小上限 " + c.path)
+      writeFileSync(c.tmp, c.text, {flag: "wx", mode: c.before?.mode ?? 0o600})
+    }
+    for (const c of batch) {
+      if (inspect(root, c.path)?.text !== c.before?.text) throw new Error("文件已变化 " + c.path)
+      renameSync(c.tmp, join(root, c.path))
+      written.push(c)
+    }
+  } catch (error) {
+    for (const c of written.reverse()) {
+      if (inspect(root, c.path)?.text !== c.text) continue
+      if (!c.before) unlinkSync(join(root, c.path))
+      else {
+        writeFileSync(c.tmp, c.before.text, {flag: "wx", mode: c.before.mode})
+        renameSync(c.tmp, join(root, c.path))
+      }
+    }
+    throw error
+  } finally {
+    for (const c of batch) {
+      try { unlinkSync(c.tmp) } catch { /* already renamed or never staged */ }
+    }
+  }
+}
+
+/** Called synchronously after artifact capture, never from a watcher or a chat-only turn. */
+export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObservation[], step?: AnalysisStep, output?: string) {
+  if (ex.dispatch !== "completed" && ex.dispatch !== "failed") return
+  const root = ex.workspace
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return
+  for (const dir of ["results", 报告目录]) {
+    if (!lstatSync(join(root, dir), {throwIfNoEntry: false})?.isDirectory()) return
+  }
+  const original = inspect(root, reportIndex)
+  if (!original) return // Only explicitly initialized analysis projects participate.
+  const outputs = files.filter(f => (f.relation === "changed" || f.relation === "write") &&
+    f.path !== "README.md" && !f.path.startsWith(报告目录 + "/"))
+  const inputs = files.filter(f => f.relation === "declared_input")
+  const info = describe(ex, outputs, step)
+  if (!info) return
+  const index = indexSchema.parse(JSON.parse(original.text))
+  if (index.steps.some(s => s.execution === ex.id)) return
+  const previous = index.steps.find(s => s.key === info.key)
+  const log = shorten(clean(ex.log?.head ?? output ?? ""), 4000)
+  const result = clean(output ?? log).replace(/\s*\n+\s*/g, " · ")
+  const failed = ex.dispatch === "failed"
+  const time = ex.finishedAt ?? ex.createdAt
+  const entry: Entry = {
+    key: info.key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
+    execution: ex.id, attempts: (previous?.attempts ?? 0) + 1, time, failed,
+    ...(info.method ? {method: shorten(clean(info.method), 240)} : {}),
+    summary: shorten((failed ? log : result).replace(/\s+/g, " ") || (failed ? "未记录错误详情" :
+      outputs.length ? "运行期间有 " + outputs.length + " 个文件变动" : "未记录文本输出或文件变动"), 320),
+    environment: environment(ex), outputs: outputs.map(f => f.path),
+  }
+  const i = previous ? index.steps.indexOf(previous) : index.steps.length
+  index.steps[i] = entry
+  if (step) index.remaining = step.plan.slice(step.number).map(clean)
+  const path = stepPath(entry, i)
+  const old = inspect(root, path), summary = inspect(root, summaryPath), readme = inspect(root, "README.md")
+  if (!readme || (old && !previous) || (summary && !previous && i === 0))
+    throw new Error("项目说明缺失或报告与已有文件同名，已保留现有文件")
+  const body = executionReport(ex, info, inputs, outputs, entry, log, step) +
+    (previous && !old ? "\n\n早期报告已移走，历史正文未恢复。" : "")
+  const md = old?.text ?? "# " + inline(entry.title) + "\n"
+  const changes = [
+    { path, before: old, text: replaceSection(md, body, !old, !!old) },
+    { path: summaryPath, before: summary, text: replaceSection(summary?.text ?? "", overview(index, time, true), !summary) },
+    { path: "README.md", before: readme, text: replaceSection(readme.text, overview(index, time, false), true) },
+  ]
+  publish(root, [...changes, {path: reportIndex, before: original, text: JSON.stringify(indexSchema.parse(index)) + "\n"}])
+  return { filesWritten: changes.map(c => c.path), filesCreated: changes.filter(c => !c.before).map(c => c.path) }
+}

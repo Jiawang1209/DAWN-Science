@@ -36,9 +36,10 @@ test.describe('new project from the approved homepage', () => {
     expect(readFileSync(join(target, 'AGENTS.md'), 'utf8')).not.toContain('DAWN_DISPLAY_DESCRIPTION_PRIVATE')
     const readme = readFileSync(join(target, 'README.md'), 'utf8')
     expect(readme).toContain('数据来源与字典')
-    expect(readme).toContain('运行环境与执行步骤')
+    expect(readme).toContain('运行环境与复现说明')
+    expect(existsSync(join(target, 'results/reports'))).toBe(true)
     expect(readme).not.toContain('DAWN_DISPLAY_DESCRIPTION_PRIVATE')
-    for (const optional of ['analysis/notebooks', 'results/models', 'results/reports', 'literature', 'outputs']) {
+    for (const optional of ['analysis/notebooks', 'results/models', 'literature', 'outputs']) {
       expect(existsSync(join(target, optional))).toBe(false)
     }
     const reopened = await page.evaluate(async ({ workspace, target }) => {

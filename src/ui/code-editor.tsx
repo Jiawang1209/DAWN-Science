@@ -1,4 +1,5 @@
 import { EditorMenu } from "./editor-menu.js"
+import type { SelectionCommands } from "./code-selection-actions.js"
 import { SelectionReview, StepResults } from "./editor-analysis.js"
 import { ConfirmDialog, type ConfirmRequest } from './confirm.js'
 import { AnalysisMemory } from './analysis-memory.js'
@@ -230,6 +231,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const editPreview = useStore(store.$editPreview)
   const doc = docs[active[scopeKey] ?? '']
   const currentId = useRef(doc?.id); currentId.current = doc?.id
+  const selectionCommands = useRef<SelectionCommands|null>(null)
   const leftView = useRef<EditorView | null>(null)
   const undoCache = historyFor(store)
   const rightView = useRef<EditorView | null>(null)
@@ -606,7 +608,9 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         const activePane = id === doc.id
         const activate = () => { if (store.current(scopeKey)?.id !== id) store.activate(scopeKey, id) }
         return <div key={index} className={index ? 'studio-secondary' : 'studio-primary'} data-active={activePane} onFocusCapture={activate}>
-          <CodeContext key={id} editor={index ? rightView : leftView}
+          <CodeContext key={id} commands={activePane && review ? selectionCommands : undefined}
+            runSelection={activePane && !repairId && !runReason && !file.running && !file.saving ? ()=>void run() : undefined}
+            editor={index ? rightView : leftView}
             label={(split ? (index ? t("右栏") : t("左栏")) + ' · ' : '') + scriptName(file, scoped.indexOf(file))}
             report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}
             generate={activePane && onAsk && !file.running && !file.saving ? () => ask('insert') : undefined}>
@@ -630,10 +634,8 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
-      {review ? <SelectionReview key={doc.id} doc={doc} links={results} view={editor}
-        ask={onAsk ? ()=>ask("edit") : undefined} run={()=>run("all",true)}/> :
-        selected && !runReason && onAsk && <Button size="sm" variant="ghost" className="editor-request-edit"
-        disabled={doc.running || doc.saving} onClick={() => ask('edit')}>{t("让 AI 改写")}</Button>}
+      {review && <SelectionReview key={doc.id} doc={doc} links={results} view={editor} commands={selectionCommands}
+        ask={onAsk ? ()=>ask("edit") : undefined} run={()=>run("all",true)}/>}
       <span className="editor-footer-spacer"/>
       {step && <Button variant="ghost" size="sm" aria-expanded={doc.outputOpen}
         onClick={()=>store.toggleOutput(doc.id)}>{step.stale ? t("待更新") : t("运行结果")}<下拉图标 /></Button>}

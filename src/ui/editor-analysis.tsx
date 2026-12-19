@@ -1,5 +1,5 @@
-import { EditorMenu } from "./editor-menu.js"
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { CodeSelectionActions, type SelectionCommands } from "./code-selection-actions.js"
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { EditorView } from "@codemirror/view"
 import { isolateHistory } from "@codemirror/commands"
 import { selectionContext, relatedDefinitions } from "./code-buffer.js"
@@ -16,7 +16,8 @@ type Proposal = {baseline:string;version:string|null;from:number;to:number;first
 const message=(e:unknown)=>e instanceof Error ? e.message : String(e)
 
 // Attach to the active IDE view; the transcript never mounts an editor.
-export function SelectionReview({links,doc,view,run,ask}:{
+export function SelectionReview({links,doc,view,run,ask,commands}:{
+  commands:RefObject<SelectionCommands|null>
   links:ResultLinks
   doc:CodeDocument
   view:RefObject<EditorView|null>
@@ -38,7 +39,7 @@ export function SelectionReview({links,doc,view,run,ask}:{
     setAnswer("")
     setStatus("")
     setError("")
-    if(!selection)setQuestion(undefined)
+    setQuestion(undefined)
   },[selection?.from,selection?.to,selection?.text])
   const busy=doc.running||doc.saving||pending
   const current=()=>store.$documents.get()[doc.id]!
@@ -50,7 +51,7 @@ export function SelectionReview({links,doc,view,run,ask}:{
     setPending(true);setError("");setStatus("")
     try {check(); await action()}catch(e){setError(message(e))}finally{setPending(false)}
   }
-  function request(explain=false){
+  function request(explain=false, instruction=question?.trim()){
     void perform(async()=>{
       const state=view.current?.state
       if(!state || state.selection.ranges.length!==1)throw Error(t("请先保留一个光标或选区"))
@@ -60,7 +61,7 @@ export function SelectionReview({links,doc,view,run,ask}:{
       const context=selectionContext(state,from,to)
       setProposal(undefined);setAnswer("")
       const response=await store.suggest(doc.id,explain?"explain":"selection",{
-        language:doc.language,instruction:explain?t("请解释选中代码的作用、输入和输出。"):question?.trim(),
+        language:doc.language,instruction:explain?t("请解释选中代码的作用、输入和输出。"):instruction,
         ...context,related:relatedDefinitions(state,from,to,doc.language)
       })
       check()
@@ -94,20 +95,33 @@ export function SelectionReview({links,doc,view,run,ask}:{
       if(execute)await run()
     })
   }
+  const actions:SelectionCommands={
+    rewrite:()=>{setAnswer("");setStatus("");setError("");setQuestion("")},
+    explain:()=>{setQuestion(undefined); request(true)},
+    optimize:()=>{setQuestion(undefined); request(false,t("保持结果和接口不变，优化选中代码的可读性和效率。"))},
+  }
+  useLayoutEffect(()=>{
+    commands.current=selection?.text.trim() && !busy && !proposal ? actions : null
+    return ()=>{commands.current=null}
+  })
   if(!selection && !proposal && !pending && !answer && !error && !status)return null
+  const cancel=()=>setQuestion(undefined)
   return <>
-    {selection && !proposal && <EditorMenu label={t("AI 操作")} variant="selection" trigger={t("AI 操作")}>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion("")}>{t("改写选区")}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>request(true)}>{t("解释代码")}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion(t("保持结果和接口不变，优化选中代码的可读性和效率。"))}>{t("优化选区")}</Button>
-      {ask && <Button className="editor-chat-edit" size="sm" variant="ghost" disabled={busy} onClick={ask}>{t("在对话中改写")}</Button>}
-    </EditorMenu>}
+    {selection?.text.trim() && view.current && !proposal && !busy &&
+      <CodeSelectionActions view={view.current} editing={question!==undefined} dismiss={cancel}>
+        {question===undefined ? <>
+          <Button variant="ghost" size="sm" onClick={actions.rewrite}>{t("改写选区")}</Button>
+          <Button variant="ghost" size="sm" onClick={actions.explain}>{t("解释代码")}</Button>
+          <Button variant="ghost" size="sm" onClick={actions.optimize}>{t("优化选区")}</Button>
+          {ask && <Button variant="ghost" size="sm" onClick={ask}>{t("添加到对话")}</Button>}
+        </> : <form onSubmit={e=>{e.preventDefault();if(question.trim()){request();cancel()}}}>
+          <input className="control" autoFocus value={question} onChange={e=>setQuestion(e.target.value)}
+            placeholder={t("描述希望如何修改选中代码")}/>
+          <Button variant="ghost" size="sm" onClick={()=>{cancel();view.current?.focus()}}>{t("取消")}</Button>
+          <Button type="submit" size="sm" disabled={!question.trim()}>{t("生成建议")}</Button>
+        </form>}
+      </CodeSelectionActions>}
     <section className="studio-tools selection-review">
-      {selection && question!==undefined && !proposal && <form className="ce-bar" onSubmit={e=>{e.preventDefault();if(question.trim())request()}}>
-        <input className="control" autoFocus value={question} onChange={e=>setQuestion(e.target.value)} placeholder={t("描述希望如何修改选中代码")} disabled={busy}/>
-        <Button variant="ghost" size="sm" onClick={()=>setQuestion(undefined)}>{t("取消")}</Button>
-        <Button type="submit" size="sm" disabled={!question.trim()||busy}>{t("生成建议")}</Button>
-      </form>}
       {answer && <details open className="ce-answer"><summary>{t("代码说明")}</summary>{answer}</details>}
       {proposal && <div className="ce-review">
         <div className="code-editor-diff-lines">{proposal.lines.map((line,i)=><div key={i} className="code-editor-diff-line" data-kind={line.kind}>

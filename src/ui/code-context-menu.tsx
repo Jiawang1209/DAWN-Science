@@ -1,6 +1,7 @@
 import { openSearchPanel } from '@codemirror/search'
 import { Text } from '@codemirror/state'
 import { useState, type ReactNode, type RefObject } from 'react'
+import type { SelectionCommands } from './code-selection-actions.js'
 import type { EditorView } from '@codemirror/view'
 import { undo, redo, undoDepth, redoDepth, selectAll, isolateHistory } from '@codemirror/commands'
 import { SessionMenu } from './session-menu-items.js'
@@ -10,7 +11,9 @@ import { t } from './i18n/index.js'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const mod = mac ? '⌘' : 'Ctrl+'
 
-export function CodeContext({ editor, label, ask, generate, report, children }: {
+export function CodeContext({ editor, label, ask, generate, report, commands, runSelection, children }: {
+  commands: RefObject<SelectionCommands|null> | undefined
+  runSelection: (()=>void) | undefined
   editor: RefObject<EditorView | null>
   label: string
   generate: (() => void) | undefined
@@ -38,6 +41,7 @@ export function CodeContext({ editor, label, ask, generate, report, children }: 
     const { selection, doc, readOnly } = view.state
     const selected = selection.ranges.some(r => !r.empty)
     const ai = selection.ranges.length === 1 && !readOnly
+    const actions = selected && ai && commands?.current
     const first = doc.lineAt(selection.main.from).number
     const last = doc.lineAt(Math.max(selection.main.from, selection.main.to - 1)).number
     // Clipboard permission prompts may outlive the original selection or editor.
@@ -63,9 +67,15 @@ export function CodeContext({ editor, label, ask, generate, report, children }: 
       }}>{name}{shortcut ? <span aria-hidden="true">{shortcut}</span> : null}</Button>
     return <SessionMenu label={t("代码操作")} position={menu} onClose={close} restoreFocus={() => view.focus()}>
       <div className="code-context-items">
-        {ai && (selected ? ask : generate) ? <>
-          <div className="code-context-source">{label} · L{first}{last === first ? '' : '–' + last}</div>
+        {ai && (selected ? ask || actions || runSelection : generate) ? <>
+          <div className="code-context-source"><span title={label}>{label}</span> · L{first}{last === first ? '' : '–' + last}</div>
           {!selected && generate ? item(t("在此生成代码"), generate) : null}
+          {actions && <>
+            {item(t("改写选区"), actions.rewrite)}
+            {item(t("解释代码"), actions.explain)}
+            {item(t("优化选区"), actions.optimize)}
+          </>}
+          {selected && runSelection ? item(t("运行选区"),runSelection) : null}
           {selected && ask ? item(t("添加到对话"), ask, false, mod + "L") : null}
           <hr />
         </> : null}

@@ -5,7 +5,7 @@ import { t } from "./i18n/index.js"
 export function EditorMenu({ label, children, variant="tools", trigger }: {
   label:string
   children:ReactNode
-  variant?:"tools"|"run"|"scripts"|"selection"
+  variant?:"tools"|"run"|"scripts"
   trigger?:ReactNode
 }) {
   const root = useRef<HTMLDetailsElement>(null)

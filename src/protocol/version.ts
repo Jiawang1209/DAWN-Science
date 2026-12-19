@@ -629,7 +629,8 @@
 /** 8.73: native answers expose branchEntryId and createTask accepts contextThroughEntryId. */
 /** 8.74: per-session checklist, direct composer provenance, goal controls and review stages. */
 /** 8.75: turn-scoped file change summaries and on-demand checkpoint diffs. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.75"
+/** 8.76: read-only project layout preview and optional revision check before applying. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.76"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

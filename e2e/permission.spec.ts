@@ -94,7 +94,9 @@ test.describe("问一句", () => {
     await 扳机.click()
     await page.getByRole("menuitemradio", { name: /^请求批准/ }).click()
     await expect(扳机).toHaveText(/^请求批准/)
-    await page.getByPlaceholder(/输入问题/).fill("删掉 old.txt")
+    // 输入框在首轮后会轮换示例文案。
+    const 输入框 = page.locator("main.main textarea.composer-field")
+    await 输入框.fill("删掉 old.txt")
     await page.keyboard.press("Enter")
     // 卡：标题里有命令，两个按钮
     const 卡 = page.locator(".perm-card")
@@ -122,7 +124,7 @@ test.describe("问一句", () => {
     // 第二轮：再建一个，这次拒绝
     writeFileSync(join(workspace, "old.txt"), "又有了")
     await expect(page.locator(".response-process")).toHaveCount(1)
-    await page.getByPlaceholder(/输入问题/).fill("再删一次")
+    await 输入框.fill("再删一次")
     await page.keyboard.press("Enter")
     await expect(卡).toBeVisible({ timeout: 30_000 })
     await 卡.locator(".perm-card-title").click()

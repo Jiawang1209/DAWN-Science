@@ -1,44 +1,103 @@
-/**
- * 按科研目录结构初始化，在真实产物上按得动（2026-08-14）。
- *
- * 后端那几条验的是「建对了没有」，**这条验的是「人够不够得着」**——
- * 按本项目的规矩，看不见的能力等于不存在。
- *
- * 它顺带盯着一件容易被做丢的事：**做完要出声**。
- * 建目录这件事在界面上没有任何视觉反馈（树是折叠的），
- * 按下去不说话就跟坏了一模一样。
- */
-import { readdirSync } from "node:fs"
+import { showProcessTools } from "./response-actions.js"
+import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs"
+import { join } from "node:path"
+import type { Page } from "@playwright/test"
 import { test, expect, 在项目里开会话, 进坞 } from "./fixtures.js"
 
-test("文件那一屏能按下去，目录真的建出来，且它说了自己做了什么", async ({ dawn }) => {
+async function preview(page: Page) {
+  await page.locator(".right-dock").getByRole("button", { name: /项目操作/ }).click()
+  await page.getByRole("menuitem", { name: "补齐分析目录…" }).click()
+  const dialog = page.getByRole("dialog", { name: "补齐分析目录" })
+  await expect(dialog.locator(".layout-paths")).toBeVisible()
+  return dialog
+}
+
+test("已有项目预览、取消、补齐后自动刷新，重复打开显示已就绪", async ({ dawn }, info) => {
   const { page, workspace } = dawn
-  await expect(page.locator(".app-shell")).toBeVisible()
   await 在项目里开会话(page)
-
   await 进坞(page, "文件")
-  const 项目栏 = page.getByRole("group", { name: "文件根目录" })
-  const 按钮 = 项目栏.getByRole("button", { name: "初始化科研目录" })
-  await expect(按钮, "文件这一屏上够不着这个动作").toBeVisible()
-  await expect(按钮).toHaveClass(/btn-primary/)
-  await page.getByRole("button", { name: "输入目录路径", exact: true }).click()
-  const address = page.getByRole("textbox", { name: "跳到路径", exact: true })
-  await expect(address).toHaveValue(new RegExp(workspace.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-  await address.press("Escape")
-  await expect(address).toBeHidden()
-  await 按钮.click()
+  const tree = page.locator(".right-dock .file-tree")
+  await expect(tree).toContainText("README.md")
+  await expect(page.getByText("初始化科研目录")).toHaveCount(0)
+  const original = readFileSync(join(workspace, "README.md"), "utf8")
+  const dialog = await preview(page)
+  await expect(dialog).toContainText(workspace.split("/").slice(-2).join("/"))
+  await expect(dialog).toContainText("results/figures")
+  await expect(dialog).toContainText("AGENTS.md")
+  await page.screenshot({scale:"css",path:info.outputPath("existing.png")})
+  await dialog.getByText("取消",{exact:true}).click()
+  expect(existsSync(join(workspace, "data"))).toBe(false)
+  await preview(page)
+  await dialog.getByText("确认添加").click()
+  await expect(dialog.getByRole("status")).toContainText("已补齐")
+  await dialog.getByRole("button", { name: "知道了", exact: true }).click()
+  await expect(tree).toContainText("AGENTS.md")
+  await expect(tree).toContainText("results")
+  expect(readFileSync(join(workspace, "README.md"), "utf8")).toBe(original)
+  expect(existsSync(join(workspace, "results/figures"))).toBe(true)
+  expect(existsSync(join(workspace, "literature"))).toBe(false)
+  await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()
+  await page.screenshot({scale:"css",path:info.outputPath("tree.png")})
+  await page.locator(".proj-list").getByRole("button",{name:/项目操作/}).first().click()
+  await page.getByRole("menuitem", {name:"补齐分析目录…"}).click()
+  await expect(dialog).toContainText("无需重复创建")
+  await expect(dialog.getByText("确认添加")).toHaveCount(0)
+})
 
-  /**
-   * **做完要出声。** 建目录在界面上没有视觉反馈（树是折叠的），
-   * 按下去不说话就跟坏了一样——2026-08-10 那两次「作者说没有这个功能、
-   * 而代码是好的」都是这个形状。
-   */
-  await expect(page.locator(".tree-actions .caveat")).toContainText(/目录/)
+test("显示冲突并允许再次检查，已有自定义指令能查看和复制建议", async ({dawn},info) => {
+  const {page, workspace} = dawn
+  writeFileSync(join(workspace, "results"), "keep")
+  mkdirSync(join(workspace, "figures"))
+  writeFileSync(join(workspace, "CLAUDE.md"), "keep my rules")
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  const dialog = await preview(page)
+  await expect(dialog.getByRole("alert")).toContainText("results")
+  await expect(dialog.getByText("确认添加")).toHaveCount(0)
+  expect(existsSync(join(workspace,"analysis"))).toBe(false)
+  await dialog.getByText("查看建议约定").click()
+  await expect(dialog.locator("pre")).toContainText("产物落位")
+  await expect(dialog.getByText("复制建议约定")).toBeVisible()
+  await page.screenshot({scale:"css",path:info.outputPath("conflict.png")})
+  unlinkSync(join(workspace,"results"))
+  await dialog.getByText("重新检查").click()
+  await dialog.getByText("确认添加").click()
+  await expect(dialog.getByRole("status")).toContainText("已补齐")
+  expect(existsSync(join(workspace,"results/figures"))).toBe(false)
+  expect(existsSync(join(workspace,"AGENTS.md"))).toBe(false)
+  expect(readFileSync(join(workspace,"CLAUDE.md"),"utf8")).toBe("keep my rules")
+})
 
-  // **真的建在磁盘上了**，不是界面上说了一句
-  const 有的 = readdirSync(workspace)
-  expect(有的, `工作区里没有 figures：${有的.join(",")}`).toContain("figures")
-  expect(有的).toContain("results")
-  expect(有的).toContain("data")
-  expect(有的, "约定没写进去，模型就不知道有这回事").toContain("AGENTS.md")
+test("空项目在文件树提供轻量入口，创建后消失", async ({dawn}) => {
+  const {page, workspace} = dawn
+  unlinkSync(join(workspace, "README.md"))
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  const hint=page.getByRole("button", {name:"创建数据分析目录"})
+  await hint.click()
+  const dialog=page.getByRole("dialog",{name:"补齐分析目录"})
+  await dialog.getByText("确认添加").click()
+  await dialog.getByRole("button", { name: "知道了", exact: true }).click()
+  await expect(hint).toHaveCount(0)
+  await expect(page.locator(".file-tree")).toContainText("README.md")
+})
+
+test.describe("原始输入保护", () => {
+  test.use({ dawnOptions: { toolCall: { toolName: "write", args: { path: "data/raw/input.csv", content: "changed" }, once: true } } })
+
+  test("完全访问也会拒绝 write 覆盖原始输入，并提示衍生数据位置", async ({ dawn }) => {
+    const { page, workspace } = dawn
+    mkdirSync(join(workspace, "data/raw"), { recursive: true })
+    const input = join(workspace, "data/raw/input.csv")
+    writeFileSync(input, "original")
+    await 在项目里开会话(page)
+    await expect(page.locator(".composer-tools .perm-pill-trigger")).toHaveText(/^完全访问/)
+    await page.locator("main.main textarea.composer-field").fill("更新样例文件")
+    await page.keyboard.press("Enter")
+    const tool = (await showProcessTools(page)).and(page.locator('[data-tool-name="write"]')).first()
+    await expect(tool).toHaveAttribute("data-status", "error")
+    await tool.locator(".tool-head").click()
+    await expect(tool.locator(".tool-result")).toContainText("data/processed/")
+    expect(readFileSync(input, "utf8")).toBe("original")
+  })
 })

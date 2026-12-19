@@ -1,98 +1,68 @@
-/**
- * 科研目录约定（作者 2026-08-13 定，2026-08-14 落地）。
- *
- * ## 为什么是一份文件，不是一段硬编码的提示词
- *
- * pi 的 `DefaultResourceLoader` 本来就会读工作区里的
- * `AGENTS.override.md` / `AGENTS.md` / `CLAUDE.md`（见它的 candidates 名单）。
- * **约定写成文件，pi 自然读得到，你也能直接改**——
- * 硬编码进系统提示词的话，它既看不见也改不动，
- * 而「看不见的东西」正是这个项目一再吃亏的地方。
- *
- * 还有一条更要紧的理由：**不是每个工作区都是科研项目**。
- * 一段对话的工作目录可能是任意一个代码仓库，
- * 对着它说「图表写进 `figures/`」是错的。做成一次**明确的动作**
- * （你按一下，它才写进去），比一律注入诚实。
- *
- * ## 这里是这份约定的唯一来源
- *
- * 权限判据里的 `data/raw` 也从这儿取。两处各写各的，改一处忘一处时，
- * **门拦的目录和文档写的目录会对不上**——那种错没有任何东西会报警。
- */
-
-/** 原始数据目录。**权限判据与这份文档共用它** */
+/** Shared by the creation dialog, file setup, permission gate and planning tools. */
 export const 原始数据目录 = "data/raw"
-
-/**
- * 批准的分析方案存在这里（先出方案，2026-09-27，spec D2）。
- *
- * **只放常量，不改作者的原话**：`约定正文` 是作者逐字定的、`科研目录` 是「初始化」要建的那张单子——
- * 作者点头的是 D2「批准的方案存这里」，没说要改那两处，所以不进；第一次批准方案时才建这个目录。常量放在这里，是让「方案存哪」只有一个家。
- */
 export const 方案目录 = "analysis/plans"
+export const 图目录 = "results/figures"
+export const 旧图目录 = "figures"
+export const 表目录 = "results/tables"
+export const 脚本目录 = "analysis/scripts"
+export const 科研目录 = [原始数据目录, "data/processed", 脚本目录, 图目录, 表目录] as const
 
-/**
- * 要建出来的目录。**空目录也建**——
- * 「该往哪儿放」这件事，看见一个空文件夹就懂了，
- * 而一句写在文档里的话要人先去读。
- */
-export const 科研目录 = [
-  "figures",
-  "results/tables",
-  "results/models",
-  "results/reports",
-  "analysis/scripts",
-  "analysis/notebooks",
-  原始数据目录,
-  "data/processed",
-  "literature",
-] as const
-
-/**
- * 写进 `AGENTS.md` 的那段话。
- *
- * **逐字来自作者**，只在末尾补了一句 `remote/` 的说明格式。
- * 这段话是给模型看的，所以它是**指令口吻**，不是介绍口吻。
- */
-export const 约定正文 = `## 产物落位（本项目采用标准科研目录结构）
-
-产物请写入以下路径（相对项目根目录）：
-
-- 图表 -> \`figures/\`
-- 表格 -> \`results/tables/\`
-- 拟合模型 -> \`results/models/\`
-- 报告 -> \`results/reports/\`
-- 脚本与 notebook -> \`analysis/scripts/\`、\`analysis/notebooks/\`
-- 数据 -> \`${原始数据目录}/\`（原始输入，**不修改**）、\`data/processed/\`（衍生数据）
-- 从远程主机拉取的文件 -> \`remote/<服务器>/\`，每台服务器一个子目录，用该执行上下文的名称命名
-- 文献与 PDF -> \`literature/\`
-
-**不要把生成的文件留在项目根目录。**
-
-## 看数据用你的解释器，不要用 read 把数据文件读进上下文
-
-要了解一份数据（多少行、有哪些列、缺多少、分布如何），**跑一段代码去问它**：
-
-- Python：\`pandas.read_csv(...).info()\` / \`.describe()\` / \`.isna().sum()\`；
-  excel 用 \`pandas.read_excel\`
-- R：\`readr::read_csv(...)\` + \`dplyr::glimpse()\` / \`summary()\`；
-  excel 用 \`readxl::read_excel\`
-
-**不要用 \`read\` 工具去读 csv / tsv / xlsx**：那会把几十行原始数据搬进上下文，
-而「一共多少行、哪列缺得多」你只能靠估——**跑一行代码就能得到准数**。
-
-> \`${原始数据目录}/\` 是只读的：DAWN 的工具权限门在「拦下危险操作」档下会直接拒绝对它的写入。
-> 需要产出衍生数据时写到 \`data/processed/\`。
-`
-
-/** pi 会读的那几个文件名，**按它的优先级排**（见 `resource-loader.js` 的 candidates） */
-export const pi会读的指令文件 = [
-  "AGENTS.override.md",
-  "AGENTS.md",
-  "AGENTS.MD",
-  "CLAUDE.md",
-  "CLAUDE.MD",
-] as const
-
-/** 我们自己要写的那一份。**只写 `AGENTS.md`**——那是 pi 名单里最通用的一个 */
 export const 我们写的指令文件 = "AGENTS.md"
+export const pi会读的指令文件 = [
+  "AGENTS.override.md", 我们写的指令文件, "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD",
+] as const
+
+export function 项目约定(plots: string = 图目录) {
+  return `## 产物落位
+
+请遵循本项目已有的路径约定。新文件按以下用途保存，缺少的目录在首次使用时创建。
+
+- 原始输入放在 \`${原始数据目录}/\`，保留原件，禁止修改、移动或删除。外部只读数据可记录来源及版本，无需复制。
+- 清洗、合并和转换后的数据放在 \`data/processed/\`。
+- 可复用的分析脚本放在 \`${脚本目录}/\`，按运行顺序命名，使用相对路径。
+- 图形放在 \`${plots}/\`，统计表放在 \`${表目录}/\`。
+- 模型、报告、笔记本按需分别保存到 \`results/models/\`、\`results/reports/\`、\`analysis/notebooks/\`。
+- 批准的方案由 DAWN 存入 \`${方案目录}/\`。文献工具使用 \`outputs/literature/\`，交付工具使用 \`outputs/delivery/\`。
+- 远端下载按服务器放入 \`remote/<服务器>/\`。项目说明、环境和配置文件可放在根目录。
+
+## 数据检查与复现
+
+使用 inspect_data 或 R、Python 检查数据结构、缺失值与分布，避免用 read 将 CSV、TSV 或 Excel 原始数据整段读入对话。
+
+正式分析请保留脚本。按实际执行记录更新 README.md 中的输入版本、字段与单位、运行命令、依赖版本、参数和随机种子，注明每份结果对应的输入与脚本。未经重跑核对的结果标为未验证。保留已有说明，未知信息不要推测。
+`
+}
+export const 约定正文 = 项目约定()
+
+export function 项目说明模板(plots: string = 图目录) {
+  return `# 数据分析项目
+
+## 研究目的
+
+待补充研究问题、范围和分析单位。
+
+## 数据来源与字典
+
+原始数据保留在 \`${原始数据目录}/\` 或原有只读位置。衍生数据放在 \`data/processed/\`。
+记录来源、版本或获取日期、使用限制和样本标识。原始数据请单独备份。
+
+| 数据文件 | 字段 | 含义 | 单位 | 缺失值编码 |
+| --- | --- | --- | --- | --- |
+
+## 运行环境与执行步骤
+
+记录实际使用的解释器、软件包版本和依赖文件。脚本放在 \`${脚本目录}/\`，从项目根目录运行。
+
+| 顺序 | 输入与版本 | 脚本及运行命令 | 参数与随机种子 | 输出文件 |
+| --- | --- | --- | --- | --- |
+
+## 结果与验证
+
+图形放在 \`${plots}/\`，统计表放在 \`${表目录}/\`。逐项记录生成脚本、检查方法和实际验证结果。
+
+当前尚未记录复现验证。
+`
+}
+
+// Review also finds ignored outputs in earlier layouts and optional directories.
+export const 审阅目录 = [...科研目录, 旧图目录, "results/models", "results/reports", "analysis/notebooks", "literature", "outputs/literature", "outputs/delivery"] as const

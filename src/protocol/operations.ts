@@ -2541,8 +2541,17 @@ export const OPERATIONS = {
    * 「写了」与「没写因为你已经有一份」在界面上要说完全不同的话——
    * 混成一句「已初始化」，人就会以为约定生效了，而实际上没有。
    */
-  initScienceLayout: {
+  previewScienceLayout: {
     request: z.object({ projectId: z.string().min(1) }).strict(),
+    response: z.object({
+      root: z.string(), revision: z.string(), guide: z.string(), snippet: z.string(), readme: z.string(),
+      instructions: z.enum(["new", "ready", "custom"]),
+      missing: z.array(z.string()), existing: z.array(z.string()), conflicts: z.array(z.string()),
+    }).strict(),
+    mutating: false,
+  },
+  initScienceLayout: {
+    request: z.object({ projectId: z.string().min(1), revision: z.string().optional() }).strict(),
     response: z.union([
       z
         .object({

@@ -4,6 +4,7 @@ import type { ProjectSummary } from '../protocol/index.js'
 import { validProjectFolderName } from '../protocol/index.js'
 import type { WorkbenchClient } from './client.js'
 import { Button, Field } from './primitives.js'
+import { LayoutNotes } from './analysis-layout-dialog.js'
 import { 科研目录 } from '../policy/science-layout.js'
 import { 关闭图标, 文件夹图标, 文件夹描边图标, 新增文件夹图标, 勾图标, 下拉图标 } from './icons.js'
 import { t } from './i18n/index.js'
@@ -80,19 +81,17 @@ export function ProjectDialog({ client, project, defaultParent, onSaved, onClose
               else setShowScienceLayout(value => !value)
             }}>
             {scienceLayout ? <勾图标 /> : <新增文件夹图标 />}
-            {scienceLayout ? t("已选择科研目录") : t("初始化科研目录")}
+            {scienceLayout ? t("已选择数据分析项目") : t("数据分析项目")}
             <下拉图标 className={showScienceLayout ? "project-science-chevron expanded" : "project-science-chevron"} />
           </Button>
           <section id={sciencePreviewId} className="project-science-preview" role="region" aria-label={t("科研目录预览")} hidden={!showScienceLayout}>
-            <div className="project-science-preview-head"><span>{t("创建项目时一并建立以下目录")}</span>
+            <div className="project-science-preview-head"><span>{t("创建以下目录和说明文件")}</span>
               <Button variant="text" size="inline" onClick={() => { setScienceLayout(false); setShowScienceLayout(false); scienceButton.current?.focus() }}>{t("取消添加")}</Button>
             </div>
             <dl className="project-science-tree">{[
               { folder: 'data', detail: t("原始数据与处理后数据") },
-              { folder: 'analysis', detail: t("R、Python 脚本与笔记本") },
-              { folder: 'figures', detail: t("图形与可视化结果") },
-              { folder: 'results', detail: t("结果表格、模型与报告") },
-              { folder: 'literature', detail: t("参考文献与阅读资料") },
+              { folder: 'analysis', detail: t("可复现的分析脚本") },
+              { folder: 'results', detail: t("图形和统计表格") },
             ].map(({ folder, detail }) => {
               const paths = 科研目录.filter(path => path === folder || path.startsWith(folder + '/'))
               return <div className="project-science-tree-row" key={folder}>
@@ -101,8 +100,10 @@ export function ProjectDialog({ client, project, defaultParent, onSaved, onClose
                   <div className="project-science-detail">{detail}</div></dd>
               </div>
             })}</dl>
+            <LayoutNotes />
+            <p className="field-hint">{t("笔记本、模型和报告目录按需创建。")}</p>
           </section>
-          {!showScienceLayout ? <p className="field-hint project-science-hint">{scienceLayout ? t("创建项目时将一并生成科研目录。") : t("按需添加，也可以进入工作台后再初始化。")}</p> : null}
+          {!showScienceLayout ? <p className="field-hint project-science-hint">{scienceLayout ? t("将添加分析目录、README.md 和 AGENTS.md。") : t("可选。也可以稍后从项目菜单补齐分析目录。")}</p> : null}
         </div> : null}
       </fieldset>
       </div>

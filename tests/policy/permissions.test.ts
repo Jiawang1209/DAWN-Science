@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { mkdtempSync, symlinkSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { 看风险, 照这一档, 造门, 删除目标, 硬拒理由, type 语境, type 权限档 } from "../../src/policy/permissions.js"
 
 const 本地: 语境 = { workspace: "/w/proj" }
@@ -28,6 +28,19 @@ describe("判据 · 原始数据不许改", () => {
 
   it("edit 同样拦 —— 两个工具都能改文件", () => {
     expect(看风险("edit", { path: "data/raw/a.csv", edits: [] }, 本地)?.类别).toBe("原始数据")
+  })
+
+  it("原始数据路径即使指向工作区外也不允许写入", () => {
+    const base = mkdtempSync(join(tmpdir(), "dawn-raw-"))
+    try {
+      const workspace = join(base, "project")
+      mkdirSync(join(workspace, "data"), { recursive: true })
+      symlinkSync(base, join(workspace, "data/raw"), "junction")
+      const risk = 看风险("write", { path: "data/raw/input.csv" }, { workspace })
+      expect(照这一档("allow-all", risk).kind).toBe("deny")
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 
   it("绝对路径绕不过去", () => {
@@ -132,7 +145,14 @@ describe("判据 · 远端的理由要指名它是远端", () => {
 })
 
 describe("档位 · 三态（2026-08-23，学自 dsh-auto-mode：allow / ask / deny）", () => {
-  const 风险 = 看风险("write", { path: "data/raw/a.csv" }, 本地)
+  it.each(["allow-all", "ask-risky", "deny-risky"] as const)("原始数据在 %s 下也禁止写入", mode => {
+    const gate = 造门(() => mode)
+    for (const tool of ["write", "edit"]) expect(gate(tool, { path: "data/raw/a.csv" }, 本地).kind).toBe("deny")
+    for (const command of ["echo bad > data/raw/a.csv", "rm data/raw/a.csv", "cd data/raw && echo bad > a.csv", "mv data/raw/a.csv b.csv"])
+      expect(gate("bash", { command }, 本地).kind).toBe("deny")
+    expect(gate("bash", { command: "cat data/raw/a.csv > data/processed/a.csv" }, 本地).kind).toBe("allow")
+  })
+  const 风险 = 看风险("write", { path: "../outside.csv" }, 本地)
 
   it("allow-all：放行", () => {
     expect(照这一档("allow-all", 风险)).toEqual({ kind: "allow" })
@@ -143,7 +163,7 @@ describe("档位 · 三态（2026-08-23，学自 dsh-auto-mode：allow / ask / d
   })
 
   it("ask-risky：交给人，带着理由与类别", () => {
-    expect(照这一档("ask-risky", 风险)).toEqual({ kind: "ask", reason: 风险?.说明, 类别: "原始数据" })
+    expect(照这一档("ask-risky", 风险)).toEqual({ kind: "ask", reason: 风险?.说明, 类别: "工作区之外" })
   })
 
   it("**没踩到风险的调用，哪一档都放行**", () => {
@@ -235,7 +255,7 @@ describe("造门 · 档位是取的，不是传的", () => {
   it("改完档位，同一个门立刻按新档判", () => {
     let 档: 权限档 = "allow-all"
     const 门 = 造门(() => 档)
-    const 参数 = { path: "data/raw/a.csv", content: "x" }
+    const 参数 = { path: "../outside.csv", content: "x" }
 
     expect(门("write", 参数, 本地).kind, "全放行这一档不该拦").toBe("allow")
     档 = "deny-risky"
@@ -263,7 +283,7 @@ describe("造门 · 按会话定档（2026-08-22，定时任务）", () => {
   it("门把语境里的 sessionId 交给取档；定时的会话按自己的档，别的跟全局", () => {
     const 按会话 = new Map<string, 权限档>([["定时的", "deny-risky"]])
     const 门 = 造门((sid) => (sid && 按会话.get(sid)) || "allow-all")
-    const 参数 = { path: "data/raw/a.csv", content: "x" }
+    const 参数 = { path: "../outside.csv", content: "x" }
     expect(门("write", 参数, { ...本地, sessionId: "定时的" }).kind).toBe("deny")
     expect(门("write", 参数, { ...本地, sessionId: "普通的" }).kind).toBe("allow")
     expect(门("write", 参数, 本地).kind).toBe("allow")

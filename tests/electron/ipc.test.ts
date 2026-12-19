@@ -250,6 +250,7 @@ function backend(): WorkbenchBackend {
     setMcpFlag: async () => ({ ok: true as const }),
     setMcpSecret: async () => ({ ok: true as const }),
 
+    previewScienceLayout: async () => ({ root: "/work", revision: "1", guide: "AGENTS.md", snippet: "", readme: "", instructions: "new" as const, missing: [], existing: [], conflicts: [] }),
     initScienceLayout: async () => ({ created: [], instructions: "written" as const, file: "AGENTS.md" }),
     getPermissionMode: async () => ({ mode: "allow-all" as const }),
     getSessionPermission: async () => ({ current: 'inherit', effective: 'allow-all' }),

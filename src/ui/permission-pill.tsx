@@ -33,9 +33,9 @@ function 档图标(档: 权限档) {
 }
 function 档说(档: 权限档): string {
   return 档 === "allow-all"
-    ? t("可不受限制地读写文件、执行命令、访问互联网；只拦硬拒清单")
+    ? t("仍拦截对 data/raw/ 原始数据的已识别写入和硬拒清单中的操作")
     : 档 === "ask-risky"
-      ? t("改原始数据、写到工作区外、删旧文件、装包、联网时始终询问你")
+      ? t("写到工作区外、删旧文件、装包、联网时询问你")
       : t("检测到的风险操作直接拒绝，把理由回给模型让它改道")
 }
 
@@ -103,7 +103,7 @@ export function PermissionPill({
               {跟随默认 ? <span className="hint"> {t("（这一段现在跟着默认）")}</span> : null}
             </label>
           ) : null}
-          <p className="hint perm-pill-note">{t("这是一道工具门，不是沙箱。硬拒清单（sudo、删到主目录 / 系统目录、带凭据出网、强推）任何档都拒；run_code 里的代码在远端同样不拦。")}</p>
+          <p className="hint perm-pill-note">{t("工具权限不是沙箱。对 data/raw/ 的已识别写入和硬拒清单中的操作，任何档都拒绝。脚本内部和外部程序的写入可能无法识别，请单独备份原始数据。")}</p>
         </div>
       ) : null}
     </div>

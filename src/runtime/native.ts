@@ -2699,7 +2699,7 @@ export class NativeRuntime implements AgentRuntime {
           { value: "inherit", name: `${名(全局)} · 跟随设置`, description: "设置里改了，这段跟着变" },
           { value: "deny-risky", name: "自动拦截", description: "改 data/raw/、写到工作区外、删除、装包、联网、git push 直接拒绝" },
           { value: "ask-risky", name: "请求批准", description: "危险操作弹一张卡让你点「允许这一次」；拒绝 / 5 分钟没答都按拒，理由回给模型" },
-          { value: "allow-all", name: "完全访问权限", description: "只拦硬拒清单（sudo、删到主目录 / 系统目录、凭据外传、强推）" },
+          { value: "allow-all", name: "完全访问权限", description: "仍拦截对 data/raw/ 的已识别写入和硬拒清单中的操作" },
         ],
       })
     }
@@ -5110,6 +5110,6 @@ function 要建的文件(name: string, params: Record<string, unknown>, cwd: str
 const 删除指引 = `## 动文件的规矩
 - 删除是最高风险的操作。能移动到 .dawn/trash/、能 git rm、能改名留底，就别直接 rm。
 - 一次只删一个可见的字面目标；不要用通配符、变量、管道或 find -delete 去删——那种删除会被直接拒。
-- 这段会话自己生成的文件可以清；会话之前就有的文件、data/raw/ 里的东西，删之前先问人。
+- 这段会话自己生成的文件可以清；会话之前就有的文件删之前先问人。禁止改动 data/raw/ 中的原始数据。
 - 不要 sudo，不要碰主目录顶层与系统目录，不要把凭据发到网上——这些任何档都会被拒，别反复试。
 - 被拒了就换一条不需要那个动作的路，或把需要人做的那一步说清楚交给人。`

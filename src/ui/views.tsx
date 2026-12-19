@@ -1424,6 +1424,7 @@ export function SessionSidebar({
   onReorderSessions,
   onOpenSettings,
   onDeleteProject,
+  onProjectLayout,
   settingsActive,
   connections = [],
   serverActions,
@@ -1488,6 +1489,7 @@ export function SessionSidebar({
   onPickProject: (id: string) => void
   onPickSession: (id: string) => void
   filesActive?: boolean
+  onProjectLayout?: ((projectId: string) => void) | undefined
   /** 删掉某个项目。**与项目概览里那个是同一个动作**，不是第二份实现 */
   onDeleteProject?: ((projectId: string) => void) | undefined
   /** 正开着设置屏。左下角那一行据此高亮 */
@@ -2437,6 +2439,7 @@ export function SessionSidebar({
                       name={基名(路径)}
                       onInfo={() => { 设浮着的(undefined); showInfo() }}
                       onNew={onNewTaskIn ? () => { 设展开(路径, true); onNewTaskIn(路径) } : undefined}
+                      onLayout={onProjectLayout && projectId && projects.some(p => p.projectId === projectId && !p.temporary && p.workspace === 路径) ? () => onProjectLayout(projectId) : undefined}
                       onDelete={onDeleteProject && projectId ? () => onDeleteProject(projectId) : undefined}
                     />
                     </>}

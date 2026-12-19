@@ -73,7 +73,8 @@ import type { EnvironmentStore } from "../store/environments.js"
 import { 探测机器, 本地执行 } from "../env/probe.js"
 import { probeLocalTools, validateLocalToolPath, type LocalToolProbeOptions } from '../env/local-tools.js'
 import { isLocalToolShimPath } from '../env/local-tool-execution.js'
-import { 科研目录, 约定正文, pi会读的指令文件, 我们写的指令文件 } from "../policy/science-layout.js"
+import { previewLayout, applyLayout } from "../project/science-layout.js"
+import { 审阅目录 } from "../policy/science-layout.js"
 import type { ShellEnvironment } from "../env/snapshot.js"
 import { AutoSessionTitles } from "../session/auto-title.js"
 import { 内核请求标记 } from "../kernel/shortcuts.js"
@@ -154,7 +155,7 @@ import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
 import { 补子agent组, 子运行目录, 读元, 读子转录, 会话文件, 没跑完, 子转录过大 } from "../subagent/run-dir.js"
 import { 拆子转录id } from "../protocol/subagent-id.js"
 import { join } from "node:path"
-import { mkdirSync, existsSync, writeFileSync, statSync, readdirSync, readFileSync, realpathSync, lstatSync, globSync } from "node:fs"
+import { mkdirSync, existsSync, statSync, readdirSync, readFileSync, realpathSync, lstatSync, globSync } from "node:fs"
 
 /** 产物存不存在（`listArtifacts`）。本机 `lstat`——查不到就是不在，不抛错 */
 function 文件仍在(p: string): boolean {
@@ -4737,46 +4738,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * **没配 = `allow-all`**，也就是今天的行为。默认改成拦截会让一个正在干活的人
      * 毫无预兆地开始撞墙，而这一版还没有「问一句、你点允许」那条路——撞了也没法放行。
      */
-    /**
-     * 按科研目录结构初始化这个项目（2026-08-14，作者定的约定）。
-     *
-     * 做两件事：**建目录骨架** + **把约定写进 `AGENTS.md`**。
-     * 后者不是我们自己发明的注入路——pi 的 `DefaultResourceLoader` 本来就读
-     * 工作区里的 `AGENTS.md` / `CLAUDE.md`，写成文件模型自然看得到，
-     * 而且**你能直接改它**。硬编码进系统提示词的话，它既看不见也改不动。
-     *
-     * **已经有指令文件的项目一个字都不动。** 那份文件里可能是这个仓库
-     * 攒了很久的约定（这个仓库自己就有一份 `CLAUDE.md`）——
-     * 覆盖掉是不可撤销的，而「我们帮你加了个约定」远不值这个代价。
-     * 那时如实说没写、说清为什么，并把该贴的内容给出去。
-     */
-    initScienceLayout: async ({ projectId }) => {
-      const p = requireProject(projectId)
-      const 建了: string[] = []
-      for (const d of 科研目录) {
-        const 全 = join(p.workspace, d)
-        if (!existsSync(全)) {
-          mkdirSync(全, { recursive: true })
-          建了.push(d)
-        }
-      }
-
-      const 已有 = pi会读的指令文件.find((f) => existsSync(join(p.workspace, f)))
-      if (已有) {
-        return {
-          created: 建了,
-          instructions: "skipped" as const,
-          existingFile: 已有,
-          reason: `这个项目已经有 ${已有}，没有动它。把下面这段贴进去即可。`,
-          snippet: 约定正文,
-        }
-      }
-      writeFileSync(join(p.workspace, 我们写的指令文件), `${约定正文}`, "utf8")
-      return {
-        created: 建了,
-        instructions: "written" as const,
-        file: 我们写的指令文件,
-      }
+    previewScienceLayout: async ({ projectId }) => previewLayout(requireProject(projectId).workspace),
+    initScienceLayout: async ({ projectId, revision }) => {
+      const project = requireProject(projectId)
+      try { return applyLayout(project.workspace, revision).result }
+      catch (error) { throw fault("invalid_request", error instanceof Error ? error.message : String(error)) }
     },
 
     getAtFileSettings: async ({ workspace }) => 读艾特设置(workspace),
@@ -4898,7 +4864,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
        * 而屏幕上还写着「账本记得」。那是在骗人。
        */
       const 忽略里的产物 =
-        baseline === "head" ? await ignoredArtifacts(p.workspace, 科研目录) : []
+        baseline === "head" ? await ignoredArtifacts(p.workspace, 审阅目录) : []
       const produced = [...new Set([...runs.writtenFilesOf(projectId), ...忽略里的产物])]
         .filter((f) => !仓库里有的.has(f))
         .sort()

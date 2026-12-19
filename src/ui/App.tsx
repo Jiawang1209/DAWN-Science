@@ -9,6 +9,7 @@ import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
 import { AppHome, HomeButton } from './app-home.js'
 import { $appPage, showHome, showWorkbench, appPageRevision, invalidateAppNavigation } from './state/app-page.js'
+import { AnalysisLayoutDialog } from './analysis-layout-dialog.js'
 import { ProjectDialog } from './project-dialog.js'
 import { setTempSessions, setProjects } from './state/catalog.js'
 import { 导航图标 } from './icons.js'
@@ -1167,8 +1168,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   /**
    * 工具权限档位（2026-08-13）。**进设置时取一次**——它不会自己变。
    */
-  /** 上一次「按科研目录结构初始化」做了什么。**做完要出声** */
-  const [目录说明, 设目录说明] = useState<string | undefined>(undefined)
+  const [layoutProjectId, setLayoutProjectId] = useState<string>()
 
   const [权限档, 设权限档] = useState<"allow-all" | "ask-risky" | "deny-risky">("allow-all")
   const 默认权限写入 = useRef(false), 默认权限版本 = useRef(0)
@@ -4155,40 +4155,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         {...(sessionId ? { onInsert: 插进输入框 } : {})}
         onSelect={openBrowserFile}
         onOpenExternally={openBrowserExternally}
-        {...(projectId && relativeFilePath(currentWorkspace ?? "", ownerWorkspacePath) === ""
-          ? {
-              onInitLayout: () => {
-                client
-                  .get<
-                    | { created: string[]; instructions: "written"; file: string }
-                    | {
-                        created: string[]
-                        instructions: "skipped"
-                        existingFile: string
-                        reason: string
-                      }
-                  >("initScienceLayout", { projectId })
-                  .then((r) => {
-                    /**
-                     * **两种结果说的话完全不同。**
-                     * 「写了」与「没写、因为你已经有一份」混成一句「已初始化」，
-                     * 人就会以为约定生效了，而实际上没有。
-                     */
-                    设目录说明(
-                      r.instructions === "written"
-                        ? tf("建了 {0} 个目录，约定已写入 {1}", String(r.created.length), r.file)
-                        : tf(
-                            "建了 {0} 个目录。{1}",
-                            String(r.created.length),
-                            r.reason,
-                          ),
-                    )
-                  })
-                  .catch(fail)
-              },
-              ...(目录说明 ? { layoutNote: 目录说明 } : {}),
-            }
-          : {})}
+        {...(projectId && !文件所在 && projects.some(p => p.projectId === projectId && !p.temporary)
+          && relativeFilePath(currentWorkspace ?? "", ownerWorkspacePath) === ""
+          ? { onInitLayout: () => setLayoutProjectId(projectId) } : {})}
       />
       </FileTurnContext.Provider>
     </CodeEditingContext.Provider>
@@ -5771,6 +5740,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       /> : null}
 
       {/* 不可逆操作的确认。**自己写的**——Electron 里 confirm() 直接抛错 */}
+      {layoutProjectId && <AnalysisLayoutDialog key={layoutProjectId} client={client} projectId={layoutProjectId}
+        onSaved={目录批次完成} onClose={() => setLayoutProjectId(undefined)} />}
       {homeProjectDialog ? <ProjectDialog client={client} project={homeProjectDialog.project} defaultParent={默认工作区?.path} onClose={() => setHomeProjectDialog(undefined)} onSaved={saved => {
         const previous = $projects.get()
         setProjects(previous.some(row => row.projectId === saved.projectId) ? previous.map(row => row.projectId === saved.projectId ? saved : row) : [saved, ...previous])
@@ -5922,6 +5893,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           agents={agentIds}
           agentLabel={agentLabel}
           onDeleteProject={askDeleteProject}
+          onProjectLayout={setLayoutProjectId}
           activeProjectId={projectId}
           activeSessionId={sessionId}
           view={view}

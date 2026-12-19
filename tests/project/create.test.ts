@@ -79,6 +79,16 @@ describe('explicit project creation', () => {
     expect(() => manager.create({ parentDirectory, name: 'fail', scienceLayout: true, agentContext: 'test' })).toThrow(/database unavailable/)
     expect(readdirSync(parentDirectory)).toEqual([])
   })
+  it('preserves changes to the generated README if registration fails', () => {
+    const root = join(parentDirectory, 'analysis')
+    vi.spyOn(store, 'insert').mockImplementation(() => {
+      writeFileSync(join(root, 'README.md'), 'Updated externally')
+      throw new Error('database unavailable')
+    })
+    expect(() => manager.create({ parentDirectory, name: 'analysis', scienceLayout: true })).toThrow(/残留/)
+    expect(readdirSync(root)).toEqual(['README.md'])
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('Updated externally')
+  })
   it('preserves unexpected files if rollback encounters concurrent additions', () => {
     vi.spyOn(store, 'insert').mockImplementation(() => { writeFileSync(join(parentDirectory, 'fail', 'keep.txt'), 'external'); throw new Error('database unavailable') })
     expect(() => manager.create({ parentDirectory, name: 'fail' })).toThrow(/残留/)

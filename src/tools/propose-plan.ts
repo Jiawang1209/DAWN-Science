@@ -13,6 +13,7 @@ import {validateExecutableArrangement} from '../protocol/executable-arrangement.
  * - 交完 `terminate: true`：这一轮到此为止，等人回话（pi-agent-core `AgentToolResult.terminate`）。
  */
 import { Type } from "typebox"
+import { 图目录, 旧图目录, 表目录, 脚本目录 } from "../policy/science-layout.js"
 import { 出方案工具名, 缺的小节, 必填小节 } from "../protocol/plan.js"
 
 interface ToolResult {
@@ -33,7 +34,7 @@ export const 方案期指引 = [
   "现在是「先出方案」：你只能看、不能改。写文件、run_code、装包、派子 agent 都会被拒——被拒了不要换个办法再试，把那一步写进方案。",
   "要了解数据：read 看小的文本文件；inspect_data 看表格的结构（行列数、列类型、缺失、前几行、单变量分布）。不做相关、不拟合模型——定方案之前不看结果。",
   `想清楚之后调用 propose_plan 交方案。方案是 markdown，必须有这五个二级标题：${必填小节.map((h) => `「## ${h}」`).join("")}。`,
-  "「## 产物」下每行一个产物，路径写在反引号里，照项目的科研目录约定落位（图 figures/、表 results/tables/、模型 results/models/、报告 results/reports/、脚本 analysis/scripts/）。",
+  `「## 产物」下每行一个产物，路径写在反引号里。优先沿用已有目录和项目约定。默认图 ${图目录}/（旧项目已有 ${旧图目录}/ 时沿用）、表 ${表目录}/、模型 results/models/、报告 results/reports/、脚本 ${脚本目录}/。`,
   "用户要求自动安排时，根据具体任务、数据、输出和依赖自主决定任务块数与角色，使用 arrangement 提交结构。简单任务可以一块；不得固定拆成三块。每块说明目标、输入、输出、依赖与验收；并行必须独立且不能共写目标，审阅必须单列不同角色。缺信息写 questions 等用户补充。任务数不是 Agent 数。",
   "交完方案这一轮就结束了，等用户看。用户说要改，就改完再交一版。",
 ]

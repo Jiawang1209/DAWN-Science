@@ -35,7 +35,7 @@ import { 原始数据目录 } from "./science-layout.js"
 
 /**
  * 档位（2026-08-23 起三档，学自 NanmiCoder/dsh-auto-mode 的 allow / ask / deny）：
- * - `allow-all`  全放行：只拦硬拒清单；
+ * - `allow-all`  全放行：仍拦硬拒清单和原始数据写入；
  * - `ask-risky`  问一句：危险操作弹一张卡让人点「允许这一次」，拒绝 / 超时都把理由回给模型让它改道；
  * - `deny-risky` 拦下：危险操作直接拒。
  * 「问一句」此前做不了，因为缺一条从主进程到界面再回来的往返；ACP 的权限卡（2026-08-16）把那条路铺好了，
@@ -129,6 +129,11 @@ const 联网命令 = /\b(curl|wget|scp|rsync|(?<!\.)ssh|nc|ftp)\b/
 /** 删掉东西。`mv` 也算——它能悄悄覆盖掉一个已有文件 */
 const 删除命令 = /\brm\s|\brmdir\b|\bshred\b|\bmv\s|\btruncate\b|>\s*\/dev\/sd|\bfind\b.*-delete\b|\bxargs\b.*\brm\b/
 
+function 是原始数据(path: string) {
+  const key = process.platform === "linux" ? path : path.toLowerCase()
+  return key === 原始数据目录 || key.startsWith(原始数据目录 + "/")
+}
+
 const 发布命令 = /\bgit\s+push\b/
 
 /**
@@ -179,6 +184,17 @@ export function 看风险(
     const 硬 = 在工作区里 ? undefined : 受保护路径理由(绝对, 语境.remote)
     if (硬) return { 类别: "硬拒", 说明: 远端补一句(`拒绝写入 ${p}：${硬}`) }
 
+    const logical = relative(语境.workspace, resolve(语境.workspace, p)).split(sep).join("/")
+    if (是原始数据(相对) || 是原始数据(logical)) {
+      return {
+        类别: "原始数据",
+        说明: 远端补一句(
+          `拒绝写入 ${p}：\`${原始数据目录}/\` 是原始输入，按本项目的目录约定**不修改**。` +
+            `衍生数据请写到 \`data/processed/\`。`,
+        ),
+      }
+    }
+
     // **`..` 开头 = 逃出了工作区**；绝对路径不在工作区下时 relative 也会这样开头
     if (!在工作区里) {
       return {
@@ -189,15 +205,6 @@ export function 看风险(
       }
     }
 
-    if (相对 === 原始数据目录 || 相对.startsWith(`${原始数据目录}/`)) {
-      return {
-        类别: "原始数据",
-        说明: 远端补一句(
-          `拒绝写入 ${相对}：\`${原始数据目录}/\` 是原始输入，按本项目的目录约定**不修改**。` +
-            `衍生数据请写到 \`data/processed/\`。`,
-        ),
-      }
-    }
     return undefined
   }
 
@@ -261,12 +268,12 @@ export function 看风险(
 export type 门的决定 = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "ask"; reason: string; 类别: 危险类别 }
 
 /**
- * 三态（学自 dsh-auto-mode）：硬拒任何档都拒；全放行只拦硬拒；拦下档直接拒；
+ * 三态（学自 dsh-auto-mode）：硬拒与原始数据写入任何档都拒；拦下档直接拒；
  * 问一句档把危险操作交给人——但「目标看不清」的删除连问都不问。
  */
 export function 照这一档(档: 权限档, 风险: 风险 | undefined): 门的决定 {
   if (!风险) return { kind: "allow" }
-  if (风险.类别 === "硬拒") return { kind: "deny", reason: 风险.说明 }
+  if (风险.类别 === "硬拒" || 风险.类别 === "原始数据") return { kind: "deny", reason: 风险.说明 }
   if (档 === "allow-all") return { kind: "allow" }
   if (档 === "deny-risky" || 风险.不可问) return { kind: "deny", reason: 风险.说明 }
   return { kind: "ask", reason: 风险.说明, 类别: 风险.类别 }
@@ -460,7 +467,7 @@ function bash路径风险(cmd: string, 语境: 语境): 风险 | undefined {
     if (d === "~" || d === "$HOME" || d === "${HOME}") return HOME
     if (d.startsWith("~/")) return join(HOME, d.slice(2))
     if (isAbsolute(d)) return resolve(d)
-    return undefined // 相对 cd 判不准,不特殊处理
+    return resolve(语境.workspace, d)
   })()
   const 解析 = (t: string): string => {
     if (t === "~") return HOME
@@ -475,6 +482,11 @@ function bash路径风险(cmd: string, 语境: 语境): 风险 | undefined {
   for (const t of [...写, ...删目标]) {
     const 理由 = 受保护路径理由(解析(t), 语境.remote)
     if (理由) return { 类别: "硬拒", 说明: `拒绝执行 \`${cmd}\`：${理由}` }
+  }
+  // Reuse the same check for literal shell targets, including resolved local aliases.
+  for (const t of [...写, ...删目标]) {
+    const risk = 看风险("write", { path: 解析(t) }, 语境)
+    if (risk?.类别 === "原始数据") return risk
   }
   // 明确写到工作区之外(非受保护) → 工作区之外(可问)
   for (const t of 写) {

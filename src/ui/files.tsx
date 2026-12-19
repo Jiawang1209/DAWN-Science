@@ -1,3 +1,4 @@
+import { ProjectActions } from "./project-actions.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
@@ -35,7 +36,6 @@ import {
   搜索图标,
   文件夹图标,
   文件夹描边图标,
-  加号图标,
   下拉图标,
   文件图标,
   文本文件图标,
@@ -309,7 +309,9 @@ function DirNode({
   浮,
   onBrowse,
   focusedDirectory,
+  onEmptyLayout,
 }: {
+  onEmptyLayout?: (() => void) | undefined
   onBrowse?: ((path: string) => void) | undefined
   focusedDirectory?: string | undefined
   path: string
@@ -452,6 +454,8 @@ function DirNode({
           <Loader label={t("正在读目录")} inline />
         ) : (
           <ul className="tree-list">
+            {onEmptyLayout && !listing.entries.length && !listing.omitted &&
+              <li className="tree-note layout-empty"><Button size="sm" variant="outline" onClick={onEmptyLayout}>{t("创建数据分析目录")}</Button></li>}
             {listing.entries.map((e) =>
               e.kind === "dir" ? (
                 <DirNode
@@ -796,7 +800,6 @@ export function FilesView({
   onSelect,
   onOpenExternally,
   onInitLayout,
-  layoutNote,
   机器,
   初始根,
   onDownload,
@@ -837,8 +840,6 @@ export function FilesView({
    * 放进设置里的话，人得先想到「这是个设置」才找得到它。
    */
   onInitLayout?: () => void
-  /** 上一次初始化做了什么。**做完要出声**，否则按下去像什么都没发生 */
-  layoutNote?: string | undefined
   /**
    * 这棵树长在哪台机器上（批 2，2026-08-17）。
    *
@@ -1286,8 +1287,7 @@ export function FilesView({
             {t("收窄")}
           </Button>
         ) : null}
-        {navigation ? <FileNavigationBar path={navigation.directory?.path ?? ""} projectPath={navigation.directory?.projectPath ?? 根目录路径} navigate={navigation.navigate} projectAction={onInitLayout ? <Button variant="primary" size="sm" onClick={onInitLayout}><加号图标 />{t("初始化科研目录")}</Button> : undefined} /> : null}
-        {navigation && layoutNote ? <div className="tree-actions"><p className="caveat" role="status">{layoutNote}</p></div> : null}
+        {navigation ? <FileNavigationBar path={navigation.directory?.path ?? ""} projectPath={navigation.directory?.projectPath ?? 根目录路径} navigate={navigation.navigate} projectAction={onInitLayout ? <ProjectActions name={根目录名称} menuLabel={tf("文件栏项目操作：{0}", 根目录名称)} onLayout={onInitLayout} /> : undefined} /> : null}
         {navigation?.busy ? <span className="hint" role="status">{t("正在读目录")}</span> : null}
         {navigation?.error ? <p className="caveat files-navigation-error" role="alert">{navigation.error}</p> : null}
         {!navigation && (根目录路径 || onInitLayout) ? (
@@ -1304,9 +1304,7 @@ export function FilesView({
               ) : null}
               {onInitLayout ? (
                 <div className="tree-actions">
-                  <Button variant="primary" size="sm" onClick={onInitLayout}>
-                    <加号图标 />{t("初始化科研目录")}
-                  </Button>
+                  <ProjectActions name={根目录名称} menuLabel={tf("文件栏项目操作：{0}", 根目录名称)} onLayout={onInitLayout} />
                 </div>
               ) : null}
             </div>
@@ -1319,7 +1317,6 @@ export function FilesView({
               </div>
               <code id={路径区域Id} className="files-root-path" hidden={!路径展开}>{根目录路径}</code>
             </> : null}
-            {onInitLayout && layoutNote ? <div className="tree-actions files-root-note"><p className="caveat" role="status">{layoutNote}</p></div> : null}
           </div>
         ) : null}
       </div>
@@ -1366,6 +1363,7 @@ export function FilesView({
             path={根}
             name={navigation ? 根.split("/").filter(Boolean).at(-1) || 根 : 根 || 根目录名称}
             depth={0}
+            onEmptyLayout={navigation?.directory && 根 === navigation.directory.projectPath ? onInitLayout : undefined}
             selected={selected}
             onSelect={onSelect}
             onBrowse={navigation ? 设根 : undefined}

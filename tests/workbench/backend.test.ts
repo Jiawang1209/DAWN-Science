@@ -1042,7 +1042,7 @@ describe("真实后端 · 科研目录初始化", () => {
   it("目录骨架真的建出来了", async () => {
     const r = await 初始化()
     expect(r.ok, JSON.stringify(r)).toBe(true)
-    for (const d of ["figures", "results/tables", "data/raw", "data/processed", "literature"]) {
+    for (const d of ["results/figures", "results/tables", "data/raw", "data/processed", "analysis/scripts", "README.md"]) {
       expect(existsSync(join(repo, d)), `${d} 没建出来`).toBe(true)
     }
   })
@@ -1082,5 +1082,49 @@ describe("真实后端 · 科研目录初始化", () => {
     const d = (r as { data: { created: string[] } }).data
     // 目录都在了，这一次一个都没建——**已经存在的不算这次的成果**
     expect(d.created).toEqual([])
+  })
+
+  it.each(["results", "figures", "results/figures", "README.md", "data/raw"])("预检 %s 冲突后不留下半套目录", async path => {
+    if (path.includes("/")) mkdirSync(join(repo, path.split("/")[0]!))
+    if (path === "README.md") mkdirSync(join(repo, path))
+    else writeFileSync(join(repo, path), "keep")
+    const {projectId} = ctx.projects.open(repo)
+    const before = readdirSync(repo, { recursive: true })
+    expect((await ctx.server.handle("initScienceLayout", {projectId})).ok).toBe(false)
+    expect(readdirSync(repo, { recursive: true })).toEqual(before)
+  })
+
+  it("保留已有 figures、说明和自定义指令，无重复图目录", async () => {
+    mkdirSync(join(repo, "figures"))
+    writeFileSync(join(repo, "README.md"), "keep")
+    writeFileSync(join(repo, "AGENTS.md"), "custom")
+    const r = await 初始化()
+    expect(r).toMatchObject({ok:true, data:{instructions:"skipped",snippet:expect.stringContaining("`figures/`")}})
+    expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("keep")
+    expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toBe("custom")
+    expect(existsSync(join(repo, "results/figures"))).toBe(false)
+  })
+
+  it("预览不写盘，变动后须重新预览，重复初始化能识别已有约定", async () => {
+    const {projectId} = ctx.projects.open(repo)
+    const preview = () => ctx.server.handle("previewScienceLayout", {projectId})
+    const before = readdirSync(repo)
+    const result = await preview()
+    if (!result.ok) throw Error("preview")
+    expect(readdirSync(repo)).toEqual(before)
+    writeFileSync(join(repo, "README.md"), "keep")
+    const stale = await ctx.server.handle("initScienceLayout", {projectId,revision:(result.data as {revision:string}).revision})
+    expect(stale.ok).toBe(false)
+    expect(existsSync(join(repo,"data"))).toBe(false)
+    expect((await 初始化()).ok).toBe(true)
+    expect(await preview()).toMatchObject({ok:true,data:{missing:[],instructions:"ready"}})
+  })
+
+  it("路径中的符号链接不作为普通目录处理", async () => {
+    const elsewhere = newRepo()
+    symlinkSync(elsewhere, join(repo, "results"), "dir")
+    expect((await 初始化()).ok).toBe(false)
+    expect(existsSync(join(elsewhere, "tables"))).toBe(false)
+    expect(existsSync(join(repo, "data"))).toBe(false)
   })
 })

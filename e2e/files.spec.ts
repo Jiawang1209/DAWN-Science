@@ -504,6 +504,7 @@ test("**悬停文件弹信息卡；拖窄了时间戳也不折行**", async ({ d
 test("**窄坞：顶行按钮都在、先缩时间戳、预览头不竖排**", async ({ dawn }) => {
   const { page, workspace } = dawn
   writeFileSync(join(workspace, "AGENTS.md"), "# 产物落位\n\n正文。\n")
+  writeFileSync(join(workspace, "很长很长很长很长的分析文件名.md"), "正文")
   await page.setViewportSize({ width: 1200, height: 760 })
 
   await 进坞(page, "文件")
@@ -530,9 +531,12 @@ test("**窄坞：顶行按钮都在、先缩时间戳、预览头不竖排**", a
   await page.mouse.down()
   await page.mouse.move(缝框.x + 400, 缝框.y + 缝框.height / 2, { steps: 8 })
   await page.mouse.up()
-  const 名宽 = await 行.locator(".name").evaluate((el) => el.getBoundingClientRect().width)
-  const 副宽 = await 行.locator(".sub").evaluate((el) => el.getBoundingClientRect().width)
-  const 副内容宽 = await 行.locator(".sub").evaluate((el) => el.scrollWidth)
+  await expect(行.locator(".file-when-short")).toBeVisible()
+  await expect(行.locator(".file-when")).toBeHidden()
+  const 长行 = 面板.getByRole("button", { name: /^很长很长很长很长的分析文件名/ })
+  const 名宽 = await 长行.locator(".name").evaluate((el) => el.getBoundingClientRect().width)
+  const 副宽 = await 长行.locator(".sub").evaluate((el) => el.getBoundingClientRect().width)
+  const 副内容宽 = await 长行.locator(".sub").evaluate((el) => el.scrollWidth)
   expect(副宽, "时间戳该先缩").toBeLessThan(副内容宽)
   expect(名宽).toBeGreaterThan(40)
 
@@ -605,7 +609,10 @@ test("**坞宽过了窗口能给的：坞被压进窗口里，按钮都看得见
       .toBeLessThanOrEqual(1000)
   }
   // 缝贴着坞此刻的左缘（不是按 720 算出来的位置）
-  const 缝框 = (await page.getByRole("separator", { name: "调整面板宽度" }).boundingBox())!
-  const 坞框 = (await 坞.boundingBox())!
-  expect(Math.abs(缝框.x + 缝框.width / 2 - 坞框.x)).toBeLessThanOrEqual(3)
+  // 两处测量可能跨过过渡动画的一帧，等待实际间距也收敛。
+  const 缝 = page.getByRole("separator", { name: "调整面板宽度" })
+  await expect.poll(async () => {
+    const [缝框, 坞框] = await Promise.all([缝.boundingBox(), 坞.boundingBox()])
+    return 缝框 && 坞框 ? Math.abs(缝框.x + 缝框.width / 2 - 坞框.x) : Infinity
+  }).toBeLessThanOrEqual(3)
 })

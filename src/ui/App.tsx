@@ -35,7 +35,6 @@ import { TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
 import { 本轮产物 } from "./generated-strip.js"
 import { PublishAnalysis } from "./conversation-code.js"
-import { DeepReport } from "./deep-report.js"
 import { FileTurnContext } from "./change-hover.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
 import {beginDelivery,deliverySelectionPaths} from './state/delivery.js'
@@ -4141,11 +4140,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           projects.some(p=>p.projectId===projectId && !p.temporary) ?
           <PublishAnalysis key={sessionId} disabled={busy || session?.state==="exited" ||
             Boolean(sessionRecovery[sessionId]?.pending || sessionRecovery[sessionId]?.error)} /> : undefined}
-        reportActions={sessionId && session?.kind === "native" && !文件所在 && selectedBrowserPath &&
+        previewingReport={Boolean(!文件所在 && selectedBrowserPath &&
           browserWorkspaceRelative(selectedBrowserPath) === "results/reports/分析总报告.md" &&
-          fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->") ?
-          <DeepReport key={sessionId} client={client} sessionId={sessionId} onSettled={refreshLedger}
-            open={path=>openBrowserFile(absoluteFilePath(path, browserProjectPath))} /> : undefined}
+          fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->"))}
         previewOpen={filePreviewOpen && !!selectedBrowserPath}
         onClosePreview={() => {
           setFilePreviewOpen(false)

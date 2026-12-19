@@ -214,7 +214,7 @@ it("坞中累计不重复计入最近一轮、缓存和上下文，未上报字�
   ]} latest={{visible:false,reason:"未提供",inputTokens:98,outputTokens:10}} />)
   expect(screen.getByText("180 tokens")).toBeDefined()
   expect(screen.getByText("其中最近一轮")).toBeDefined()
-  expect(screen.getByText("深度撰写 · 1 次")).toBeDefined()
+  expect(screen.getByText("历史报告 · 1 次")).toBeDefined()
   expect(screen.getByText(/仅累加已知值/)).toBeDefined()
   expect(container.textContent).toContain("—")
 })

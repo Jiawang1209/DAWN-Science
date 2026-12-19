@@ -153,7 +153,7 @@ import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subag
 import { 会话全文搜索 } from "./session-search.js"
 import { interpretStep } from "../project/analysis-reading.js"
 import { analysisForSession } from "../project/conversation-steps.js"
-import { deepReport, publishAnalysis, type ReportUsage, type Ask } from "../project/deep-report.js"
+import { publishAnalysis, type ReportUsage, type Ask } from "../project/publish-report.js"
 import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
 import { 补子agent组, 子运行目录, 读元, 读子转录, 会话文件, 没跑完, 子转录过大 } from "../subagent/run-dir.js"
 import { 拆子转录id } from "../protocol/subagent-id.js"
@@ -1298,8 +1298,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
    */
   const 真在跑 = new Map<string, string>()
   // One ledger entry per actual model call, including failed validation.
-  // Previews, partial records and cache hits never enter the callback.
-  async function trackedReport<T>(projectId:string,sessionId:string,requestType:"deep_report"|"analysis_report",
+  // Partial records and cache hits never enter the callback.
+  async function trackedReport<T>(projectId:string,sessionId:string,
     generate:(ask:Ask)=>Promise<T>) {
     let runId:string|undefined, receipt:ReportUsage|undefined, model:string|undefined, saved=false
     try {
@@ -1307,10 +1307,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         if (!askOnce) throw Error("生成综合报告需要配置可用模型。")
         credentials.warm?.()
         const id=randomUUID()
-        runs.insert({runId:id,projectId,sessionId,origin:"user",requestType,
+        runs.insert({runId:id,projectId,sessionId,origin:"user",requestType:"analysis_report",
           status:"running",startedAt:new Date().toISOString(),hasError:false})
         runId=id
-        const reply=await askOnce({sessionId},{...req,onUsage:usage=>{receipt=usage;req.onUsage(usage)}})
+        const reply=await askOnce({sessionId},{...req,onUsage:usage=>{receipt=usage}})
         model=reply.model
         return reply
       })
@@ -5377,33 +5377,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       }
       if (!valid()) throw fault("invalid_request","请在本机科研项目中生成报告。")
       try {
-        const result = await trackedReport(rec.projectId,sessionId,"analysis_report", ask=>publishAnalysis(root,ask,valid))
+        const result = await trackedReport(rec.projectId,sessionId, ask=>publishAnalysis(root,ask,valid))
         for (const session of sessions.listByProject(rec.projectId)) events.invalidateArtifacts(session.id)
         return {path:result.path}
       } catch (e) {
         throw new UserFacingError(e instanceof Error ? e.message : "分析报告未生成。")
-      }
-    },
-    deepAnalysisReport: async ({sessionId, revision}) => {
-      const rec = sessions.get(sessionId)
-      if (!rec?.projectId || rec.connectionId || registry.agents[rec.agentId]?.kind !== "native" || !askOnce)
-        throw fault("invalid_request", "深度撰写需要本机项目和内置模型。")
-      const root = resolve(rec.workspace)
-      const valid = () => {
-        const current = sessions.get(sessionId)
-        const project = projectStore.get(rec.projectId!)
-        return !!project && !project.temporary && current?.projectId === rec.projectId &&
-          !!current && !current.connectionId && resolve(current.workspace) === root && resolve(project.workspace) === root
-      }
-      if (!valid()) throw fault("invalid_request", "请在当前本机项目中打开分析总报告。")
-      try {
-        const result = await trackedReport(rec.projectId,sessionId,"deep_report", ask=>deepReport(root,revision,ask,valid))
-        if ("path" in result && !result.cached) events.invalidateArtifacts(sessionId)
-        return result
-      } catch (e) {
-        if (e instanceof Error && /Provider is not configured/.test(e.message))
-          throw new UserFacingError("当前模型没有可用的 API 密钥，请在设置中核对。")
-        throw new UserFacingError(e instanceof Error ? e.message : "深度撰写未完成，已保留基础报告。")
       }
     },
     suggestCode: async ({ sessionId, kind, context, ticket }) => {

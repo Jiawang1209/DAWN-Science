@@ -250,9 +250,13 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
    * 悬停卡（2026-08-21 作者要的：*「鼠标悬浮在文件/文件夹上的时候，弹出文件信息，模仿左边侧边栏」*）。
    * 文件行保留文件名、修改时间和大小，**详情卡上是全的**：所在目录、修改时间、大小。
    */
+  const modified = 年月日时分(e.modifiedAt)
+  const today = 年月日时分(new Date().toISOString()).slice(0, 10)
+  const shortTime = modified.startsWith(today) ? modified.slice(11)
+    : modified.startsWith(today.slice(0, 5)) ? modified.slice(5, 10) : modified.slice(0, 10)
   const 详情: 详情行[] = [
     { 图: "文件夹", 文: 所在目录(path) },
-    { 图: "时钟", 文: 年月日时分(e.modifiedAt) },
+    { 图: "时钟", 文: modified },
     ...(e.size === undefined ? [] : [{ 图: "文件" as const, 文: bytes(e.size) }]),
   ]
   return (
@@ -283,8 +287,9 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                       {change === "new" ? t("新建") : change.stats.kind === "text"
                         ? <行数统计 新增={change.stats.added} 删除={change.stats.removed} /> : t("已修改")}
                     </span> : <span className="sub">
-                      <span className="file-when">{年月日时分(e.modifiedAt)}</span>
-                      {e.size === undefined ? "" : ` · ${bytes(e.size)}`}
+                      <span className="file-when">{modified}</span>
+                      <span className="file-when-short" data-full-date={shortTime.length > 5 || undefined}>{shortTime}</span>
+                      {e.size !== undefined && <span className="file-size"> · {bytes(e.size)}</span>}
                     </span>}
                   </Row>
       {hover?.preview}
@@ -406,7 +411,9 @@ function DirNode({
           : undefined
       }
     >
-      <Row
+      {/* Local navigation already shows its open root in the address bar.
+          Keep the remote root for drag-and-drop and folder downloads. */}
+      {depth > 0 || !onBrowse || onDrop || 操作?.onDownloadDir ? <Row
         className="tree-row"
         active={focusedDirectory === path}
         /* 缩进量**是数据**（树的层级），不是设计决定——与内核占比条同一条理由 */
@@ -429,7 +436,7 @@ function DirNode({
           <类型图标 类="dir" />
           {name || "／"}
         </span>
-      </Row>
+      </Row> : null}
       {onBrowse && depth > 0 ? <Button variant="ghost" size="icon" className="tree-browse-button" aria-label={tf("在此处浏览：{0}", name)} onClick={() => onBrowse(path)}><span className="files-forward-icon"><返回图标 /></span></Button> : null}
       {悬着 ? <span className="tree-upload-hint" role="status">{t("松开后确认上传到此目录，本机文件保留")}</span> : null}
       {/**
@@ -532,9 +539,9 @@ export function FilePreview({
   readFile,
   onOpenFile,
   onLocate,
-  reportActions,
+  reportAction,
 }: {
-  reportActions?: React.ReactNode
+  reportAction?: React.ReactNode
   onLocate?: (() => void) | undefined
   path: string | undefined
   content: FileContent | undefined
@@ -594,7 +601,7 @@ export function FilePreview({
       </header>
 
       {script ? <FilePreviewContent path={path} content={content} onOpenExternally={onOpenExternally} /> : (
-        <div className="preview-body">{reportActions}<FilePreviewContent path={path} content={content} readFile={readFile} onOpenFile={onOpenFile} onOpenExternally={onOpenExternally} /></div>
+        <div className="preview-body">{reportAction}<FilePreviewContent path={path} content={content} readFile={readFile} onOpenFile={onOpenFile} onOpenExternally={onOpenExternally} /></div>
       )}
     </div>
   )
@@ -803,7 +810,7 @@ export function FilesView({
   onOpenExternally,
   onInitLayout,
   publishAction,
-  reportActions,
+  previewingReport,
   机器,
   初始根,
   onDownload,
@@ -844,7 +851,7 @@ export function FilesView({
    * 放进设置里的话，人得先想到「这是个设置」才找得到它。
    */
   publishAction?: React.ReactNode
-  reportActions?: React.ReactNode
+  previewingReport?: boolean
   onInitLayout?: () => void
   /**
    * 这棵树长在哪台机器上（批 2，2026-08-17）。
@@ -1159,6 +1166,11 @@ export function FilesView({
   const 显示树高 = 可用.height > 0 && 可用.height < FILE_TREE_MIN + 160
     ? Math.min(期望树高, Math.max(可用.treeMinimumHeight, Math.min(可用.height * .4, 可用.height - 96)))
     : 期望树高
+  const resizeAction = onExpand || onShrink ? (
+    <Button variant="ghost" size="sm" onClick={onExpand ?? onShrink}>
+      {onExpand ? t("加宽") : t("收窄")}
+    </Button>
+  ) : null
   const 显示树宽 = 可用.width > 0 ? clampFileTree(树宽, 可用.width) : 树宽
   return (
     <div
@@ -1240,24 +1252,16 @@ export function FilesView({
             <搜索图标 />
           </Button>
         ) : null}
-        {/**
-         * **跳走之后要有路回来**（2026-08-17）。
-         * 没有这颗的话，一次手滑的跳转会让人以为整棵树没了——
-         * 而这个项目已经为「进得去出不来」改过一次（项目概览与文件的返回键）。
-         */}
-        {/**
-          * 图标配文字，使手动刷新入口始终可发现。读屏名字是「刷新当前文件夹」。
-          * **不用 `title=`**（设计契约：无样式、半秒延迟、与主题不符）。
-          */}
         <Button
           variant="ghost"
-          size="sm"
+          size="icon"
+          data-tooltip={t("刷新当前文件夹")}
           aria-label={t("刷新当前文件夹")}
           aria-busy={directoryLoads > 0 || 搜忙}
           disabled={directoryLoads > 0 || 搜忙}
           onClick={() => 设手动刷新((n) => n + 1)}
         >
-          <刷新图标 />{directoryLoads > 0 || 搜忙 ? t("正在刷新") : t("刷新")}
+          <刷新图标 /><span className="files-refresh-label">{directoryLoads > 0 || 搜忙 ? t("正在刷新") : t("刷新")}</span>
         </Button>
         {onUpload ? <FileUploadMenu onFile={() => onUpload(根)} {...(onUploadDirectory ? { onFolder: () => onUploadDirectory(根) } : {})} /> : null}
         {!navigation && 根 !== (初始根 ?? "") ? (
@@ -1272,29 +1276,15 @@ export function FilesView({
             {t("回到根目录")}
           </Button>
         ) : null}
-        {/**
-          * **「加宽」常驻在这一行**（2026-08-19）。
-          *
-          * 拖坞边上那根把手也能加宽，**但那条路没人找得到**——
-          * 本项目为「看不见的能力等于不存在」栽过两次（没有标签的 `＋`、
-          * `opacity: 0` 的 `×`），两次作者的反馈都是「没有这个功能」，
-          * 而两次代码都是好的。
-          *
-          * 也**不自动加宽**（比如「一选中图片就把坞拉开」）：
-          * 那会在人只想瞄一眼文件名的时候把对话挤窄。
-          */}
-        {onExpand ? (
-          <Button variant={publishAction ? "ghost" : "primary"} size="sm" onClick={onExpand}>
-            {t("加宽")}
-          </Button>
-        ) : null}
-        {onShrink ? (
-          <Button variant={publishAction ? "ghost" : "primary"} size="sm" onClick={onShrink}>
-            {t("收窄")}
-          </Button>
-        ) : null}
+        {!navigation && resizeAction}
         {!readingExpanded && publishAction}
-        {navigation ? <FileNavigationBar path={navigation.directory?.path ?? ""} projectPath={navigation.directory?.projectPath ?? 根目录路径} navigate={navigation.navigate} projectAction={onInitLayout ? <ProjectActions name={根目录名称} menuLabel={tf("文件栏项目操作：{0}", 根目录名称)} onLayout={onInitLayout} /> : undefined} /> : null}
+        {navigation ? <FileNavigationBar
+          path={navigation.directory?.path ?? ""}
+          projectPath={navigation.directory?.projectPath ?? 根目录路径}
+          navigate={navigation.navigate}
+          resizeAction={resizeAction}
+          projectAction={onInitLayout ? <ProjectActions name={根目录名称} menuLabel={tf("文件栏项目操作：{0}", 根目录名称)} onLayout={onInitLayout} /> : undefined}
+        /> : null}
         {navigation?.busy ? <span className="hint" role="status">{t("正在读目录")}</span> : null}
         {navigation?.error ? <p className="caveat files-navigation-error" role="alert">{navigation.error}</p> : null}
         {!navigation && (根目录路径 || onInitLayout) ? (
@@ -1404,7 +1394,7 @@ export function FilesView({
       </div>
       {previewOpen ? <section className="file-preview">
         <FilePreview
-          reportActions={readingExpanded && reportActions ? <>{publishAction}{reportActions}</> : reportActions}
+          reportAction={readingExpanded && previewingReport ? publishAction : null}
           path={selected}
           content={content}
           readFile={readFile}

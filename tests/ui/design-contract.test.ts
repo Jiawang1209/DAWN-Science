@@ -2069,7 +2069,7 @@ describe("脚本文本阅读样式", () => {
     expect(css).toMatch(/\.script-preview-actions\s*\{[^}]*flex: 0 1 auto;[^}]*min-width: 0;[^}]*overflow: auto/)
 
   })
-  it("上下保留主题色外框，代码不再套框，目录紧凑且只突出文件名", () => {
+  it("文件树免外框，路径保持单行，预览和选中文件保留主题色", () => {
     const css = read("styles.css")
     const block = (selector: string) => {
       const start = css.indexOf(selector + " {")
@@ -2093,10 +2093,10 @@ describe("脚本文本阅读样式", () => {
     expect(list).toContain("border-radius: var(--dawn-radius-sm)")
     expect(list).toContain("padding: var(--dawn-space-2)")
     const tree = block(".file-tree")
-    expect(tree).toContain("border: 1px solid var(--dawn-accent)")
-    expect(tree).toContain("border-radius: var(--dawn-radius-sm)")
-    expect(tree).toContain("margin: var(--dawn-space-3)")
-    expect(tree).toContain("padding: var(--dawn-space-2)")
+    expect(tree).not.toMatch(/border:/)
+    expect(tree).toContain("overflow: auto")
+    expect(tree).toContain("container: file-list / inline-size")
+    expect(block(".files-breadcrumbs .btn > span")).toContain("text-overflow: ellipsis")
     const selectedName = block(".tree-row.active .name")
     expect(selectedName).toContain("color: var(--dawn-accent)")
     expect(selectedName).toContain("font-weight: var(--dawn-weight-semibold)")
@@ -2105,7 +2105,7 @@ describe("脚本文本阅读样式", () => {
     const files = read("files.tsx")
     const row = files.slice(files.indexOf("function FileRow("), files.indexOf("function DirNode("))
     expect(row).toContain('className="file-when"')
-    expect(row).toContain('` · ${bytes(e.size)}`')
+    expect(row).toContain('className="file-size"> · {bytes(e.size)}')
     expect(row).toContain("年月日时分(e.modifiedAt)")
     expect(read("state/right-dock.ts")).toContain("FILE_TREE_HEIGHT_DEFAULT = 160")
   })

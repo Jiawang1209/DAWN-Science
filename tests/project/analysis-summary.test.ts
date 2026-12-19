@@ -1,4 +1,5 @@
-import { composeDeep, deepReport, evidenceText, publishAnalysis } from "../../src/project/deep-report.js"
+import { publishAnalysis } from "../../src/project/publish-report.js"
+import { evidenceText, validateNarrative } from "../../src/project/report-writing.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -55,7 +56,7 @@ describe("后台分析总报告", () => {
     }
     const inputs = run("first", "# 以植株为单位\nx <- 1", "n=3\n【结果解读】组间存在差异。\n【主要结论】旧的组间比较。")
     writeFileSync(path(script), "x <- 999")
-    await expect(renderAnalysisSummary(root,[],false,true)).rejects.toThrow("重新运行脚本")
+    await expect(renderAnalysisSummary(root,[],true)).rejects.toThrow("重新运行脚本")
     expect(rerunInputs(root,path(script),() => inputs)).toEqual([data])
     expect(rerunInputs(root,script,() => inputs.slice(1))).toEqual([])
     const first = (await renderAnalysisSummary(root,[]))!
@@ -84,53 +85,27 @@ describe("后台分析总报告", () => {
     record([table,plot])
     expect(installSummary(root,(await renderAnalysisSummary(root,[answer]))!)).toBe(true)
     writeFileSync(path(summaryPath),read(summaryPath)+"\n研究者私有备忘")
-    return (await load()).revision
   }
 
-  it("深度撰写只发可预览的摘要，保留原文、图表及用户编辑，重复点击直接复用", async () => {
-    const revision = await prepare()
-    const original = read(summaryPath)
-    let calls = 0
-    const preview = await deepReport(root,undefined,async()=>{throw Error("预览不应调用模型")},()=>true,load)
-    if (!preview.evidence) throw Error("缺少预览")
-    expect(preview.evidence).toContain("2.1")
-    expect(preview.evidence).not.toMatch(/研究者私有备忘|svg|results\/|figures\/|<svg|Python|print\(/)
-    const generate = () => deepReport(root,revision,async req=>{
-      ++calls
-      expect(req.user).toBe(preview.evidence)
-      req.onUsage({input:60,output:25})
-      return {model:"model", text:draft}
+  it("保留用户编辑，只把有关的摘要发给综合模型", async () => {
+    await prepare()
+    await publishAnalysis(root,async req=>{
+      expect(req.user).toContain("2.1")
+      expect(req.user).not.toMatch(/研究者私有备忘|svg|results\/|figures\/|<svg|Python|print\(/)
+      return {model:"model",text:draft}
     },()=>true,load)
-    const result = await generate()
-    if (!result.path) throw Error("缺少深度报告")
-    const deep = read(result.path)
-    expect(deep).toContain("![组别 #1](assets/")
-    expect(deep).toContain("查看基础版")
-    expect(deep).toContain("输入 60 / 输出 25 token")
-    expect(deep).toContain("组间差值为 0.6。")
-    expect(deep).not.toContain("研究者私有备忘")
-    expect(read(summaryPath)).toBe(original)
-    writeFileSync(path(result.path),deep+"补充")
-    expect(await generate()).toEqual({path:result.path,cached:true})
-    expect(read(result.path)).toBe(deep+"补充")
-    expect(calls).toBe(1)
-    writeFileSync(path(result.path),"同名用户文件")
-    await expect(generate()).rejects.toThrow("已有同名文件")
-    expect(calls).toBe(1)
+    expect(read(summaryPath)).toContain("研究者私有备忘")
+    expect(read(summaryPath)).toContain("组间差值为 0.6。")
   })
 
-  it("保留原始图表，去除跨章节重复句，校验表号并以结论收束", async () => {
+  it("去除跨章节重复句，校验表号和重复数字", async () => {
     await prepare()
-    const body = (await load()).body
-    const evidence = evidenceText(body)
+    const evidence = evidenceText((await load()).body)
     expect(evidence).toContain("表 1")
-    const render = (text:string) => composeDeep(body,evidence,text,"model")
+    const render = (text:string) => validateNarrative(evidence,text).join("\n")
     const report = render(draft.replace("限于样本。","两组均值不同。限于样本。"))
     expect(report.match(/两组均值不同。/g)).toHaveLength(1)
-    expect(report.indexOf("## 局限性")).toBeLessThan(report.indexOf("## 主要结论"))
-    expect(report.split("## 分析结果")[1]?.split("## 结果解读")[0]).toBe(body.split("## 分析结果")[1]?.split("## 结果解读")[0])
-    expect(() => composeDeep(body,evidence+"\n| A | 1.2 | 3.4 | 5.6 |",draft.replace("组间差值为 0.6。","A 组分别为1.2、3.4和5.6。"),"m")).toThrow("重复整行")
-    expect(composeDeep(body,evidence.replace("两组均值不同。","两次结果一致。"),draft.replace("组间差值为 0.6。","排序发生变化。"),"m")).toContain("请复核")
+    expect(() => validateNarrative(evidence+"\n| A | 1.2 | 3.4 | 5.6 |",draft.replace("组间差值为 0.6。","A 组分别为1.2、3.4和5.6。"))).toThrow("重复整行")
     const repeated = draft.replace("组间差值为 0.6。","表1显示两组均值不同，且另一批样本的结果一致。")
     expect(render(repeated)).toContain("另一批样本的结果与表 1 一致。")
     expect(render(repeated).match(/两组均值不同。/g)).toHaveLength(1)
@@ -140,23 +115,22 @@ describe("后台分析总报告", () => {
   })
 
   it("限制单项目并发，在提交前和返回后同时检查版本", async () => {
-    const revision = await prepare()
-    await expect(deepReport(root,revision,async()=>{
-      await expect(deepReport(root,revision,async()=>{throw Error("不应再次调用")},()=>true,load)).rejects.toThrow("正在撰写")
+    await prepare()
+    await expect(publishAnalysis(root,async()=>{
+      await expect(publishAnalysis(root,async()=>{throw Error("不应再次调用")},()=>true,load)).rejects.toThrow("正在生成报告")
       writeFileSync(path(table),"x\n8\n")
       return {model:"model", text:draft}
     },()=>true,load)).rejects.toThrow("无法核对")
-    await expect(deepReport(root,revision,async()=>{throw Error("不应发送")},()=>true,load)).rejects.toThrow("无法核对")
+    await expect(publishAnalysis(root,async()=>{throw Error("不应发送")},()=>true,load)).rejects.toThrow("无法核对")
   })
 
-  it("拒绝多余数值、不完整回复、超出长度的摘要和失效的确认", async () => {
-    const revision = await prepare()
-    const generate = (text:string) => deepReport(root,revision,async()=>({model:"m",text}),()=>true,load)
+  it("拒绝多余数值、不完整回复、超出长度的摘要和失效的会话", async () => {
+    await prepare()
+    const generate = (text:string) => publishAnalysis(root,async()=>({model:"m",text}),()=>true,load)
     await expect(generate(draft.replace("0.6","0.91"))).rejects.toThrow("数值")
     await expect(generate("## 分析方法")).rejects.toThrow("章节")
     expect(()=>evidenceText("## 分析方法\n"+"测".repeat(8001))).toThrow("8000")
-    writeFileSync(path(summaryPath),read(summaryPath)+"新备注")
-    await expect(generate(draft)).rejects.toThrow("已变化")
+    await expect(publishAnalysis(root,async()=>{throw Error("不应发送")},()=>false,load)).rejects.toThrow("已变化")
   })
 
   it("只复用相关执行的公开文字，表格、图片和步骤可直接阅读", async () => {
@@ -182,7 +156,6 @@ describe("后台分析总报告", () => {
 
   it("只综合一次，复用分步解读。重跑覆盖图表时已发布的报告和历史快照不变", async () => {
     record([table,plot])
-    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
     expect(installSummary(root,(await renderAnalysisSummary(root,[answer]))!)).toBe(true)
     let calls=0
     const generate=()=>publishAnalysis(root,async req=>{
@@ -190,7 +163,7 @@ describe("后台分析总报告", () => {
       expect(req.user).not.toMatch(/<svg|results\/|print\(|组别 #1/)
       if (calls===1) expect(req.user).toContain("步骤 1 笔记")
       return {model:"test/model",text:draft.replace("组间差值为 0.6。","比较依据为表 1 中的均值。")}
-    },()=>true,loader)
+    },()=>true,load)
     expect((await generate()).called).toBe(true)
     const original=read(summaryPath)
     expect(original).toContain("综合撰写 · test/model")
@@ -222,12 +195,11 @@ describe("后台分析总报告", () => {
   it("综合失败或等待撰写期间图表变化时保留上次报告和 README", async () => {
     await prepare()
     const old=[read(summaryPath), read("README.md")]
-    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
-    await expect(publishAnalysis(root,async()=>({text:"无效",model:"m"}),()=>true,loader)).rejects.toThrow("章节")
+    await expect(publishAnalysis(root,async()=>({text:"无效",model:"m"}),()=>true,load)).rejects.toThrow("章节")
     await expect(publishAnalysis(root,async()=>{
       writeFileSync(path(plot),"<svg>different</svg>")
       return {text:draft,model:"m"}
-    },()=>true,loader)).rejects.toThrow("版本无法核对")
+    },()=>true,load)).rejects.toThrow("版本无法核对")
     expect([read(summaryPath),read("README.md")]).toEqual(old)
   })
 
@@ -246,8 +218,7 @@ describe("后台分析总报告", () => {
 
   it("只在局限性保留重复验证的提示，拒绝给已有数字套用错误单位", async () => {
     await prepare()
-    const loader=async()=> (await renderAnalysisSummary(root,[],false,true))!
-    const run=(text:string)=>publishAnalysis(root,async()=>({model:"model",text}),()=>true,loader)
+    const run=(text:string)=>publishAnalysis(root,async()=>({model:"model",text}),()=>true,load)
     await expect(run(draft.replace("0.6","0.6 μmol"))).rejects.toThrow("单位")
     await run(draft.replace("为单位。","为单位；同一批样本并非独立验证。")
       .replace("0.6。","0.6。复核不提供独立样本的验证。")

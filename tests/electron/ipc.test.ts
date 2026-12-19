@@ -29,7 +29,6 @@ function backend(): WorkbenchBackend {
     formatScript: async ({text}) => ({text}),
     interpretAnalysis:async()=>({cached:false}),
     generateAnalysisReport:async()=>({path:"results/reports/分析总报告.md"}),
-    deepAnalysisReport:async()=>({path:"results/reports/deep.md",cached:true}),
     codeProgress:async()=>({text:""}),
     suggestCode: async () => ({ text: 'x', model: 'mock' }),
     readCodeDocument: async () => ({ path: '/w/code.py', text: '', version: '0'.repeat(64) }),

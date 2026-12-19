@@ -3,12 +3,12 @@ import { OPERATIONS, 只读模式该拦 } from '../../src/protocol/operations.js
 import { WORKBENCH_PROTOCOL_VERSION } from '../../src/protocol/version.js'
 
 describe('user browser protocol', () => {
-  it('only accepts a session and optional preview revision for deep reports', () => {
+  it('only accepts a session for report generation', () => {
     expect(只读模式该拦("interpretAnalysis")).toBe(true)
     expect(只读模式该拦("generateAnalysisReport")).toBe(true)
-    const request = OPERATIONS.deepAnalysisReport.request
-    expect(只读模式该拦('deepAnalysisReport')).toBe(true)
-    expect(request.safeParse({sessionId:'s',revision:'a'.repeat(64)}).success).toBe(true)
+    expect(OPERATIONS).not.toHaveProperty('deepAnalysisReport')
+    const request = OPERATIONS.generateAnalysisReport.request
+    expect(request.safeParse({sessionId:'s'}).success).toBe(true)
     expect(request.safeParse({sessionId:'s',path:'elsewhere'}).success).toBe(false)
     expect(request.safeParse({sessionId:'s',evidence:'injected text'}).success).toBe(false)
   })

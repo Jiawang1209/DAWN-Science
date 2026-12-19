@@ -434,7 +434,7 @@ describe("v14 · 服务器「上一次连上」", () => {
   })
 })
 
-it("会话用量区分对话与深度撰写，保留未知字段并纳入有用量的失败调用", () => {
+it("会话用量区分对话与历史报告，保留未知字段并纳入有用量的失败调用", () => {
   const {runs} = seed(makeDb())
   function add(id: string, requestType: string, tokens: {inputTokens?:number; outputTokens?:number; cacheReadTokens?:number}) {
     runs.insert({...baseRun,runId:id,requestType})

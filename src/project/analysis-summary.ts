@@ -93,7 +93,7 @@ async function tablePreview(bytes: Buffer, path: string) {
     ...(sheet || truncated ? ["", sheet + description] : [])]
 }
 
-export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[], deep = false, publishing = false): Promise<CompletedReport | undefined> {
+export async function renderAnalysisSummary(root: string, answers: AnalysisAnswer[], publishing = false): Promise<CompletedReport | undefined> {
   const snapshot = summarySnapshot(root)
   if (!snapshot) return
   const index = indexSchema.parse(JSON.parse(snapshot.original.text))
@@ -117,19 +117,17 @@ export async function renderAnalysisSummary(root: string, answers: AnalysisAnswe
     if (note) notes.push(note)
   }
   const assets: ReportAsset[] = []
-  const {body, ready, unverified} = await compose(root, index, notes, assets, purpose(snapshot.readme.text), deep)
+  const {body, ready, unverified} = await compose(root, index, notes, assets, purpose(snapshot.readme.text))
   if (publishing && unverified) throw Error("图表或上游数据版本无法核对，请先检查并重跑相关步骤。")
   let report:CompletedReport = {revision:snapshot.revision,body,assets,notes:notes.slice(-100)}
   if (ready) {
     report.request = synthesisRequest(body,index,report.notes)
     if (index.synthesis?.key===report.request.key) report=withSynthesis(report,index.synthesis)
   }
-  if (deep && !snapshot.summary?.text.replace(/\r\n/g,"\n").includes("<!-- dawn:analysis:start -->\n" + report.body + "\n<!-- dawn:analysis:end -->"))
-    throw Error("总报告与最新分析记录不一致，请先重新生成分析报告。")
   return report
 }
 
-async function compose(root: string, index: Index, notes: AnalysisNote[], assets:ReportAsset[], objective?: string, deep = false) {
+async function compose(root: string, index: Index, notes: AnalysisNote[], assets:ReportAsset[], objective?: string) {
   const {steps} = index
   const successful = steps.filter(s => !s.failed)
   const unfinished = !!index.remaining?.length || successful.length !== steps.length
@@ -198,8 +196,6 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], assets
       }
     }
   }
-  if (deep && (unfinished || stale || changed))
-    throw Error("部分步骤尚未完成或文件版本无法核对，请先检查基础报告。")
   const pending = index.remaining?.length ? ["待执行 · " + index.remaining.map(inline).join("、")] : []
   lines.push("## 结果解读", "")
   const interpretations = prose("interpretation")

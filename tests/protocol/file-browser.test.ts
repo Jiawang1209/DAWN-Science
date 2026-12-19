@@ -4,6 +4,7 @@ import { WORKBENCH_PROTOCOL_VERSION } from '../../src/protocol/version.js'
 
 describe('user browser protocol', () => {
   it('only accepts a session and optional preview revision for deep reports', () => {
+    expect(只读模式该拦("interpretAnalysis")).toBe(true)
     expect(只读模式该拦("generateAnalysisReport")).toBe(true)
     const request = OPERATIONS.deepAnalysisReport.request
     expect(只读模式该拦('deepAnalysisReport')).toBe(true)

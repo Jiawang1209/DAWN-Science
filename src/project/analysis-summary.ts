@@ -8,7 +8,7 @@ import {
 } from "./analysis-reports.js"
 
 export interface AnalysisAnswer { executions: string[]; text: string }
-type Section = Exclude<keyof AnalysisNote, "executions">
+type Section = Exclude<keyof AnalysisNote, "executions" | "model">
 
 // Accept only analysis prose from the public answer for these exact calls.
 // Tool output, private reasoning, code fences and arbitrary Markdown stay out.
@@ -56,7 +56,7 @@ function purpose(readme: string) {
 
 // Only embed files whose bytes match the captured output version. Never
 // follow links, or read a source data directory to populate the results.
-function verifiedBytes(root: string, path: string, digest: string, budget: {left: number}) {
+export function verifiedBytes(root: string, path: string, digest: string, budget: {left: number}) {
   let file = root
   for (const part of path.split("/")) {
     file = join(file, part)
@@ -157,10 +157,7 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
     ...(inputs.length ? ["声明的输入文件", "", ...inputs.map(p => "- " + link(p)), ""] : ["未声明独立输入文件，数据来源需结合代码确认。", ""]),
     "## 分析方法", "",
   ]
-  const prose = (section: Section) => distinct([
-    ...notes.map(n => inline(n[section])),
-    ...(section === "methods" ? [] : successful.flatMap(s => s.findings ? [inline(s.findings[section])] : [])),
-  ])
+  const prose = (section: Section) => distinct(notes.map(n => inline(n[section])))
   for (const method of prose("methods")) lines.push(method, "")
   steps.forEach((s, i) => {
     const detail = s.method ? inline(s.method) : s.script ? "运行 " + link(s.script) : "见分步记录中的代码和参数"
@@ -224,12 +221,10 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], object
   const conclusions = prose("conclusion")
   if (unfinished || changed || stale) lines.push("请先核对步骤状态和文件版本，再确认综合结论。", "")
   else if (conclusions.length) lines.push(...conclusions, "")
-  else {
-    const last = successful.findLast(s => !/^(未记录|运行期间有)/.test(s.summary))
-    lines.push(last ? "可核对的末步结果为“" + inline(last.summary) + "”。尚无单独记录的综合结论。" : "现有记录不足以形成综合结论。", "")
-  }
+  else lines.push("现有记录不足以形成综合结论。", "")
+  const models = distinct(notes.map(n => n.model ?? ""))
   lines.push("## 局限与复现", "", ...prose("limitations").flatMap(p => [p, ""]),
-    ...(successful.some(s => s.findings) ? ["解读与结论包含分析脚本明确输出的文字。", ""] : []),
+    ...(models.length ? ["模型解读 · " + models.map(inline).join("、"), ""] : []),
     "报告依据执行记录" + (notes.length ? "和已有分析答复" : "") + "整理，尚未独立复核。点击分析步骤可查阅代码、参数和历史记录。", "",
     ...distinct(steps.map(s => s.environment)).map(e => "- " + inline(e)),
     ...distinct(steps.flatMap(s => s.packages ?? [])).map(p => "- " + inline(p)),

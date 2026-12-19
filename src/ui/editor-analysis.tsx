@@ -5,7 +5,7 @@ import { selectionContext, relatedDefinitions } from "./code-buffer.js"
 import { scriptEditDiff, type ScriptDiffLine } from "./code-editor-ai.js"
 import { unfence } from "./code-revisions.js"
 import type { CodeDocument } from "./state/code-editor.js"
-import type { AnalysisStep } from "./conversation-code.js"
+import { interpretResult, type AnalysisStep } from "./conversation-code.js"
 import type { ResultLinks } from "./science-results.js"
 import type { FileContent } from "./files.js"
 import { Button } from "./primitives.js"
@@ -185,6 +185,7 @@ function Dependencies({step,links,blocked}:{step:AnalysisStep;links:ResultLinks;
         const updated=steps.find(s=>s.script===next.script)
         if(!updated || updated.execution===next.execution || updated.failed || updated.stale)
           throw Error(t("步骤未完成，已停止后续更新"))
+        void interpretResult(api,updated)
       }
     }catch(e){setError(message(e))}finally{setRunning(false)}
   }

@@ -455,6 +455,8 @@ export const OPERATIONS = {
           tool:z.string().optional(), run:z.string().optional(), latestRun:z.string().optional(),
           script:z.string().optional(), version:z.string().optional(), outputs:z.array(z.string()),
           dependencies:z.array(z.string()), stale:z.boolean(),
+          canInterpret:z.boolean().optional(),
+          reading:z.object({model:z.string(), interpretation:z.string(), conclusion:z.string(), limitations:z.string()}).strict().optional(),
         }).strict()).optional(),
         artifacts: z.array(ArtifactSchema),
         changes: z.array(TurnChangeSchema).optional(),
@@ -2180,7 +2182,7 @@ export const OPERATIONS = {
       model: z.string().optional(),
       /** Settled usage is distinct from current context occupancy. */
       ledger: z.array(z.object({
-        kind: z.enum(["agent_turn","deep_report"]), calls: NonNegInt, incomplete: NonNegInt,
+        kind: z.enum(["agent_turn","deep_report","analysis_reading"]), calls: NonNegInt, incomplete: NonNegInt,
         input: NonNegInt.nullable(), output: NonNegInt.nullable(), cacheRead: NonNegInt.nullable(),
       }).strict()).optional(),
       /** 模型自带的上下文上限（token）。**真数**；缺省 = 不知道 */

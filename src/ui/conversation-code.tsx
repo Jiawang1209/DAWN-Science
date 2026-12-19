@@ -5,18 +5,23 @@ import type { ResultLinks } from "./science-results.js"
 import type { ResponseOf } from "../protocol/index.js"
 import type { Cell } from "../protocol/notebook-cells.js"
 import { Button } from "./primitives.js"
-import { t } from "./i18n/index.js"
+import { atom } from "nanostores"
+import { useStore } from "@nanostores/react"
+import { ServiceMark } from "./service-mark.js"
+import { t, tf } from "./i18n/index.js"
 import { 代码文件图标 } from "./icons.js"
 
 export function PublishAnalysis({disabled}:{disabled:boolean}) {
   const links = useContext(CodeEditingContext)?.results
   const api = links?.conversation
+  const jobs = useStore($readings)
   const [pending,setPending] = useState(false)
   const [error,setError] = useState("")
   if (!api?.steps.length) return null
   const stale = api.steps.some(s=>s.stale)
+  const reading = api.steps.some(s=>jobs[s.execution]?.pending)
   return <div className="ce-publish">
-    <Button type="button" variant="ghost" size="sm" disabled={pending || disabled || stale}
+    <Button type="button" variant="ghost" size="sm" disabled={pending || disabled || stale || reading}
       aria-description={stale ? t("请先更新受影响的分析步骤") : t("生成分步报告、总报告并更新 README")}
       onClick={async()=>{
         if (!api.active() || !links) return
@@ -37,6 +42,47 @@ export function PublishAnalysis({disabled}:{disabled:boolean}) {
 
 export type AnalysisStep = NonNullable<ResponseOf<"listArtifacts">["analysisSteps"]>[number]
 
+// Transient only. The authoritative reading is tied to an execution by the host.
+const $readings = atom<Record<string,{pending?:boolean; error?:string}>>({})
+export async function interpretResult(api: NonNullable<ResultLinks["conversation"]>, step:AnalysisStep) {
+  const id=step.execution
+  if (!step.canInterpret || step.stale || step.failed || !api.active() || $readings.get()[id]?.pending) return
+  $readings.set({...$readings.get(),[id]:{pending:true}})
+  let error:string|undefined
+  try { await api.interpret(id) }
+  catch(e) { error=e instanceof Error ? e.message : String(e) }
+  const jobs={...$readings.get()}
+  if(error) jobs[id]={error}
+  else delete jobs[id]
+  $readings.set(jobs)
+}
+
+function Reading({step,links}:{step:AnalysisStep;links:ResultLinks}) {
+  const job=useStore($readings)[step.execution]
+  const docs=useStore(links.store.$documents)
+  const api=links.conversation
+  if(!api || step.failed) return null
+  if(!step.script) return null
+  const dirty=Object.values(docs).some(d=>d.scope.key===links.scope.key && matchesScript(d,step.script) &&
+    (d.text!==d.savedText || d.version!==step.version || d.running))
+  if(step.stale || dirty) return <p className="ce-summary">{t("重跑后更新解读")}</p>
+  if(!step.reading) return step.canInterpret ? <div className="ce-bar">
+    <Button size="sm" variant="ghost" disabled={job?.pending} onClick={()=>void interpretResult(api,step)}
+      title={t("使用当前模型解读本次统计输出")}>
+      {job?.pending ? t("正在解读…") : job?.error ? t("重新解读") : t("解读结果")}
+    </Button>
+    {job?.error && <span role="alert" className="ce-error">{job.error}</span>}
+  </div> : null
+  const {model,interpretation,conclusion,limitations}=step.reading
+  const [provider,...name]=model.split("/")
+  return <div className="ce-reading">
+    <div className="ce-byline"><ServiceMark provider={provider} label={model}/>{name.join("/")||model}<span>{tf("第 {0} 次执行",step.attempts)}</span></div>
+    <p><strong>{t("结果解读")}</strong>{interpretation}</p>
+    <p><strong>{t("主要结论")}</strong>{conclusion}</p>
+    <p><strong>{t("局限性")}</strong>{limitations}</p>
+  </div>
+}
+
 function ScriptRow({step,cell}: {step?:AnalysisStep | undefined;cell?:Cell | undefined}) {
   const editing=useContext(CodeEditingContext)
   const language = step?.script ? (/\.r$/i.test(step.script)?"R":"python") : cell?.language
@@ -54,6 +100,7 @@ function ScriptRow({step,cell}: {step?:AnalysisStep | undefined;cell?:Cell | und
       <span>{label}</span><span>{t("打开脚本")}</span>
     </Button>
     {step && <p className="ce-summary">{step.summary}</p>}
+    {step && editing.results && <Reading step={step} links={editing.results}/>}
   </section>
 }
 

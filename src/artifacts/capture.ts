@@ -319,6 +319,9 @@ export class ArtifactCapture {
               cap = 16 * 1024
             execution.log = {
               head: bytes.subarray(0, cap).toString("utf8"),
+              // Keep warnings in the diagnostic log, out of model evidence.
+              ...(request.tool==="notebook" && result.reportOutput!==undefined && result.logText!==result.reportOutput
+                ? {stdout:result.reportOutput.length<=3000 ? result.reportOutput : ""} : {}),
               tail:
                 bytes.length > cap
                   ? bytes

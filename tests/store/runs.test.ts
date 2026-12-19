@@ -445,11 +445,13 @@ it("会话用量区分对话与深度撰写，保留未知字段并纳入有用�
   add("b","agent_turn",{outputTokens:4})
   add("c","deep_report",{inputTokens:30,outputTokens:10})
   add("d","tool_call:read",{})
+  add("e","analysis_reading",{inputTokens:9,outputTokens:6})
   runs.insert(baseRun)
   expect(runs.sessionTokens("s1")).toEqual([
     {kind:"agent_turn",calls:2,input:7,output:7,cacheRead:90,incomplete:1},
+    {kind:"analysis_reading",calls:1,input:9,output:6,cacheRead:null,incomplete:0},
     {kind:"deep_report",calls:1,input:30,output:10,cacheRead:null,incomplete:0},
   ])
   expect(runs.sessionTokens("other")).toEqual([])
-  expect(runs.usage("2026-08-08")).toMatchObject({total:54,cacheRead:90})
+  expect(runs.usage("2026-08-08")).toMatchObject({total:69,cacheRead:90})
 })

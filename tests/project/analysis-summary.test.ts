@@ -38,7 +38,7 @@ describe("后台分析总报告", () => {
     updateAnalysisReports(ex, observed, undefined, "mean = 2.1")
   }
 
-  it("保存后重跑同一脚本更新原计划，只有明确标记的输出进入解读，旧结论失效", async () => {
+  it("保存后重跑同一脚本更新原计划，脚本标记不能冒充模型解读，旧结论失效", async () => {
     const script = "analysis/scripts/分析.R", data = "data/raw/input.csv"
     function run(id: string, code: string, output: string) {
       const ex: ArtifactExecution = {
@@ -60,13 +60,13 @@ describe("后台分析总报告", () => {
     expect(rerunInputs(root,script,() => inputs.slice(1))).toEqual([])
     const first = (await renderAnalysisSummary(root,[]))!
     expect(first.body).toContain("[编辑脚本](")
-    expect(first.body).toContain("## 结果解读\n\n组间存在差异。")
-    expect(first.body).toContain("## 主要结论\n\n旧的组间比较。")
+    expect(first.body).not.toContain("组间存在差异。")
+    expect(first.body).not.toContain("旧的组间比较。")
     run("again","# 新样本\nx <- 2","n=6\n【结果解读】两组均值一致。\n【主要结论】比较结果已更新。")
     const next = (await renderAnalysisSummary(root,[]))!
     expect(next.body).not.toContain("旧的组间比较")
-    expect(next.body).toContain("## 结果解读\n\n两组均值一致。")
-    expect(next.body).toContain("## 主要结论\n\n比较结果已更新。")
+    expect(next.body).not.toContain("两组均值一致。")
+    expect(next.body).not.toContain("比较结果已更新。")
     const index = JSON.parse(read(reportIndex))
     expect(index.steps).toHaveLength(1)
     expect(index.steps[0]).toMatchObject({attempts:2,title:"按产地比较"})

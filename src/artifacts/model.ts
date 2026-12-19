@@ -83,6 +83,7 @@ export const ExecutionSchema = ScopeSchema.extend({
   log: z
     .object({
       head: z.string(),
+      stdout: z.string().max(3000).optional(),
       tail: z.string(),
       bytes: z.number(),
       omittedBytes: z.number(),

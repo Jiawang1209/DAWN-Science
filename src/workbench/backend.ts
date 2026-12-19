@@ -151,6 +151,7 @@ import { 探测远端解释器, 读远端事实 } from "../remote/interpreters.j
 import { discoverKernelSpecs } from "../kernel/specs.js"
 import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subagent/definitions.js"
 import { 会话全文搜索 } from "./session-search.js"
+import { interpretStep } from "../project/analysis-reading.js"
 import { conversationSteps } from "../project/conversation-steps.js"
 import { installSummary, summaryPath } from "../project/analysis-reports.js"
 import { deepReport, loadSource, type ReportUsage } from "../project/deep-report.js"
@@ -1297,6 +1298,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
    * 中断 agent 的 `run_code` 时排在后面的用户 cell 会被误标 `interrupted`。
    */
   const 真在跑 = new Map<string, string>()
+  const readings = new Map<string,Promise<{cached:boolean}>>()
   /** 按「中断」那一刻 `真在跑` 的是哪个 cell（agent 的段在跑就是 undefined）；那段收尾时若 id 对得上才标 */
   const 中断请求 = new Map<string, string | undefined>()
   // An editor returns canonical paths (e.g. /private/var on macOS), while
@@ -5285,6 +5287,51 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       if(job?.sessionId!==sessionId)return {text:''}
       if(stop)job.controller.abort()
       return {text:job.text}
+    },
+    interpretAnalysis: async ({sessionId,execution}) => {
+      const rec = sessions.get(sessionId)
+      const store = opts.artifactStore
+      if (!rec?.projectId || rec.connectionId || registry.agents[rec.agentId]?.kind !== "native" ||
+          !store || opts.readOnly || !askOnce)
+        throw fault("invalid_request","请在本机科研项目中解读结果。")
+      const key = JSON.stringify([sessionId,execution])
+      const existing = readings.get(key)
+      if (existing) return existing
+      const projectId = rec.projectId, root = resolve(rec.workspace)
+      const valid = () => {
+        const session = sessions.get(sessionId), project = projectStore.get(projectId)
+        return !!session && session.projectId===projectId && !session.connectionId && resolve(session.workspace)===root &&
+          !!project && !project.temporary && resolve(project.workspace)===root
+      }
+      let runId:string|undefined, receipt:ReportUsage|undefined, model:string|undefined, saved=false
+      const job = interpretStep(root,projectId,sessionId,execution,store,valid,async req=>{
+        credentials.warm?.()
+        const id=randomUUID()
+        runs.insert({runId:id,projectId,sessionId,origin:"user",requestType:"analysis_reading",startedAt:new Date().toISOString(),status:"running",hasError:false})
+        runId=id
+        const reply=await askOnce({sessionId},{...req,temperature:null,onUsage:usage=>{receipt=usage}})
+        model=reply.model
+        return reply
+      }).then(result=>{
+        saved=!result.cached
+        if (saved) events.invalidateArtifacts(sessionId)
+        return result
+      }).catch(error=>{
+        const message = error instanceof Error ? error.message : ""
+        throw new UserFacingError(/^(分析步骤|模型|脚本已|缺少可用|当前会话)/.test(message) ? message :
+          "模型解读未完成，计算结果已保留。请检查模型配置或重新解读。")
+      }).finally(()=>{
+        readings.delete(key)
+        if (runId) {
+          model ??= receipt?.model
+          runs.finish(runId,{status:saved?"completed":"failed",hasError:!saved,finishedAt:new Date().toISOString(),
+            ...(model ? {model}:{}),
+            ...(receipt ? {cost:{visible:false,reason:"模型未提供金额",inputTokens:receipt.input,outputTokens:receipt.output,
+              ...(receipt.cacheRead!==undefined ? {cacheReadTokens:receipt.cacheRead}: {})}}:{})})
+        }
+      })
+      readings.set(key,job)
+      return job
     },
     generateAnalysisReport: async ({sessionId}) => {
       const rec = sessions.get(sessionId)

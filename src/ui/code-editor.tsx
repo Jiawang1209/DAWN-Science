@@ -36,6 +36,7 @@ import { useDirectEdit } from './code-direct-edit.js'
 import { AppliedDiff, CodeEditorDiff } from './code-editor-diff.js'
 import { $lang, t, tf } from './i18n/index.js'
 import type { Cell } from '../protocol/notebook-cells.js'
+import { interpretResult } from "./conversation-code.js"
 import { matchesScript, type CodeDocument, type CodeEditorStore } from './state/code-editor.js'
 
 // Only keep undo state for the most recent tabs in this editor window.
@@ -397,7 +398,9 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       const smart = mode === 'smart' && state ? smartRange(state, doc.language) : undefined
       const range = mode === 'all' ? undefined : typeof mode === 'object' ? mode : smart?.range ?? doc.selection
       const wholeStep = !!step && !range?.text
-      if ((wholeStep || acceptAndRun) && results?.conversation) {
+      const newScript = !step && !range?.text && doc.path && doc.savedText===doc.text &&
+        /(?:^|\/)analysis\/scripts\/[^/]+\.(?:py|r)$/i.test(doc.path)
+      if ((wholeStep || newScript || acceptAndRun) && results?.conversation) {
         const api=results.conversation
         const before=store.current(scopeKey)
         if (!api.active() || before?.id!==doc.id) throw Error(t("请在当前对话空闲时操作"))
@@ -411,7 +414,8 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           throw Error(t("文件内容或状态已变，请重新生成建议"))
         if (!current.outputOpen) store.toggleOutput(doc.id)
         await store.run(doc.id,undefined,undefined,true)
-        await api.refresh()
+        const updated=(await api.refresh()).find(s=>matchesScript(current,s.script))
+        if (updated && updated.execution!==step?.execution) void interpretResult(api,updated)
       } else await store.run(doc.id, range)
       if (smart && view && state && editor.current === view && view.state.doc === state.doc && view.state.selection.eq(state.selection))
         view.dispatch({selection:{anchor:smart.next},scrollIntoView:true})

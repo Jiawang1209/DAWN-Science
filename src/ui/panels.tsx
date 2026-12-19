@@ -249,7 +249,7 @@ export function TokenPanel({ledger, latest}: {ledger: ContextUsage["ledger"]; la
       <thead><tr><th scope="col">{t("来源")}</th><th scope="col">{t("输入")}</th><th scope="col">{t("输出")}</th><th scope="col">{t("缓存读")}</th></tr></thead>
       {ledger.map(r => <tbody key={r.kind}>
         <tr>
-          <th scope="row">{r.kind === "agent_turn" ? tf("对话 · {0} 轮",r.calls) : tf("深度撰写 · {0} 次",r.calls)}</th>
+          <th scope="row">{r.kind === "agent_turn" ? tf("对话 · {0} 轮",r.calls) : r.kind === "analysis_reading" ? tf("结果解读 · {0} 次",r.calls) : tf("深度撰写 · {0} 次",r.calls)}</th>
           <td>{cell(r.input)}</td><td>{cell(r.output)}</td><td>{cell(r.cacheRead)}</td>
         </tr>
         {r.kind === "agent_turn" && r.calls > 1 && latest && <tr className="token-recent">
@@ -760,7 +760,7 @@ export function RunsPanel({ runs }: { runs: readonly RunSummary[] }) {
           return (
             <li key={r.runId} className={r.hasError ? "run err" : "run"}>
               <span className="origin">{t(ORIGIN_LABEL[r.origin])}</span>
-              <span className="req">{r.requestType === "deep_report" ? t("深度撰写分析报告") : r.requestType}</span>
+              <span className="req">{r.requestType === "deep_report" ? t("深度撰写分析报告") : r.requestType === "analysis_reading" ? t("结果解读") : r.requestType}</span>
               <span className="status">{t(STATUS_LABEL[r.status])}</span>
               {d ? <span className="dur">耗时 {d}</span> : null}
             </li>

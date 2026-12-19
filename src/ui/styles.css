@@ -11086,6 +11086,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .conversation-script-head span:last-of-type,.ce-selection { color: var(--dawn-accent); }
 .ce-bar .control { min-width: 0; flex: 1 1 10rem; }
 .ce-summary { padding: var(--dawn-space-2) var(--dawn-space-3); margin: 0; line-height: 1.65; color: var(--dawn-text-2); }
+.ce-reading {
+  padding: var(--dawn-space-3);
+  border-top: var(--dawn-hairline) solid var(--dawn-stroke-3);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.ce-reading p { margin: var(--dawn-space-2) 0 0; }
+.ce-reading strong { margin-inline-end: var(--dawn-space-2); }
+.ce-byline { display: flex; align-items: center; gap: var(--dawn-space-2); color: var(--dawn-accent); font-size: var(--dawn-fs-meta); }
+.ce-byline > span:last-child { margin-inline-start: auto; color: var(--dawn-text-2); }
 .ce-results p { margin: 0 0 var(--dawn-space-2); }
 .ce-results details { margin-top: var(--dawn-space-2); }
 .ce-selection { background: var(--dawn-accent-soft); }

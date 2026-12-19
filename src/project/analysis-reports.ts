@@ -14,6 +14,7 @@ const end = "<!-- dawn:analysis:end -->"
 export const summaryPath = 报告目录 + "/分析总报告.md"
 const limit = 2 * 1024 * 1024
 const noteSchema = z.object({
+  model: z.string().min(1).max(240).optional(),
   executions: z.array(z.string()).max(1000),
   methods: z.string().max(1600),
   interpretation: z.string().max(2200),
@@ -39,11 +40,6 @@ export const indexSchema = z.object({
     inputs: z.array(ArtifactPath).optional(),
     versions: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)).optional(),
     script: ArtifactPath.optional(),
-    findings: z.object({
-      interpretation: z.string().max(2200),
-      conclusion: z.string().max(1200),
-      limitations: z.string().max(1000),
-    }).optional(),
     packages: z.array(z.string().max(120)).max(25).optional(),
   })).max(1000),
   notes: z.array(noteSchema).max(100).optional(),
@@ -93,17 +89,24 @@ export function capturedScript(ex: ArtifactExecution, inputs: ArtifactObservatio
   return scripts.length === 1 ? scripts[0]!.path : undefined
 }
 
-// A script may publish explicitly labelled findings, never inferred from arbitrary stdout.
-function scriptFindings(output: string) {
-  const result = {interpretation: "", conclusion: "", limitations: ""}
-  const summary: string[] = []
-  for (const line of clean(output).split("\n")) {
-    const match = line.match(/^【(结果解读|主要结论|局限性)】\s*(.+)$/)
-    if (!match) { summary.push(line); continue }
-    const key = match[1] === "结果解读" ? "interpretation" : match[1] === "主要结论" ? "conclusion" : "limitations"
-    result[key] = shorten((result[key] + " " + match[2]).trim(), {interpretation:2200, conclusion:1200, limitations:1000}[key])
-  }
-  if (Object.values(result).some(Boolean)) return {result, summary: summary.join("\n")}
+// Legacy scripts printed prose in addition to measurements. Retain the raw
+// execution log for inspection, never promote that prose to a model answer.
+export function measurements(output: string) {
+  return clean(output).split("\n").filter(line =>
+    !/^\s*(?:【|#{1,6}\s*|\*\*)?(?:结果解读|主要结论|结论|局限性)(?:】|[：:]|\*\*|$)/.test(line)
+  ).join("\n").trim()
+}
+
+// Use the host capture, never the editable project index, a user-supplied path,
+// a previous assistant answer or an arbitrary raw data file as model input.
+export function readingEvidence(ex: ArtifactExecution) {
+  if (ex.dispatch !== "completed" || !ex.log || ex.log.omittedBytes || ex.log.tail ||
+      (ex.language !== "R" && ex.language !== "python")) return
+  const output = measurements(ex.log.stdout ?? ex.log.head)
+  if (!/\d/.test(output) || output.length > 3000 || /\[敏感行已隐藏\]|https?:\/\/|\/(Users|home|private|var)\/|[a-z]:\\|\S+@\S+\.\S+/i.test(output)) return
+  const header = measurements(ex.code?.match(/^(?:[ \t]*#[^\n]*\n){1,3}/)?.[0] ?? "")
+  const method = /\[敏感行已隐藏\]|[/\\@]/.test(header) ? "" : header.slice(0,300)
+  return {output,method}
 }
 
 function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: AnalysisStep) {
@@ -271,8 +274,11 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
     index.steps.find(s => s.key === (script && !step ? hash("script:" + script) : info.key))
   const key = previous?.key ?? (script && !step ? hash("script:" + script) : info.key)
   const log = shorten(clean(ex.log?.head ?? output ?? ""), 4000)
-  const published = script && ex.dispatch === "completed" ? scriptFindings(output ?? "") : undefined
-  const result = clean(published?.summary ?? output ?? log).replace(/\s*\n+\s*/g, " · ")
+  // A table has a dedicated preview. Keep its caption, not a second flattened
+  // copy of every row in the transcript, the IDE and the published report.
+  const rows = measurements(output ?? log).split(/\n+/)
+  const table = outputs.some(f=>/\.(?:csv|tsv|xlsx?)$/i.test(f.path))
+  const result = (table && rows.length > 3 ? rows.slice(0,1) : rows).join(" · ")
   const failed = ex.dispatch === "failed"
   const time = ex.finishedAt ?? ex.createdAt
   const env = ex.environment as { packages?: {name: string; version: string}[] } | undefined
@@ -287,7 +293,6 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
     inputs: inputs.map(f => f.path),
     versions: Object.fromEntries([...inputs, ...outputs].filter(f => f.sha256).map(f => [f.path, f.sha256!])),
     ...(script ? {script} : {}),
-    ...(published ? {findings: published.result} : {}),
     ...(packages?.length ? {packages} : {}),
     key, title: previous?.title ?? (shorten(clean(info.title), 100) || "分析步骤"),
     ...(previous ? {origin:previous.origin ?? previous.execution} : {}),
@@ -319,7 +324,15 @@ export function recordAnalysisNote(root:string, note:AnalysisNote) {
   const index = indexSchema.parse(JSON.parse(snapshot.original.text))
   if (!note.executions.every(id=>index.steps.some(s=>s.execution===id && !s.failed))) return
   index.notes = [...(index.notes ?? []), note].slice(-100)
+  const entry = index.steps.find(s=>s.execution===note.executions[0])
+  if (entry && note.model && note.executions.length===1) {
+    const reading = ["### 模型解读 · " + inline(note.model) + " · 第 " + entry.attempts + " 次执行",
+      inline(note.interpretation), "**主要结论**　" + inline(note.conclusion),
+      "**局限性**　" + inline(note.limitations)].join("\n\n")
+    entry.pending = reading + (entry.pending ? "\n\n" + entry.pending : "")
+  }
   writeIndex(root, snapshot.original, index)
+  return true
 }
 
 // Keep the worker read-only. Never install a result computed against an older

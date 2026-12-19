@@ -51,7 +51,7 @@ test("从回答进入右侧 IDE、拒绝建议、接受并运行，后续对话�
 test.describe("分析步骤与 IDE 联动", () => {
   const python = process.env.DAWN_E2E_PYTHON
   const script = "analysis/scripts/compare.py"
-  test.use({ dawnOptions: { reply: "已完成比较。", realKernels: true, toolCall: {
+  test.use({ dawnOptions: { reply: "## 结果解读\n本次脚本只输出了一个参数。\n## 主要结论\n尚无可供比较的观测。\n## 局限性\n缺少观测数据。", realKernels: true, toolCall: {
     toolName: "bash", args: { command: python + " " + script }, once: true,
   } } })
   test("修改脚本后在右侧更新结果，保留原对话和输入框", async ({ dawn }) => {
@@ -73,6 +73,12 @@ test.describe("分析步骤与 IDE 联动", () => {
     await pane.getByRole("button", { name: "运行脚本", exact: true }).click()
     await expect(pane.locator(".ce-results")).toContainText("675", { timeout: 15000 })
     await expect(row.locator(".ce-summary")).toContainText("675")
+    const reading = row.locator(".ce-reading")
+    await expect(reading).toContainText("尚无可供比较的观测")
+    await expect(reading.locator(".ce-byline")).toContainText("第 2 次执行")
+    await expect(pane).not.toContainText("尚无可供比较的观测")
+    expect(JSON.stringify(dawn.requests.at(-1))).toContain("675")
+    expect(JSON.stringify(dawn.requests.at(-1))).not.toContain("target = 1000")
     await expect(page.locator(".turns-inner .cm-editor,.turns-inner .ce-results")).toHaveCount(0)
     await expect(composer).toBeInViewport()
     expect(readFileSync(file, "utf8").trim()).toBe("target = 675\nprint(target)")

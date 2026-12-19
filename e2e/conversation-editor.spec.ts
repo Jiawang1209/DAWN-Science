@@ -24,7 +24,8 @@ test("从回答进入右侧 IDE、拒绝建议、接受并运行，后续对话�
   await expect.poll(()=>existsSync(file) ? readFileSync(file,"utf8").trim() : "").toBe("print(17)")
   const propose=async()=>{
     await line.click()
-    await click("局部建议")
+    await click("AI 操作")
+    await click("改写选区")
     await editor.getByPlaceholder("描述希望如何修改选中代码").fill("改为 42")
     await click("生成建议")
     await expect(composer).toBeInViewport()

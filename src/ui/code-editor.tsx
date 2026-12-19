@@ -1,3 +1,4 @@
+import { EditorMenu } from "./editor-menu.js"
 import { SelectionReview, StepResults } from "./editor-analysis.js"
 import { ConfirmDialog, type ConfirmRequest } from './confirm.js'
 import { AnalysisMemory } from './analysis-memory.js'
@@ -206,49 +207,6 @@ function RunTimer() {
     return ()=>clearInterval(timer)
   },[])
   return elapsed ? <span>{elapsed} s</span> : null
-}
-
-function EditorMenu({ label, children, iconOnly = false }: { label: string; children: ReactNode; iconOnly?: boolean }) {
-  const root = useRef<HTMLDetailsElement>(null)
-  useEffect(() => {
-    const dismiss = (e: Event) => {
-      if (root.current?.open && !root.current.contains(e.target as Node)) root.current.open = false
-    }
-    document.addEventListener('pointerdown', dismiss, true)
-    document.addEventListener('focusin', dismiss, true)
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true)
-      document.removeEventListener('focusin', dismiss, true)
-    }
-  }, [])
-  return <details ref={root} className="editor-menu" onKeyDown={e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).matches('input,textarea,select')) return
-    if (['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
-      const menu = e.currentTarget
-      if (!menu.open && !e.key.startsWith('Arrow')) return
-      e.preventDefault()
-      e.stopPropagation()
-      menu.open = true
-      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.editor-options button:not(:disabled)'))
-        .filter(button => button.getClientRects().length)
-      const current = items.indexOf(e.target as HTMLButtonElement)
-      const last = items.length - 1
-      const index = e.key === 'Home' ? 0 : e.key === 'End' ? last :
-        e.key === 'ArrowUp' ? (current <= 0 ? last : current - 1) : (current >= last ? 0 : current + 1)
-      items[index]?.focus()
-      return
-    }
-    if (e.key === 'Escape' && root.current?.open) {
-      e.stopPropagation()
-      root.current.open = false
-      root.current.querySelector('summary')?.focus()
-    }
-  }}>
-    <summary role="button" aria-label={label} data-tooltip={label}>{iconOnly ? null : t("工具")}<下拉图标 /></summary>
-    <div className={iconOnly ? "editor-options" : "editor-options editor-tools"} onClick={e => {
-      if ((e.target as Element).closest('button') && root.current) root.current.open = false
-    }}>{children}</div>
-  </details>
 }
 
 export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, hasReference, onInterrupt, scriptContext }: {
@@ -495,11 +453,35 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   }])
   for(const id of hidden)if(docs[id]?.scope.key===scopeKey)commands.push([t("重开标签")+' · '+scriptName(docs[id]!,0),()=>store.activate(scopeKey,id)])
   if(doc.path)commands.push([t("对比磁盘版本"),()=>actions.current?.open('disk')])
+  const scriptList = !split && scoped.length > 1 ? <div className="studio-tabs">
+      {scoped.map((d, i) =>
+        <Button size="sm" variant="ghost" key={d.id} draggable onDragStart={e=>{sourceTab.current=d.id;e.dataTransfer.setData('text/plain',scriptName(d,i))}}
+          onDragEnd={()=>{sourceTab.current=''}} onDragOver={e=>e.preventDefault()} onDrop={e=>{
+            e.preventDefault()
+            const from=sourceTab.current
+            if(!from||from===d.id||!scoped.some(s=>s.id===from))return
+            const ids=scoped.map(s=>s.id).filter(id=>id!==from)
+            ids.splice(i,0,from);setOrder(ids)
+          }} data-tooltip={d.path} aria-pressed={d.id === doc.id}
+          onClick={() => store.activate(scopeKey, d.id)}>{pins.includes(d.id)?'◆ ':''}{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}
+      <label className="studio-split">{t("并排编辑")}
+        <select className="control" aria-label={t("并排编辑")} value="" onChange={e => {
+          if (e.target.value) setPair([doc.id, e.target.value])
+        }}>
+          <option value="">{t("单栏编辑")}</option>
+          {scoped.map((d, i) => d.id === doc.id ? null : <option key={d.id} value={d.id}>{scriptName(d, i)}</option>)}
+        </select>
+      </label>
+    </div> : null
+  const review = results?.conversation && !runReason && !editPreview
   return <section style={{'--editor-zoom':zoom+'px'} as React.CSSProperties} className="code-editor-panel"  aria-label={t("代码编辑区")}>
     <header className="code-editor-header">
       <div className="code-editor-name">
-        {doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> :
-          <input className="control" aria-label={t("脚本保存路径")} data-tooltip={t("脚本保存路径")} value={path} onChange={e => store.setDraftPath(doc.id, e.target.value)} placeholder={t("未保存脚本")} />}
+        {!split && scoped.length > 1 ? <EditorMenu variant="scripts" label={t("切换脚本")}
+          trigger={doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> : null}>
+          {scriptList}
+        </EditorMenu> : doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> : null}
+        {!doc.path && <input className="control" aria-label={t("脚本保存路径")} data-tooltip={t("脚本保存路径")} value={path} onChange={e => store.setDraftPath(doc.id, e.target.value)} placeholder={t("未保存脚本")} />}
         {doc.text !== doc.savedText ? <span className="code-editor-dirty" aria-label={t("未保存修改")}> •</span> : null}
       </div>
       <div className="code-editor-actions">
@@ -532,7 +514,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           </div>}
           <div className="editor-tool-group" role="group" aria-label={t("结果与环境")}>
             <span aria-hidden="true">{t("结果与环境")}</span>
-            <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>
+            {!step && <Button size="sm" variant="ghost" aria-expanded={doc.outputOpen} onClick={() => store.toggleOutput(doc.id)}>{t("运行结果")}</Button>}
             {!runReason ? <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => toggleDock('environment')}>{t("内核对象")}</Button> : null}
             {!runReason ? <>
               {cell && revealOutput ? <Button size="sm" variant="ghost" onClick={()=>revealOutput(cell.outputs.at(-1)?.id??cell.id)}>{t("定位对话结果")}</Button> : null}
@@ -555,7 +537,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
         <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={!!repairId || doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
-        {!runReason ? <EditorMenu label={t("运行选项")} iconOnly>
+        {!runReason ? <EditorMenu label={t("运行选项")} variant="run">
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
@@ -587,25 +569,6 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
             <option key={d.id} value={d.id}>{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</option>)}
         </select>
       </label>)}
-    </div> : scoped.length > 1 ? <div className="studio-tabs">
-      {scoped.map((d, i) =>
-        <Button size="sm" variant="ghost" key={d.id} draggable onDragStart={e=>{sourceTab.current=d.id;e.dataTransfer.setData('text/plain',scriptName(d,i))}}
-          onDragEnd={()=>{sourceTab.current=''}} onDragOver={e=>e.preventDefault()} onDrop={e=>{
-            e.preventDefault()
-            const from=sourceTab.current
-            if(!from||from===d.id||!scoped.some(s=>s.id===from))return
-            const ids=scoped.map(s=>s.id).filter(id=>id!==from)
-            ids.splice(i,0,from);setOrder(ids)
-          }} data-tooltip={d.path} aria-pressed={d.id === doc.id}
-          onClick={() => store.activate(scopeKey, d.id)}>{pins.includes(d.id)?'◆ ':''}{scriptName(d, i)}{d.savedText !== d.text ? ' •' : ''}</Button>)}
-      <label className="studio-split">{t("并排编辑")}
-        <select className="control" aria-label={t("并排编辑")} value="" onChange={e => {
-          if (e.target.value) setPair([doc.id, e.target.value])
-        }}>
-          <option value="">{t("单栏编辑")}</option>
-          {scoped.map((d, i) => d.id === doc.id ? null : <option key={d.id} value={d.id}>{scriptName(d, i)}</option>)}
-        </select>
-      </label>
     </div> : null}
     {runReason ? <p className="code-editor-note">{runReason}</p> : null}
     {(localError ?? doc.error) ? <div className="code-editor-note"><p className="field-error" role="alert">{localError ?? doc.error}</p>{doc.path ? <Button size="sm" variant="ghost" onClick={() => void store.reload(doc.id).then(() => { if (currentId.current === doc.id) { setLocalError(undefined); setNotice(undefined) } }).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("放弃草稿并重读")}</Button> : null}</div> : null}
@@ -663,16 +626,17 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         if(hasScriptEditContext(draft)||draft.includes('<!-- dawn-run:')) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
         onAsk(text)
       }:undefined} /> : null}
-    {results?.conversation && !runReason && !editPreview && <SelectionReview key={doc.id}
-      links={results} doc={doc} view={editor} run={()=>run("all",true)}/>}
     <footer className="code-editor-footer">
       <Button variant="ghost" size="sm" aria-label={t("跳转到行")} onClick={() => editor.current && gotoLine(editor.current)}>
         L{doc.selection?.fromLine ?? 1}{selected && doc.selection?.toLine !== doc.selection?.fromLine ? '–' + doc.selection?.toLine : ' · C' + (doc.selection?.column ?? 1)}
       </Button>
-      {selected && !runReason && onAsk && <Button size="sm" variant="ghost" className="editor-request-edit"
+      {review ? <SelectionReview key={doc.id} doc={doc} links={results} view={editor}
+        ask={onAsk ? ()=>ask("edit") : undefined} run={()=>run("all",true)}/> :
+        selected && !runReason && onAsk && <Button size="sm" variant="ghost" className="editor-request-edit"
         disabled={doc.running || doc.saving} onClick={() => ask('edit')}>{t("让 AI 改写")}</Button>}
+      <span className="editor-footer-spacer"/>
       {step && <Button variant="ghost" size="sm" aria-expanded={doc.outputOpen}
-        onClick={()=>store.toggleOutput(doc.id)}>{step.stale ? t("待更新") : t("运行结果")}</Button>}
+        onClick={()=>store.toggleOutput(doc.id)}>{step.stale ? t("待更新") : t("运行结果")}<下拉图标 /></Button>}
       {!runReason && !dock ? <Button size="sm" variant="ghost" aria-label={t("切换环境面板")} aria-expanded={false}
         onClick={()=>setDock('environment')}>{t("环境")}<下拉图标 /></Button> : null}
       {direct.current ? <>
@@ -681,7 +645,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
       </> : null}
       {doc.running ? <RunTimer /> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
-      {!direct.current && !selected ? <span className="code-editor-meta">
+      {!step && !direct.current && !selected ? <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
       </span> : null}
     </footer>

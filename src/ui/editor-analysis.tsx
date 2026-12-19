@@ -1,3 +1,4 @@
+import { EditorMenu } from "./editor-menu.js"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import type { EditorView } from "@codemirror/view"
 import { isolateHistory } from "@codemirror/commands"
@@ -15,11 +16,12 @@ type Proposal = {baseline:string;version:string|null;from:number;to:number;first
 const message=(e:unknown)=>e instanceof Error ? e.message : String(e)
 
 // Attach to the active IDE view; the transcript never mounts an editor.
-export function SelectionReview({links,doc,view,run}:{
+export function SelectionReview({links,doc,view,run,ask}:{
   links:ResultLinks
   doc:CodeDocument
   view:RefObject<EditorView|null>
   run:()=>Promise<void>
+  ask:(()=>void)|undefined
 }) {
   const {store}=links
   const api=links.conversation!
@@ -92,41 +94,42 @@ export function SelectionReview({links,doc,view,run}:{
       if(execute)await run()
     })
   }
-  const range=selection && ("L"+selection.fromLine+(selection.fromLine===selection.toLine?"":"–"+selection.toLine))
   if(!selection && !proposal && !pending && !answer && !error && !status)return null
-  return <section className="studio-tools selection-review">
-    {selection && !proposal && <div className="ce-bar ce-selection">
-      <span>{range}</span>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion("")}>{t("局部建议")}</Button>
+  return <>
+    {selection && !proposal && <EditorMenu label={t("AI 操作")} variant="selection" trigger={t("AI 操作")}>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion("")}>{t("改写选区")}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={()=>request(true)}>{t("解释代码")}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setQuestion(t("保持结果和接口不变，优化选中代码的可读性和效率。"))}>{t("优化选区")}</Button>
-    </div>}
-    {selection && question!==undefined && !proposal && <form className="ce-bar" onSubmit={e=>{e.preventDefault();if(question.trim())request()}}>
-      <input className="control" autoFocus value={question} onChange={e=>setQuestion(e.target.value)} placeholder={t("描述希望如何修改选中代码")} disabled={busy}/>
-      <Button variant="ghost" size="sm" onClick={()=>setQuestion(undefined)}>{t("取消")}</Button>
-      <Button type="submit" size="sm" disabled={!question.trim()||busy}>{t("生成建议")}</Button>
-    </form>}
-    {answer && <details open className="ce-answer"><summary>{t("代码说明")}</summary>{answer}</details>}
-    {proposal && <div className="ce-review">
-      <div className="code-editor-diff-lines">{proposal.lines.map((line,i)=><div key={i} className="code-editor-diff-line" data-kind={line.kind}>
-        <span>{line.oldLine && line.oldLine+proposal.first-1}</span><span>{line.newLine && line.newLine+proposal.first-1}</span>
-        <span>{line.kind==="add"?"+":line.kind==="del"?"−":" "}</span><code>{line.text}</code>
-      </div>)}</div>
-      <div className="ce-bar"><span>{t("审阅修改")}</span>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setProposal(undefined)}>{t("拒绝")}</Button>
-        <Button size="sm" disabled={busy} onClick={()=>accept(false)}>{t("仅接受")}</Button>
-        <Button size="sm" variant="primary" disabled={busy} onClick={()=>accept(true)}>{t("接受并运行")}</Button>
-      </div>
-    </div>}
-    {error && <p className="ce-error" role="alert">{error}</p>}
-    {pending && !doc.running && <p role="status">{t("处理中…")}</p>}
-    {status && <p className="hint">{status}</p>}
-  </section>
+      {ask && <Button className="editor-chat-edit" size="sm" variant="ghost" disabled={busy} onClick={ask}>{t("在对话中改写")}</Button>}
+    </EditorMenu>}
+    <section className="studio-tools selection-review">
+      {selection && question!==undefined && !proposal && <form className="ce-bar" onSubmit={e=>{e.preventDefault();if(question.trim())request()}}>
+        <input className="control" autoFocus value={question} onChange={e=>setQuestion(e.target.value)} placeholder={t("描述希望如何修改选中代码")} disabled={busy}/>
+        <Button variant="ghost" size="sm" onClick={()=>setQuestion(undefined)}>{t("取消")}</Button>
+        <Button type="submit" size="sm" disabled={!question.trim()||busy}>{t("生成建议")}</Button>
+      </form>}
+      {answer && <details open className="ce-answer"><summary>{t("代码说明")}</summary>{answer}</details>}
+      {proposal && <div className="ce-review">
+        <div className="code-editor-diff-lines">{proposal.lines.map((line,i)=><div key={i} className="code-editor-diff-line" data-kind={line.kind}>
+          <span>{line.oldLine && line.oldLine+proposal.first-1}</span><span>{line.newLine && line.newLine+proposal.first-1}</span>
+          <span>{line.kind==="add"?"+":line.kind==="del"?"−":" "}</span><code>{line.text}</code>
+        </div>)}</div>
+        <div className="ce-bar"><span>{t("审阅修改")}</span>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setProposal(undefined)}>{t("拒绝")}</Button>
+          <Button size="sm" disabled={busy} onClick={()=>accept(false)}>{t("仅接受")}</Button>
+          <Button size="sm" variant="primary" disabled={busy} onClick={()=>accept(true)}>{t("接受并运行")}</Button>
+        </div>
+      </div>}
+      {error && <p className="ce-error" role="alert">{error}</p>}
+      {pending && !doc.running && <p role="status">{t("处理中…")}</p>}
+      {status && <p className="hint">{status}</p>}
+    </section>
+  </>
 }
 
 export function StepResults({step,links,blocked}:{step:AnalysisStep;links:ResultLinks;blocked:boolean}) {
   return <div className="ce-results">
-    {!step.failed && <><p>{step.summary}</p><StepOutputs step={step} links={links}/></>}
+    {!step.failed && <StepOutputs step={step} links={links}/>}
     <Dependencies step={step} links={links} blocked={blocked || step.failed || step.stale}/>
   </div>
 }
@@ -143,6 +146,7 @@ function StepOutputs({step,links}:{step:AnalysisStep;links:ResultLinks}) {
     })
     return ()=>{live=false}
   },[step.execution,read])
+  if (!files.some(f=>f.kind==="table" || f.kind==="image")) return <p>{step.summary}</p>
   return <>{files.map((f,i)=>f.kind==="image" ? <img key={i} src={"data:"+f.mediaType+";base64,"+f.base64} alt={step.title}/> :
     f.kind==="table" ? <div key={i} className="table-scroll"><table className="data-table">
       <thead><tr>{f.table.columns.map((c,j)=><th key={j}>{c.name}</th>)}</tr></thead>

@@ -23,10 +23,11 @@ export async function openEditorFile(store: CodeEditorStore, scope: EditorScope,
 }
 
 /** Association survives closing the editor; entering another script editor replaces its target. */
-export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'editor' }: { store: CodeEditorStore; scopeKey: string; onOpen: () => void; onEnd?: (() => void) | undefined; placement?: 'editor' | 'header' | 'menu' | undefined }) {
+export function LinkedScript({ store, scopeKey, onOpen, onEnd, editing, placement = 'editor' }: { store: CodeEditorStore; scopeKey: string; editing?: boolean; onOpen: () => void; onEnd?: (() => void) | undefined; placement?: 'editor' | 'header' | 'menu' | undefined }) {
   const drafts = useStore($drafts)
   const requests = useStore(store.$editRequests)
   const links = useStore(store.$linkedScripts)
+  const active = useStore(store.$active)
   const docs = useStore(store.$documents)
   const [error, setError] = useState<string>()
   const link = links[scopeKey]
@@ -37,6 +38,7 @@ export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'edit
   const pending = draft.includes('<!-- dawn-script-edit:') ? requests.find(r =>
     r.scopeKey === scopeKey && r.source !== 'linked' && draft.includes(scriptEditMarker(r.id))) : undefined
   const label = pending?.label ?? doc?.path ?? link.label
+  const compact = editing && active[scopeKey] === link.documentId && !pending
   const end = <Button variant="ghost" size="sm" onClick={() => { store.unlinkScript(scopeKey); setError(undefined); onEnd?.() }}>{t("结束脚本联动")}</Button>
   if (placement === 'menu') return end
   return <div className={`linked-script linked-script--${placement}`} aria-label={t("会话关联脚本")} aria-description={t("发送时附上最新草稿 · 直接修改可撤销")}>
@@ -44,7 +46,9 @@ export function LinkedScript({ store, scopeKey, onOpen, onEnd, placement = 'edit
     <Button className="linked-script-file" variant="ghost" size="inline" aria-label={tf("打开关联脚本：{0}", label)} data-tooltip={tf("打开关联脚本：{0}", label)} onClick={() => {
       try { if (pending) store.activate(scopeKey, pending.documentId); else store.openLinkedScript(scopeKey); setError(undefined); onOpen() }
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    }}>{label.split(/[\\/]/).pop() || t("未保存脚本")}{pending ? ' · L' + pending.selection.fromLine : ''}</Button>
+    }}>{compact && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5m2 6a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>
+    </svg>}<span className={compact ? "sr-only" : undefined}>{label.split(/[\\/]/).pop() || t("未保存脚本")}{pending ? ' · L' + pending.selection.fromLine : ''}</span></Button>
     {placement === 'editor' ? end : null}
     {error ? <p className="field-error" role="alert">{error}</p> : null}
   </div>

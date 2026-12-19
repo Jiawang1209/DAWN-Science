@@ -120,7 +120,7 @@ test("完整分析界面：多尺寸、暗色、自选强调色与真实图像�
   await expect(page.locator(".statusbar .caveat")).toHaveCount(0)
   await page.getByRole("group", { name: "本轮生成的文件" }).last().getByRole("button", { name: "查看产物", exact: true }).click()
   await expect(page.locator(".preview img")).toBeVisible()
-  await expect(page.locator(".artifacts-compact li")).toHaveCount(3)
+  await expect(page.locator(".artifacts-compact")).toHaveCount(0)
   for (const [width, height] of [[1080,808],[1280,800],[1440,900],[1586,992],[1920,1080]]) {
     await page.setViewportSize({ width: width!, height: height! })
     await expect(page.locator(".composer-footer").first()).toBeVisible()

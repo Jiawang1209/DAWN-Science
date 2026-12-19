@@ -154,6 +154,7 @@ export function ArtifactsPanel({
   const previewRoot = useRef<HTMLDivElement>(null)
   const focusedClose = useRef<HTMLElement | null>(null)
   const returnFocusPath = useRef<string | undefined>(undefined)
+  const [fromChat, setFromChat] = useState(false)
   const [看的, 设看的] = useState<string | undefined>(undefined)
   const [preview, setPreview] = useState<{ path: string; content: FileContent }>()
   const 内容 = preview?.path === 看的 ? preview?.content : undefined
@@ -174,6 +175,7 @@ export function ArtifactsPanel({
   const closePreview = () => {
     returnFocusPath.current = 看的
     setReadingPath(undefined)
+    setFromChat(false)
     设看的(undefined)
   }
   useLayoutEffect(() => {
@@ -195,7 +197,10 @@ export function ArtifactsPanel({
   })
 
   useEffect(() => {
-    if (focus) 设看的(focus.path)
+    if (focus) {
+      setFromChat(true)
+      设看的(focus.path)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只认 nonce：同一个 path 再点一次也要能重新打开
   }, [focus?.nonce])
 
@@ -247,13 +252,13 @@ export function ArtifactsPanel({
       {pending ? <PreviewCloseButton onClose={closePreview} /> : null}
     </header> : null
     return (
-      <div ref={previewRoot} className="artifacts-pane artifacts-preview"
+      <div ref={previewRoot} className="artifacts-pane artifacts-preview" data-from-chat={fromChat || undefined}
         onFocusCapture={e => { focusedClose.current = e.target.closest<HTMLElement>('.preview-close-button') }}
         onBlurCapture={e => { if (e.target.isConnected) focusedClose.current = null }}>
         {refreshAction}{refreshStatus}
         <TaskArtifactVersions artifacts={catalog.taskArtifacts?.filter(a=>a.path===看的)??[]} check={checkTaskArtifact}/>
         {renderPreviewActions?.(看的)}
-        <ul className="artifacts-compact" aria-label={t("产物")} hidden={readingExpanded}>
+        {fromChat ? null : <ul className="artifacts-compact" aria-label={t("产物")} hidden={readingExpanded}>
           {entries.map(a => <li key={a.path} className={a.path === 看的 ? "current" : undefined}>
             <Button variant="ghost" size="sm" aria-label={a.path} aria-pressed={a.path === 看的} disabled={a.exists === false} onClick={() => 设看的(a.path)}>
               <span className="artifact-row-icon"><类型图标 类={文件类按名字(a.path, "file")} /></span>
@@ -264,7 +269,7 @@ export function ArtifactsPanel({
               {a.exists === false ? <span className="caveat">{t("已不存在")}</span> : null}
             </Button>
           </li>)}
-        </ul>
+        </ul>}
         {navigation}
         {读错 && 内容 ? <p className="caveat" role="alert">
           {t("读不到这个文件")}：{读错}

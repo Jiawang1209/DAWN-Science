@@ -409,6 +409,7 @@ export type AgentEvent =
    * 「一轮里的第二次工具调用」变成没有父账的孤儿。
    */
   | { kind: "idle"; sessionId: SessionId }
+  | { kind: "turn_files_ready"; sessionId: SessionId }
   /**
    * 这一轮的成本（①-C 后续，2026-08-09）。
    *
@@ -628,6 +629,9 @@ export interface AgentRuntime {
    * @throws 那条已经不在单上 / 还在准备（没交给 pi）
    */
   redirect?(sessionId: SessionId, 那句: 调整的那句): Promise<string[]>
+  /** 会话内各轮写入的修改摘要。文本差异在点击文件时按工具调用和相对路径读取。 */
+  turnChanges?(sessionId: SessionId): import("../protocol/entities.js").TurnChange[]
+  readTurnDiff?(sessionId: SessionId, toolCallId: string, path: string): Promise<string | undefined>
   /**
    * 回退这一轮 · 预览（2026-09-27）。**只有 native 有，有无即判据**。文件那一半的计划；没有存档（远端、关掉了）→ `{ ok: false, reason: "no_archive" }`。
    * @throws 还在跑 / 那句对不上

@@ -628,7 +628,8 @@
 /** 8.72: getEnvironment can target an exact attached kernel instance. */
 /** 8.73: native answers expose branchEntryId and createTask accepts contextThroughEntryId. */
 /** 8.74: per-session checklist, direct composer provenance, goal controls and review stages. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.74"
+/** 8.75: turn-scoped file change summaries and on-demand checkpoint diffs. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.75"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

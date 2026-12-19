@@ -35,7 +35,7 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
     return () => document.removeEventListener('pointerdown', outside)
   }, [menu])
   const close = () => { dialog.current?.close(); setExpanded(false); trigger.current?.focus() }
-  const image = () => <div className="visual-preview-stage"><img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} /></div>
+  const image = <img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} />
   if (content.kind === 'pdf') return <PdfFilePreview path={path} base64={content.base64} range={content.range} onOpenExternally={onOpenExternally} onClosePreview={onClosePreview} onDownload={onDownload} onLocate={onLocate} onDelete={onDelete} navigation={navigation} 进废纸篓={进废纸篓}/>
   return <div className="preview visual-preview">
     <header className="preview-head visual-preview-head">
@@ -58,10 +58,11 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
         {onClosePreview ? <PreviewCloseButton onClose={onClosePreview} /> : null}
       </div>
     </header>
-    {image()}
+    <Button variant="ghost" size="inline" className="visual-preview-stage image-zoom" aria-label={tf("放大图片 {0}", name)}
+      onClick={() => setExpanded(true)}>{image}</Button>
     {expanded ? createPortal(<dialog ref={dialog} className="visual-preview-dialog" aria-label={name} onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === e.currentTarget) close() }}>
       <header><span>{name}</span><Button variant="ghost" size="icon" aria-label={t("关闭预览")} onClick={close}><关闭图标 /></Button></header>
-      {image()}
+      <div className="visual-preview-stage">{image}</div>
     </dialog>, document.body) : null}
   </div>
 }

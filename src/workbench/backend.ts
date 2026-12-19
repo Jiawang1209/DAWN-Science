@@ -2727,6 +2727,12 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       if(!record||record.connectionId)return{state:'unavailable' as const,checkedAt:new Date().toISOString(),reason:'当前会话或本地文件核对不可用'}
       return checkAcceptedArtifact(record.workspace,sessionId,artifact,()=>sessions.runtimeOf(sessionId)?.runOverview?.(sessionId)??readRunOverview(record.sessionDir,sessionId))
     },
+    readTurnDiff: async ({ sessionId, toolCallId, path }) => {
+      const record = sessions.get(sessionId)
+      if (!record || record.connectionId) return {}
+      const diff = await sessions.runtimeOf(sessionId)?.readTurnDiff?.(sessionId, toolCallId, path)
+      return diff === undefined ? {} : { diff }
+    },
     listArtifacts: async ({ sessionId }) => {
       const 会话 = sessions.get(sessionId)
       let taskArtifacts:import('../protocol/task-artifacts.js').TaskArtifact[]=[],taskArtifactsIssue:string|undefined
@@ -2737,6 +2743,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       }catch{taskArtifactsIssue='任务执行记录暂不可用；原主会话产物仍可查看。'}
       const { artifacts, unknown } = runs.artifactsOf(sessionId)
       const 远端 = Boolean(会话?.connectionId)
+      const changes = 会话 && !远端 ? sessions.runtimeOf(sessionId)?.turnChanges?.(sessionId) : undefined
       const route = 会话 ? sessions.getAnalysisRoute(sessionId).route : undefined
       const known = new Set(artifacts.map(a => a.path))
       const routeArtifacts: import('../protocol/index.js').RouteArtifact[] = []
@@ -2750,6 +2757,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         }
       }
       return {
+        ...(changes?.length ? { changes } : {}),
         ...(taskArtifacts.length?{taskArtifacts}:{}),
         ...(taskArtifactsIssue?{taskArtifactsIssue}:{}),
         artifacts: artifacts.map((a) => ({

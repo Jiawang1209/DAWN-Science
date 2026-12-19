@@ -7,6 +7,7 @@
  *   2. 外部 CLI 会话：文件操作不可见，**只能说「不知道」**，不列 agent 声称的文件
  *      （不变式 5：不知道不等于没改，也不等于改了）。
  */
+import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test, expect, 在项目里开会话, 开一段临时会话, 用某个agent开一段, 等进了对话 } from "./fixtures.js"
 
@@ -181,5 +182,70 @@ test.describe("页面迭代：长结果清单", () => {
     await page.mouse.wheel(0, 5000)
     await expect(last).toBeInViewport()
     await page.screenshot({ path: "tmp/ui-refresh-verification/after/long-result-list.png", animations: "disabled", caret: "hide" })
+  })
+})
+
+test.describe("本轮修改", () => {
+  test.use({ dawnOptions: { toolCall: [
+    { toolName: "write", args: { path: "README.md", content: "中间稿\n" } },
+    { toolName: "write", args: { path: "README.md", content: "更新后的说明\n附录\n" } },
+  ] } })
+  test("非 Git 工作区连续覆盖同一文件，仅显示本轮净变化，点开看历史差异", async ({ dawn }) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    const input = page.getByPlaceholder(/输入问题/)
+    await input.fill("更新说明")
+    await input.press("Enter")
+    const edits = page.getByRole("group", { name: "本轮修改的文件" })
+    await expect(edits).toContainText("已修改 1 个文件", { timeout: 60_000 })
+    await expect(page.getByRole("group", { name: "本轮生成的文件" })).toHaveCount(0)
+    const row = edits.getByRole("button", { name: "查看本轮差异 README.md" })
+    await expect(row).toContainText("+2")
+    await expect(row).toContainText("−1")
+    writeFileSync(resolve(dawn.workspace, "README.md"), "后续编辑")
+    await row.click()
+    const dialog = page.getByRole("dialog", { name: /本轮修改/ })
+    await expect(dialog).toContainText("# e2e 工作区")
+    await expect(dialog).toContainText("更新后的说明")
+    await expect(dialog).not.toContainText(/中间稿|后续编辑/)
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+
+    const reopened = await dawn.重开()
+    const project = reopened.locator(".proj-list .proj-item").first()
+    await expect(project.locator(".row").first()).toBeVisible()
+    if (!await project.locator(".proj-session-list").count()) await project.locator(".row").first().click()
+    await project.locator(".proj-session-list .sess-item .row").first().click()
+    await reopened.getByRole("button", { name: "查看本轮差异 README.md" }).click({ timeout: 12000 })
+    const saved = reopened.getByRole("dialog", { name: /本轮修改/ })
+    await expect(saved).toContainText("更新后的说明")
+    await expect(saved).not.toContainText("后续编辑")
+  })
+})
+
+test.describe("Git 工作区的本轮修改", () => {
+  test.use({ dawnOptions: { gitInit: true, toolCall: [
+    { toolName: "write", args: { path: "README.md", content: "保留手工编辑\n本轮补充\n" } },
+    { toolName: "write", args: { path: "data.csv", content: "sample,value\nA,1\n" } },
+  ] } })
+  test("提问前未提交的内容仅作上下文，不计入增删", async ({ dawn }) => {
+    const { page } = dawn
+    writeFileSync(resolve(dawn.workspace, "README.md"), "保留手工编辑\n")
+    await 在项目里开会话(page)
+    const input = page.getByPlaceholder(/输入问题/)
+    await input.fill("补充说明")
+    await input.press("Enter")
+    const card = page.getByRole("group", { name: "本轮文件" })
+    await expect(card).toContainText("本轮 2 个文件")
+    await expect(card).toContainText("新建 1 · 修改 1")
+    await expect(page.locator(".generated-card")).toHaveCount(1)
+    await expect(card.getByRole("button", { name: "打开产物 data.csv" })).toBeVisible()
+    const row = card.getByRole("button", { name: "查看本轮差异 README.md" })
+    await expect(row).toContainText("+1 −0")
+    await row.click()
+    const dialog = page.getByRole("dialog", { name: /本轮修改/ })
+    await expect(dialog).toContainText("保留手工编辑")
+    await expect(dialog).toContainText("+本轮补充")
+    await expect(dialog).not.toContainText("# e2e 工作区")
   })
 })

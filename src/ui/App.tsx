@@ -970,6 +970,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
      * **对话恢复出来了，人却打不了字**。
      */
     void resyncSession(client, sessionId).then(() => {
+      // 续接后才有本轮修改的历史存档。过期订阅不能抢走新会话的清单请求。
+      if (sessionId === $activeSessionId.get()) void loadArtifacts(client, sessionId)
       void loadContextUsage(client, sessionId)
       // 直接调用而不是依赖上面的 `重取会话`：它定义在后面，
       // 而这个 effect 要早于它——**这三行就是它做的事**
@@ -1385,13 +1387,19 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   /** 焦点带一个递增计数：同一条产物再点一次也要重新进预览（同 path 的 state 不会触发更新） */
   const 产物焦点计数 = useRef(0)
   useEffect(() => {
-    if (!ready) return
     设产物焦点(undefined)
-    // **先清再拉**：不清的话，新会话的清单回来之前，坞里顶着的是上一段会话的产物
+    // 先清空旧清单，等上面的 resyncSession 续接完成再拉取。
     setArtifacts(undefined)
-    void loadArtifacts(client, sessionId)
-  }, [client, ready, sessionId])
+  }, [sessionId])
   const 重拉产物 = useCallback(() => loadArtifacts(client, sessionId), [client, sessionId])
+  const turnReview = useMemo(() => ({
+    open: openFile,
+    load: async (toolCallId: string, path: string) => {
+      if (!sessionId || $activeSessionId.get() !== sessionId) return undefined
+      const result = await client.get<{ diff?: string }>("readTurnDiff", { sessionId, toolCallId, path })
+      return $activeSessionId.get() === sessionId ? result.diff : undefined
+    },
+  }), [client, sessionId, openFile])
   const openArtifact = useCallback((path: string) => {
     const sid = $activeSessionId.get()
     if (!sid) return
@@ -6178,6 +6186,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 onOpenRoute={() => { 坞上位(); setRightDockTenant('route'); setRightDockOpen(true) }}
                 artifacts={artifacts}
                 onOpenArtifact={openArtifact}
+                turnReview={turnReview}
                 loadThumb={读产物缩略}
                 {...(当前任务 && !session.remote
                   ? /**

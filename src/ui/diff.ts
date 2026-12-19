@@ -75,7 +75,8 @@ export function 拆统一diff(原文: string): 差异行[] {
       出.push({ 类型: "hunk", 文本: 行 })
       continue
     }
-    if (!在块里 || 前言.test(行)) {
+    if (!在块里 || 行.startsWith("diff --git ")) {
+      在块里 = false
       // **块外的东西一律是元信息**，前言那四行不画，其余照画
       if (!前言.test(行)) 出.push({ 类型: "meta", 文本: 行 })
       continue

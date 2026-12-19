@@ -29,7 +29,7 @@ export interface 审阅数据 {
 const 状态字 = (s: 审阅数据["tracked"][number]["status"]) =>
   s === "added" ? t("新增") : s === "deleted" ? t("已删") : t("改动")
 
-function 行数统计({ 新增, 删除 }: { 新增: number; 删除: number }) {
+export function 行数统计({ 新增, 删除 }: { 新增: number; 删除: number }) {
   return (
     <span className="review-num">
       <span className="review-added">+{新增}</span>{" "}
@@ -120,7 +120,7 @@ function 表格摘要卡({ 摘要 }: { 摘要: NonNullable<差异结果["table"]
  * 行号那一列**横向滚动时钉住**：diff 里一行长起来是常事，
  * 而滚出去之后「这是第几行」正是最需要还在眼前的东西。
  */
-function Diff({ 原文 }: { 原文: string }) {
+export function Diff({ 原文 }: { 原文: string }) {
   const 行 = useMemo(() => 拆统一diff(原文), [原文])
   return (
     <div className="diff">

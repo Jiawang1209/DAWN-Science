@@ -137,3 +137,40 @@ it("英文单文件标题使用单数，全部缺失时没有查看入口", () =
     $lang.set(previous)
   }
 })
+
+it("混合修改仅汇总文本行数，图片展示当前缩略图并打开文件", async () => {
+  const open = vi.fn()
+  const load = vi.fn()
+  const base = { toolCallId: "write", mayIncludeUserEdits: false }
+  const { container } = render(<GeneratedStrip 产物={{ kind: "some", artifacts: [], unknownCount: 0, changes: [
+    { ...base, path: "report.md", stats: { kind: "text", added: 6, removed: 2 } },
+    { ...base, path: "figure.png", stats: { kind: "image" } },
+  ] }} onOpen={vi.fn()} review={{ open, load }} loadThumb={async () => "data:image/png;base64,AAAA"} />)
+  expect(screen.queryByRole("group", { name: "本轮生成的文件" })).toBeNull()
+  expect(container.querySelector(".generated-head")?.textContent).toContain("+6 −2 · 仅统计 1 个文本文件")
+  const image = screen.getByRole("button", { name: "查看当前文件 figure.png" })
+  await waitFor(() => expect(image.querySelector("img")).toBeTruthy())
+  fireEvent.click(image)
+  expect(open).toHaveBeenCalledWith("figure.png")
+  expect(load).not.toHaveBeenCalled()
+})
+
+it("新建与修改共用一个标题、清单和展开入口，折叠时仍可点开差异", () => {
+  const artifacts = [art("plot.png", "image"), ...[1, 2, 3, 4].map(i => art(i + ".csv"))]
+  const changes = ["a.R", "b.md"].map(path => ({
+    path, toolCallId: "write", mayIncludeUserEdits: false, stats: { kind: "text" as const, added: 2, removed: 1 },
+  }))
+  const { container } = render(<GeneratedStrip 产物={{ kind: "some", artifacts, unknownCount: 0, changes }}
+    onOpen={vi.fn()} review={{ open: vi.fn(), load: vi.fn() }} />)
+  expect(screen.getAllByRole("group")).toHaveLength(1)
+  expect(screen.getAllByRole("list")).toHaveLength(1)
+  expect(screen.getByText("本轮 7 个文件")).toBeTruthy()
+  expect(screen.getByText("新建 5 · 修改 2")).toBeTruthy()
+  expect(container.querySelector(".generated-head .review-num")?.textContent).toBe("+4 −2")
+  expect(screen.getAllByRole("listitem")).toHaveLength(4)
+  expect(screen.getByRole("button", { name: "查看本轮差异 a.R" })).toBeTruthy()
+  expect(screen.getByRole("button", { name: "查看本轮差异 b.md" })).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "展开文件列表" }))
+  expect(screen.getAllByRole("listitem")).toHaveLength(7)
+  expect(screen.getByRole("button", { name: "打开产物 4.csv" })).toBeTruthy()
+})

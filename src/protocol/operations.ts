@@ -41,6 +41,7 @@ import { BotCreateSchema, BotUpdateSchema, BotProfileSchema } from "../bot/types
 import { FaultI18nSchema } from "./fault-i18n.js"
 import {
   ArtifactSchema,
+  TurnChangeSchema,
   ObservedArtifactSchema,
   RouteArtifactSchema,
   CostSchema,
@@ -440,11 +441,17 @@ export const OPERATIONS = {
     response:TaskArtifactCheckSchema,
     mutating:false,
   },
+  readTurnDiff: {
+    request: z.object({ sessionId: z.string().min(1), toolCallId: z.string().min(1), path: z.string().min(1) }).strict(),
+    response: z.object({ diff: z.string().optional() }).strict(),
+    mutating: false,
+  },
   listArtifacts: {
     request: z.object({ sessionId: z.string().min(1) }).strict(),
     response: z
       .object({
         artifacts: z.array(ArtifactSchema),
+        changes: z.array(TurnChangeSchema).optional(),
         taskArtifacts:z.array(TaskArtifactSchema).optional(),
         taskArtifactsIssue:z.string().max(1000).optional(),
         observedArtifacts: z.array(ObservedArtifactSchema).optional(),

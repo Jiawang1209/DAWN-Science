@@ -74,7 +74,7 @@ describe("操作注册表", () => {
         "askSubagent",
         "controlSubagent",
         "acquireLease",
-        "listArtifacts", "checkTaskArtifact",
+        "listArtifacts", "readTurnDiff", "checkTaskArtifact",
         "runInKernel",
         "interruptKernel",
         "fakeSshControl",

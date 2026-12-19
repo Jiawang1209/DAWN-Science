@@ -99,3 +99,13 @@ describe("本轮产物", () => {
     expect(本轮产物(序列, "a2", list, "native")).toEqual({ kind: "none" })
   })
 })
+
+it("只把修改记录挂到对应提问的最后一条回复，允许单独修改旧文件", () => {
+  const items = [turn("user", "user"), tool("c1"), turn("a", "agent"), tool("c2"), turn("b", "agent")]
+  const change = { path: "a.R", toolCallId: "c1", stats: { kind: "text" as const, added: 2, removed: 1 }, mayIncludeUserEdits: true }
+  const list = { artifacts: [], changes: [change, { ...change, toolCallId: "other" }], unknown: [] }
+  expect(本轮产物(items, "a", list, "native")).toEqual({ kind: "none" })
+  const expected = { kind: "some", changes: [change], artifacts: [], unknownCount: 0 }
+  expect(本轮产物(items, "b", list, "native")).toEqual(expected)
+  expect(本轮产物(items, "b", { ...list, artifacts: [art("a.R", "c2")] }, "native")).toEqual(expected)
+})

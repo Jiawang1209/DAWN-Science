@@ -8,7 +8,7 @@
  * 最后一条 agent turn 名下要认领的，是**整段**里的所有工具调用（在它之前的、也包括在它
  * 之后的——工具在后面出现，是模型调完工具就出错、再没开口，这些工具仍然属于这次提问）。
  * 产物按 `bornToolCallId` 对到这些工具调用（转录里 tool item 的 id 就是 pi 的 toolCallId）。
- * 三态分得开：正常 / 未知 / 混合；确认没新建**不画**。
+ * 三态分得开：正常 / 未知 / 混合；确认没新建也没修改**不画**。
  *
  * 2026-08-26 首用踩过：按「轮」（上一条 turn 到这条 agent turn 之间）分反而会把 chips
  * 画在一段问答中间那条消息上，最后一条回复空着——「聊天窗口里面没有」。
@@ -17,11 +17,12 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import type { Artifact, TranscriptItem } from "../protocol/index.js"
 import type { ArtifactList } from "./state/catalog.js"
-import { observeCodeBlockVisibility } from "./code-block-visibility.js"
-import { 类型图标 } from "./files.js"
+import type { TurnChange } from "../protocol/entities.js"
+import { ChangedFile, ChangeTotals, type TurnReview } from "./turn-changes.js"
+import { ResultFile, type LoadThumbnail } from "./result-file.js"
 import { 下拉图标, 文件夹图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -30,7 +31,7 @@ export type 轮产物 =
   | { kind: "none" }
   /** `load_failed`：清单没取到（网络 / 后端错），与「探针没跑」是两回事——不能落成 none（审查 B） */
   | { kind: "unknown"; reason: "invisible_agent" | "not_observed" | "load_failed"; error?: string }
-  | { kind: "some"; artifacts: Artifact[]; unknownCount: number }
+  | { kind: "some"; artifacts: Artifact[]; unknownCount: number; changes?: TurnChange[] }
 
 /** `endIndex`：调用方在 `items.map` 里已经知道下标时传进来，省一次 `findIndex`；给错了（那一格不是这条 turn）就回退去找 */
 export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: string, list: ArtifactList, sessionKind: string, endIndex?: number): 轮产物 {
@@ -79,6 +80,12 @@ export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: stri
   if (本轮工具.size === 0) return { kind: "none" }
   const artifacts = list.artifacts.filter((a) => a.bornToolCallId && 本轮工具.has(a.bornToolCallId))
   const unknownCount = list.unknown.filter((u) => u.toolCallId && 本轮工具.has(u.toolCallId)).length
+  const changes = list.changes?.filter(file => 本轮工具.has(file.toolCallId))
+  if (changes?.length) {
+    // 同一轮先删再建也可能记成新建。若开头和结尾都有版本，按修改展示一次。
+    const modified = new Set(changes.map(file => file.path))
+    return { kind: "some", artifacts: artifacts.filter(a => !modified.has(a.path)), changes, unknownCount }
+  }
   if (artifacts.length === 0 && unknownCount === 0) return { kind: "none" }
   /**
    * **没有产物但有「不知道」，就是 unknown**——不再要求 `unknownCount === 本轮工具.size`。
@@ -107,50 +114,19 @@ function 分类摘要(artifacts: Artifact[]) {
   return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
 }
 
-function GeneratedChip({ a, onOpen, loadThumb }: { a: Artifact; onOpen: (path: string) => void; loadThumb?: ((path: string) => Promise<string | undefined>) | undefined }) {
-  const row = useRef<HTMLLIElement>(null)
-  const split = Math.max(a.path.lastIndexOf("/"), a.path.lastIndexOf("\\")) + 1
-  const name = a.path.slice(split)
+function GeneratedChip({ a, onOpen, loadThumb }: { a: Artifact; onOpen: (path: string) => void; loadThumb?: LoadThumbnail | undefined }) {
+  const name = a.path.split(/[\\/]/).pop() ?? a.path
   const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
-  const 可缩略 = a.kind === "image" && a.exists !== false && !!loadThumb
-  const [缩略, 设缩略] = useState<string | undefined>(undefined)
-  /** 解码失败（读得到但不是一张能画的图，比如生成到一半的文件）也算不画——退回文件图标，绝不画断图 */
-  const [失败, 设失败] = useState(false)
-  useEffect(() => {
-    if (!可缩略 || !loadThumb || !row.current) return
-    let 活 = true
-    设缩略(undefined)
-    设失败(false)
-    // loadThumb 读取原图，展开长清单时只加载进入视口的图片。
-    const stop = observeCodeBlockVisibility(row.current, () => {
-      loadThumb(a.path).then((url) => {
-        if (活 && url) 设缩略(url)
-      }).catch(() => { /* 读取失败保留文件图标 */ })
-    })
-    return () => {
-      活 = false
-      stop()
-    }
-  }, [可缩略, a.path, loadThumb])
   return (
-    <li ref={row}>
-      <Button variant="ghost" size="default" className="generated-chip"
-        aria-label={tf("打开产物 {0}", a.path)} disabled={a.exists === false} onClick={() => onOpen(a.path)}>
-        {缩略 && !失败 && 可缩略
-          ? <img src={缩略} alt="" onError={() => 设失败(true)} />
-          : <类型图标 类={a.kind} />}
-        <span className="generated-path">
-          {split > 0 ? <span className="generated-dir">{a.path.slice(0, split)}</span> : null}
-          <span className="name">{name}</span>
-        </span>
-        {a.exists === false ? <span className="caveat">{t("已不存在")}</span>
-          : format ? <span className="generated-format">{format}</span> : null}
-      </Button>
-    </li>
+    <ResultFile path={a.path} kind={a.kind} label={tf("打开产物 {0}", a.path)}
+      disabled={a.exists === false} onOpen={() => onOpen(a.path)} loadThumb={loadThumb}>
+      {a.exists === false ? <span className="caveat">{t("已不存在")}</span>
+        : format ? <span className="generated-format">{format}</span> : null}
+    </ResultFile>
   )
 }
 
-export function GeneratedStrip({ 产物, onOpen, loadThumb }: { 产物: 轮产物; onOpen: (path: string) => void; loadThumb?: ((path: string) => Promise<string | undefined>) | undefined }) {
+export function GeneratedStrip({ 产物, onOpen, loadThumb, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: (path: string) => void; loadThumb?: LoadThumbnail | undefined }) {
   const [expanded, setExpanded] = useState(false)
   if (产物.kind === "none") return null
   if (产物.kind === "unknown") {
@@ -168,28 +144,45 @@ export function GeneratedStrip({ 产物, onOpen, loadThumb }: { 产物: 轮产�
     )
   }
   const { artifacts, unknownCount } = 产物
+  const edits = review ? 产物.changes ?? [] : []
+  const count = artifacts.length + edits.length
+  if (!count) return null
+  const mixed = artifacts.length > 0 && edits.length > 0
+  const label = mixed ? t("本轮文件") : edits.length ? t("本轮修改的文件") : t("本轮生成的文件")
+  const title = mixed ? tf("本轮 {0} 个文件", count)
+    : edits.length ? (count === 1 ? t("已修改 1 个文件") : tf("已修改 {0} 个文件", count))
+    : count === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", count)
   const firstAvailable = artifacts.find(a => a.exists !== false)
-  const summary = 分类摘要(artifacts)
-  const visible = expanded ? artifacts : artifacts.slice(0, 折叠阈值)
+  const summary = !edits.length && 分类摘要(artifacts)
+  // 两类都有时，前四行给修改留两个位置。展开后前面几行保持原位。
+  const first = 折叠阈值 - Math.min(2, edits.length)
+  const rows = mixed ? [...artifacts.slice(0, first), ...edits, ...artifacts.slice(first)] : edits.length ? edits : artifacts
   return (
-    <div className="generated-strip generated-card" role="group" aria-label={t("本轮生成的文件")}>
+    <div className="generated-strip generated-card" role="group" aria-label={label}>
       <div className="generated-head">
         <文件夹图标 />
         <div className="generated-overview">
-          <strong>{artifacts.length === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", artifacts.length)}</strong>
+          <strong>{title}</strong>
           {summary ? <span className="generated-summary">{summary}</span> : null}
+          {edits.length > 0 ? <div className="generated-changes">
+            {mixed ? <span>{tf("新建 {0} · 修改 {1}", artifacts.length, edits.length)}</span> : null}
+            <ChangeTotals files={edits} />
+          </div> : null}
           {unknownCount > 0 ? <span className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</span> : null}
         </div>
         {firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.path)}>{t("查看产物")}</Button> : null}
       </div>
       <ul className="generated-chips">
-        {visible.map(a => <GeneratedChip key={a.path} a={a} onOpen={onOpen} loadThumb={loadThumb} />)}
+        {(expanded ? rows : rows.slice(0, 折叠阈值)).map(file => {
+          if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} loadThumb={loadThumb} />
+          return <GeneratedChip key={file.path} a={file} onOpen={onOpen} loadThumb={loadThumb} />
+        })}
       </ul>
-      {artifacts.length > 折叠阈值 ? (
+      {count > 折叠阈值 ? (
         <Button variant="ghost" size="default" className="generated-toggle"
           aria-label={expanded ? t("收起文件列表") : t("展开文件列表")}
           aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-          {expanded ? t("收起") : tf("全部 {0} 个文件", artifacts.length)}
+          {expanded ? t("收起") : tf("全部 {0} 个文件", count)}
           <下拉图标 />
         </Button>
       ) : null}

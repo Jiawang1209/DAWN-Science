@@ -169,6 +169,7 @@ function backend(over: Partial<WorkbenchBackend> = {}): WorkbenchBackend {
     },
     getProvenance: async () => ({ resourceId: "a1", provenanceComplete: true }),
     checkTaskArtifact:async()=>({state:'unavailable' as const,checkedAt:new Date().toISOString()}),
+    readTurnDiff: async () => ({}),
     listArtifacts: async () => ({ artifacts: [], unknown: [] }),
     subscribeSession: async () => ({
       sessionId: "s1", kind: "native" as const, revision: 0, items: [],

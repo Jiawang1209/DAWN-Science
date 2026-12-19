@@ -31,11 +31,7 @@ test("长Markdown产物只滚动正文，收起入口固定且返回原清单", 
   expect(frame.border).toBe("1px")
   expect(frame.radius).toBeGreaterThan(0)
   expect(frame.color).toBe(await card.evaluate(e => { const probe = document.createElement("span"); probe.style.color = "var(--dawn-accent)"; e.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color }))
-  await expect(pane.locator(".artifacts-compact")).toHaveCSS("border-top-width", frame.border)
-  await expect(pane.locator(".artifacts-compact")).toHaveCSS("border-top-color", frame.color)
-  await expect(pane.locator(".artifacts-compact")).toHaveCSS("border-top-left-radius", `${frame.radius}px`)
-  const fileList = await pane.locator(".artifacts-compact").boundingBox()
-  expect(fileList!.y + fileList!.height).toBeLessThanOrEqual((await card.boundingBox())!.y)
+  await expect(pane.locator(".artifacts-compact")).toHaveCount(0)
   const normalHeight = (await card.boundingBox())!.height
   await pane.getByRole("button", { name: "展开阅读", exact: true }).click()
   await expect(pane.locator(".artifacts-compact")).toBeHidden()
@@ -43,7 +39,7 @@ test("长Markdown产物只滚动正文，收起入口固定且返回原清单", 
   expect((await card.boundingBox())!.height).toBeGreaterThan(normalHeight)
   await pane.getByRole("button", { name: "还原", exact: true }).click()
   await expect(pane.getByRole("button", { name: "在文件里定位", exact: true })).toBeVisible()
-  await expect(pane.locator(".artifacts-compact")).toBeVisible()
+  await expect(pane.locator(".artifacts-compact")).toHaveCount(0)
   const close = pane.getByRole("button", { name: "收起预览", exact: true })
   await expect(close).toHaveCount(1)
   const before = (await close.boundingBox())!

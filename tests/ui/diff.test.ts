@@ -88,3 +88,7 @@ describe("拆统一diff", () => {
     expect(拆统一diff("")).toEqual([])
   })
 })
+
+it("块内碰巧以 --- 或 +++ 开头的行也是实际修改", () => {
+  expect(号("@@ -4 +4 @@\n--- old\n+++ new")).toEqual([["hunk", undefined], ["del", 4], ["add", 4]])
+})

@@ -602,3 +602,51 @@ describe("影子存档 · 复审补的几条", () => {
     expect(读(ws, "a.txt")).toBe("v1")
   })
 })
+
+describe("本轮修改记录", () => {
+  it("保留最终差异并按调用归属，重开和之后修改不影响旧版本", async () => {
+    let updates = 0
+    const { ws, 存, 重开 } = 新的({ onChanges: () => { updates++ } })
+    写(ws, "a.R", "first\nold\n")
+    写(ws, "same", "原样")
+    写(ws, "other", "unrelated")
+    await 存.开轮("q1")
+    写(ws, "a.R", "middle\n")
+    存.recordWrites({ toolCallId: "one", filesWritten: ["a.R"], mayIncludeUserEdits: true })
+    写(ws, "a.R", "first\nnew\nlast\n")
+    写(ws, "unseen", "new file")
+    写(ws, "other", "unobserved update")
+    写(ws, "same", "原样")
+    存.recordWrites({ toolCallId: "two", filesWritten: ["a.R", "unseen", "same", "../bad"], mayIncludeUserEdits: false })
+    await 存.收尾()
+    expect(updates).toBe(1)
+    expect(存.turnChanges()).toEqual([{
+      path: "a.R", toolCallId: "two", mayIncludeUserEdits: true, stats: { kind: "text", added: 2, removed: 1 },
+    }])
+    await 存.开轮("q2")
+    写(ws, "a.R", "later\n")
+    存.recordWrites({ toolCallId: "three", filesWritten: ["a.R"], mayIncludeUserEdits: false })
+    await 存.收尾()
+    const restored = 重开()
+    expect(restored.turnChanges()).toHaveLength(2)
+    expect(await restored.readTurnDiff("two", "a.R")).toContain(" first\n-old\n+new\n+last")
+    expect(await restored.readTurnDiff("three", "a.R")).toContain("-new\n-last\n+later")
+    expect(await restored.readTurnDiff("one", "a.R")).toBeUndefined()
+    expect(await restored.readTurnDiff("two", "../bad")).toBeUndefined()
+  })
+
+  it("图片、二进制、超限和不可比较的文件不标行数", async () => {
+    const { ws, 存 } = 新的()
+    const files = ["plot.png", "data.bin", "large.csv", "private.pem"]
+    for (const path of files) 写(ws, path, "old")
+    await 存.开轮("q")
+    写(ws, files[0]!, Buffer.from([1, 2]))
+    写(ws, files[1]!, Buffer.from([0, 1]))
+    写(ws, files[2]!, "a".repeat(512 * 1024 + 1))
+    写(ws, files[3]!, "private")
+    存.recordWrites({ toolCallId: "write", filesWritten: files, mayIncludeUserEdits: false })
+    await 存.收尾()
+    expect(存.turnChanges().map(entry => entry.stats.kind)).toEqual(["image", "binary", "limit", "unavailable"])
+    for (const path of files) expect(await 存.readTurnDiff("write", path)).toBeUndefined()
+  })
+})

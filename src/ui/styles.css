@@ -7956,6 +7956,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .generated-chip, .generated-toggle { display: flex; width: 100%; gap: var(--dawn-space-2); color: var(--dawn-text-2); text-align: left; line-height: 1.5; }
 .generated-chip { font-size: var(--dawn-fs-sub); }
 .generated-chip .row-icon, .generated-chip img { flex: none; width: 18px; height: 18px; margin: 0; object-fit: contain; }
+.generated-chip img {
+  width: min(28%, 136px); height: 80px; object-fit: contain;
+  background: var(--dawn-surface-panel); border: var(--dawn-hairline) solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-sm);
+}
 .generated-path { flex: 1; display: flex; min-width: 0; }
 .generated-dir, .generated-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .generated-dir { color: var(--dawn-text-3); }
@@ -7969,9 +7973,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   .generated-head { padding: var(--dawn-space-2); gap: var(--dawn-space-2); }
   .generated-head > svg, .generated-summary { display: none; }
   .generated-format { display: none; }
+  .generated-chip img { height: 48px; }
   .generated-chip .caveat { max-width: 40%; }
   .generated-chip .name { white-space: normal; overflow-wrap: anywhere; }
 }
+@container (max-width: 285px) {
+  .generated-chip:has(img) .generated-dir { display: none; }
+  .generated-chip:has(.review-num, .change-note) { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: var(--dawn-space-1); }
+  .generated-chip:has(.review-num, .change-note) img { width: 48px; }
+  .generated-chip:has(.review-num, .change-note) :is(.review-num, .change-note) { grid-column: 2; max-width: none; }
+}
+.generated-changes { display: flex; gap: var(--dawn-space-1) var(--dawn-space-3); flex-wrap: wrap; }
+.generated-card .review-num, .turn-change-dialog .review-num { font-family: var(--dawn-font-mono); font-size: var(--dawn-fs-meta); }
+.generated-card .change-note { flex: none; max-width: 40%; color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
+.turn-change-dialog > header strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.turn-change-dialog > header { flex-wrap: wrap; }
+.visual-preview-dialog.turn-change-dialog { max-width: 900px; }
+.turn-change-dialog .diff { font-size: var(--dawn-fs-sub); max-height: 68vh; overflow: auto; }
+.turn-change-dialog > .hint { margin: var(--dawn-space-3) 0 0; }
 .kind-tag { flex: none; min-width: 46px; text-align: center; font-size: var(--dawn-fs-label); font-weight: var(--dawn-weight-semibold); padding: 1px 5px; border-radius: var(--dawn-radius-xs); background: color-mix(in srgb, var(--dawn-success) 15%, transparent); color: var(--dawn-success); }
 
 /* ── 坞「产物」格（spec 2026-08-26-产物 §5，Task 11） ── */
@@ -9030,6 +9049,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .visual-preview-menu { position: absolute; right: 0; top: 100%; z-index: var(--z-tooltip); display: flex; flex-direction: column; min-width: 140px; padding: var(--dawn-space-1); background: var(--dawn-surface-elevated); border: var(--dawn-hairline) solid var(--dawn-stroke-float); border-radius: var(--dawn-radius-md); box-shadow: var(--dawn-shadow-float); }
 .visual-preview-menu .btn { width: auto; padding-inline: var(--dawn-space-3); white-space: nowrap; }
 .visual-preview-stage { min-width: 0; display: flex; justify-content: center; align-items: center; overflow: hidden; border-radius: var(--dawn-radius-lg); background: var(--dawn-surface-panel); box-shadow: var(--dawn-shadow-sm); }
+.visual-preview-stage.image-zoom { width: 100%; cursor: zoom-in; }
+.artifacts-preview[data-from-chat] > .visual-preview:has(.image-zoom) { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.artifacts-preview[data-from-chat] .image-zoom { flex: 1; min-height: 0; }
+.artifacts-preview[data-from-chat] .image-zoom .preview-img { height: 100%; max-height: 100%; }
+.artifacts-preview[data-from-chat] .artifact-result-details:not(:has([open])) { display: flex; flex-wrap: wrap; gap: var(--dawn-space-3); }
+.artifacts-preview[data-from-chat] .artifact-result-controls { max-height: 40%; overflow: auto; flex: none; }
 .visual-preview-stage canvas { display: block; max-width: 100%; }
 .visual-preview-stage canvas[hidden] { display: none; }
 .visual-preview-stage .preview-img { display: block; width: 100%; max-height: 58vh; object-fit: contain; box-shadow: none; border-radius: 0; }

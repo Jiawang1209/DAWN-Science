@@ -438,6 +438,18 @@ export const ArtifactSchema = z
   })
   .strict()
 export type Artifact = z.infer<typeof ArtifactSchema>
+/** Scoped to a tool in the originating question. Counts apply only to comparable text. */
+export const TurnChangeSchema = z.object({
+  toolCallId: z.string().min(1),
+  path: z.string().min(1),
+  mayIncludeUserEdits: z.boolean(),
+  stats: z.union([
+    z.object({ kind: z.literal("text"), added: NonNegInt, removed: NonNegInt }).strict(),
+    z.object({ kind: z.enum(["image", "binary", "limit", "unavailable"]) }).strict(),
+  ]),
+}).strict()
+export type TurnChange = z.infer<typeof TurnChangeSchema>
+
 export const ObservedArtifactSchema = ArtifactSchema.pick({path:true,kind:true,exists:true}).extend({observationId:z.string(),observedAt:Iso}).strict()
 export type ObservedArtifact = z.infer<typeof ObservedArtifactSchema>
 

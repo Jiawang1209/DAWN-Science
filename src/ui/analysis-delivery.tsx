@@ -193,7 +193,7 @@ export function AnalysisDeliveryPanel(p: Props) {
     <刷新图标 />{refreshing ? t("正在刷新") : t("刷新")}
   </Button>;
   useEffect(() => {
-    if (p.focus) update({ page: "files", file: undefined });
+    if (p.focus) { setEvidenceView(undefined); update({ page: "files", file: undefined }); }
   }, [p.focus?.nonce]);
   useLayoutEffect(() => {
     const body = root.current?.querySelector(".delivery-body");

@@ -15,7 +15,6 @@ test('UniProt 默认开启 → 真检索、功能与 FASTA → 清单预览；�
  expect(dawn.science!.requests[0]).toMatchObject({path:'/uniprotkb/search',query:{query:'gene_exact:TP53 AND organism_id:9606',size:'2',format:'json'}})
  const paths=await page.getByRole('group',{name:'本轮生成的文件'}).last().textContent()
  await expect(page.getByRole('group',{name:'本轮生成的文件'}).last()).toContainText('已生成 3 个文件')
- await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:'展开文件列表',exact:true}).click()
  await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:/蛋白清单\.md$/}).click()
  await expect(page.locator('.right-dock .preview')).toContainText('Synthetic function annotation, not a biological claim.')
  const fs=await import('node:fs'),folder=fs.readdirSync(join(workspace,'outputs/proteins'))[0]!,dir=join(workspace,'outputs/proteins',folder)

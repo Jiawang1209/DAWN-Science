@@ -76,7 +76,6 @@ test('默认可见且可展开；实际 PDF → 三表 Excel/总结 → 读回�
   for (const f of ['论文对照.xlsx', '文献总结.md']) copyFileSync(join(directory, f), info.outputPath(f))
   const artifacts = page.getByRole('group', {name: '本轮生成的文件'}).last()
   await expect(artifacts).toContainText('已生成 2 个文件')
-  await artifacts.getByRole('button', {name: '展开文件列表', exact: true}).click()
   await artifacts.getByRole('button', {name: /文献总结\.md$/}).click()
   await expect(page.locator('.right-dock .preview')).toContainText('PDF 物理页 2')
   await page.screenshot({path: info.outputPath('literature-review-flow.png')})

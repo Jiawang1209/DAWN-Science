@@ -36,7 +36,6 @@ test('默认开启 → 界面设置并持久化 → 真工具检索、DOI 核对
   await testInfo.attach('references.json',{path:join(dir,'references.json'),contentType:'application/json'})
   await testInfo.attach('文献清单.md',{path:join(dir,'文献清单.md'),contentType:'text/markdown'})
   await expect(page.getByRole('group',{name:'本轮生成的文件'}).last()).toContainText('已生成 2 个文件')
-  await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:'展开文件列表',exact:true}).click()
   await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:/文献清单\.md$/}).click()
   await expect(page.locator('.right-dock .preview')).toContainText('Warming and soil diversity')
   await expect(page.locator('.right-dock .preview')).toContainText('Soil diversity changes')

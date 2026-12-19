@@ -7936,20 +7936,42 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .ra-feishu-qr { /* 与 .ra-qr 同款,类名只为 e2e 定位 */ }
 .ra-feishu-notify { margin-top: var(--dawn-space-3); }
 
-/* ── 产物条（对话里，spec 2026-08-26-产物 §4） ── */
-.generated-strip { margin-top: var(--dawn-space-2); font-size: var(--dawn-fs-meta); }
-.generated-strip .label { display: block; color: var(--dawn-text-3); letter-spacing: .04em; font-weight: var(--dawn-weight-semibold); margin-bottom: var(--dawn-space-1); }
+/* ── 对话里的本轮生成文件 ── */
+.generated-strip { margin-block: var(--dawn-space-4); min-width: 0; font-size: var(--dawn-fs-meta); }
+.generated-strip.unknown .label { color: var(--dawn-text-2); font-weight: var(--dawn-weight-semibold); }
 .generated-strip.unknown .caveat { margin-left: var(--dawn-space-2); }
-/* 网格，不是流式换行（作者 2026-08-26：「每个元素要上下左右对齐」）：等宽格子、等高、徽标一列对齐、名字在格内截断 */
-.generated-chips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--dawn-space-1); }
-.generated-chips > li { min-width: 0; }
-.generated-chips > li.caveat { grid-column: 1 / -1; }
-.generated-chip { display: flex; width: 100%; height: 32px; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 10px; border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-sm); background: var(--dawn-surface-panel); text-align: left; }
-.generated-chip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.generated-chip .caveat { flex: none; }
-.generated-chip.gone .name { text-decoration: line-through; opacity: .6; }
-/* 图片 chip：徽标那一格换成一张 20px 小图（2026-08-27） */
-.generated-chip img { flex: none; width: 20px; height: 20px; object-fit: cover; border-radius: var(--dawn-radius-xs); border: 1px solid var(--dawn-stroke-3); }
+.generated-card { container-type: inline-size; border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-lg); overflow: hidden; }
+.generated-card .caveat { margin: 0; overflow-wrap: anywhere; }
+.generated-head {
+  display: flex; align-items: center; gap: var(--dawn-space-3); padding: var(--dawn-space-3) var(--dawn-space-4);
+  background: color-mix(in srgb, var(--dawn-text-1) 3%, transparent);
+  border-bottom: 1px solid var(--dawn-stroke-3);
+}
+.generated-head > svg { flex: none; width: 22px; height: 22px; color: var(--dawn-accent); }
+.generated-overview { display: grid; gap: var(--dawn-space-1); flex: 1; min-width: 0; color: var(--dawn-text-2); line-height: 1.4; }
+.generated-overview strong { font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); color: var(--dawn-text-1); }
+.generated-head .btn { flex: none; }
+.generated-chips { list-style: none; padding: var(--dawn-space-1); margin: 0; max-height: min(45vh, 420px); overflow: auto; }
+.generated-card .btn:focus-visible { outline-offset: -2px; }
+.generated-chip, .generated-toggle { display: flex; width: 100%; gap: var(--dawn-space-2); color: var(--dawn-text-2); text-align: left; line-height: 1.5; }
+.generated-chip { font-size: var(--dawn-fs-sub); }
+.generated-chip .row-icon, .generated-chip img { flex: none; width: 18px; height: 18px; margin: 0; object-fit: contain; }
+.generated-path { flex: 1; display: flex; min-width: 0; }
+.generated-dir, .generated-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.generated-dir { color: var(--dawn-text-3); }
+.generated-chip .name { flex: none; max-width: 100%; }
+.generated-chip:disabled .name { text-decoration: line-through; }
+.generated-chip .caveat, .generated-format { flex: none; font-size: var(--dawn-fs-meta); }
+.generated-format { font-family: var(--dawn-font-mono); color: var(--dawn-text-3); }
+.generated-toggle { width: auto; margin-inline: var(--dawn-space-1); }
+.generated-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+@container (max-width: 330px) {
+  .generated-head { padding: var(--dawn-space-2); gap: var(--dawn-space-2); }
+  .generated-head > svg, .generated-summary { display: none; }
+  .generated-format { display: none; }
+  .generated-chip .caveat { max-width: 40%; }
+  .generated-chip .name { white-space: normal; overflow-wrap: anywhere; }
+}
 .kind-tag { flex: none; min-width: 46px; text-align: center; font-size: var(--dawn-fs-label); font-weight: var(--dawn-weight-semibold); padding: 1px 5px; border-radius: var(--dawn-radius-xs); background: color-mix(in srgb, var(--dawn-success) 15%, transparent); color: var(--dawn-success); }
 
 /* ── 坞「产物」格（spec 2026-08-26-产物 §5，Task 11） ── */
@@ -8701,9 +8723,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .artifacts-pane > .preview { min-height: 0; flex: 0 1 auto; overflow: auto; }
 .artifacts-pane > .preview-script { flex: 1 1 0; overflow: hidden; }
 .artifacts-pane > .preview-collapsible { flex: 1 1 0; overflow: hidden; }
-.generated-actions { display: flex; gap: var(--dawn-space-4); flex-wrap: wrap; }
-.generated-strip { margin-block: var(--dawn-space-4); }
-.generated-strip > .label { font-size: var(--dawn-fs-sub); letter-spacing: normal; }
 .composer-controls { flex-wrap: nowrap; margin-left: auto; max-width: 100%; }
 .composer-footer { flex-wrap: wrap; background: var(--dawn-surface-input); gap: var(--dawn-space-1); padding: var(--dawn-space-2) var(--dawn-space-3) var(--dawn-space-3); }
 .conv-title { max-width: 100%; }

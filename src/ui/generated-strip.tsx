@@ -1,5 +1,5 @@
 /**
- * 对话里的产物条 `GENERATED · N`（spec 2026-08-26-产物 §4）。
+ * 对话里的本轮生成文件清单（spec 2026-08-26-产物 §4）。
  *
  * **按提问分段，不按模型消息**：一段 = 上一条 user turn（不含）到下一条 user turn（不含）
  * 或转录末尾。一次提问往往是「想→写→跑命令→回话→再改→再回话」好几条模型消息——转录里
@@ -17,9 +17,12 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { Artifact, TranscriptItem } from "../protocol/index.js"
 import type { ArtifactList } from "./state/catalog.js"
+import { observeCodeBlockVisibility } from "./code-block-visibility.js"
+import { 类型图标 } from "./files.js"
+import { 下拉图标, 文件夹图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
 
@@ -88,45 +91,60 @@ export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: stri
   return { kind: "some", artifacts, unknownCount }
 }
 
-/** **从协议已经分好的 `kind` 派生**，不再对着路径重跑一遍判类——那是重复劳动，两边分类逻辑还可能悄悄分岔 */
-const 徽标 = (kind: Artifact["kind"]) =>
-  kind === "image" ? "IMAGE" : kind === "table" ? "CSV" : kind === "pdf" ? "PDF" : kind === "markdown" ? "MD" : kind === "code" || kind === "shell" ? "CODE" : kind === "notebook" ? "NB" : kind.toUpperCase()
+const 折叠阈值 = 4
 
-const 折叠阈值 = 8
+/** 按协议里的文件种类汇总。行尾单独显示实际后缀，避免把 XLSX、TSV 等都写成 CSV。 */
+function 分类摘要(artifacts: Artifact[]) {
+  const counts = new Map<string, number>()
+  for (const { kind } of artifacts) {
+    const label = kind === "image" ? t("图片")
+      : kind === "table" ? t("表格")
+      : kind === "code" || kind === "shell" || kind === "notebook" ? t("代码")
+      : kind === "markdown" || kind === "pdf" || kind === "text" ? t("文档")
+      : t("其他文件")
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
+}
 
-/**
- * 单个 chip（2026-08-27）。图片产物在类型徽标那一格换成一张小缩略图——
- * `loadThumb` 缺省、返回 undefined、或产物已不在（`exists === false`）时退回「IMAGE」徽标，
- * **永远不画一张断掉的 img**。缩略图按 path 缓在本组件 state 里（组件按 path key，一张图只加载一次），
- * 卸载时用 `活` 挡掉迟到的 setState。非图片一律走徽标那一支，不发请求。
- */
 function GeneratedChip({ a, onOpen, loadThumb }: { a: Artifact; onOpen: (path: string) => void; loadThumb?: ((path: string) => Promise<string | undefined>) | undefined }) {
+  const row = useRef<HTMLLIElement>(null)
+  const split = Math.max(a.path.lastIndexOf("/"), a.path.lastIndexOf("\\")) + 1
+  const name = a.path.slice(split)
+  const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
   const 可缩略 = a.kind === "image" && a.exists !== false && !!loadThumb
   const [缩略, 设缩略] = useState<string | undefined>(undefined)
-  /** 解码失败（读得到但不是一张能画的图，比如生成到一半的文件）也算不画——退回徽标，绝不画断图 */
+  /** 解码失败（读得到但不是一张能画的图，比如生成到一半的文件）也算不画——退回文件图标，绝不画断图 */
   const [失败, 设失败] = useState(false)
   useEffect(() => {
-    if (!可缩略 || !loadThumb) return
+    if (!可缩略 || !loadThumb || !row.current) return
     let 活 = true
-    loadThumb(a.path)
-      .then((u) => {
-        if (活 && u) 设缩略(u)
-      })
-      .catch(() => {
-        // 失败就退回徽标——不出声也不画断图
-      })
+    设缩略(undefined)
+    设失败(false)
+    // loadThumb 读取原图，展开长清单时只加载进入视口的图片。
+    const stop = observeCodeBlockVisibility(row.current, () => {
+      loadThumb(a.path).then((url) => {
+        if (活 && url) 设缩略(url)
+      }).catch(() => { /* 读取失败保留文件图标 */ })
+    })
     return () => {
       活 = false
+      stop()
     }
   }, [可缩略, a.path, loadThumb])
-  // **在渲染这一刻再判 exists**：读完之后这一段又把它删了，也要立刻退回徽标（不留一张划掉名字的旧图）
-  const 显缩略 = 缩略 && !失败 && a.exists !== false
   return (
-    <li>
-      <Button variant="ghost" size="inline" className={`generated-chip${a.exists === false ? " gone" : ""}`} aria-label={tf("打开产物 {0}", a.path)} onClick={() => onOpen(a.path)}>
-        {显缩略 ? <img src={缩略} alt="" onError={() => 设失败(true)} /> : <span className="kind-tag">{徽标(a.kind)}</span>}
-        <span className="name">{a.path.split("/").pop()}</span>
-        {a.exists === false ? <span className="caveat">{t("已不存在")}</span> : null}
+    <li ref={row}>
+      <Button variant="ghost" size="default" className="generated-chip"
+        aria-label={tf("打开产物 {0}", a.path)} disabled={a.exists === false} onClick={() => onOpen(a.path)}>
+        {缩略 && !失败 && 可缩略
+          ? <img src={缩略} alt="" onError={() => 设失败(true)} />
+          : <类型图标 类={a.kind} />}
+        <span className="generated-path">
+          {split > 0 ? <span className="generated-dir">{a.path.slice(0, split)}</span> : null}
+          <span className="name">{name}</span>
+        </span>
+        {a.exists === false ? <span className="caveat">{t("已不存在")}</span>
+          : format ? <span className="generated-format">{format}</span> : null}
       </Button>
     </li>
   )
@@ -149,25 +167,32 @@ export function GeneratedStrip({ 产物, onOpen, loadThumb }: { 产物: 轮产�
       </p>
     )
   }
-  const firstAvailable = 产物.artifacts.find(a => a.exists !== false)
-  const 显示 = 产物.artifacts.slice(0, 折叠阈值)
-  const 还有 = 产物.artifacts.length - 显示.length
+  const { artifacts, unknownCount } = 产物
+  const firstAvailable = artifacts.find(a => a.exists !== false)
+  const summary = 分类摘要(artifacts)
+  const visible = expanded ? artifacts : artifacts.slice(0, 折叠阈值)
   return (
-    <div className="generated-strip" role="group" aria-label={t("本轮生成的文件")}>
-      <span className="label">
-        {tf("已生成 {0} 个文件", 产物.artifacts.length)}
-        {产物.unknownCount > 0 ? <span className="caveat"> · {tf("另有 {0} 次运行产出未知", 产物.unknownCount)}</span> : null}
-      </span>
-      <div className="generated-actions">
+    <div className="generated-strip generated-card" role="group" aria-label={t("本轮生成的文件")}>
+      <div className="generated-head">
+        <文件夹图标 />
+        <div className="generated-overview">
+          <strong>{artifacts.length === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", artifacts.length)}</strong>
+          {summary ? <span className="generated-summary">{summary}</span> : null}
+          {unknownCount > 0 ? <span className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</span> : null}
+        </div>
         {firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.path)}>{t("查看产物")}</Button> : null}
-        <Button variant="text" size="inline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? t("收起文件列表") : t("展开文件列表")}</Button>
       </div>
-      {expanded ? <ul className="generated-chips">
-        {显示.map((a) => (
-          <GeneratedChip key={a.path} a={a} onOpen={onOpen} loadThumb={loadThumb} />
-        ))}
-        {还有 > 0 ? <li className="caveat">{tf("还有 {0} 个，在「产物」里看全部", 还有)}</li> : null}
-      </ul> : null}
+      <ul className="generated-chips">
+        {visible.map(a => <GeneratedChip key={a.path} a={a} onOpen={onOpen} loadThumb={loadThumb} />)}
+      </ul>
+      {artifacts.length > 折叠阈值 ? (
+        <Button variant="ghost" size="default" className="generated-toggle"
+          aria-label={expanded ? t("收起文件列表") : t("展开文件列表")}
+          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+          {expanded ? t("收起") : tf("全部 {0} 个文件", artifacts.length)}
+          <下拉图标 />
+        </Button>
+      ) : null}
     </div>
   )
 }

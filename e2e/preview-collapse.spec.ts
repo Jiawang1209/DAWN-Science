@@ -201,7 +201,6 @@ test.describe("产物收起", () => {
     await expect(page.getByRole("tab", { name: "文件", exact: true })).toHaveAttribute("aria-selected", "true")
     await expect(dock.locator(".preview-code")).toContainText("value = 1")
     await close.click()
-    await group.getByRole("button", { name: "展开文件列表", exact: true }).click()
     await group.getByRole("button", { name: "打开产物 outputs/analysis.py", exact: true }).click()
     await dock.getByRole("button", { name: "在文件里定位", exact: true }).click()
     await expect(dock.locator(".preview-code")).toBeVisible()

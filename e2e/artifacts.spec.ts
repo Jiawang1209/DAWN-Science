@@ -39,7 +39,7 @@ test.describe("产物：对话里的 GENERATED 条与坞的「产物」格", () 
     await expect(page.locator(".artifacts-preview").getByRole("button", { name: "收起预览", exact: true })).toHaveCount(1)
     await page.locator(".artifacts-preview").getByRole("button", { name: "收起预览", exact: true }).click()
     // `exact`：对话里的工具行「✓ write outputs/volcano_data.csv」也含这个子串（按名字找东西是子串匹配）
-    await expect(page.getByText("outputs/", { exact: true })).toBeVisible()
+    await expect(page.locator(".right-dock").getByText("outputs/", { exact: true })).toBeVisible()
     // 限在坞里、精确整条相对路径（清单行按钮的 aria-label 就是 a.path）：对话里的 chip 同名，不能靠 first() 蒙混
     await expect(
       page.locator(".right-dock").getByRole("button", { name: "outputs/volcano_data.csv", exact: true }),
@@ -158,7 +158,16 @@ test.describe("页面迭代：长结果清单", () => {
     await 在项目里开会话(page)
     await page.locator("main.main textarea").fill("生成长结果清单")
     await page.locator("main.main textarea").press("Enter")
-    await expect(page.getByRole("group", { name: "本轮生成的文件" }).last()).toContainText("已生成 60 个文件", { timeout: 60_000 })
+    const card = page.getByRole("group", { name: "本轮生成的文件" }).last()
+    await expect(card).toContainText("已生成 60 个文件", { timeout: 60_000 })
+    await expect(card.getByRole("listitem")).toHaveCount(4)
+    await card.getByRole("button", { name: "展开文件列表" }).click()
+    await expect(card.getByRole("listitem")).toHaveCount(60)
+    await card.getByRole("listitem").last().getByRole("button").click()
+    await expect(page.locator(".preview")).toContainText("UI fixture")
+    await page.getByRole("button", { name: "回到清单", exact: true }).click()
+    await card.getByRole("button", { name: "收起文件列表" }).click()
+    await expect(card.getByRole("listitem")).toHaveCount(4)
     const { 进坞 } = await import("./fixtures.js")
     await 进坞(page, "产物")
     const last = page.locator(".artifacts-list .artifact-open").last()

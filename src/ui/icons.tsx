@@ -863,6 +863,14 @@ export function 键盘图标({ className }: 图标属性 = {}) {
   </描边壳>
 }
 
+export function 面板宽度图标({ expand }: { expand: boolean }) {
+  return <描边壳>
+    <path d={expand
+      ? "M1.5 8h13M5 4.5 1.5 8 5 11.5M11 4.5 14.5 8 11 11.5"
+      : "M1 8h5.5M3.5 5l3 3-3 3M15 8H9.5M12.5 5l-3 3 3 3"} />
+  </描边壳>
+}
+
 export function 分析报告图标() {
   return <描边壳>
     <path d="M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5Z" />

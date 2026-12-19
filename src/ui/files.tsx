@@ -37,6 +37,7 @@ import {
   文件夹图标,
   文件夹描边图标,
   新增文件夹图标,
+  面板宽度图标,
   下拉图标,
   文件图标,
   文本文件图标,
@@ -1184,9 +1185,10 @@ export function FilesView({
   const 显示树高 = 可用.height > 0 && 可用.height < FILE_TREE_MIN + 160
     ? Math.min(期望树高, Math.max(可用.treeMinimumHeight, Math.min(可用.height * .4, 可用.height - 96)))
     : 期望树高
+  const resizeLabel = onExpand ? t("加宽") : t("收窄")
   const resizeAction = onExpand || onShrink ? (
-    <Button variant="ghost" size="sm" onClick={onExpand ?? onShrink}>
-      {onExpand ? t("加宽") : t("收窄")}
+    <Button variant="ghost" size="icon" aria-label={resizeLabel} data-tooltip={resizeLabel} onClick={onExpand ?? onShrink}>
+      <面板宽度图标 expand={!!onExpand} />
     </Button>
   ) : null
   const 显示树宽 = 可用.width > 0 ? clampFileTree(树宽, 可用.width) : 树宽

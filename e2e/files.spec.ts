@@ -321,7 +321,15 @@ test("**树 ↔ 预览的缝：窄坞上下拖、宽坞左右拖，都记得住*
     BrowserWindow.getAllWindows()[0]?.setSize(1600, 900)
   })
   await page.waitForFunction(() => window.innerWidth >= 1560)
-  await page.getByRole("button", { name: "加宽" }).click()
+  const 切换宽度 = async (name: "加宽" | "收窄") => {
+    const button = page.getByRole("button", { name, exact: true })
+    await expect(button).toHaveText("")
+    await expect(button.locator("svg")).toBeVisible()
+    await button.hover()
+    await expect(page.locator('.topbar-tooltip[data-scope="files-view"]')).toHaveText(name)
+    await button.click()
+  }
+  await 切换宽度("加宽")
   await expect(page.locator(".files-wide")).toBeVisible()
   await expect(缝).toHaveAttribute("aria-orientation", "vertical")
   const 起宽 = (await 树.boundingBox())!.width
@@ -330,7 +338,7 @@ test("**树 ↔ 预览的缝：窄坞上下拖、宽坞左右拖，都记得住*
   const 拖后宽 = (await 树.boundingBox())!.width
 
   // ②′ 「收窄」是加宽的反向：回到默认宽，回到上下摆（作者：*「有加宽选项，怎么能没有恢复选项呢」*）
-  await page.getByRole("button", { name: "收窄" }).click()
+  await 切换宽度("收窄")
   await expect(page.locator(".files-wide")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "加宽" })).toBeVisible()
   await page.getByRole("button", { name: "加宽" }).click()

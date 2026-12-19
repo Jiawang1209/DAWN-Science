@@ -36,7 +36,7 @@ test('approved arrangement starts the frozen DAG, exposes real receipts and retu
  const acceptedFiles=artifactResponse.taskArtifacts!.filter((file)=>file.acceptance==='accepted')
  expect(new Set(acceptedFiles.map((file)=>file.path)).size).toBe(2)
  await expect(card).toContainText('任务验收 2 · 主会话登记 0')
- await page.locator('[data-dock-tab="artifacts"]').click()
+ await 进坞(page,'产物')
  const artifactPath=acceptedFiles[0]!.path,original=readFileSync(join(workspace,artifactPath))
  await page.getByRole('button',{name:artifactPath,exact:true}).click()
  const versions=page.getByRole('region',{name:'任务验收版本',exact:true})

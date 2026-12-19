@@ -1769,6 +1769,8 @@ export const EN: Readonly<Record<string, string>> = {
   "展开文件列表": "Show file list",
   "收起文件列表": "Hide file list",
   "已生成 {0} 个文件": "Generated {0} files",
+  "新建": "New",
+  "已修改": "Modified",
   "本轮文件": "Files this turn",
   "本轮 {0} 个文件": "{0} files this turn",
   "新建 {0} · 修改 {1}": "{0} created · {1} modified",

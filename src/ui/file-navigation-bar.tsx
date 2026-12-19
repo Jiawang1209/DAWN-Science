@@ -36,7 +36,10 @@ export function FileNavigationBar({ path, projectPath, navigate, projectAction }
   }
   const ancestors = fileAncestors(path)
   const crumbs = ancestors.length > 4 ? [ancestors[0]!, { label: "…", path: "" }, ...ancestors.slice(-2)] : ancestors
-  return <div className="files-browser-location">
+  const atProject = path === projectPath
+  return <>
+    {atProject && projectAction ? <div role="group" aria-label={t("文件根目录")}>{projectAction}</div> : null}
+    <div className="files-browser-location">
     <div className="files-address-bar">
       {editing ? <div className="files-address-editor">
         <input ref={input} className="control" value={draft} aria-label={t("跳到路径")} onChange={e => setDraft(e.target.value)} onKeyDown={e => {
@@ -52,8 +55,9 @@ export function FileNavigationBar({ path, projectPath, navigate, projectAction }
       </>}
       <Button variant="ghost" size="sm" className="files-copy-path" aria-label={t("复制当前目录完整路径")} disabled={!path || copying} onClick={() => void copy()}>{copied ? <勾图标 /> : <复制图标 />}{copied ? t("已复制") : t("复制路径")}</Button>
     </div>
-    <div className="files-project-shortcut" role="group" aria-label={t("文件根目录")}><span><文件夹描边图标 />{tf("项目：{0}", projectPath.split("/").filter(Boolean).at(-1) || projectPath)}</span><div className="files-project-actions">{projectAction}<Button variant="text" size="inline" onClick={() => navigate(projectPath)}><返回图标 />{t("回到项目")}</Button></div></div>
+    {!atProject && <div className="files-project-shortcut" role="group" aria-label={t("文件根目录")}><span><文件夹描边图标 />{tf("项目：{0}", projectPath.split("/").filter(Boolean).at(-1) || projectPath)}</span><div className="files-project-actions">{projectAction}<Button variant="text" size="inline" onClick={() => navigate(projectPath)}><返回图标 />{t("回到项目")}</Button></div></div>}
     {path && projectPath && relativeFilePath(projectPath, path) === undefined ? <p className="hint files-browser-scope">{t("项目外 · 会话工作目录保持不变")}</p> : null}
     {note ? <p className="hint files-copy-note" role="status">{note}</p> : null}
-  </div>
+    </div>
+  </>
 }

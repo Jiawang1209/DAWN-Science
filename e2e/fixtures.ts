@@ -237,7 +237,8 @@ export async function 进坞(page: Page, 房客: string): Promise<void> {
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   })
   const label = 房客
-  const tab = page.getByRole("tab", { name: label, exact: true })
+  // A tenant can itself contain a tab named 产物. Only the dock header switches panels.
+  const tab = page.locator(".dock-tabs-row").getByRole("tab", { name: label, exact: true })
   if (await tab.count()) await tab.click()
   else {
     await page.getByRole("button", { name: "更多面板", exact: true }).click()

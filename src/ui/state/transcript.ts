@@ -48,6 +48,12 @@ export const $回合进行中 = computed($items, (items) =>
   items.some((i) => i.type === "turn" && i.who === "agent" && !i.final) || 在压缩(items),
 )
 
+/** Let the file tree follow the latest reply, including restored sessions, without subscribing to streamed text. */
+export const $latestReplyId = computed($items, items => {
+  const last = items.findLast(item => item.type === "turn")
+  return last?.who === "agent" && last.final ? last.id : undefined
+})
+
 /**
  * **从第 `从` 条起，对面有没有回音**——「正在等回话」据它收（2026-09-28 从 `views.tsx` 挪来，好单测）。
  *

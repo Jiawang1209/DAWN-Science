@@ -1,3 +1,5 @@
+import { FileTurnContext, useChangeHover } from "./change-hover.js"
+import { 行数统计 } from "./review.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
 import { FileNavigationBar, FileNavigationControls } from "./file-navigation-bar.js"
 import { absoluteFilePath, parentFilePath } from "./file-navigation.js"
@@ -240,6 +242,9 @@ const 所在目录 = (path: string) => {
 /** 文件那一行。拆出来是因为每一行要有自己的菜单状态 */
 function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { path: string; entry: Listing["entries"][number]; depth: number; selected: string | undefined; onSelect: (path: string) => void; 操作?: 行操作; 浮?: ((x: 悬停浮层 | undefined) => void) | undefined }) {
   const editing = useContext(CodeEditingContext)
+  const turn = useContext(FileTurnContext)
+  const change = turn?.files.get(path)
+  const hover = useChangeHover(change === "new" ? undefined : change, turn?.review)
   const [菜单, 设菜单] = useState<TreeMenuPosition | undefined>(undefined)
   /**
    * 悬停卡（2026-08-21 作者要的：*「鼠标悬浮在文件/文件夹上的时候，弹出文件信息，模仿左边侧边栏」*）。
@@ -259,7 +264,7 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                     style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth + 1} * var(--dawn-space-3))` }}
                     onClick={() => onSelect(path)}
                     onDoubleClick={editing && /\.(py|pyw|r)$/i.test(e.name) ? () => editing.openFile(path) : undefined}
-                    {...浮层事件(浮, e.name, undefined, 详情, "文件", 树上的卡)}
+                    {...(hover?.handlers ?? 浮层事件(浮, e.name, undefined, 详情, "文件", 树上的卡))}
                     onContextMenu={
                       操作
                         ? (ev) => {
@@ -274,11 +279,15 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                       <类型图标 类={文件类按名字(e.name, "file")} />
                       {e.name}
                     </span>
-                    <span className="sub">
+                    {change ? <span className="file-turn-status">
+                      {change === "new" ? t("新建") : change.stats.kind === "text"
+                        ? <行数统计 新增={change.stats.added} 删除={change.stats.removed} /> : t("已修改")}
+                    </span> : <span className="sub">
                       <span className="file-when">{年月日时分(e.modifiedAt)}</span>
                       {e.size === undefined ? "" : ` · ${bytes(e.size)}`}
-                    </span>
+                    </span>}
                   </Row>
+      {hover?.preview}
 
       {操作 ? <行操作钮 path={path} name={e.name} kind="file" 操作={操作} 菜单={菜单} 设菜单={设菜单} /> : null}
     </li>

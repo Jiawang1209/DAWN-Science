@@ -72,7 +72,7 @@ test("**PDF 在应用里就能看**（②-A′ · F5），而且没有被 CSP �
   await 进坞(page, "文件")
   await page.getByRole("button", { name: /^报告\.pdf/ }).click()
 
-  const canvas = page.locator(".visual-preview canvas")
+  const canvas = page.locator(".visual-preview").getByRole("img", { name: "PDF 第 1 页", exact: true })
   await expect(canvas).toHaveAttribute("data-rendered", "true")
   await expect(page.locator("embed")).toHaveCount(0)
   // 实际绘制完成后再断言策略，元素挂载不代表内容可见。
@@ -259,6 +259,8 @@ test("**树 ↔ 预览的缝：窄坞上下拖、宽坞左右拖，都记得住*
   // 拖动保存的是整个树区域尺寸，包含文件框上下各 12px 的留白。
   const 树 = page.locator(".file-tree-box")
   await expect(树).toBeVisible()
+  await expect(page.locator(".file-preview")).toHaveCount(0)
+  await 树.locator(".tree-row").filter({ hasText: "README.md" }).first().click()
   const 缝 = page.locator(".file-tree-box .side-sash")
   const 拖 = async (dx: number, dy: number) => {
     await 缝.hover()
@@ -479,6 +481,7 @@ test("**悬停文件弹信息卡；拖窄了时间戳也不折行**", async ({ d
 
   // ② 拖窄树（坞是窄的，缝横着——先加宽成两栏再把树拖窄）
   await 面板.getByRole("button", { name: "加宽" }).click()
+  await 行.click()
   const 缝 = 面板.getByRole("separator", { name: "调整文件树宽度" })
   const 缝框 = (await 缝.boundingBox())!
   await page.mouse.move(缝框.x + 缝框.width / 2, 缝框.y + 缝框.height / 2)

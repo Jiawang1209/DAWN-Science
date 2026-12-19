@@ -31,6 +31,8 @@ import { $workspaceFolders, addWorkspaceFolder, removeWorkspaceFolder } from "./
 import type { TerminalAgentState } from '../protocol/terminal.js'
 import { TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
+import { 本轮产物 } from "./generated-strip.js"
+import { FileTurnContext } from "./change-hover.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
 import {beginDelivery,deliverySelectionPaths} from './state/delivery.js'
 import {botRoomKey,updateBotRoom} from "./state/bot-room.js"
@@ -141,7 +143,7 @@ import { $子转录id, 收子转录推送, 看子agent, 放下不该看的子转
 import { 看团队, 放下不该看的团队格, $团队格会话 } from "./state/team-view.js"
 import { SubagentDock } from "./subagent-pane.js"
 import { $侧边会话id, $侧边能读主, $侧边团队, $侧边地方, 侧槽, 侧边地方键, 载入侧边, 挂进坞, 从坞拿下, 能进坞, 从坞表抹掉, 放进坞的做法, 换到主区的做法, 临时地方, 同处的会话, 在会话那一组 } from "./state/side-chat.js"
-import { 主槽, appendItem, $说过话 } from "./state/transcript.js"
+import { 主槽, appendItem, $说过话, $latestReplyId } from "./state/transcript.js"
 import { 回退这一轮, 找这句, 最后一句, $回退中, type 回退预览, type 回退回执 } from "./state/rewind.js"
 import { RewindDetail } from "./rewind.js"
 import type { 转录槽 } from "./state/transcript-slot.js"
@@ -1392,14 +1394,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     setArtifacts(undefined)
   }, [sessionId])
   const 重拉产物 = useCallback(() => loadArtifacts(client, sessionId), [client, sessionId])
-  const turnReview = useMemo(() => ({
-    open: openFile,
-    load: async (toolCallId: string, path: string) => {
-      if (!sessionId || $activeSessionId.get() !== sessionId) return undefined
-      const result = await client.get<{ diff?: string }>("readTurnDiff", { sessionId, toolCallId, path })
-      return $activeSessionId.get() === sessionId ? result.diff : undefined
-    },
-  }), [client, sessionId, openFile])
   const openArtifact = useCallback((path: string) => {
     const sid = $activeSessionId.get()
     if (!sid) return
@@ -1468,6 +1462,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const 当前工作区路径 = sessionId
     ? (tasks.find((t) => t.sessionId === sessionId)?.workspace ?? tasks.find((t) => t.sessionId === sessionId)?.scratchWorkspace)
     : undefined
+  const turnReview = useMemo(() => ({
+    workspace: 当前工作区路径,
+    open: openFile,
+    load: async (toolCallId: string, path: string) => {
+      if (!sessionId || $activeSessionId.get() !== sessionId) return undefined
+      const result = await client.get<{ diff?: string }>("readTurnDiff", { sessionId, toolCallId, path })
+      return $activeSessionId.get() === sessionId ? result.diff : undefined
+    },
+  }), [client, sessionId, openFile, 当前工作区路径])
   /** Bot room reads the same scoped files without changing the dock tenant. */
   const readBotArtifact = useCallback((path: string) => {
     return 读产物(botArtifactPreviewPath(path, 当前工作区路径, !!文件所在))
@@ -3583,6 +3586,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * ——那正是「看起来一切正常」的反面（2026-08-17 e2e 撞出来的）。
    */
   const [刷新令牌, 设刷新令牌] = useState(0)
+  // File writes can finish while the tree is already open. Refresh once the turn settles.
+  useEffect(() => {
+    if (!busy && artifacts && rightDockOpen && rightDockTenant === "files" && !文件所在)
+      设刷新令牌(n => n + 1)
+  }, [busy, artifacts, rightDockOpen, rightDockTenant, 文件所在])
   const 目录批次完成 = useCallback(() => 设刷新令牌(n => n + 1), [])
   const 确认上传 = useCallback((owner: NonNullable<typeof 文件所在>, target: string, sources: string[], folder = false) => {
     setConfirming({
@@ -4051,6 +4059,20 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const deleteBrowserFile = (path: string) => { if (文件所在) 删一个(path); else { const relative = browserWorkspaceRelative(path); if (relative) 删一个(relative) } }
   const deleteBrowserDirectory = (path: string) => { if (文件所在) 删一个目录(path); else { const relative = browserWorkspaceRelative(path); if (relative) 删一个目录(relative) } }
 
+  // Use the same resolved project root as the tree, including symlinked workspaces.
+  const latestReplyId = useStore($latestReplyId)
+  const fileTurn = useMemo(() => {
+    if (busy || 文件所在 || !artifacts || !latestReplyId || !session || !browserProjectPath) return
+    const result = 本轮产物($items.get(), latestReplyId, artifacts, session.kind)
+    if (result.kind !== "some") return
+    const files = new Map<string, import("../protocol/entities.js").TurnChange | "new">()
+    for (const file of result.artifacts) {
+      if (file.exists !== false) files.set(absoluteFilePath(file.path, browserProjectPath), "new")
+    }
+    for (const change of result.changes ?? []) files.set(absoluteFilePath(change.path, browserProjectPath), change)
+    return { files, review: turnReview }
+  }, [busy, 文件所在, latestReplyId, session, artifacts, browserProjectPath, turnReview])
+
   /**
    * 文件那一片**只有一份实现，两个摆法**（2026-08-19）。
    *
@@ -4071,8 +4093,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    */
   const 造文件面板 = (铺开: boolean) => (
     <CodeEditingContext.Provider value={codeEditing}>
+      <FileTurnContext.Provider value={fileTurn}>
       <FilesView
-        previewOpen={filePreviewOpen}
+        previewOpen={filePreviewOpen && !!selectedBrowserPath}
         onClosePreview={() => {
           setFilePreviewOpen(false)
           if (fileContent?.kind === "pdf") {
@@ -4167,6 +4190,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             }
           : {})}
       />
+      </FileTurnContext.Provider>
     </CodeEditingContext.Provider>
   )
 

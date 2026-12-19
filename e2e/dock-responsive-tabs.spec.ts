@@ -50,12 +50,12 @@ test("标签随实际坞宽度展开收回，当前面板始终可见且菜单�
     expect(Math.abs(bounds[i]!.center - bounds[0]!.center)).toBeLessThan(1)
   }
   // 模拟计数增长的真实 DOM 尺寸变化，宽度 prop 与容器均不变。
-  await page.locator('[data-dock-tab="artifacts"]').evaluate(el => {
+  await page.locator('[data-dock-tab="notebook"]').evaluate(el => {
     const badge = document.createElement("span"); badge.className = "dock-tab-badge"; badge.textContent = "9999"; el.append(badge)
   })
-  await expect(page.getByRole("tab", { name: "产物", exact: true })).toHaveCount(0)
-  await page.locator('[data-dock-tab="artifacts"] .dock-tab-badge').evaluate(el => el.remove())
-  await expect(page.getByRole("tab", { name: "产物", exact: true })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "笔记本", exact: true })).toHaveCount(0)
+  await page.locator('[data-dock-tab="notebook"] .dock-tab-badge').evaluate(el => el.remove())
+  await expect(page.getByRole("tab", { name: "笔记本", exact: true })).toBeVisible()
   // 菜单打开时部分展开，会移走原来聚焦的菜单项；键盘仍应停留在剩余菜单中。
   await page.getByRole("button", { name: "更多面板", exact: true }).click()
   await expect(page.getByRole("menuitem").first()).toBeFocused()

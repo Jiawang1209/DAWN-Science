@@ -786,7 +786,7 @@ test("远端删除说「永久」，本地说「废纸篓」，且都落账", as
   await expect
     .poll(async () => existsSync(`${workspace}/要删的.txt`), { timeout: 15_000 })
     .toBe(false)
-  await expect(page.locator(".file-preview")).toContainText("选一个文件")
+  await expect(page.locator(".file-preview")).toHaveCount(0)
 
   // ── 远端：文案是「永久删除」，确认框说找不回来
   await 展开远端(page)

@@ -2592,6 +2592,7 @@ textarea[data-moving-text] { cursor: move; }
   color: var(--dawn-text-2);
   white-space: nowrap;
 }
+.files-where:has(.files-navigation-controls) { column-gap: var(--dawn-space-1); }
 .files-where > .btn { flex: 0 0 auto; }
 .files-navigation-controls { display: flex; align-items: center; gap: var(--dawn-space-1); }
 .files-forward-icon { display: inline-flex; transform: rotate(180deg); }
@@ -10965,3 +10966,44 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   .goal-line { flex-wrap: wrap; }
   .goal-line .goal-text { order: 4; flex: 1 0 100%; padding-bottom: var(--dawn-space-1); }
 }
+
+/* Keep the task strip and input docked while only the transcript scrolls. */
+.main .conversation > .composer:has(.session-progress) { flex: none; }
+@media (max-height: 900px) {
+  .main .conversation > .composer:has(.session-progress) { --dawn-composer-field-h: var(--dawn-composer-field-min-h); }
+}
+.session-progress { overscroll-behavior: contain; }
+.file-turn-status { flex: none; color: var(--dawn-accent); font-size: var(--dawn-fs-meta); }
+.change-hover {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dawn-surface-elevated);
+  border: var(--dawn-hairline) solid var(--dawn-stroke-float);
+  border-radius: var(--dawn-radius-lg);
+  color: var(--dawn-text-1);
+  box-shadow: var(--dawn-shadow-float);
+  font-size: var(--dawn-fs-meta);
+}
+.change-hover header {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-3);
+  padding: var(--dawn-space-3) var(--dawn-space-4);
+  color: var(--dawn-text-2);
+  font-family: var(--dawn-font-mono);
+  border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-3);
+}
+.change-hover header > span:first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.change-hover p { margin: var(--dawn-space-3); }
+.change-hover .diff { overflow: auto; overscroll-behavior: contain; border-radius: 0; font-size: var(--dawn-fs-sub); }

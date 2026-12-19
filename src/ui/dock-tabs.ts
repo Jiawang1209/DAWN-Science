@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from "react"
 import { 全部房客, 常用房客, type 坞房客 } from "./state/right-dock.js"
 
 /** 保留常用入口优先级；展开、收回和切换时都沿用同一顺序。 */
-export const dockTabOrder: readonly 坞房客[] = [...常用房客, ...全部房客.filter(who => !常用房客.includes(who))]
+export const dockTabOrder: readonly 坞房客[] = [...常用房客, ...全部房客.filter(who => !常用房客.includes(who) && who !== "artifacts"), "artifacts"]
 
 /** available 已扣除头部内距、关闭按钮及其间隙；仅在溢出时为更多留位。 */
 export function fitDockTabs(widths: ReadonlyMap<坞房客, number>, available: number, moreWidth: number, gap: number, current: 坞房客): 坞房客[] {

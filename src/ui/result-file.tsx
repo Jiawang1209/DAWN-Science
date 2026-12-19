@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type HTMLAttributes } from "react"
 import { observeCodeBlockVisibility } from "./code-block-visibility.js"
 import type { 文件类 } from "./file-kind.js"
 import { 类型图标 } from "./files.js"
@@ -14,11 +14,12 @@ function ResultPath({ path }: { path: string }) {
 
 export type LoadThumbnail = (path: string) => Promise<string | undefined>
 
-export function ResultFile({ path, kind, label, disabled, loadThumb, onOpen, children }: {
+export function ResultFile({ path, kind, label, disabled, loadThumb, onOpen, hover, children }: {
   path: string
   kind: 文件类
   label: string
   disabled?: boolean
+  hover?: Pick<HTMLAttributes<HTMLButtonElement>, "onMouseEnter" | "onMouseLeave" | "onFocus" | "onBlur" | "aria-describedby"> | undefined
   loadThumb?: LoadThumbnail | undefined
   onOpen: () => void
   children: ReactNode
@@ -47,7 +48,7 @@ export function ResultFile({ path, kind, label, disabled, loadThumb, onOpen, chi
   return (
     <li ref={row}>
       <Button variant="ghost" size="default" className="generated-chip"
-        aria-label={label} disabled={disabled} onClick={onOpen}>
+        {...hover} aria-label={label} disabled={disabled} onClick={onOpen}>
         {缩略 && !失败 && 可缩略
           ? <img src={缩略} alt="" onError={() => 设失败(true)} />
           : <类型图标 类={kind} />}

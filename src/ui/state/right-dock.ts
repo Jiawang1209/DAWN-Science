@@ -47,12 +47,11 @@ export type 坞房客 = "route" | "review" | "files" | "artifacts" | "notebook" 
  * 坞正是「对话旁边看事实」的位置；原来那一整屏还会把对话顶掉。
  *
  * 「产物」2026-08-26 加（spec 2026-08-26-产物 §5）。
- * 「笔记本」2026-08-26 加（spec `2026-08-26-笔记本`），排在「产物」之后——
- * 两者都是「对话之外再看一眼」的东西，紧挨着。
- * 「对话」2026-09-24 加（spec `2026-09-24-侧边对话`）：坞里跑第二段对话，排在最后。
+ * 「笔记本」2026-08-26 加（spec `2026-08-26-笔记本`）。
+ * 「对话」2026-09-24 加（spec `2026-09-24-侧边对话`）：坞里跑第二段对话，与文件一起常驻。
  * 「子 agent」2026-09-27 加（spec `2026-09-27-子agent看得见`），排在「团队」前——两者都是「谁在替主 agent 干活」。
  */
-export const 常用房客: readonly 坞房客[] = ["files", "artifacts", "notebook"]
+export const 常用房客: readonly 坞房客[] = ["files", "chat", "notebook"]
 
 export const 全部房客: readonly 坞房客[] = ["route", "review", "files", "artifacts", "notebook", "overview", "web", "subagent", "team", "chat", "bot"]
 

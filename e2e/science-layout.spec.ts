@@ -162,5 +162,14 @@ test.describe("自动分析报告", () => {
     await expect(page.locator("main.main")).toContainText("01_分组统计.py · L2")
     expect(dawn.requests).toHaveLength(3)
     await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()
+    await 进坞(page, "概览")
+    const usage = dock.locator(".token-ledger")
+    await expect(usage).toContainText("深度撰写 · 1 次")
+    await expect(usage).toContainText("对话 · 1 轮")
+    // The mock tool chunk has no usage. Only the chat reply and report
+    // supply receipts, each with 12 input and 8 output tokens.
+    await expect(usage.locator("tbody td")).toHaveText(["12","8","0","12","8","0"])
+    await expect(dock.locator(".token-summary")).toContainText("40 tokens")
+    expect(dawn.requests).toHaveLength(3)
   })
 })

@@ -315,6 +315,22 @@ export class RunStore {
     return 汇总用量(this.db, 今天)
   }
 
+  /** All settled calls in this session, independent of run history pagination.
+   * Preserve null for a field that the provider never reported. */
+  sessionTokens(sessionId: string) {
+    return this.db.prepare(`
+      SELECT request_type AS kind, COUNT(*) AS calls,
+             SUM(cost_input_tokens) AS input, SUM(cost_output_tokens) AS output,
+             SUM(cost_cache_read_tokens) AS cacheRead,
+             COUNT(*) - COUNT(cost_input_tokens + cost_output_tokens) AS incomplete
+      FROM runs WHERE session_id = ? AND status <> 'running'
+        AND request_type IN ('agent_turn','deep_report')
+      GROUP BY request_type ORDER BY request_type`).all(sessionId) as {
+        kind: "agent_turn" | "deep_report"; calls: number; incomplete: number
+        input: number | null; output: number | null; cacheRead: number | null
+      }[]
+  }
+
   finish(runId: string, fin: RunFinish): void {
     this.db
       .prepare(`

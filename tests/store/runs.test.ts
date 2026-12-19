@@ -433,3 +433,23 @@ describe("v14 · 服务器「上一次连上」", () => {
     expect(读(db)).toBeNull()
   })
 })
+
+it("会话用量区分对话与深度撰写，保留未知字段并纳入有用量的失败调用", () => {
+  const {runs} = seed(makeDb())
+  function add(id: string, requestType: string, tokens: {inputTokens?:number; outputTokens?:number; cacheReadTokens?:number}) {
+    runs.insert({...baseRun,runId:id,requestType})
+    runs.finish(id,{status:"failed",finishedAt:baseRun.startedAt,hasError:true,model:"provider/model",
+      cost:{visible:false,reason:"未报金额",...tokens}})
+  }
+  add("a","agent_turn",{inputTokens:7,outputTokens:3,cacheReadTokens:90})
+  add("b","agent_turn",{outputTokens:4})
+  add("c","deep_report",{inputTokens:30,outputTokens:10})
+  add("d","tool_call:read",{})
+  runs.insert(baseRun)
+  expect(runs.sessionTokens("s1")).toEqual([
+    {kind:"agent_turn",calls:2,input:7,output:7,cacheRead:90,incomplete:1},
+    {kind:"deep_report",calls:1,input:30,output:10,cacheRead:null,incomplete:0},
+  ])
+  expect(runs.sessionTokens("other")).toEqual([])
+  expect(runs.usage("2026-08-08")).toMatchObject({total:54,cacheRead:90})
+})

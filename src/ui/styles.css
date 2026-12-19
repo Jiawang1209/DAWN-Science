@@ -972,6 +972,34 @@ pre {
 }
 .unknown { color: var(--dawn-text-2); }
 
+.token-summary, .context-fill {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--dawn-space-1) var(--dawn-space-2);
+  font-variant-numeric: tabular-nums;
+}
+.token-ledger {
+  margin-top: var(--dawn-space-1);
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--dawn-fs-badge);
+  font-variant-numeric: tabular-nums;
+}
+.token-ledger :is(th,td) {
+  font-weight: normal;
+  text-align: end;
+  padding-block: var(--dawn-space-1);
+  overflow-wrap: anywhere;
+}
+.token-ledger th:first-child { text-align: start; }
+.token-ledger thead, .token-recent, .context-bytes summary { color: var(--dawn-text-3); }
+.token-ledger thead { border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-4); }
+.context-fill { align-items: center; font-size: var(--dawn-fs-badge); }
+.context-fill .ctx-bar { flex: 1; }
+.context-bytes summary { cursor: pointer; font-size: var(--dawn-fs-badge); margin-top: var(--dawn-space-1); }
+
 /* 上下文的三档：标签一行、数值一行。
    上一版三个 span 直接并排、没有任何间距，渲染成「系统提示词7.5 KB59%」，
    而且会在 `7.5` 和 `KB` 之间断行——**那不是不好看，那是坏了** */

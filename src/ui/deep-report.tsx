@@ -6,7 +6,8 @@ import { Button } from "./primitives.js"
 
 type Result = ResponseOf<"deepAnalysisReport">
 
-export function DeepReport({client, sessionId, open}: {
+export function DeepReport({client, sessionId, open, onSettled}: {
+  onSettled:()=>void
   client:WorkbenchClient; sessionId:string; open:(path:string)=>void
 }) {
   const [preview,setPreview] = useState<Extract<Result,{evidence:string}>>()
@@ -29,6 +30,8 @@ export function DeepReport({client, sessionId, open}: {
         setPreview(undefined)
       }
     } finally {
+      // The user may have switched to Overview while the model was writing.
+      if (preview) onSettled()
       if (ticket.current === id) setBusy(false)
     }
   }

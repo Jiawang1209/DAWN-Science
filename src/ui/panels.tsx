@@ -11,6 +11,7 @@
 import { formatTokens } from "./format.js"
 import type {
   Cost,
+  ResponseOf,
   FileChangeFacts,
   ProvenanceLink,
   RunSummary,
@@ -213,6 +214,7 @@ export function ChangesPanel({
  * 把「不可见」显示成 0 会让人以为免费，那是错的。
  */
 export interface ContextUsage {
+  ledger?: ResponseOf<"getContextUsage">["ledger"]
   provider?: string
   model?: string
   contextWindow?: number
@@ -229,6 +231,35 @@ export interface ContextUsage {
 
 const KB = (n: number): string =>
   n < 1024 ? `${n} 字节` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`
+
+export function TokenPanel({ledger, latest}: {ledger: ContextUsage["ledger"]; latest: Cost | undefined}) {
+  if (!ledger?.length) return null
+  const incomplete = ledger.reduce((n,r) => n + r.incomplete, 0)
+  const recorded = ledger.some(r => r.input !== null || r.output !== null)
+  const total = ledger.reduce((n,r) => n + (r.input ?? 0) + (r.output ?? 0), 0)
+  const cell = (n: number | null | undefined) => n == null
+    ? <span title={t("未记录")}>—</span>
+    : <span title={n.toLocaleString()}>{formatTokens(n)}</span>
+  return <Panel title={t("会话用量")}>
+    <div className="token-summary">
+      <strong className="amount">{recorded ? tf("{0} tokens",total.toLocaleString()) : t("尚未记录")}</strong>
+      <span className="hint">{t("输入 + 输出，缓存单列")}</span>
+    </div>
+    <table className="token-ledger">
+      <thead><tr><th scope="col">{t("来源")}</th><th scope="col">{t("输入")}</th><th scope="col">{t("输出")}</th><th scope="col">{t("缓存读")}</th></tr></thead>
+      {ledger.map(r => <tbody key={r.kind}>
+        <tr>
+          <th scope="row">{r.kind === "agent_turn" ? tf("对话 · {0} 轮",r.calls) : tf("深度撰写 · {0} 次",r.calls)}</th>
+          <td>{cell(r.input)}</td><td>{cell(r.output)}</td><td>{cell(r.cacheRead)}</td>
+        </tr>
+        {r.kind === "agent_turn" && r.calls > 1 && latest && <tr className="token-recent">
+          <th scope="row">{t("其中最近一轮")}</th><td>{cell(latest.inputTokens)}</td><td>{cell(latest.outputTokens)}</td><td>{cell(latest.cacheReadTokens)}</td>
+        </tr>}
+      </tbody>)}
+    </table>
+    {incomplete > 0 && <p className="hint">{tf("有 {0} 条记录缺少输入或输出，仅累加已知值。",incomplete)}</p>}
+  </Panel>
+}
 
 /**
  * 上下文用量（①-B″ · U3）。
@@ -256,6 +287,8 @@ export function ContextPanel({ usage }: { usage: ContextUsage | undefined }) {
       </Panel>
     )
   }
+  const pct = !usage.afterCompaction && usage.usedTokens !== undefined && usage.contextWindow
+    ? usage.usedTokens / usage.contextWindow * 100 : undefined
   const { system, tools, history } = usage.bytes
   const total = system + tools + history
   const rows: { label: string; n: number }[] = [
@@ -277,43 +310,50 @@ export function ContextPanel({ usage }: { usage: ContextUsage | undefined }) {
                 : t("尚未采集")}
         {usage.model ? ` · ${usage.model}` : ""}
       </p>
+      {pct !== undefined && <div className="context-fill">
+        <div className="ctx-bar" aria-hidden="true"><span className="ctx-seg seg-1" style={{width:Math.min(pct,100)+"%"}} /></div>
+        <span>{pct > 0 && pct < 1 ? "<1" : Math.floor(pct)}%</span>
+      </div>}
       {usage.compactAt !== undefined && usage.contextWindow ? (
         <p className="hint">{tf("到 {0} tokens 会自动压缩（给摘要留 {1}）", formatTokens(usage.compactAt), formatTokens(usage.contextWindow - usage.compactAt))}</p>
       ) : null}
-      {/* **这一行是整个面板的要害。** 不写清楚，人就会把下表当成 token 分解 */}
-      <p className="hint">{t("下表按字节，不是 token")}</p>
-      {/**
-       * 三档占比的堆叠条。**它表达的是下面那张表，不是新事实**——
-       * 宽度就是字节占比，与「下表按字节，不是 token」那句话说的是同一件事。
-       *
-       * 宽度用行内样式，因为它**是数据**：百分比来自这一次的实际字节数，
-       * 不是某个设计决定。颜色仍然只从令牌来。
-       */}
-      {total > 0 ? (
-        <div className="ctx-bar" aria-hidden="true">
+      <details className="context-bytes">
+        <summary>{t("查看字节构成")}</summary>
+        {/* **这一行是整个面板的要害。** 不写清楚，人就会把下表当成 token 分解 */}
+        <p className="hint">{t("下表按字节，不是 token")}</p>
+        {/**
+         * 三档占比的堆叠条。**它表达的是下面那张表，不是新事实**——
+         * 宽度就是字节占比，与「下表按字节，不是 token」那句话说的是同一件事。
+         *
+         * 宽度用行内样式，因为它**是数据**：百分比来自这一次的实际字节数，
+         * 不是某个设计决定。颜色仍然只从令牌来。
+         */}
+        {total > 0 ? (
+          <div className="ctx-bar" aria-hidden="true">
+            {rows.map((r) => (
+              <span
+                key={r.label}
+                className={`ctx-seg seg-${rows.indexOf(r) + 1}`}
+                style={{ width: `${(r.n / total) * 100}%` }}
+              />
+            ))}
+          </div>
+        ) : null}
+        <ul className="stat-row ctx-rows">
           {rows.map((r) => (
-            <span
-              key={r.label}
-              className={`ctx-seg seg-${rows.indexOf(r) + 1}`}
-              style={{ width: `${(r.n / total) * 100}%` }}
-            />
+            <li key={r.label} className="ctx-row">
+              <span className="name">{r.label}</span>
+              {/* 值与百分比必须在同一行里，且中间有间距。
+                  上一版三个 span 直接并排、没有任何分隔，渲染出来是
+                  「系统提示词7.5 KB59%」，而且会在 `7.5` 和 `KB` 之间断行 */}
+              <span className="ctx-value">
+                <span className="amount">{KB(r.n)}</span>
+                <span className="hint">{total > 0 ? `${Math.round((r.n / total) * 100)}%` : "—"}</span>
+              </span>
+            </li>
           ))}
-        </div>
-      ) : null}
-      <ul className="stat-row ctx-rows">
-        {rows.map((r) => (
-          <li key={r.label} className="ctx-row">
-            <span className="name">{r.label}</span>
-            {/* 值与百分比必须在同一行里，且中间有间距。
-                上一版三个 span 直接并排、没有任何分隔，渲染出来是
-                「系统提示词7.5 KB59%」，而且会在 `7.5` 和 `KB` 之间断行 */}
-            <span className="ctx-value">
-              <span className="amount">{KB(r.n)}</span>
-              <span className="hint">{total > 0 ? `${Math.round((r.n / total) * 100)}%` : "—"}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+        </ul>
+      </details>
     </Panel>
   )
 }
@@ -639,7 +679,7 @@ export function VariablesPanel({ state,onTable }: { state: VariablesState;onTabl
   )
 }
 
-export function CostPanel({ cost }: { cost: Cost | undefined }) {
+export function CostPanel({ cost, showTokens = true }: { cost: Cost | undefined; showTokens?: boolean }) {
   if (!cost) {
     return (
       <Panel title={t("成本")}>
@@ -658,12 +698,12 @@ export function CostPanel({ cost }: { cost: Cost | undefined }) {
   return (
     <Panel title={t("成本")}>
       <p className="amount">${cost.totalUSD.toFixed(6)}</p>
-      <p className="tokens">
+      {showTokens ? <p className="tokens">
         输入 {formatTokens(cost.inputTokens)} · 输出 {formatTokens(cost.outputTokens)}
         {cost.cacheReadTokens === undefined
           ? null
           : ` · 缓存读 ${formatTokens(cost.cacheReadTokens)}`}
-      </p>
+      </p> : <p className="hint">{t("最近一轮对话")}</p>}
     </Panel>
   )
 }
@@ -720,7 +760,7 @@ export function RunsPanel({ runs }: { runs: readonly RunSummary[] }) {
           return (
             <li key={r.runId} className={r.hasError ? "run err" : "run"}>
               <span className="origin">{t(ORIGIN_LABEL[r.origin])}</span>
-              <span className="req">{r.requestType}</span>
+              <span className="req">{r.requestType === "deep_report" ? t("深度撰写分析报告") : r.requestType}</span>
               <span className="status">{t(STATUS_LABEL[r.status])}</span>
               {d ? <span className="dur">耗时 {d}</span> : null}
             </li>

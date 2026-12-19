@@ -89,16 +89,16 @@ export interface RunRecorderOptions {
  */
 function 合成成本(
   cost: Cost | undefined,
-  tokens: { input: number; output: number; cacheRead: number } | undefined,
+  tokens: { input?: number; output?: number; cacheRead?: number } | undefined,
 ): Cost | undefined {
   if (!tokens) return cost
   if (cost?.visible === true) return cost
   return {
     visible: false,
     reason: cost?.reason ?? "该 provider 只报 token，不报金额",
-    inputTokens: tokens.input,
-    outputTokens: tokens.output,
-    ...(tokens.cacheRead ? { cacheReadTokens: tokens.cacheRead } : {}),
+    ...(tokens.input !== undefined ? {inputTokens: tokens.input} : {}),
+    ...(tokens.output !== undefined ? {outputTokens: tokens.output} : {}),
+    ...(tokens.cacheRead !== undefined ? { cacheReadTokens: tokens.cacheRead } : {}),
   }
 }
 
@@ -124,7 +124,7 @@ interface Open {
    *
    * 缺省 = 这一轮一次用量都没收到，**与「花了 0 个」不是一回事**。
    */
-  pendingTokens?: { input: number; output: number; cacheRead: number } | undefined
+  pendingTokens?: { input?: number; output?: number; cacheRead?: number } | undefined
   /** 这一轮实际是谁答的。**后到的覆盖先到的**——换模型发生在轮内时以最后一次为准 */
   pendingModel?: string | undefined
   /**
@@ -340,11 +340,10 @@ export class RunRecorder {
      */
     if (event.kind === "turn_usage") {
       if (!s?.turnRunId) return
-      const 攒 = s.pendingTokens ?? { input: 0, output: 0, cacheRead: 0 }
-      s.pendingTokens = {
-        input: 攒.input + (event.usage.input ?? 0),
-        output: 攒.output + (event.usage.output ?? 0),
-        cacheRead: 攒.cacheRead + (event.usage.cacheRead ?? 0),
+      const totals = s.pendingTokens ??= {}
+      for (const field of ["input", "output", "cacheRead"] as const) {
+        const value = event.usage[field]
+        if (value !== undefined) totals[field] = (totals[field] ?? 0) + value
       }
       if (event.model) s.pendingModel = event.model
       return

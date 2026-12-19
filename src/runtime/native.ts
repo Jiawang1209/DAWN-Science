@@ -3412,7 +3412,7 @@ ${描述}`
       this.emit({
         kind: "cost",
         sessionId,
-        cost: { visible: false, reason: "该 provider 只报 token，不报金额；token 用量见上下文栏" },
+        cost: { visible: false, reason: "该 provider 只报 token，不报金额" },
       })
       // 回退这一轮：这一轮收尾拍一张结尾并记录本轮差异。不等它——`开轮` / `回退` 排在同一条链上，自然在它之后（2026-09-27）
       void this.存档们.get(sessionId)?.收尾()
@@ -3772,7 +3772,7 @@ ${描述}`
   async 问一句(
     目标: { sessionId: SessionId } | { provider: string; model: string },
     /** `temperature: null` = 不带这个参数、用服务商自己的默认（验 key 用；有的模型只收一个值，2026-09-28）；不给 = 0.3 */
-    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:{input:number; output:number})=>void },
+    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:import("../project/deep-report.js").ReportUsage)=>void },
   ): Promise<{ text: string; model: string }> {
     const runtime = await this.runtime()
     const model =
@@ -3803,9 +3803,9 @@ ${描述}`
     }
     const msg='result' in response ? await response.result() : await response
     if (req.onUsage && msg.usage) {
-      const {input,output,cacheRead,cacheWrite} = msg.usage
-      const totalInput = input + (cacheRead ?? 0) + (cacheWrite ?? 0)
-      if (totalInput || output) req.onUsage({input:totalInput,output})
+      const {input,output,cacheRead} = msg.usage
+      // Match the turn ledger. Cache reads are reported separately.
+      if (input || output || cacheRead) req.onUsage({input,output,cacheRead,model:`${model.provider}/${model.id}`})
     }
     if (req.onUsage && msg.stopReason === "length") throw Error("模型输出被截断，未保存深度版。")
     if(req.onText && msg.stopReason==='length') throw new Error("代码建议超过输出限制，未应用，请缩小范围")

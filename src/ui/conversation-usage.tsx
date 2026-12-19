@@ -46,30 +46,34 @@ function SessionUsageImpl({ items }: { items: readonly TranscriptItem[] }) {
    * 数全来自转录条目：轮 = 你说的那几条；工具耗时 = 每条工具的 endedAt − startedAt。
    */
   const 合 = useMemo(() => {
-    let input = 0
-    let output = 0
-    let cache = 0
-    let 有过 = false
-    const activity = sessionActivity(items)
+    const totals: {input?:number; output?:number; cacheRead?:number} = {}
+    let complete = true
     for (const it of items) {
       if (it.type !== "turn" || !it.usage) continue
-      有过 = true
-      input += it.usage.input ?? 0
-      output += it.usage.output ?? 0
-      cache += it.usage.cacheRead ?? 0
+      for (const field of ["input","output","cacheRead"] as const) {
+        const value = it.usage[field]
+        if (value !== undefined) totals[field] = (totals[field] ?? 0) + value
+        else if (field !== "output") complete = false
+      }
     }
-    return 有过 ? { input, output, cache, 轮: activity.turns, 工具: activity.tools, 工具毫秒: activity.toolMs ?? 0, 命中: input + cache > 0 ? Math.round((cache / (input + cache)) * 100) : undefined } : undefined
+    const {input,output,cacheRead:cache} = totals
+    if (input === undefined && output === undefined && cache === undefined) return undefined
+    const activity = sessionActivity(items)
+    const hit = complete && input !== undefined && cache !== undefined && input + cache > 0
+      ? Math.round((cache / (input + cache)) * 100) : undefined
+    return { input, output, cache, 轮: activity.turns, 工具: activity.tools, 工具毫秒: activity.toolMs ?? 0, 命中: hit }
   }, [items])
 
   // **一轮都还没说过话时什么都不显示**：一排 0 会被读成「不花钱」
   if (!合) return null
+  const count = (n: number | undefined) => n === undefined ? "—" : formatTokens(n)
   const 时长 = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} m ${Math.round((ms % 60_000) / 1000)} s`)
   return (
     <span className="session-usage" aria-label={t("这一整段对话累计")}>
       {tf("{0} 轮", 合.轮)}
       {合.工具 > 0 ? ` · ${tf("工具 {0} 次", 合.工具)}${合.工具毫秒 > 0 ? ` ${时长(合.工具毫秒)}` : ""}` : ""}
       {" · "}
-      {tf("输入 {0} · 输出 {1} · 缓存 {2}", formatTokens(合.input), formatTokens(合.output), formatTokens(合.cache))}
+      {tf("输入 {0} · 输出 {1} · 缓存 {2}", count(合.input), count(合.output), count(合.cache))}
       {合.命中 !== undefined ? ` · ${tf("命中 {0}%", 合.命中)}` : ""}
     </span>
   )

@@ -1,4 +1,4 @@
-import { deepReport, evidenceText } from "../../src/project/deep-report.js"
+import { composeDeep, deepReport, evidenceText } from "../../src/project/deep-report.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -114,6 +114,26 @@ describe("后台分析总报告", () => {
     writeFileSync(path(result.path),"同名用户文件")
     await expect(generate()).rejects.toThrow("已有同名文件")
     expect(calls).toBe(1)
+  })
+
+  it("保留原始图表，去除跨章节重复句，校验表号并以结论收束", async () => {
+    await prepare()
+    const body = (await load()).body
+    const evidence = evidenceText(body)
+    expect(evidence).toContain("表 1")
+    const render = (text:string) => composeDeep(body,evidence,text,"model")
+    const report = render(draft.replace("限于样本。","两组均值不同。限于样本。"))
+    expect(report.match(/两组均值不同。/g)).toHaveLength(1)
+    expect(report.indexOf("## 局限性")).toBeLessThan(report.indexOf("## 主要结论"))
+    expect(report.split("## 分析结果")[1]?.split("## 结果解读")[0]).toBe(body.split("## 分析结果")[1]?.split("## 结果解读")[0])
+    expect(() => composeDeep(body,evidence+"\n| A | 1.2 | 3.4 | 5.6 |",draft.replace("组间差值为 0.6。","A 组分别为1.2、3.4和5.6。"),"m")).toThrow("重复整行")
+    expect(composeDeep(body,evidence.replace("两组均值不同。","两次结果一致。"),draft.replace("组间差值为 0.6。","排序发生变化。"),"m")).toContain("请复核")
+    const repeated = draft.replace("组间差值为 0.6。","表1显示两组均值不同，且另一批样本的结果一致。")
+    expect(render(repeated)).toContain("另一批样本的结果与表 1 一致。")
+    expect(render(repeated).match(/两组均值不同。/g)).toHaveLength(1)
+    expect(render(repeated.replace("显示两组均值不同","显示两组均值接近"))).toContain("显示两组均值接近")
+    expect(() => render(draft.replace("限于样本。","两组均值不同。"))).toThrow("重复章节")
+    expect(() => render(draft.replace("组间差值","表 4 的组间差值"))).toThrow("未提供的表格")
   })
 
   it("限制单项目并发，在提交前和返回后同时检查版本", async () => {

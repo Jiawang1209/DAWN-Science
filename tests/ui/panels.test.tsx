@@ -12,6 +12,7 @@ import {
   mayIncludeUserEdits,
   ChangesPanel,
   ContextPanel,
+  TokenPanel,
   CostPanel,
   ProvenanceBadge,
   RunsPanel,
@@ -204,4 +205,16 @@ describe("ContextPanel（2026-09-27 口径）", () => {
     render(<ContextPanel usage={{ ...底, usedTokens: 20, compactAt: 111_616 }} />)
     expect(screen.getByText(/到 111.6k tokens 会自动压缩/)).toBeTruthy()
   })
+})
+
+it("坞中累计不重复计入最近一轮、缓存和上下文，未上报字段显示为未知", () => {
+  const {container} = render(<TokenPanel ledger={[
+    {kind:"agent_turn",calls:2,input:103,output:12,cacheRead:910,incomplete:1},
+    {kind:"deep_report",calls:1,input:50,output:15,cacheRead:null,incomplete:0},
+  ]} latest={{visible:false,reason:"未提供",inputTokens:98,outputTokens:10}} />)
+  expect(screen.getByText("180 tokens")).toBeDefined()
+  expect(screen.getByText("其中最近一轮")).toBeDefined()
+  expect(screen.getByText("深度撰写 · 1 次")).toBeDefined()
+  expect(screen.getByText(/仅累加已知值/)).toBeDefined()
+  expect(container.textContent).toContain("—")
 })

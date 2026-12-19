@@ -65,6 +65,7 @@ import {
   AttributionCaveat,
   ChangesPanel,
   ContextPanel,
+  TokenPanel,
   CostPanel,
   ProvenanceBadge,
   RunsPanel,
@@ -204,6 +205,7 @@ import {
   loadProjects,
   loadProviders,
   loadContextUsage,
+  setContextUsage,
   loadRunDetail,
   loadRuns,
   carryDraft,
@@ -964,6 +966,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   useEffect(() => {
     // 切到的这一段若挂着自己的回显（空态第一句，A1）就留着：快照到之前那一下不再是「还没有对话」
     resetTranscript(sessionId)
+    setContextUsage(undefined)
     if (!sessionId) return
     /**
      * **取完快照要把会话列表也重取一遍**（会话续接，2026-08-11）。
@@ -1042,8 +1045,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 正好把这个掩盖了。claude 那条（假 CLI 会调一次工具）当场就红了。
    */
   const latestCost = useMemo(
-    () => runs.find((r) => r.requestType === "agent_turn" && r.cost !== undefined)?.cost,
-    [runs],
+    () => runs.find((r) => r.sessionId === sessionId && r.requestType === "agent_turn" && r.status !== "running")?.cost,
+    [runs, sessionId],
   )
 
   /**
@@ -4114,7 +4117,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         reportActions={sessionId && session?.kind === "native" && !文件所在 && selectedBrowserPath &&
           browserWorkspaceRelative(selectedBrowserPath) === "results/reports/分析总报告.md" &&
           fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->") ?
-          <DeepReport key={sessionId} client={client} sessionId={sessionId}
+          <DeepReport key={sessionId} client={client} sessionId={sessionId} onSettled={refreshLedger}
             open={path=>openBrowserFile(absoluteFilePath(path, browserProjectPath))} /> : undefined}
         previewOpen={filePreviewOpen && !!selectedBrowserPath}
         onClosePreview={() => {
@@ -6524,11 +6527,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 <p className="empty">{t("还没有选中会话。开一段对话，这里就是它的事实面：成本、上下文、变量、环境与账本。")}</p>
               ) : (
                 <>
-                  {/* **取最近一条带成本的 `agent_turn`**，不是「最新那条 run」——
+                  {/* **取最近一条已结束的 `agent_turn`**，不是「最新那条 run」——
                       见 `latestCost` 的说明。都没有时面板说「尚未记录」 */}
-                  <CostPanel cost={latestCost} />
+                  <TokenPanel ledger={contextUsage?.ledger} latest={latestCost} />
                   {/* 上下文用量：已用来自 pi 的 getContextUsage（真回复的用量 + 之后新加的估一截，估了写「约」）；下表按字节，不拿字节去凑 token（2026-09-27 更正：此前这里说「尚未采集」，08-10 就接上了） */}
                   <ContextPanel usage={contextUsage} />
+                  <CostPanel cost={latestCost} showTokens={!contextUsage?.ledger?.length} />
                   {/* 变量：**三态在界面上分得开**——不支持要说原因，空是真的空 */}
                   <VariablesPanel state={variables} />
                   {/* 环境：**准入时刻冻结的那一份**，不是现在重新探的 */}

@@ -2336,6 +2336,15 @@ export const EN: Readonly<Record<string, string>> = {
   "报错": "error",
 
   /* ── 确认框 ─────────────────────────────────────────────────── */
+  "会话用量": "Session usage",
+  "输入 + 输出，缓存单列": "Input + output, cache separate",
+  "缓存读": "Cache read",
+  "对话 · {0} 轮": "Chat · {0} turns",
+  "深度撰写 · {0} 次": "Reports · {0} calls",
+  "其中最近一轮": "Of which, last turn",
+  "有 {0} 条记录缺少输入或输出，仅累加已知值。": "{0} records lack input or output. Only reported tokens are counted.",
+  "查看字节构成": "Byte breakdown",
+  "最近一轮对话": "Last chat turn",
   "深度撰写分析报告": "Write in-depth report",
   "确认撰写": "Generate report",
   "查看发送给当前模型的摘要（{0} 字符）": "Review text for the current model ({0} characters)",

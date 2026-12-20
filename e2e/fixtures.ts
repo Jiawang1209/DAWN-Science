@@ -968,7 +968,9 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
           /* 存不进去就算了：那时整个应用都会退回默认，用例自然会红 */
         }
       }, Boolean(dawnOptions.showSetup))
-      // `addInitScript` 只对之后的导航生效，首帧已经画过了，所以要重来一次
+      // firstWindow 可能在首个文档加载中返回。等它加载完再刷新以应用语言设置，
+      // 避免测试自己中断首次导航并触发 Electron 的 ERR_ABORTED (-3)。
+      await p.waitForURL(url => url.protocol !== "about:", { waitUntil: "load" })
       await p.reload()
       if (!dawnOptions.showSetup && !dawnOptions.showHome) {
         const enter = p.locator('.app-home').getByRole('button', { name: '新建对话', exact: true })

@@ -49,6 +49,9 @@
  */
 import { test, expect, CANNED_REPLY, 开一段临时会话, 在项目里开会话, 进坞 } from "./fixtures.js"
 import type { Locator, Page } from "@playwright/test"
+import { readFileSync } from "node:fs"
+
+const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version
 
 /**
  * 切主题，**并且回到对话页**。
@@ -355,6 +358,15 @@ for (const theme of ["亮色", "暗色"] as const) {
        */
       await page.mouse.move(0, 0)
 
+      const versionLabel = page.locator(".statusbar .app-status-version")
+      await expect(versionLabel).toHaveText(`v${version}`)
+      // 假模型耗时会在「0 秒」和「0.1 秒」之间波动，遮罩本身也会跟着变宽。
+      // 先核对实际显示的秒数，再固定样例数值，让计时器的样式与位置仍参与比较。
+      const elapsed = page.locator(".response-elapsed")
+      const clocks = screen.name === "坞里的对话" ? 2 : screen.name === "对话" ? 1 : 0
+      await expect(elapsed).toHaveText(Array.from({ length: clocks }, () => /^\d+(?:\.\d+)? 秒$/))
+      await elapsed.evaluateAll(nodes => nodes.forEach(node => { node.textContent = "0.1 秒" }))
+
       await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
         animations: "disabled",
         caret: "hide",
@@ -366,6 +378,8 @@ for (const theme of ["亮色", "暗色"] as const) {
          * 那时它什么都不再证明。与 `.dur` 是同一条理由。
          */
         mask: [
+          // 实际版本在上方对照 package.json 校验，发版时无需重存所有页面。
+          versionLabel,
           page.locator(".dur"),
           page.locator(".session-list .sess .sub"),
           /**

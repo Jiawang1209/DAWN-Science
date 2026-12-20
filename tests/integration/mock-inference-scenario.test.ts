@@ -34,6 +34,7 @@ it.each([
   'Bot协作验收：组队检查并执行',
   'Bot交流验收：先核查再交接',
   'Crossref文献检索验收，请检索并核对 DOI，保存第一条。',
+  '文献对照验收，比较三份材料并导出 Excel 和 Markdown。',
 ])(
   'starts the %s demo with a checklist when execution tools are deferred', async content => {
     const server = await startMockInferenceServer()

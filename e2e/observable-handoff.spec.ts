@@ -4,7 +4,13 @@ import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话,进坞} from './fixtures.js'
 const evidence=resolve(process.env.DAWN_HANDOFF_EVIDENCE_DIR??'test-results/validation/observable-handoff-20261106')
 test.describe('observable delegation',()=>{
- test.use({dawnOptions:{gitInit:true,toolCall:{toolName:'subagent',args:{agent:'scout',task:'请确认已收到交接背景，用一句话回答。',handoff:{recentMessages:1}},once:true}}})
+ test.use({dawnOptions:{gitInit:true,toolCall:[
+  {toolName:'todo_write',args:{todos:[
+   {content:'核对样本和单位',status:'in_progress'},
+   {content:'汇总均值',status:'pending'},
+  ]}},
+  {toolName:'subagent',args:{agent:'scout',task:'请确认已收到交接背景，用一句话回答。',handoff:{recentMessages:1}}},
+ ]}})
  test('shows real orchestration and immutable parent handoff; opens the actual child transcript',async({dawn})=>{
   const {page,workspace}=dawn
   mkdirSync(join(workspace,'.dawn/agents'),{recursive:true})

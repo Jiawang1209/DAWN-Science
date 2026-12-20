@@ -174,11 +174,12 @@ test("顶部快捷键速查：分组、只读、退出与命令面板各自可�
   const mod = mac ? "⌘" : "Ctrl"
   // 现行速查包含当前对话查找；核对具体键位，避免只改总数而漏掉错误内容。
   const expectedKeys = [
-    `${mod} K`, `${mod} P`, mac ? "⌃ ⇧ G" : "Ctrl Shift G", `${mod} F`,
+    `${mod} K`, mac ? "⌘ ⇧ L" : "Ctrl Shift L", `${mod} P`, mac ? "⌃ ⇧ G" : "Ctrl Shift G", `${mod} F`,
     "Enter", "Shift Enter", `${mod} Enter`, mac ? "⌘⇧E" : "Ctrl+Shift+E",
     "Esc", "Tab", "↑ ↓", `${mod} Enter`, "Ctrl C",
   ]
   await expect(dialog.locator(".shortcut-keys")).toHaveCount(expectedKeys.length)
+  await expect(dialog.locator(".shortcut-row").filter({ hasText: "切换 IDE" }).locator(".shortcut-keys")).toHaveAttribute("aria-label", mac ? "⌘ ⇧ L" : "Ctrl Shift L")
   for (const [index, keys] of expectedKeys.entries()) await expect(dialog.locator(".shortcut-keys").nth(index)).toHaveAttribute("aria-label", keys)
   await expect(dialog.locator(".shortcut-row").filter({ hasText: "查找当前对话" }).locator(".shortcut-keys")).toHaveAttribute("aria-label", `${mod} F`)
   await page.keyboard.press("Tab")

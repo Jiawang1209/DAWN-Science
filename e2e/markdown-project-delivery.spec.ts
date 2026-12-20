@@ -20,8 +20,10 @@ function seed(workspace:string){
   writeFileSync(join(workspace,'results/reports/分析记录.md'),'# 分步分析记录\n\n![结果图](../../figures/结果%20一.png)\n\n[第一步脚本](../../analysis/scripts/01_clean.py)\n\n[第二步脚本](../../analysis/scripts/02_plot.R)\n')
 }
 
-test('Markdown 相对图片实际解码，分步脚本链接进入只读预览',async({dawn},info)=>{
+test('Markdown 相对图片实际解码，分析报告中的脚本链接打开编辑器且不自动运行',async({dawn},info)=>{
   const {page,workspace}=dawn;seed(workspace)
+  const scripts = ['01_clean.py', '02_plot.R'].map(name => join(workspace, 'analysis/scripts', name))
+  const originals = scripts.map(path => readFileSync(path))
   await 在项目里开会话(page)
   await 进坞(page,'文件')
   await page.getByRole('button',{name:'results',exact:true}).click()
@@ -33,12 +35,17 @@ test('Markdown 相对图片实际解码，分步脚本链接进入只读预览',
   expect(await image.evaluate(el=>el.getBoundingClientRect().width <= el.closest('.preview-body')!.clientWidth)).toBe(true)
   await page.screenshot({path:info.outputPath('markdown-relative-files.png')})
   await page.getByRole('link',{name:'第一步脚本',exact:true}).click()
-  await expect(page.locator('.preview-code')).toContainText("print('cleaned')")
+  const editor = page.getByRole('textbox', {name:'脚本代码编辑器',exact:true})
+  await expect(editor).toContainText("print('cleaned')")
   // Reading a script never executes it.
   await expect(page.locator('.kout')).toHaveCount(0)
+  await page.getByRole('button',{name:'收起代码编辑区',exact:true}).click()
+  await 进坞(page,'文件')
   await page.getByRole('button',{name:/^分析记录\.md/}).click()
   await page.getByRole('link',{name:'第二步脚本',exact:true}).click()
-  await expect(page.locator('.preview-code')).toContainText("print('plot')")
+  await expect(editor).toContainText("print('plot')")
+  await expect(page.locator('.kout')).toHaveCount(0)
+  expect(scripts.map(path => readFileSync(path))).toEqual(originals)
 })
 
 test('整理交付可选整个项目的已有分步脚本和图片，保持原文件字节',async({dawn},info)=>{

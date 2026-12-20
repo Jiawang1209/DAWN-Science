@@ -55,11 +55,17 @@ export function reviewMockTool(body) {
     // The runtime initially declares only relevant groups. Ask once for missing
     // declarations, and stop if any group is disabled or still unavailable.
     const loader = body.tools?.find(tool => tool.function?.name === 'load_tools')
+    if (!loader && !t.results.length && body.tools?.some(tool => tool.function?.name === 'todo_write')) {
+      return {toolName: 'todo_write', args: {todos: [
+        {content: '逐篇核对文献', status: 'in_progress'},
+        {content: '导出并核验对照表和总结', status: 'pending'},
+      ]}}
+    }
     const available = loader?.function.description?.split('可选组：')[1]?.split(', ') ?? []
     const groups = [...new Set(t.missing.map(name =>
       name === 'pdf_read' ? 'pdf' : name.startsWith('xlsx_') ? 'excel' : name === 'write' ? 'edit' : 'files'
     ))]
-    if (t.results.length || !groups.every(group => available.includes(group))) return
+    if (t.results.some(result => result.name !== 'todo_write') || !groups.every(group => available.includes(group))) return
     return {toolName: 'load_tools', args: {groups}}
   }
   const read = t.results.filter(r => r.name === 'pdf_read').length

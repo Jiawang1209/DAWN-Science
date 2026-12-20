@@ -82,15 +82,7 @@ export interface Actions {
   openSettingsSection(id: string): void
   showConversation(): void
   showProjectPanel(): void
-  /**
-   * **新建任务**（T4，2026-08-13 由 `newSession(agentId)` 改成这个）。
-   *
-   * 任务模型下「开一段新对话」只有一个动作：回初始画面，
-   * **在那儿挑 LLM、挑工作目录，开口那一刻才真的建出来**。
-   * 此前面板里是「新建会话：DeepSeek / 新建会话：kimi …」一串——
-   * 那是任务模型之前的形状，而且它**绕过了工作目录那一步**，
-   * 建出来的永远是普通会话。
-   */
+  /** 与侧栏共用位置选择弹窗。 */
   newTask(): void
   abort(): void
   /** 删除当前会话。**与侧栏那个 × 是同一个动作**——一个动作一个家 */
@@ -188,8 +180,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
    * 配三家就把面板刷掉三行；而且**它绕过了工作目录那一步**——
    * 建出来的永远是普通会话，人再想设目录得回头再找入口。
    *
-   * 现在与侧栏那颗「新建任务」是同一个动作：**回初始画面**，
-   * 在那儿挑 LLM、挑目录，开口那一刻才建。
+   * 「新建任务」先选本地或服务器，再决定是否指定项目文件夹。
    *
    * **没有可用 agent 时不藏起来**：藏起来的话，搜不到的人分不清
    * 是没这个功能还是配置有问题。

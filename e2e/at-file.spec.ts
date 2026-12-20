@@ -93,6 +93,7 @@ test("启动空态及普通会话：不泄漏项目文件", async ({ dawn }) => 
   await 框.fill("@project-only")
   await expect(菜单.getByRole("option", { name: /project-only/ })).toBeVisible()
   await page.getByRole("button", { name: "新建任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await 框.fill("@")
   await expect(菜单.getByRole("option")).toHaveCount(3)
   await 框.fill("你好")

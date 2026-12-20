@@ -989,7 +989,8 @@ describe("设计契约 · 只用形状表达含义是不够的", () => {
     // Approved chat-first editor labels belong to the editor/code-block surfaces.
     // Their UI/Electron tests query within the surface and/or use exact accessible names.
     // 新建项目的确认、目录选择各有原生用途；同弹窗操作使用exact可及名称。
-    const 放行 = new Set(["取消|取消添加", "选择文件|选择文件夹", "设置|去设置", "文件|上传文件", "跳过|先跳过", "下载|下载文件夹", "上传文件|上传文件夹", "返回|返回会话", "编辑|收起代码编辑区", "编辑|在旁边编辑", "编辑|编辑脚本", "保存|保存脚本"])
+    // 目录树「项目文件夹」预览结构，路径栏「设置项目文件夹」选择位置。下方要求按完整名称查找。
+    const 放行 = new Set(["项目文件夹|设置项目文件夹", "取消|取消添加", "选择文件|选择文件夹", "设置|去设置", "文件|上传文件", "跳过|先跳过", "下载|下载文件夹", "上传文件|上传文件夹", "返回|返回会话", "编辑|收起代码编辑区", "编辑|在旁边编辑", "编辑|编辑脚本", "保存|保存脚本"])
     const 撞的: string[] = []
     for (const a of 名字) {
       for (const b of 名字) {
@@ -1012,7 +1013,7 @@ describe("设计契约 · 只用形状表达含义是不够的", () => {
    */
   it("**放行的那几个短词，用例里一律 `exact: true`**", () => {
     const e2e = join(import.meta.dirname, "..", "..", "e2e")
-    const 短词 = ["设置", "文件"]
+    const 短词 = ["设置", "文件", "项目文件夹"]
     const 犯规: string[] = []
     for (const f of readdirSync(e2e).filter((x) => x.endsWith(".spec.ts"))) {
       const src = readFileSync(join(e2e, f), "utf8")

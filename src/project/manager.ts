@@ -261,11 +261,16 @@ export class ProjectManager {
             remote: {
               connectionId: s.connectionId,
               label: remoteLabel?.(s.connectionId) ?? s.connectionId,
+              ...(s.remoteProjectPath ? { projectPath: s.remoteProjectPath } : {}),
               cwd: s.remoteCwd ?? "/",
             },
           }
         : {}),
     }
+  }
+
+  setRemoteProject(sessionId: string, path: string): void {
+    this.sessionStore.setRemoteProject(sessionId, path)
   }
 
   /** 会话此刻在远端的哪个目录（②-B · R4′）。**列表要显示它** */

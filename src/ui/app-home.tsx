@@ -191,7 +191,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
       projectActivity.set(session.projectId, { iso, label })
     }
     if (!session.remote) continue
-    const key = JSON.stringify([session.projectId, session.remote.connectionId, session.remote.cwd])
+    const key = JSON.stringify([session.projectId, session.remote.connectionId, session.remote.projectPath ?? session.remote.cwd])
     const existing = remoteGroups.get(key)
     if (existing) existing.count++
     else remoteGroups.set(key, { session, count: 1 })
@@ -244,13 +244,14 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
           <h3>{t("远程工作区")}</h3>
           {[...remoteGroups].map(([key, { session, count }]) => {
             const remote = session.remote!
+            const root = remote.projectPath ?? remote.cwd
             const connection = connections.find(row => row.id === remote.connectionId)
             const host = connection?.host.includes(':') && !connection.host.startsWith('[') ? `[${connection.host}]` : connection?.host
             const address = connection
-              ? connection.port === 22 ? `${connection.username}@${host}:${remote.cwd}` : `ssh://${connection.username}@${host}:${connection.port}${remote.cwd}`
-              : `${tf("服务器配置不可用：{0}", remote.label)} · ${remote.cwd}`
+              ? connection.port === 22 ? `${connection.username}@${host}:${root}` : `ssh://${connection.username}@${host}:${connection.port}${root}`
+              : `${tf("服务器配置不可用：{0}", remote.label)} · ${root}`
             const owner = sessionProject(session)
-            const name = owner && !owner.temporary ? owner.name : remote.cwd.split('/').filter(Boolean).at(-1) ?? '/'
+            const name = owner && !owner.temporary ? owner.name : root.split('/').filter(Boolean).at(-1) ?? '/'
             return <Button key={key} variant="ghost" size="card" className="app-home-project app-home-remote-card" disabled={busy} onClick={() => void act(() => onOpenSession(session))}>
               <span className="app-home-folder" data-hue={hues.get(session.projectId) ?? 色号(remote.connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} · {t("继续远程会话")}</span></span><返回图标 className="app-home-forward" />
             </Button>

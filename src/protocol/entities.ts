@@ -292,7 +292,7 @@ export const SessionSummarySchema = z
      * 就是那个路径一直在眼皮底下。
      */
     remote: z
-      .object({ connectionId: z.string().min(1), label: z.string().min(1), cwd: z.string().min(1) })
+      .object({ connectionId: z.string().min(1), label: z.string().min(1), cwd: z.string().min(1), projectPath: z.string().min(1).optional() })
       .strict()
       .optional(),
   })
@@ -372,6 +372,8 @@ export const RemoteConnectionSchema = z
     interpreters: z.object({ python: z.string().min(1).optional(), r: z.string().min(1).optional() }).strict().optional(),
     /** 此刻的连接状态。**服务端说了算**——界面自己猜会猜成「以为连着」 */
     state: RemoteStateSchema,
+    /** 登录时取得的家目录，仅在连接可用时提供，供创建会话前选目录。 */
+    home: z.string().min(1).optional(),
   })
   .strict()
 export type RemoteConnection = z.infer<typeof RemoteConnectionSchema>

@@ -13,6 +13,7 @@ test('新建任务的产物是空态，切离已有会话不保留加载状态',
   await 进坞(page, '产物')
   await expect(panel.getByText('这段会话还没有生成文件', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '新建任务', exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(panel.getByText('开始任务后查看产物', { exact: true })).toBeVisible()
   await expect(panel.locator('.artifact-row')).toHaveCount(0)
 })

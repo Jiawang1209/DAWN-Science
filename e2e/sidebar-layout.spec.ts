@@ -50,6 +50,7 @@ test("**只有「新建任务」一个入口**", async ({ dawn }) => {
 test("**点完回到初始画面，不建任何东西**", async ({ dawn }) => {
   const { page } = dawn
   await page.getByRole("button", { name: "新建任务" }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   /**
    * **这里不能用 `等进了对话`**：这条测的恰恰是「**停在初始画面**」，
    * 而那个 helper 等的是 `.conv-title`——只有对话那一屏才有。
@@ -149,6 +150,7 @@ test("**空着的时候不留白地**，加一条会话就正好多一行", asyn
 
   // **开口那一刻才建出来**（2026-08-12）：「新建任务」只回初始画面
   await 入口.click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   const box = page.locator("textarea.composer-field")
   await expect(box).toBeVisible({ timeout: 60_000 })
   await box.fill("说一句")

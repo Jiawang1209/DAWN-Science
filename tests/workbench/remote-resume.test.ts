@@ -56,7 +56,7 @@ function 假客户端(): SshClientLike {
   return c
 }
 
-type 续接记录 = { sessionId: string; remote?: { cwd: { get(): string }; executor: unknown } }
+type 续接记录 = { sessionId: string; remote?: { cwd: { get(): string; getProject?(): string | undefined }; executor: unknown } }
 
 function 起一套(opts: { 续接失败?: string; 旧快照?: boolean } = {}) {
   const db = new Database(":memory:")
@@ -143,6 +143,7 @@ describe("续接一段长在服务器上的旧对话", () => {
     const { backend, 存, 会话记录, 续接了 } = 起一套()
     const c = await 存({ label: "gs191", host: "gs191.example", username: "user" })
     会话记录["connectionId"] = c.id
+    会话记录["remoteProjectPath"] = "/home/user/项目"
 
     await backend.subscribeSession({ sessionId: "sess-1" })
 
@@ -157,6 +158,7 @@ describe("续接一段长在服务器上的旧对话", () => {
      * 「以为在 A 目录、其实在 B 目录」这类错本项目已经写进过注释。
      */
     expect(续接了[0]!.remote!.cwd.get()).toBe("/home/user/项目/子目录")
+    expect(续接了[0]!.remote!.cwd.getProject?.()).toBe("/home/user/项目")
   })
 
   it("本机那些照旧**不带远端参数**——别给本地会话塞一个执行器", async () => {

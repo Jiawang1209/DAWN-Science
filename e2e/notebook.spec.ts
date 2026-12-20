@@ -71,6 +71,7 @@ test.describe("笔记本 · 真内核链路", () => {
 
     // ② native 对话里让假模型发 run_code
     await page.getByRole("button", { name: "新建任务" }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await 开一段临时会话(page)
     await 等进了对话(page)
     const 输入 = page.locator("main.main textarea.composer-field")

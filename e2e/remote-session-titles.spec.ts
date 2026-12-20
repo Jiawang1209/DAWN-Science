@@ -15,6 +15,7 @@ test("服务器内多会话分别概括、同名区分、切换正确；宽侧�
   let count = 0
   const send = async (text: string, expected: string) => {
     await server.getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await expect(page.locator(".conv-title")).toHaveText(/新(?:对话|会话)/)
     await expect(page.locator(".topbar .session-tabs").getByRole("tab")).toHaveCount(++count)
     await expect(page.locator("main.main .session-tabs")).toHaveCount(0)

@@ -20,6 +20,7 @@ test("**收尾那一列与数字那一列，各自只有一条右缘**（含服�
   await page.getByRole("button", { name: "保存并连接", exact: true }).click()
   await expect(page.locator(".remote-row").first()).toHaveAttribute("data-state", "ready")
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(".server-session-list .sess-item")).toHaveCount(1)
   // 归一段进归档，「已归档 N」那一行才出现

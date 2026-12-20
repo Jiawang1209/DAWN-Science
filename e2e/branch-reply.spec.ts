@@ -86,6 +86,7 @@ test.describe("分支沿用原会话的运行环境", () => {
         await page.locator("#conn-secret").fill("dawn")
         await page.getByRole("button", { name: "保存并连接", exact: true }).click()
         await group.getByRole("button", { name: "新建远端任务" }).click()
+        await page.getByRole("button", { name: "开始对话", exact: true }).click()
         await expect(page.locator(".conv-remote")).toBeVisible()
       } else {
         await 在项目里开会话(page)

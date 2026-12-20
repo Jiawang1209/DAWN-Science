@@ -284,6 +284,7 @@ test.describe("停止 · 真内核", () => {
     await expect(解释器框).toHaveValue(PY)
 
     await page.getByRole("button", { name: "新建任务" }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await 开一段临时会话(page)
     await 等进了对话(page)
     await 说(主区(page), "跑一段")

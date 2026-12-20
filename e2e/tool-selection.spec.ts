@@ -52,6 +52,7 @@ test('服务器会话请求明确远端位置，cd结果将新目录告知模型
   await page.getByRole('button', { name: '保存并连接', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '添加服务器', exact: true })).toHaveCount(0)
   await page.locator('.remote-row').first().getByRole('button', { name: '新建远端任务', exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator('.conv-remote')).toBeVisible()
   const box = page.locator('main.main .composer-box textarea')
   await box.fill('工具边界验收：查询已有下载进度')

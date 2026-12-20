@@ -11,20 +11,26 @@ import { ServiceMark } from "./service-mark.js"
 import { t, tf } from "./i18n/index.js"
 import { 代码文件图标, 分析报告图标 } from "./icons.js"
 
-export function PublishAnalysis({disabled}:{disabled:boolean}) {
+export function PublishAnalysis({disabled, unavailable}:{disabled:boolean; unavailable?:string | undefined}) {
   const links = useContext(CodeEditingContext)?.results
   const api = links?.conversation
   const jobs = useStore($readings)
   const [pending,setPending] = useState(false)
   const [error,setError] = useState("")
-  if (!api) return null
+  const label = t("生成报告")
+  if (!api || unavailable) {
+    const reason = unavailable ?? t("请在本机科研项目中生成报告。")
+    return <div className="files-publish">
+      <Button variant="ghost" size="icon" aria-disabled="true" aria-label={label} aria-description={reason}
+        data-tooltip={label + " · " + reason}><分析报告图标 /></Button>
+    </div>
+  }
   const stale = api.steps.some(s=>s.stale)
   const reading = api.steps.some(s=>jobs[s.execution]?.pending)
   const description=stale ? t("请先更新受影响的分析步骤") : t("用当前模型综合分析摘要和结果表，更新报告与 README。内容未变时复用已有报告。")
   const blocked = pending || disabled || stale || reading
-  const label = t("生成报告")
   const hint = pending ? t("正在生成报告…") : stale ? label + " · " + t("步骤待更新") :
-    reading ? label + " · " + t("正在解读…") : label
+    reading ? label + " · " + t("正在解读…") : disabled ? label + " · " + t("请等待会话就绪") : label
   return <div className="files-publish">
     <Button type="button" variant="ghost" size="icon" aria-busy={pending} aria-disabled={blocked}
       aria-label={label} aria-description={description} data-tooltip={hint}

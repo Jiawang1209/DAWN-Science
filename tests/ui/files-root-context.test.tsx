@@ -25,7 +25,9 @@ it("项目栏默认收起长路径，可展开与收起；跳转仍使用相对�
   expect(path.hidden).toBe(false)
   expect(within(context).getByRole("button", { name: "收起路径" }).getAttribute("aria-expanded")).toBe("true")
   expect(screen.getByRole("button", { name: "草地项目" })).toBeTruthy()
-  fireEvent.click(screen.getByRole("button", { name: "补齐文件夹" }))
+  const folders = screen.getByRole("button", { name: /^项目文件夹$/ })
+  expect(folders.getAttribute("data-tooltip")).toBe("项目文件夹")
+  fireEvent.click(folders)
   expect(init).toHaveBeenCalledOnce()
   await waitFor(() => expect(p.loadDir).toHaveBeenCalledWith(""))
   fireEvent.change(screen.getByRole("textbox", { name: "跳到路径" }), { target: { value: "data" } })
@@ -59,7 +61,9 @@ it("没有真实根路径时不编造项目位置", () => {
 it("目录位置尚不可用时仍可使用已有初始化入口", () => {
   const init = vi.fn()
   const { container } = render(<FilesView {...props()} onInitLayout={init} />)
-  fireEvent.click(screen.getByRole("button", { name: "补齐文件夹" }))
+  const folders = screen.getByRole("button", { name: /^项目文件夹$/ })
+  expect(folders.getAttribute("data-tooltip")).toBe("项目文件夹")
+  fireEvent.click(folders)
   expect(init).toHaveBeenCalledOnce()
   expect(container.querySelector(".files-root-path")).toBeNull()
 })
@@ -72,7 +76,7 @@ it("树根提供文件夹下载但不引入删除根目录入口", async () => {
 })
 
 
-it("shows a labeled refresh, keeps expanded folders and preview, and reports refresh failures", async () => {
+it("shows an icon-only refresh with a tooltip, keeps expanded folders and preview, and reports refresh failures", async () => {
   let reject!: (error: Error) => void
   let refreshing = false
   const p = props()
@@ -84,7 +88,8 @@ it("shows a labeled refresh, keeps expanded folders and preview, and reports ref
   fireEvent.click(await screen.findByRole("button", { name: "folder" }))
   await screen.findByRole("button", { name: /a\.txt/ })
   const refresh = screen.getByRole("button", { name: "刷新当前文件夹和文件内容" })
-  expect(refresh.textContent).toContain("刷新")
+  expect(refresh.textContent).toBe("")
+  expect(refresh.getAttribute("data-tooltip")).toBe("刷新")
   refreshing = true
   fireEvent.click(refresh)
   await waitFor(() => expect(refresh.hasAttribute("disabled")).toBe(true))

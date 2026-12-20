@@ -11,6 +11,24 @@ const flash = getBuiltinModel('deepseek', 'deepseek-flash')!
 const example = normalizeContext({systemPrompt:'rules', tools:[{name:'demo',description:'demo',parameters:Type.Object({})}],
   messages:[{role:'user',content:[{type:'text',text:'你好'}],timestamp:0}]})
 
+it('projects live remote paths into model requests without overwriting history or tools', () => {
+  const requests: typeof example[] = []
+  const input = normalizeContext({ systemPrompt: 'rules',
+    tools: [{name:'bash',description:'shell',parameters:Type.Object({})}],
+    messages:[{role:'user',content:'执行命令 pwd',timestamp:0}] })
+  const agent = { streamFunction(_model:unknown, ctx:typeof example) { requests.push(ctx) } }
+  let cwd = '/work/project'
+  responsePolicy({agent} as unknown as AgentSession, '', false, ()=>false, new Set(), undefined,
+    { getProject:()=>'/work/project', get:()=>cwd, set:p=>{cwd=p} })
+  agent.streamFunction(flash, input)
+  cwd = '/tmp'
+  agent.streamFunction(flash, input)
+  expect(requests[0]!.messages[0]).toMatchObject({content:'rules', sections:{dawnRemotePaths:expect.stringContaining('"cwd":"/work/project"')}})
+  expect(requests[1]!.messages[0]).toMatchObject({sections:{dawnRemotePaths:expect.stringContaining('"project":"/work/project","cwd":"/tmp"')}})
+  expect(getCurrentTools(requests[1]!.messages)).toEqual(getCurrentTools(input.messages))
+  expect(input.messages[0]).not.toHaveProperty('sections.dawnRemotePaths')
+})
+
 it.each(['plan','assess'] as const)('isolates a clarification from other calls in the same %s reply', async opening => {
   const deferred:string[]=[]
   const agent = {

@@ -82,6 +82,7 @@ test("**搜工具参数**：「跑个 Cox」之后搜 coxph → 点「命令里�
 
   // 切去别的地方再点结果：验的是「打开 + 跳」，不是「已经在那儿」
   await page.getByRole("button", { name: "新建任务" }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await 按内容搜(page, "coxph")
   await page.locator(".cs-hit", { hasText: "命令里：" }).first().click()
 

@@ -211,6 +211,7 @@ test("**在服务器上开一段对话**：起点是家目录，命令打到那�
 
   const row = page.locator(".remote-row").first()
   await row.getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
 
   /**
    * **头上那一条必须显示「在哪台机器的哪个目录」。**
@@ -241,6 +242,7 @@ test.describe("远端会话排队", () => {
     await 展开远端(page)
     await 加一台(page, { label: "测试服务器" })
     await page.getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await expect(page.locator(".conv-remote-host")).toHaveText("测试服务器")
     const main = page.locator("main.main")
     const input = main.locator("textarea.composer-field")
@@ -265,6 +267,7 @@ test("**命令跑在远端，`cd` 之后粘住**", async ({ dawn }) => {
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   await page.getByPlaceholder(/输入问题/).fill("看看这儿有什么")
@@ -305,6 +308,7 @@ test("**断开 → 连接 → 同一段会话里的命令仍然打到远端**", 
   await 加一台(page, { label: "假机器" })
   const row = page.locator(".remote-row").first()
   await row.getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   // 先说一句，证明这段会话活着、工具已经绑好
@@ -348,6 +352,7 @@ test("**在服务器上开的对话，出现在侧栏的「服务器」收纳里
   await 加一台(page, { label: "假机器" })
 
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   // 等它真的开起来（头上那一条是这条线的既有判据）
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
@@ -378,9 +383,11 @@ test("**同一台机器上的多段对话，收在同一台底下**", async ({ d
 
   const 新对话 = page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true })
   await 新对话.click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 展开远端(page)
   await 新对话.click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   await expect(page.locator(".side-server"), "同一台机器被拆成了两组").toHaveCount(1)
@@ -547,6 +554,7 @@ test("**远端会话的文件面板长在那台服务器上**，不是本机", a
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   await 进坞(page, "文件")
@@ -574,6 +582,7 @@ test("远端树上，目录点得开，文件点了是预览", async ({ dawn }) 
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 进坞(page, "文件")
 
@@ -590,6 +599,7 @@ test("远端文件面板按名字搜，结果是那台机器上的", async ({ da
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 进坞(page, "文件")
 
@@ -615,6 +625,7 @@ test("**远端文件下得下来**，而且说得出落在哪儿", async ({ dawn
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 进坞(page, "文件")
 
@@ -640,6 +651,7 @@ test("下载同一个文件两次，第二份另存，不覆盖第一份", async
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 进坞(page, "文件")
   await page.locator(".right-dock .files-view").getByRole("button", { name: /^读我\.md/ }).click()
@@ -697,6 +709,7 @@ test.describe("下载落点", () => {
     await 展开远端(page)
     await 加一台(page, { label: "假机器" })
     await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
     await 进坞(page, "文件")
     await page.locator(".right-dock .files-view").getByRole("button", { name: /^读我\.md/ }).click()
@@ -740,6 +753,7 @@ test.describe("上传", () => {
     await 展开远端(page)
     await 加一台(page, { label: "假机器" })
     await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
     await 进坞(page, "文件")
 
@@ -823,6 +837,7 @@ test("远端删除说「永久」，本地说「废纸篓」，且都落账", as
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   /**
    * **不用再点一次「文件」**——坞还开着，而面板**跟着会话走**。
@@ -921,6 +936,7 @@ test("拖拽：落在哪一行就亮哪一行；拿不到本机路径要出声",
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
   await 进坞(page, "文件")
 
@@ -1099,6 +1115,7 @@ test.describe("远端建会话的准入", () => {
     await 展开远端(page)
     await 加一台(page, { label: "假机器" })
     await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
 
     const 头 = page.locator(".conv-remote")
     await expect(头).toBeVisible({ timeout: 30_000 })
@@ -1132,6 +1149,7 @@ test("**服务器收纳里的机器名（短的）贴着三角，不漂到中间
   await 展开远端(page)
   await 加一台(page, { host: "gs1.cn", user: "u" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".side-server")).toHaveCount(1)
   const 贴 = await page.evaluate(() => {
     // 2026-08-23 三角与名字之间加了服务器图标（学项目行）；量的是名字与它前一个东西的间距
@@ -1148,6 +1166,7 @@ test("**服务器收纳里的机器名：一行截断，悬停弹全名**", asyn
   await 展开远端(page)
   await 加一台(page, { host: "example.org.very.long.hostname.example", user: "user" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".side-server")).toHaveCount(1)
   const 名 = page.locator(".side-subhead .name")
   expect(await 名.evaluate((el) => el.scrollWidth > el.clientWidth + 1), "名字没截断").toBe(true)
@@ -1174,6 +1193,7 @@ test("**机器行的批量勾选框在菜单旁保持可见**", async ({ dawn })
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".side-server")).toHaveCount(1)
   await page.getByRole("button", { name: "多选服务器" }).click()
   const 勾右 = await page.locator(".side-subhead-row .sess-check").evaluate((el) => Math.round(el.getBoundingClientRect().right))

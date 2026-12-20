@@ -80,6 +80,10 @@ After the first-run guide, DAWN opens its homepage. **Conversation mode** is the
 
 The homepage also offers **New chat · Open project · New project · Open workbench**. *Open workbench* keeps your current selection and lets you choose a project inside the workspace, including registered projects with no conversations yet. Opening the workbench alone does not create a task. *New chat* starts an unassigned conversation; a task is created when you send the first message.
 
+**New task** in the sidebar and **New project** on the homepage both let you choose a local or server project. For a server task, select or create a folder before starting, or leave the folder blank to use your home directory. For a new server project, DAWN creates a named folder under the selected parent, which defaults to your home directory. Running `cd` changes the working directory while keeping the selected project root.
+
+To change the host, port or account of a server with saved sessions, add a separate connection. For a server without sessions, disconnect before changing these fields.
+
 Inside the terminal, **Normal mode** accepts Shell commands; **DAWN mode** accepts natural-language requests through the configured AI model. You can also type `dawn` to enter the Agent and `/exit` to return to the Shell. *Return to conversation* opens the corresponding Agent conversation so you can continue in the graphical interface. See [terminal and CLI usage](docs/CLI.md).
 
 For remote work, first open a remote conversation through DAWN's server navigation, then open its terminal and enter DAWN mode. Commands and file operations use that server; the remote terminal shares the original conversation's context. Typing `ssh` in a local terminal does not automatically change the AI tools' execution target.
@@ -94,6 +98,7 @@ For remote work, first open a remote conversation through DAWN's server navigati
 | **Kernel in the conversation** | The model calls `run_code`; you watch every cell stream by in the dock's *Notebook* pane, type into the same kernel yourself, and your cells land in the conversation |
 | **Persistent kernels** | Variables remain across cells and view switches while the kernel is running. Stopping the conversation/kernel or quitting DAWN ends local kernel memory |
 | **Remote workspaces** | SSH files, terminals, transfers and configured Python/R kernels, without a DAWN service on the server |
+| **File toolbar** | Hover over icons for labels. Create a folder in the current directory, or preview and add missing analysis folders at the selected local or remote project root. Upload is available over SSH. The report button explains when a local native API project needs recorded analysis steps. |
 | **Project information** | Hover over a sidebar project or choose *Project information* from its menu to see the directory, conversation count and five recent conversations; select one to open it |
 | **Right dock** | Files (local / remote), transfers, notebook, generated artifacts, web preview, watching the agent's browser |
 | **`@` references** | `@` a workspace file in the input box — path and type are passed, not contents |
@@ -393,6 +398,12 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 终端内部还有 **Normal 模式**和 **DAWN 模式**：Normal 用来输入 Shell 命令，DAWN 用来通过已配置的 AI 模型接收自然语言请求。也可以输入 `dawn` 进入 Agent、输入 `/exit` 回到 Shell。点击「返回会话」，打开对应的 Agent 会话，在图形界面继续交流。详见[终端与 CLI 使用说明](docs/CLI.md)。
 
+侧栏「新建任务」和首页「新建项目」都可以选择 **本地项目** 或 **服务器项目**。新建任务时可选已有文件夹，也可以在目录选择器里新建。留空时，本地从普通对话开始，服务器使用登录账号的家目录。服务器行上的新建按钮会预选这台服务器。「开始对话」之前不会创建远端会话，手动创建的文件夹会保留。
+
+服务器上已有会话时，如需更换地址、端口或账号，请添加新的服务器连接。尚无会话时，先断开连接即可修改这些信息。名称和分组可直接修改。
+
+首页创建服务器项目时，填写项目名称并选择保存位置，默认保存在服务器家目录。可以勾选「数据分析项目」一起创建科研目录。创建后会打开服务器会话，首页「远程工作区」按服务器和项目文件夹归类，执行 `cd` 不会改动已设定的项目位置。
+
 远端工作时，先从 DAWN 的服务器入口打开远端会话，再打开它所属的终端，进入 DAWN 模式。命令和文件操作在对应服务器上执行，远端终端沿用原会话的上下文。在本地终端手动输入 `ssh` 登录，不会自动切换 AI 工具的执行目标。
 
 ---
@@ -405,6 +416,7 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 | **对话里的内核** | 模型调 `run_code`，你在坞里的「笔记本」格看它的每个 cell 流过；在同一台内核里自己敲，敲的记进对话 |
 | **持久内核** | 内核运行期间，变量在连续 cell 和视图切换之间保留，可中断；停止对话/内核或退出应用会结束本地内核内存状态 |
 | **远端工作区** | 通过 SSH 使用文件、终端、传输和已配置的 Python/R 内核，无需在服务器上安装 DAWN 服务 |
+| **文件工具栏** | 悬停图标查看功能。文件夹加号在当前目录新建文件夹，路径栏左侧的带勾文件夹可设置项目目录。服务器也可以从输入框上方的工作目录菜单选择，或输入绝对路径后点「打开路径」。原生 API 会话可直接切换，已启动的内核保持原目录。支持远端的 ACP 适配器会在选定目录新开会话。点击目录树图标「项目文件夹」可预览并补齐科研目录，确认后才写入。未指定远端项目时会先让你选择文件夹，选好后浏览文件和运行 `cd` 都不会改变补齐的位置。服务器还可上传文件和文件夹。「生成报告」需要本机正式项目、原生 API 会话和已记录的分析步骤，悬停灰色图标可查看原因。 |
 | **项目信息** | 悬停侧栏项目，或点击「⋯ → 项目信息」，查看目录、会话数及最近 5 段会话，并直接打开会话 |
 | **右侧坞** | 文件（本地/远端）、传输、笔记本、产物清单、网页预览、agent 浏览器旁观 |
 | **`@` 引用** | 输入框里 `@` 工作区文件——喂路径和类型，不喂内容 |

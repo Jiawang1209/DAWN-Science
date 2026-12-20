@@ -41,6 +41,7 @@ test('shows real collaboration facts with selected details and preserves them th
  // A second owner must never inherit A's roster, selection, or expanded modal.
  await overview.getByRole('tab',{name:'记录',exact:true}).click()
  await page.getByRole('button',{name:'新建任务',exact:true}).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click()
  await page.locator('main.main .composer textarea').fill('会话隔离核查：只回复确认，不创建子任务。')
  await page.getByRole('button',{name:'发送',exact:true}).click()
  await expect(page.locator('main.main').getByRole('button',{name:'停止',exact:true})).toHaveCount(0)

@@ -13,7 +13,7 @@ export const pi会读的指令文件 = [
   "AGENTS.override.md", 我们写的指令文件, "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD",
 ] as const
 
-export function 项目约定(plots: string = 图目录) {
+export function 项目约定(plots: string = 图目录, publishing = true) {
   return `## 产物落位
 
 请遵循本项目已有的路径约定。新文件按以下用途保存，缺少的目录在首次使用时创建。
@@ -32,12 +32,12 @@ export function 项目约定(plots: string = 图目录) {
 
 正式分析请保留脚本。多步分析使用 run_code 的 analysisStep 指定步骤名称和顺序，提供 inputPaths。每步用简短注释写明目的、方法和参数，打印可公开的样本量、统计量、单位及检查结果，避免打印原始明细、隐私或凭据。脚本和图表用稳定文件名。
 R 和 Python 脚本只计算和输出统计结果、表格及图形。不要把结果解读、结论或局限性写进脚本打印。根据实际运行结果在对话中解读。
-DAWN 记录实际执行。仅在用户点击「生成报告」后，DAWN 才更新 README.md 的分析进度和 results/reports/ 下的分步报告、分析总报告。只在自动区外补充研究问题、数据字典、依赖版本、方法依据、解读与限制。不要将未验证的结果写为已复现，未知信息不要推测。
+${publishing ? 'DAWN 记录实际执行。仅在用户点击「生成报告」后，DAWN 才更新 README.md 的分析进度和 results/reports/ 下的分步报告、分析总报告。只在自动区外补充研究问题、数据字典、依赖版本、方法依据、解读与限制。不要将未验证的结果写为已复现，未知信息不要推测。' : '在 README.md 中记录实际完成的分析步骤与复现命令，报告放入 results/reports/。不要将未验证的结果写为已复现。'}
 `
 }
 export const 约定正文 = 项目约定()
 
-export function 项目说明模板(plots: string = 图目录) {
+export function 项目说明模板(plots: string = 图目录, publishing = true) {
   return `# 数据分析项目
 
 ## 研究目的
@@ -47,7 +47,7 @@ export function 项目说明模板(plots: string = 图目录) {
 <!-- dawn:analysis:start -->
 ## 分析进度
 
-点击「生成报告」后，这里将列出分析步骤和总报告。
+${publishing ? '点击「生成报告」后，这里将列出分析步骤和总报告。' : '记录实际执行的分析步骤、复现命令和报告路径。'}
 <!-- dawn:analysis:end -->
 
 ## 数据来源与字典

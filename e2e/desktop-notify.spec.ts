@@ -50,6 +50,7 @@ const 静候之后再等 = 3_000
 /** 走人会走的那条路另开一段：「新建任务」→ 空态那张卡上说一句（开口才建）。等只有新那段才有的标题 */
 async function 新开一段(page: Page, 首句: string) {
   await page.getByRole("button", { name: "新建任务" }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-title")).toHaveCount(0)
   await 说(page.locator("body"), 首句)
   await 等进了对话(page)

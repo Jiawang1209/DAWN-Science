@@ -1,6 +1,7 @@
 import { ButtonHintLayer } from "./topbar.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
+import { NewFolder } from "./new-folder.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
 import { FileNavigationBar, FileNavigationControls } from "./file-navigation-bar.js"
 import { absoluteFilePath, parentFilePath } from "./file-navigation.js"
@@ -36,7 +37,7 @@ import {
   搜索图标,
   文件夹图标,
   文件夹描边图标,
-  新增文件夹图标,
+  分析目录图标,
   面板宽度图标,
   下拉图标,
   文件图标,
@@ -50,7 +51,6 @@ import {
   压缩包文件图标,
   PDF文件图标,
   下载图标,
-  上传图标,
   返回图标,
   外部打开图标,
 } from "./icons.js"
@@ -134,8 +134,8 @@ export function 拖进来的本机路径(files: readonly File[]): { 有: string[
 export interface 行操作 {
   canModify?: ((path: string) => boolean) | undefined
   onDownloadDir?: ((path: string) => void) | undefined
-  /** 回 `{ 相对, 绝对 }`。本地相对工作区、绝对拼上工作区；远端绝对就是路径本身、相对是去掉树根 */
-  路径: (path: string) => { 相对: string; 绝对: string }
+  /** 项目外没有可复制的相对路径。插入文本可以独立于项目路径，跟随会话的当前目录。 */
+  路径: (path: string) => { 相对: string | undefined; 绝对: string; 插入?: string }
   /** 给了才有「插进输入框」 */
   onInsert?: ((text: string) => void) | undefined
   /** 给了才有「删除」。目录与文件各自的删法由调用方按 `kind` 分 */
@@ -167,7 +167,7 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
     window.addEventListener("resize", place)
     return () => window.removeEventListener("resize", place)
   }, [位置])
-  const { 相对, 绝对 } = 操作.路径(path)
+  const { 相对, 绝对, 插入 } = 操作.路径(path)
   const 复制 = (文本: string, 成了: string) => {
     onClose()
     navigator.clipboard
@@ -180,14 +180,16 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
     <>
       <div className="menu-scrim" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
       <div ref={menuRef} className="row-menu tree-row-menu" role="menu" aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)} style={position}>
-        <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(相对, tf("已复制相对路径：{0}", 相对))}>
-          {t("复制相对路径")}
-        </Button>
+        {相对 !== undefined ? (
+          <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(相对 || ".", tf("已复制相对路径：{0}", 相对 || "."))}>
+            {t("复制相对路径")}
+          </Button>
+        ) : null}
         <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(绝对, tf("已复制绝对路径：{0}", 绝对))}>
           {t("复制绝对路径")}
         </Button>
         {操作.onInsert && 操作.canModify?.(path) !== false ? (
-          <Button variant="ghost" size="inline" role="menuitem" onClick={() => { onClose(); 操作.onInsert!(`@${相对}`) }}>
+          <Button variant="ghost" size="inline" role="menuitem" onClick={() => { onClose(); 操作.onInsert!(插入 ?? (相对 ? `@${相对}` : 绝对)) }}>
             {t("插进输入框")}
           </Button>
         ) : null}
@@ -811,6 +813,9 @@ export function FilesView({
   readFile,
   onSelect,
   onOpenExternally,
+  onCreateFolder,
+  onChooseProject,
+  workingDirectoryOnly = false,
   onInitLayout,
   publishAction,
   previewingReport,
@@ -856,6 +861,9 @@ export function FilesView({
    */
   publishAction?: React.ReactNode
   previewingReport?: boolean
+  onCreateFolder?: ((path: string, name: string) => Promise<void>) | undefined
+  workingDirectoryOnly?: boolean
+  onChooseProject?: ((path: string) => void) | undefined
   onInitLayout?: () => void
   /**
    * 这棵树长在哪台机器上（批 2，2026-08-17）。
@@ -938,7 +946,7 @@ export function FilesView({
    * 行菜单要的两样（dock-polish ⑤）：怎么把树上的路径算成「相对 / 绝对」，
    * 以及「插进输入框」往哪儿插。`路径` 没给就没有行菜单（连「⋯」也不画）。
    */
-  路径?: ((path: string) => { 相对: string; 绝对: string }) | undefined
+  路径?: 行操作["路径"] | undefined
   onInsert?: ((text: string) => void) | undefined
 }) {
   const [跳到, 设跳到] = useState("")
@@ -1191,6 +1199,22 @@ export function FilesView({
       <面板宽度图标 expand={!!onExpand} />
     </Button>
   ) : null
+  const searchField = 搜着 && search ? (
+    <input
+      className="control files-jump files-search"
+      value={查询}
+      autoFocus
+      aria-label={t("搜文件名")}
+      placeholder={t("输文件名的一部分，Esc 退出搜索")}
+      onChange={(e) => 设查询(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          设搜着(false)
+          设查询("")
+        }
+      }}
+    />
+  ) : null
   const 显示树宽 = 可用.width > 0 ? clampFileTree(树宽, 可用.width) : 树宽
   return (
     <div
@@ -1215,102 +1239,98 @@ export function FilesView({
       <HoverCard 浮着的={浮着的} />
       <ButtonHintLayer root={容器} className="files-view" />
       <div className="files-where" hidden={readingExpanded}>
-        <span className="files-where-name">{机器 ?? t("本机")}</span>
-        {navigation ? <FileNavigationControls navigation={navigation} /> : null}
-        {搜着 && search ? (
-          <input
-            className="control files-jump files-search"
-            value={查询}
-            autoFocus
-            aria-label={t("搜文件名")}
-            placeholder={t("输文件名的一部分，Esc 退出搜索")}
-            onChange={(e) => 设查询(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                设搜着(false)
+        <div className="files-command-row">
+          <span className="files-where-name" data-hint-anchor={onUpload ? "" : undefined}
+            tabIndex={onUpload ? 0 : undefined} data-tooltip={onUpload ? 机器 : undefined}>{机器 ?? t("本机")}</span>
+          {navigation ? <FileNavigationControls navigation={navigation} /> : null}
+          {navigation ? null : searchField ?? (
+            <input
+              className="control files-jump"
+              value={跳到}
+              aria-label={t("跳到路径")}
+              placeholder={t("输一个目录路径，回车跳过去")}
+              onChange={(e) => 设跳到(e.target.value)}
+              onKeyDown={(e) => {
+                // 输入法组词途中那一下按键属于输入法（2026-09-06，`src/ui/ime.ts`）
+                if (在组词(e)) return
+                if (e.key !== "Enter") return
+                const p = 跳到.trim()
+                // **空的就不跳**：那不是「回到根目录」，那是「什么都没输」
+                /**
+                 * **只削结尾的斜杠，不削开头的**（2026-08-17 修）。
+                 *
+                 * 削开头对本地是对的（那边是相对工作区的路径），
+                 * 对远端是错的——**那边绝对路径才是常态**，
+                 * `/home/dawn` 被削成 `home/dawn` 之后 `readdir` 当然找不到。
+                 *
+                 * 本地输了绝对路径会被守卫**响亮拒绝**，那比悄悄改写它好：
+                 * 悄悄改写等于替人决定他想去哪儿。
+                 */
+                if (p) 设根(p.replace(/\/+$/, ""))
+              }}
+            />
+          )}
+          {search ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={搜着 ? t("退出搜索") : t("搜文件名")}
+              data-tooltip={搜着 ? t("退出搜索") : t("搜文件名")}
+              aria-pressed={搜着}
+              onClick={() => {
+                设搜着((v) => !v)
                 设查询("")
-              }
-            }}
-          />
-        ) : navigation ? null : (
-          <input
-            className="control files-jump"
-            value={跳到}
-            aria-label={t("跳到路径")}
-            placeholder={t("输一个目录路径，回车跳过去")}
-            onChange={(e) => 设跳到(e.target.value)}
-            onKeyDown={(e) => {
-              // 输入法组词途中那一下按键属于输入法（2026-09-06，`src/ui/ime.ts`）
-              if (在组词(e)) return
-              if (e.key !== "Enter") return
-              const p = 跳到.trim()
-              // **空的就不跳**：那不是「回到根目录」，那是「什么都没输」
-              /**
-               * **只削结尾的斜杠，不削开头的**（2026-08-17 修）。
-               *
-               * 削开头对本地是对的（那边是相对工作区的路径），
-               * 对远端是错的——**那边绝对路径才是常态**，
-               * `/home/dawn` 被削成 `home/dawn` 之后 `readdir` 当然找不到。
-               *
-               * 本地输了绝对路径会被守卫**响亮拒绝**，那比悄悄改写它好：
-               * 悄悄改写等于替人决定他想去哪儿。
-               */
-              if (p) 设根(p.replace(/\/+$/, ""))
-            }}
-          />
-        )}
-        {search ? (
+              }}
+            >
+              <搜索图标 />
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="icon"
-            aria-label={搜着 ? t("退出搜索") : t("搜文件名")}
-            aria-pressed={搜着}
-            onClick={() => {
-              设搜着((v) => !v)
-              设查询("")
-            }}
+            data-tooltip={t("刷新")}
+            aria-label={t("刷新当前文件夹和文件内容")}
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onClick={refresh}
           >
-            <搜索图标 />
+            <刷新图标 />
           </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="icon"
-          data-tooltip={t("刷新")}
-          aria-label={t("刷新当前文件夹和文件内容")}
-          aria-busy={refreshing}
-          disabled={refreshing}
-          onClick={refresh}
-        >
-          <刷新图标 /><span className="files-refresh-label">{refreshing ? t("正在刷新") : t("刷新")}</span>
-        </Button>
-        {onUpload ? <FileUploadMenu onFile={() => onUpload(根)} {...(onUploadDirectory ? { onFolder: () => onUploadDirectory(根) } : {})} /> : null}
-        {!navigation && 根 !== (初始根 ?? "") ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              设根(初始根 ?? "")
-              设跳到("")
-            }}
-          >
-            {t("回到根目录")}
-          </Button>
-        ) : null}
-        {!navigation && resizeAction}
-        {!readingExpanded && (publishAction || onInitLayout) ? (
-          <div className="files-tools">
-            {publishAction}
-            {onInitLayout && <Button variant="ghost" size="icon" aria-label={t("补齐文件夹")}
-              data-tooltip={t("补齐文件夹")} aria-haspopup="dialog" onClick={onInitLayout}>
-              <新增文件夹图标 />
-            </Button>}
-          </div>
-        ) : null}
+          {!navigation && 根 !== (初始根 ?? "") ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                设根(初始根 ?? "")
+                设跳到("")
+              }}
+            >
+              {t("回到根目录")}
+            </Button>
+          ) : null}
+          {!navigation && resizeAction}
+          {!readingExpanded && (onUpload || onCreateFolder || publishAction || onInitLayout) ? (
+            <div className="files-tools">
+              {onUpload && <FileUploadMenu onFile={() => onUpload(根)} onFolder={onUploadDirectory ? () => onUploadDirectory(根) : undefined} />}
+              {onCreateFolder && <NewFolder key={根} path={根} machine={机器 ?? t("本机")} create={onCreateFolder}
+                unavailable={!navigation?.directory || navigation.busy ? t("正在读目录") :
+                  canModifyPath && !canModifyPath(根) ? t("请在当前工作区内新建文件夹") : undefined} />}
+              {publishAction}
+              {(onInitLayout || publishAction) && <Button variant="ghost" size="icon" aria-label={t("项目文件夹")}
+                data-tooltip={onInitLayout ? t("项目文件夹") : t("请先设置项目文件夹")}
+                aria-disabled={!onInitLayout} aria-haspopup="dialog" onClick={onInitLayout}>
+                <分析目录图标 />
+              </Button>}
+            </div>
+          ) : null}
+        </div>
+        {navigation && searchField}
         {navigation ? <FileNavigationBar
           path={navigation.directory?.path ?? ""}
           projectPath={navigation.directory?.projectPath ?? 根目录路径}
           navigate={navigation.navigate}
+          workingDirectoryOnly={workingDirectoryOnly}
+          onChooseProject={onChooseProject}
           resizeAction={resizeAction}
         /> : null}
         {navigation?.busy ? <span className="hint" role="status">{t("正在读目录")}</span> : null}

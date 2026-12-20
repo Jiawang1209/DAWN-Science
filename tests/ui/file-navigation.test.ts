@@ -1,5 +1,13 @@
 import { expect, it } from "vitest"
-import { absoluteFilePath, fileAncestors, parentFilePath, relativeFilePath, browserWorkspacePath, toggleExpandedFiles, normalizeFilePath } from "../../src/ui/file-navigation.js"
+import { fileRowPaths, absoluteFilePath, fileAncestors, parentFilePath, relativeFilePath, browserWorkspacePath, toggleExpandedFiles, normalizeFilePath } from "../../src/ui/file-navigation.js"
+
+it("复制相对于项目的路径，插入引用时跟随会话当前目录", () => {
+  const project = "/home/dawn/project", cwd = project + "/data"
+  expect(fileRowPaths(cwd + "/a.txt", project, cwd)).toEqual({ 相对: "data/a.txt", 绝对: cwd + "/a.txt", 插入: "@a.txt" })
+  expect(fileRowPaths(project + "/README.md", project, cwd)).toEqual({ 相对: "README.md", 绝对: project + "/README.md", 插入: project + "/README.md" })
+  expect(fileRowPaths("/elsewhere/report", project, cwd).相对).toBeUndefined()
+  expect(fileRowPaths("data/a.txt", project).插入).toBe("@data/a.txt")
+})
 
 it("preserves literal backslashes and drive-like names on POSIX while normalizing Windows paths", () => {
   expect(normalizeFilePath("/work/project/run\\final.csv")).toBe("/work/project/run\\final.csv")

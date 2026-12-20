@@ -96,6 +96,7 @@ test("切换会话保留草稿；侧边问答与主区隔离；调整方向撤�
  await expect(card).toBeVisible({ timeout: 30000 })
  await card.getByRole("textbox").fill("仅主区健康组")
  await page.getByRole("button", { name: "新建任务", exact: true }).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click()
  await page.getByRole("button", { name: /^草稿结构化澄清 / }).click()
  await expect(card.getByRole("textbox")).toHaveValue("仅主区健康组")
  await 进坞(page, "对话")

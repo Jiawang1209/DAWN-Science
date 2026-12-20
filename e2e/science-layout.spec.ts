@@ -5,8 +5,8 @@ import type { Page } from "@playwright/test"
 import { test, expect, 在项目里开会话, 进坞 } from "./fixtures.js"
 
 async function preview(page: Page) {
-  await page.locator(".right-dock").getByRole("button", { name: "补齐文件夹", exact: true }).click()
-  const dialog = page.getByRole("dialog", { name: "补齐分析目录" })
+  await page.locator(".right-dock").getByRole("button", { name: "项目文件夹", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "项目文件夹", exact: true })
   await expect(dialog.locator(".layout-paths")).toBeVisible()
   return dialog
 }
@@ -38,7 +38,7 @@ test("已有项目预览、取消、补齐后自动刷新，重复打开显示�
   await expect(page.locator("main.main textarea.composer-field")).toBeInViewport()
   await page.screenshot({scale:"css",path:info.outputPath("tree.png")})
   await page.locator(".proj-list").getByRole("button",{name:/项目操作/}).first().click()
-  await page.getByRole("menuitem", {name:"补齐分析目录…"}).click()
+  await page.getByRole("menuitem", {name:"项目文件夹",exact:true}).click()
   await expect(dialog).toContainText("无需重复创建")
   await expect(dialog.getByText("确认添加")).toHaveCount(0)
 })
@@ -67,7 +67,7 @@ test("显示冲突并允许再次检查，已有自定义指令能查看和复�
   expect(readFileSync(join(workspace,"CLAUDE.md"),"utf8")).toBe("keep my rules")
 })
 
-test("空项目从工具栏补齐文件夹，创建后空状态消失", async ({dawn}) => {
+test("空项目从工具栏「项目文件夹」添加缺失目录，创建后空状态消失", async ({dawn}) => {
   const {page, workspace} = dawn
   unlinkSync(join(workspace, "README.md"))
   await 在项目里开会话(page)
@@ -107,7 +107,7 @@ test.describe("手动生成报告", () => {
     toolName: "bash", args: { command: python + " analysis/scripts/01_分组统计.py" }, once: true,
   } } })
 
-  test("点击生成后更新 README，可从总报告打开分步记录", async ({ dawn }) => {
+  test("点击生成后更新 README，可从总报告打开分步记录", async ({ dawn }, info) => {
     test.skip(!python || !existsSync(python), "需设置 DAWN_E2E_PYTHON")
     const { page, workspace } = dawn
     await 在项目里开会话(page)
@@ -118,7 +118,9 @@ test.describe("手动生成报告", () => {
     const dock = page.locator(".right-dock")
     await dock.locator(".file-tree").getByText("README.md", { exact: true }).click()
     const reportButton = dock.getByRole("button",{name:"生成报告",exact:true})
-    await expect(reportButton).toHaveCount(0)
+    await expect(reportButton).toBeVisible()
+    await expect(reportButton).toBeDisabled()
+    await expect(reportButton).toHaveAttribute("data-tooltip", /尚无可用的分析步骤/)
     writeFileSync(join(workspace, "analysis/scripts/01_分组统计.py"), [
       'from pathlib import Path',
       'mean = sum([2, 4, 6]) / 3',
@@ -132,9 +134,9 @@ test.describe("手动生成报告", () => {
     const publish = dock.locator(".files-where").getByRole("button",{name:"生成报告",exact:true})
     await expect(publish).toBeEnabled({timeout: 15000})
     await expect(publish).toBeInViewport()
-    const folders = dock.getByRole("button", {name:"补齐文件夹",exact:true})
+    const folders = dock.getByRole("button", {name:"项目文件夹",exact:true})
     const tooltip = page.locator('.topbar-tooltip[data-scope="files-view"]')
-    for (const [button,label] of [[publish,"生成报告"],[folders,"补齐文件夹"]] as const) {
+    for (const [button,label] of [[publish,"生成报告"],[folders,"项目文件夹"]] as const) {
       await expect(button).toHaveText("")
       await expect(button.locator("svg")).toBeVisible()
       await button.hover()
@@ -142,11 +144,15 @@ test.describe("手动生成报告", () => {
       await page.keyboard.press("Escape")
       await expect(tooltip).toHaveCount(0)
     }
+    await publish.hover()
+    await expect(tooltip).toHaveText("生成报告")
+    await dock.locator(".files-where").screenshot({ path: info.outputPath("report-ready.png") })
+    await page.mouse.move(20, 40)
     await publish.focus()
     await expect(tooltip).toHaveText("生成报告")
     await page.keyboard.press("Tab")
     await expect(folders).toBeFocused()
-    await expect(tooltip).toHaveText("补齐文件夹")
+    await expect(tooltip).toHaveText("项目文件夹")
     const row = dock.locator(".files-where-name")
     const action = (await publish.boundingBox())!
     const host = (await row.boundingBox())!

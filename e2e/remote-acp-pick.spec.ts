@@ -87,6 +87,12 @@ test("**服务器上的新对话：模型选择器里有 claude-acp、没有 cod
   await 展开远端(page)
   await 加一台(page, "假机器")
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  const task = page.getByRole("dialog", { name: "新建任务", exact: true })
+  await task.getByRole("button", { name: "选择文件夹", exact: true }).click()
+  const picker = page.getByRole("dialog", { name: "选择项目文件夹", exact: true })
+  await picker.getByRole("button", { name: "数据", exact: true }).click()
+  await picker.getByRole("button", { name: "选择此文件夹", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   // ① 页面不变，还是那段新对话；pill 上先是 DeepSeek（配置里第一个）
@@ -107,6 +113,10 @@ test("**服务器上的新对话：模型选择器里有 claude-acp、没有 cod
   await expect(page.locator(".conv-remote .conv-remote-host")).toHaveText("假机器")
   await expect(page.locator(".conv-head .kind")).toHaveText("ACP")
   await expect(page.locator(".composer-card .model-pill")).toHaveCount(1)
+
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/数据", { timeout: 2500 })
+  const sessions = await page.evaluate(async () => (await window.dawn!.invoke("listTemporarySessions", {})).data)
+  expect(sessions).toMatchObject([{remote: {cwd: "/home/dawn/数据", projectPath: "/home/dawn/数据"}}])
 
   // ④ **空会话被顶替，不是多出一条**：那台机器底下只有这一段
   await expect(page.locator(".side-server").locator("li")).toHaveCount(1)
@@ -135,6 +145,7 @@ test.describe("T3 之前接入的老条目", () => {
     await 展开远端(page)
     await 加一台(page, "假机器")
     await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
     await page.locator(".composer .model-pill .model-trigger").click()
     await expect(

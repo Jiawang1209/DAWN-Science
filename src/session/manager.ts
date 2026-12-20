@@ -262,6 +262,7 @@ export class SessionManager {
     const forkTranscript = opts.contextThroughEntryId ? readReplyFork(sourcePath, opts.contextThroughEntryId) : sourcePath
     ensureDawnDirIgnored(workspace)
     seedSubagentExample(workspace)
+    const remoteProjectPath = opts.remote?.cwd.getProject?.()
     const rec: NewSessionRecord = {
       id,
       agentId,
@@ -275,6 +276,7 @@ export class SessionManager {
        * 不是为了持久化（会话活不过重启），是为了列表能显示它。
        */
       ...(opts.remote ? { connectionId: opts.remote.connectionId, remoteCwd: opts.remote.cwd.get() } : {}),
+      ...(remoteProjectPath ? { remoteProjectPath } : {}),
     }
     this.store.insert(rec) // 先落库
     if (opts.bot) {

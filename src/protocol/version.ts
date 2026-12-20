@@ -635,7 +635,8 @@
 /** 8.79: optional session token ledger on getContextUsage. */
 /** 8.80: conversation analysis steps, selection explanations and explicit report publishing. */
 /** 8.81: per-question countdown, manual takeover and attributed model defaults. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.81"
+/** 8.82: connected server home directories, folder creation, remote project selection and layout setup. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.82"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

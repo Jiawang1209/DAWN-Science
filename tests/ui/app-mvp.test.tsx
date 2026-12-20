@@ -87,6 +87,10 @@ const proj = (workspace: string) => ({
  * 这里）。**共同点都是「模块级的东西没人负责恢复原状」。**
  */
 beforeEach(() => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+  })
   setRightDockOpen(false)
 })
 
@@ -349,22 +353,10 @@ const agentSays = (text: string, revision: number, final = false): SessionUpdate
     item: { type: "turn", id: "a1", who: "agent", text, final },
   }) as SessionUpdate
 
-/**
- * 开一段**没有工作路径**的对话（T3-a 起就是「新建任务」这一颗）。
- *
- * 2026-08-12 之前是两步：「新建会话」→ 首页上挑一个 LLM →「开始」。
- * 现在一步——作者量的 WorkBuddy 就是这样：
- * *「新建任务之后，直接就是干净的对话窗口。」*
- * 挑 LLM 那一步搬到了 composer 的 pill 上（也是作者定的位置）。
- */
+/** 确认默认的本地位置，发出第一条消息后才有任务记录。 */
 async function 从首页开始(话 = "开始"): Promise<void> {
-  /**
-   * **「新建任务」不建任何东西**（2026-08-12 作者定案）——它只把人送回初始画面，
-   * **开口那一刻才建出来**：*「我一旦直接开始对话，其实就算是一个普通的会话了。」*
-   *
-   * 所以这里从「点一下」变成「点一下 + 说一句」。
-   */
   fireEvent.click(await screen.findByRole("button", { name: "新建任务" }))
+  fireEvent.click(screen.getByRole("button", { name: "开始对话" }))
   const box = (await screen.findByPlaceholderText(/输入问题/)) as HTMLTextAreaElement
   fireEvent.change(box, { target: { value: 话 } })
   fireEvent.submit(box.form!)
@@ -680,6 +672,7 @@ describe("慢的会话创建不该把人从当前视图上拽走", () => {
     const h = harness({ projects: [proj('/w/proj')] })
     await openAndStart(h)
     fireEvent.click(screen.getByRole('button', { name: '新建任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始对话' }))
     fireEvent.contextMenu(document.querySelector('.sess-item')!)
     fireEvent.click(await screen.findByRole('menuitem', { name: '在新会话中继续' }))
     await waitFor(() => expect(h.calls.filter(call => call.op === 'createTask')).toHaveLength(2))

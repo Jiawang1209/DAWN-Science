@@ -48,6 +48,9 @@ export interface RemoteLike {
 export interface RemoteCwd {
   get(): string
   set(v: string): void
+  /** Only the explicit project picker changes this anchor. */
+  getProject?(): string | undefined
+  setProject?(path: string): void
   /** 可选的界：**默认没有**，见 `remote/tools.ts` 的 `解析远端路径` */
   界?: string | undefined
 }

@@ -3,6 +3,28 @@ import { OPERATIONS, 只读模式该拦 } from '../../src/protocol/operations.js
 import { WORKBENCH_PROTOCOL_VERSION } from '../../src/protocol/version.js'
 
 describe('user browser protocol', () => {
+  it('requires the observed session and an absolute remote project path', () => {
+    const operation = OPERATIONS.setRemoteProject
+    const selection = { sessionId: "s", connectionId: "c", path: "/data/实验 1", expectedCwd: "/home/u", expectedProject: null }
+    expect(operation.request.safeParse(selection).success).toBe(true)
+    for (const bad of [{ path: "data" }, { path: "/data\n" }, { projectId: "local" }, { sessionId: "" }, { connectionId: "" }, { expectedCwd: undefined }])
+      expect(operation.request.safeParse({ ...selection, ...bad }).success).toBe(false)
+    expect(只读模式该拦("setRemoteProject")).toBe(true)
+  })
+
+  it('validates the directory owner and binds remote setup to the session and preview', () => {
+    const create = OPERATIONS.createBrowserDirectory.request
+    const folder = { connectionId: 'ssh', path: '/home/user', name: 'project' }
+    expect(create.safeParse(folder).success).toBe(true)
+    expect(create.safeParse({ ...folder, name: '../escape' }).success).toBe(false)
+    expect(create.safeParse({ ...folder, projectId: 'local' }).success).toBe(false)
+    expect(只读模式该拦('createBrowserDirectory')).toBe(true)
+    const init = OPERATIONS.initScienceLayout.request
+    expect(init.safeParse({ remoteSessionId: 's', revision: 'r' }).success).toBe(true)
+    expect(init.safeParse({ remoteSessionId: 's' }).success).toBe(false)
+    expect(init.safeParse({ remoteSessionId: 's', projectId: 'p', revision: 'r' }).success).toBe(false)
+    expect(init.safeParse({ remoteSessionId: 's', path: '/', revision: 'r' }).success).toBe(false)
+  })
   it('only accepts a session for report generation', () => {
     expect(只读模式该拦("interpretAnalysis")).toBe(true)
     expect(只读模式该拦("generateAnalysisReport")).toBe(true)
@@ -13,7 +35,7 @@ describe('user browser protocol', () => {
     expect(request.safeParse({sessionId:'s',evidence:'injected text'}).success).toBe(false)
   })
   it('registers the browser operations with one explicit owner', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.81')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.82')
     for (const op of ['browseDirectory', 'readBrowserFile', 'searchBrowserFiles'] as const) {
       const request = OPERATIONS[op].request
       const fields = { path: '/tmp/data.txt', ...(op === 'searchBrowserFiles' ? { query: 'data' } : {}) }
@@ -45,7 +67,7 @@ describe('user browser protocol', () => {
 
 describe('code document protocol', () => {
   it('requires one explicit owner, full text and expected version; blocks saves in readonly mode', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.81')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.82')
     for (const owner of [{ projectId: 'p' }, { sessionId: 's' }, { connectionId: 'c' }]) {
       expect(OPERATIONS.readCodeDocument.request.safeParse({ ...owner, path: '/tmp/x.py' }).success).toBe(true)
       expect(OPERATIONS.saveCodeDocument.request.safeParse({ ...owner, path: 'x.py', text: '', expectedVersion: null }).success).toBe(true)

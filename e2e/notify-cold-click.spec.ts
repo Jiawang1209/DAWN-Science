@@ -16,6 +16,7 @@ import { test, expect, 开一段临时会话, 等进了对话, 读桌面通知, 
 const 框 = (区: Locator) => 区.getByPlaceholder(/输入问题/)
 async function 另开一段(page: Page, 首句: string) {
   await page.getByRole("button", { name: "新建任务" }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-title")).toHaveCount(0)
   await 框(page.locator("body")).fill(首句)
   await 框(page.locator("body")).press("Enter")

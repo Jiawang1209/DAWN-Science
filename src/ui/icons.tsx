@@ -871,6 +871,29 @@ export function 面板宽度图标({ expand }: { expand: boolean }) {
   </描边壳>
 }
 
+export function 设置项目文件夹图标() {
+  return <描边壳>
+    <path d="M2 4a1 1 0 0 1 1-1h3l1.5 1.6H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z" />
+    <path d="m5.8 8.8 1.5 1.5 3-3.1" />
+  </描边壳>
+}
+
+export function 云上传图标() {
+  return <描边壳>
+    <path d="M4.15 13.25a3.15 3.15 0 0 1-.55-6.25 4.4 4.4 0 0 1 8.69-.94 3.65 3.65 0 0 1-.94 7.19Z" />
+    <path d="M8 10.75V6.1m-2.2 2.2L8 6.1l2.2 2.2" />
+  </描边壳>
+}
+
+export function 分析目录图标() {
+  return <描边壳>
+    <rect x="1.5" y="1.5" width="5" height="4" rx="1" />
+    <path d="M4 5.5V13h5M4 8h5" />
+    <rect x="9" y="6" width="5.5" height="3.5" rx=".8" />
+    <rect x="9" y="11" width="5.5" height="3.5" rx=".8" />
+  </描边壳>
+}
+
 export function 分析报告图标() {
   return <描边壳>
     <path d="M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5Z" />

@@ -41,6 +41,11 @@ export class RemoteConnections {
 
   constructor(private readonly opts: ConnectionsOptions) {}
 
+  // connect() records its promise synchronously, before the first state notification.
+  inUse(id: string): boolean {
+    return this.连接中.has(id) || this.stateOf(id).kind === "ready"
+  }
+
   /** 此刻的状态。**没见过的一律 `idle`**——那是实话：我们没试过 */
   stateOf(id: string): RemoteState {
     return this.状态.get(id) ?? { kind: "idle" }

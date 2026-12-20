@@ -292,6 +292,7 @@ test.describe("由配置的解释器路径起内核", () => {
      * 用它的话，失败会以「夹具超时」的形式出现，而不是界面上那句话。
      */
     await page.getByRole("button", { name: "新建任务" }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     const 输入 = page.getByPlaceholder(/输入问题/)
     await 输入.fill("跑一下")
     await 输入.press("Enter")
@@ -388,6 +389,7 @@ test.describe("内核会话 · ACP 借我们的内核", () => {
     // **先离开设置**：composer 那颗 pill 只在对话那一屏上，
     // 留在设置里点它，报错长得像「菜单坏了」
     await page.getByRole("button", { name: "新建任务" }).click()
+    await page.getByRole("button", { name: "开始对话", exact: true }).click()
     await 用某个agent开一段(page, /claude-acp/)
     await 等进了对话(page)
     await page.getByPlaceholder(/输入问题/).fill("跑一下")

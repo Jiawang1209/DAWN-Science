@@ -312,7 +312,7 @@ export const setRemoteOpen = (v: boolean) => $remoteOpen.set(v)
  * **只改那一条**，不整份重取：模型可能连着 `cd` 好几次，
  * 每次重取一遍列表既慢又会让侧栏抖。
  */
-export function setSessionCwd(sessionId: string, cwd: string): void {
+export function setSessionCwd(sessionId: string, cwd: string, projectPath?: string): void {
   for (const [store, set] of [
     [$tempSessions, setTempSessions],
     [$sessions, setSessions],
@@ -324,7 +324,7 @@ export function setSessionCwd(sessionId: string, cwd: string): void {
     const s = 现在[i]!
     if (!s.remote) continue
     const 下一份 = [...现在]
-    下一份[i] = { ...s, remote: { ...s.remote, cwd } }
+    下一份[i] = { ...s, remote: { ...s.remote, cwd, ...(projectPath ? { projectPath } : {}) } }
     set(下一份)
   }
 }

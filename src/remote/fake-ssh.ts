@@ -286,6 +286,18 @@ export function 造一台假服务器(): SshClientLike {
           [...名字].map((filename) => ({ filename, attrs: 属性(`${前缀}${filename}`) })),
         )
       },
+      // Mirror the exclusive SFTP handle used by RemoteExecutor.writeFileExclusive.
+      open: (p: string, flags: string, _mode: number, f: (e?: Error, h?: Buffer) => void) => {
+        if (flags !== 'wx' || 落在只读里(p)) return f(new Error("Permission denied"))
+        if (是目录(p) || 文件[p] !== undefined) return f(new Error("Already exists"))
+        if (!是目录(p.slice(0, p.lastIndexOf("/")) || "/")) return f(不存在(p))
+        文件[p] = ""
+        f(undefined, Buffer.from(p))
+      },
+      fchmod: (h: Buffer, mode: number, f: (e?: Error) => void) => { Object.assign(h, { mode }); f() },
+      fstat: (h: Buffer & {mode?: number}, f: (e: undefined, stat: unknown) => void) =>
+        f(undefined, { ...属性(h.toString()), mode: 0o100000 | (h.mode ?? 0o600) }),
+      close: (_h: Buffer, f: (e?: Error) => void) => f(),
       mkdir: (p: string, _attrs: unknown, f: (e?: Error) => void) => {
         if (落在只读里(p)) return f(new Error("Permission denied"))
         if (是目录(p) || 文件[p] !== undefined) return f(new Error("Already exists"))

@@ -44,6 +44,7 @@ test('member process and continuation return to the exact expanded collaboration
  await page.screenshot({path:join(evidence,'stage-b-return.png')})
  await page.keyboard.press('Escape')
  await page.getByRole('button',{name:'新建任务',exact:true}).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click()
  await expect(page.locator('.subagent-pane')).toHaveCount(0)
  const reopened=await dawn.重开()
  await reopened.getByRole('button',{name:/^派子agent看看这个仓库/}).click()

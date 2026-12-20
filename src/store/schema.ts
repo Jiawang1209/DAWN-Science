@@ -13,7 +13,7 @@
  */
 import type Database from "better-sqlite3"
 
-export const SCHEMA_VERSION = 21
+export const SCHEMA_VERSION = 22
 
 function currentVersion(db: Database.Database): number {
   const has = db
@@ -815,6 +815,11 @@ function 迁移步骤(db: Database.Database): void {
     INSERT OR IGNORE INTO schedule_occurrences (occurrence_key)
       SELECT occurrence_key FROM schedule_runs;
   `)
+
+  // v22: An explicitly chosen server project survives shell cd and session resume.
+  if (!hasColumn(db, 'sessions', 'remote_project_path')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN remote_project_path TEXT')
+  }
 
   db.prepare(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)`).run(
     String(SCHEMA_VERSION),

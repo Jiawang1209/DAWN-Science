@@ -2649,7 +2649,7 @@ export class NativeRuntime implements AgentRuntime {
       return def[MCP只读标记] === true ? [String(def.name)] : []
     }))
     const response = responsePolicy(session, spec.sessionDir, !spec.bot && !spec.remote, hasSeparatePlan, readOnlyMcp,
-      () => this.progressBooks.get(spec.sessionId),
+      () => this.progressBooks.get(spec.sessionId), spec.remote?.cwd,
     )
     const unsubscribe = session.subscribe((raw) => {
       response.observe(raw)
@@ -4145,6 +4145,10 @@ ${描述}`
     this.emit({ kind: "model", sessionId, provider: 真provider, model: 真model })
     // 换了模型，「支持不支持推理强度」可能变了——整份重发
     this.发会话开关(sessionId)
+  }
+
+  remoteProjectBusy(sessionId: string): boolean {
+    return !!this.goalBusy(sessionId) || this.botTeamWorking(sessionId) || this.sessionProgress(sessionId)?.goal?.phase === "active"
   }
 
   remoteContextOf(sessionId: string): SessionSpec["remote"] | undefined {

@@ -9,6 +9,7 @@ import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
 import { AppHome, HomeButton } from './app-home.js'
 import { $appPage, showHome, showWorkbench, appPageRevision, invalidateAppNavigation } from './state/app-page.js'
+import { RemoteProjectDialog, type RemoteProjectTarget } from './remote-project-dialog.js'
 import { AnalysisLayoutDialog } from './analysis-layout-dialog.js'
 import { ProjectDialog } from './project-dialog.js'
 import { setTempSessions, setProjects } from './state/catalog.js'
@@ -113,7 +114,7 @@ import { FilesView, 拖进来的本机路径, type FileContent, type Listing, ty
 import { RemoteAssistantView, useSessionChoices, type FeishuStatus, type NotifySettings, type WeixinStatus } from "./remote-assistant.js"
 import { 读记忆, 记记忆, type FilesMemory } from "./state/files-memory.js"
 import { useDirectoryNavigation, type BrowserDirectory } from "./state/file-navigation.js"
-import { absoluteFilePath, isAbsoluteFilePath, relativeFilePath, normalizeFilePath, browserWorkspacePath, toggleExpandedFiles } from "./file-navigation.js"
+import { fileRowPaths, absoluteFilePath, isAbsoluteFilePath, relativeFilePath, normalizeFilePath, browserWorkspacePath, toggleExpandedFiles } from "./file-navigation.js"
 import { $优化输入, 请求优化输入, type EnhanceMode, type EnhanceOutcome } from "./enhance.js"
 import {
   AgentSkillsView,
@@ -291,6 +292,12 @@ type 撤回的话 = { text: string; images?: 退回的图[] }
  *   **那条生产环境唯一走的默认路径从来没被跑过**。见 tests/ui/app-default-client.test.tsx。
  */
 const CodeEditorPanel = lazy(() => import('./code-editor.js').then(module => ({ default: module.CodeEditorPanel })))
+
+// A new conversation on the same server starts in the selected project, even after cd.
+// Native context branches inherit both paths on the host instead.
+function remoteProjectOption(remote: SessionSummary["remote"]) {
+  return remote?.projectPath ? { remoteProjectPath: remote.projectPath } : {}
+}
 
 export function App({ client: injected }: { client?: WorkbenchClient }) {
   const client = useMemo(() => injected ?? createClient(), [injected])
@@ -654,7 +661,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           return
         }
         if (u.type === "cwd") {
-          setSessionCwd(u.sessionId, u.cwd)
+          setSessionCwd(u.sessionId, u.cwd, u.projectPath)
           return
         }
         /**
@@ -1173,7 +1180,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   /**
    * 工具权限档位（2026-08-13）。**进设置时取一次**——它不会自己变。
    */
-  const [layoutProjectId, setLayoutProjectId] = useState<string>()
+  const [revealProject, setRevealProject] = useState<{owner: string; path: string}>()
+  const [projectPicker, setProjectPicker] = useState<RemoteProjectTarget>()
+  const [layoutTarget, setLayoutTarget] = useState<import("./analysis-layout-dialog.js").LayoutTarget>()
 
   const [权限档, 设权限档] = useState<"allow-all" | "ask-risky" | "deny-risky">("allow-all")
   const 默认权限写入 = useRef(false), 默认权限版本 = useRef(0)
@@ -1523,7 +1532,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     [sessionId, 文件所在, loadDir, searchFiles, 滤掉, 艾特设置.ignorePasted],
   )
   /** 点引用栏那一行：远端读那台机器；本地打开坞里的预览（readFile 那条路） */
-  const 打开引用 = useCallback((path: string) => openFile(文件所在 ? `${文件所在.cwd.replace(/\/+$/, "")}/${path}` : path), [openFile, 文件所在])
+  const 打开引用 = useCallback((path: string) => openFile(文件所在 ? absoluteFilePath(path, 文件所在.cwd) : path), [openFile, 文件所在])
 
   const openExternally = useCallback(
     (path: string) => {
@@ -1551,36 +1560,21 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    */
   const connections = useStore($connections)
 
-  /**
-   * **新建任务**（T2/T3）：建出来 + 进去聊。
-   *
-   * 作者要的「新建任务」就是这一颗。**不问工作路径**——
-   * 先聊起来，需要落到某个目录再设（`setTaskWorkspace`）。
-   * 那正是他定的形状：*「不设置任何工作目录的话，就是我们的普通对话。」*
-   */
-  /**
-   * **回到初始画面**（2026-08-12，作者定案）。
-   *
-   * 作者：*「我一旦直接开始对话，其实就算是一个普通的会话了……
-   * 当然，我点击新建任务之后，依旧也是这个画面，然后我可以选择文件夹，
-   * 一旦选择文件夹了，那么就是一个项目。」*
-   *
-   * **所以「新建任务」不建任何东西**——它只是把人送回那个画面。
-   * 真正建出来的那一刻是**第一次开口**，那时才知道要不要带工作目录，
-   * 也才知道该归到哪一栏。
-   *
-   * 副作用是个好的：**点一下不再冒出一行「新任务」**。
-   * 一段还没说过话的对话本来就不该占据侧栏的一行。
-   */
+  /** 选择位置不会创建任务。本地确认后先进入输入页，远端确认后打开对应服务器会话。 */
   const [homeWorkspaceIntent, setHomeWorkspaceIntent] = useState<{ path: string | undefined }>()
-  const [homeProjectDialog, setHomeProjectDialog] = useState<{ project?: ProjectSummary; revision: number }>()
+  const [homeProjectDialog, setHomeProjectDialog] = useState<{
+    project?: ProjectSummary; revision: number; task?: boolean; initialServer?: string; addedServer?: string
+  }>()
+  const openTaskDialog = useCallback((initialServer?: string) => {
+    setHomeProjectDialog(current => current ?? { task: true, revision: appPageRevision(), ...(initialServer ? { initialServer } : {}) })
+  }, [])
   const 回到初始画面 = useCallback(() => {
     setHomeWorkspaceIntent({ path: undefined })
     setActiveSessionId(undefined)
     setView("conversation")
   }, [])
 
-  useEffect(() => window.dawn?.onTrayNewTask?.(回到初始画面), [回到初始画面])
+  useEffect(() => window.dawn?.onTrayNewTask?.(() => openTaskDialog()), [openTaskDialog])
 
   /**
    * 空态那颗「先出方案」（2026-09-27）。**state 给渲染、ref 给发送**：`/plan 问题` 在同一次提交里先切开关再调 `onStart`，
@@ -1952,6 +1946,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   const savingConnection = useRef(false)
   const creatingRemoteTasks = useRef(new Set<string>())
+  const addServer = () => {
+    setConnIntent("add")
+    setConnProblem(undefined)
+    setConnProblemId(undefined)
+    setConnDraft({ label: "", host: "", username: "", hasSecret: false })
+  }
   const saveConnection = async (d: ConnectionDraft) => {
     if (savingConnection.current) return
     savingConnection.current = true
@@ -1985,6 +1985,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           setConnBusy(undefined)
         }
         await loadConnections(client)
+        if (homeProjectDialog) setHomeProjectDialog(current => current === homeProjectDialog ? { ...current, addedServer: saved.id } : current)
       }
       setConnDraft(undefined)
     } catch (e) {
@@ -2027,7 +2028,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     const t = await client.get<import("../protocol/index.js").TaskSummary>("createTask", {
       agentId,
       ...(source.remote
-        ? { connectionId: source.remote.connectionId }
+        ? { connectionId: source.remote.connectionId, ...remoteProjectOption(source.remote) }
         : 旧任务?.workspace
           ? { workspace: 旧任务.workspace }
           : {}),
@@ -2075,7 +2076,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const startRemoteSession = async (
     c: { id: string; label: string },
     /** 建好了不切过去（坞里「另开一段」用，2026-09-24）：主区不动，id 回给调用点 */
-    opts: { 不切过去?: boolean; agentId?: string; contextFromSessionId?: string; contextThroughEntryId?: string } = {},
+    opts: { 不切过去?: boolean; agentId?: string; remoteProjectPath?: string; contextFromSessionId?: string; contextThroughEntryId?: string } = {},
   ): Promise<string | undefined> => {
     const pageRevision = appPageRevision()
     if (creatingRemoteTasks.current.has(c.id)) return undefined
@@ -2106,6 +2107,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       const t = await client.get<import("../protocol/index.js").TaskSummary>("createTask", {
         agentId,
         connectionId: c.id,
+        ...(opts.remoteProjectPath ? { remoteProjectPath: opts.remoteProjectPath } : {}),
         ...(opts.contextFromSessionId ? { contextFromSessionId: opts.contextFromSessionId } : {}),
         ...(opts.contextThroughEntryId ? { contextThroughEntryId: opts.contextThroughEntryId } : {}),
       })
@@ -2648,7 +2650,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         说(t("这台服务器已经不在连接列表里了，坞里没法另开"))
         return undefined
       }
-      id = await startRemoteSession({ id: c.id, label: c.label }, { 不切过去: true, ...inherit })
+      const location = !inherit && session?.remote?.connectionId === c.id ? remoteProjectOption(session.remote) : {}
+      id = await startRemoteSession({ id: c.id, label: c.label }, { 不切过去: true, ...location, ...inherit })
     } else if (地方 === 临时地方) {
       id = await 新建任务({ 不切过去: true, ...inherit })
     } else {
@@ -2864,10 +2867,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       const selectionAtStart = $activeSessionId.get()
       const 最后一句 = [...$items.get()].reverse().find((x) => x.type === "turn" && x.who === "agent" && x.final)
       void client
-        .get<{ sessionId?: string }>("createTask", { agentId: s.agentId, ...(s.remote ? { connectionId: s.remote.connectionId } : task.workspace ? { workspace: task.workspace } : {}) })
+        .get<{ sessionId?: string }>("createTask", { agentId: s.agentId, ...(s.remote ? { connectionId: s.remote.connectionId, ...remoteProjectOption(s.remote) } : task.workspace ? { workspace: task.workspace } : {}) })
         .then(async (r) => {
           await loadTasks(client)
-          if (s.projectId) {
+          if (s.remote) await loadTempSessions(client)
+          else if (s.projectId) {
             const rows = await client.get<SessionSummary[]>('listSessions', { projectId: s.projectId })
             if (appPageRevision() === pageRevision) setSessions(rows)
           }
@@ -3811,18 +3815,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     } catch (error) { if (rethrow) throw error; fail(error); return null }
   }
 
-  const 文件面板身份 = 文件所在 ? `远端:${文件所在.connectionId}:${文件所在.cwd}` : `本机:${projectId ?? ""}:${当前工作区路径 ?? currentWorkspace ?? ""}`
+  const remoteRoot = 文件所在?.projectPath ?? 文件所在?.cwd
+  const 文件面板身份 = 文件所在 ? `远端:${文件所在.connectionId}:${remoteRoot}` : `本机:${projectId ?? ""}:${当前工作区路径 ?? currentWorkspace ?? ""}`
 
   /**
    * **这棵树的记忆**（2026-08-21）：展开过哪些目录、选中的是哪个文件，按身份记在 localStorage，
    * 切走再切回来照样在（此前树靠 key 重挂，一切换全塌）。读回来经过清洗；写是防抖的。
    */
-  const 树根 = 文件所在?.cwd ?? ""
-  /**
-   * 行菜单的两样（dock-polish ⑤）。路径：本地相对 = 树上的路径、绝对 = 工作区 + 它；
-   * 远端树上的本来就是绝对路径，相对是去掉会话 cwd 那一截。
-   * 插进输入框：追加到**当前会话**的草稿末尾，`@相对路径 `——没有会话就没有这一项。
-   */
+  const 树根 = remoteRoot ?? ""
+  // 追加到当前会话的草稿末尾。工作目录外的文件使用绝对路径文本。
   const 插进输入框 = useCallback(
     (text: string) => {
       if (!sessionId) return
@@ -4038,8 +4039,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [editorScope?.key, codeEditor])
   const loadBrowserDirectory = useCallback(async (path: string): Promise<BrowserDirectory> => {
     if (!browserOwner) throw new Error(t("还没有选中项目"))
-    return client.get<BrowserDirectory>("browseDirectory", { ...browserOwner, path, ...(文件所在 ? { initialPath: 文件所在.cwd } : {}) })
-  }, [client, browserOwner, 文件所在?.cwd])
+    return client.get<BrowserDirectory>("browseDirectory", { ...browserOwner, path, ...(文件所在 ? { initialPath: remoteRoot } : {}) })
+  }, [client, browserOwner, remoteRoot])
   const readBrowserFile = useCallback(async (path: string) => {
     if (!browserOwner) throw new Error(t("还没有选中项目"))
     return client.get<FileContent>("readBrowserFile", { ...browserOwner, path })
@@ -4052,15 +4053,22 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     readDirectory: loadBrowserDirectory,
     onDirectory: path => 设树记忆(memory => ({ ...memory, directory: path })),
   })
-  const browserProjectPath = browserNavigation.directory?.projectPath ?? 文件所在?.cwd ?? 当前工作区路径 ?? currentWorkspace ?? ""
+  // A deliberate selection supersedes a remembered browsing location, even
+  // when the same folder was previously visited from a different session.
+  useEffect(() => {
+    if (!revealProject) return
+    if (sessionId !== revealProject.owner) { setRevealProject(undefined); return }
+    if (文件所在?.projectPath !== revealProject.path || browserNavigation.busy) return
+    setRevealProject(undefined)
+    if (browserNavigation.directory?.path !== revealProject.path) void browserNavigation.navigate(revealProject.path)
+  }, [revealProject, sessionId, 文件所在?.projectPath, browserNavigation])
+  const browserProjectPath = browserNavigation.directory?.projectPath ?? remoteRoot ?? 当前工作区路径 ?? currentWorkspace ?? ""
   const ownerWorkspacePath = 当前工作区路径 ?? currentWorkspace ?? ""
   const pdfReadingScope = `${文件所在?.connectionId ?? 'local'}:${ownerWorkspacePath}`
   const pdfReadingScopeRef = useRef(pdfReadingScope)
   pdfReadingScopeRef.current = pdfReadingScope
-  const 行路径 = useCallback((path: string) => {
-    const absolute = absoluteFilePath(path, browserProjectPath)
-    return { 相对: relativeFilePath(browserProjectPath, absolute) ?? absolute, 绝对: absolute }
-  }, [browserProjectPath])
+  const 行路径 = useCallback((path: string) => fileRowPaths(path, browserProjectPath, 文件所在?.cwd),
+    [browserProjectPath, 文件所在?.cwd])
   const 切展开 = useCallback((path: string, open: boolean) => 设树记忆(memory => ({ ...memory, expanded: toggleExpandedFiles(memory.expanded, path, open, browserProjectPath) })), [设树记忆, browserProjectPath])
   const 展开集合 = useMemo(() => new Set(树记忆.expanded.map(path => 文件所在 || !browserProjectPath ? path : absoluteFilePath(path, browserProjectPath))), [树记忆.expanded, 文件所在, browserProjectPath])
   const selectedBrowserPath = 树记忆身份.current === 文件面板身份 && filePath ? absoluteFilePath(filePath, browserProjectPath) : undefined
@@ -4142,14 +4150,44 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 目录展开状态已按工作区和路径管理。只在身份变化时重挂，
    * 切换单双栏时保留阅读位置、搜索与 PDF 实例。
    */
+  const chooseRemoteProject = (start: string, preview = false) => {
+    if (文件所在 && sessionId) setProjectPicker({
+      ...文件所在, sessionId, start: start || 文件所在.cwd, preview,
+      ...(session?.kind === "acp" ? { newSessionAgent: session.agentId } : {}),
+    })
+  }
+  const saveRemoteProject = async (path: string, preview: boolean) => {
+    if (!projectPicker) return
+    const { sessionId, connectionId, label, cwd, projectPath, newSessionAgent } = projectPicker
+    let owner = sessionId
+    if (newSessionAgent) {
+      // ACP maps a local shadow path to a fixed server directory at startup.
+      const created = await startRemoteSession({ id: connectionId, label }, {agentId: newSessionAgent, remoteProjectPath: path})
+      if (!created) throw new Error(t("未能创建远端会话，请检查服务器设置后重试"))
+      owner = created
+    } else {
+      await client.get("setRemoteProject", { sessionId, connectionId, path, expectedCwd: cwd, expectedProject: projectPath ?? null })
+    }
+    setProjectPicker(undefined)
+    if ($activeSessionId.get() !== owner) return
+    setRevealProject({ owner, path })
+    if (preview) setLayoutTarget({ remoteSessionId: owner, label })
+    else note(tf("项目文件夹已设为 {0}", path))
+  }
+  const localLayoutProject = !文件所在 && projectId && projects.some(p => p.projectId === projectId && !p.temporary)
+    && relativeFilePath(currentWorkspace ?? "", ownerWorkspacePath) === "" ? projectId : undefined
+  const reportUnavailable = 文件所在 ? t("服务器会话暂不支持生成报告")
+    : !sessionId || !results?.conversation ? t("请先打开本机原生 API 会话")
+    : !localLayoutProject ? t("请在本机科研项目中生成报告。")
+    : !artifacts?.hasProjectAnalysis && !steps.length ? t("尚无可用的分析步骤") : undefined
   const 造文件面板 = (铺开: boolean) => (
     <CodeEditingContext.Provider value={codeEditing}>
       <FileTurnContext.Provider value={fileTurn}>
       <FilesView
-        publishAction={sessionId && results?.conversation && (artifacts?.hasProjectAnalysis || steps.length > 0) &&
-          projects.some(p=>p.projectId===projectId && !p.temporary) ?
-          <PublishAnalysis key={sessionId} disabled={busy || session?.state==="exited" ||
-            Boolean(sessionRecovery[sessionId]?.pending || sessionRecovery[sessionId]?.error)} /> : undefined}
+        publishAction={<PublishAnalysis key={sessionId ?? projectId}
+          unavailable={reportUnavailable}
+          disabled={busy || !sessionId || session?.state === "exited" ||
+            Boolean(sessionRecovery[sessionId]?.pending || sessionRecovery[sessionId]?.error)} />}
         previewingReport={Boolean(!文件所在 && selectedBrowserPath &&
           browserWorkspaceRelative(selectedBrowserPath) === "results/reports/分析总报告.md" &&
           fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->"))}
@@ -4214,9 +4252,17 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         {...(sessionId ? { onInsert: 插进输入框 } : {})}
         onSelect={openBrowserFile}
         onOpenExternally={openBrowserExternally}
-        {...(projectId && !文件所在 && projects.some(p => p.projectId === projectId && !p.temporary)
-          && relativeFilePath(currentWorkspace ?? "", ownerWorkspacePath) === ""
-          ? { onInitLayout: () => setLayoutProjectId(projectId) } : {})}
+        onCreateFolder={browserOwner ? async (path, name) => {
+          await client.get("createBrowserDirectory", { ...browserOwner, path, name })
+          目录批次完成()
+        } : undefined}
+        workingDirectoryOnly={Boolean(文件所在 && !文件所在.projectPath)}
+        onChooseProject={文件所在 && sessionId ? chooseRemoteProject : 当前任务 ? () => void 选工作目录(当前任务.taskId) : undefined}
+        {...(文件所在 && sessionId
+          ? { onInitLayout: () => 文件所在.projectPath
+            ? setLayoutTarget({ remoteSessionId: sessionId, label: 文件所在.label })
+            : chooseRemoteProject(browserNavigation.directory?.path ?? 文件所在.cwd, true) }
+          : localLayoutProject ? { onInitLayout: () => setLayoutTarget({ projectId: localLayoutProject }) } : {})}
       />
       </FileTurnContext.Provider>
     </CodeEditingContext.Provider>
@@ -4451,14 +4497,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         setRightDockTenant("overview")
         setRightDockOpen(true)
       },
-      /**
-       * **面板里那条也是「新建任务」**（T4，2026-08-13）。
-       *
-       * 此前它调 `startTemporarySession`——那是任务模型之前的路，
-       * **绕过了工作目录那一步**，建出来的永远是普通会话。
-       * 现在与侧栏那颗、与顶栏那个标志是同一个动作：回初始画面。
-       */
-      newTask: 回到初始画面,
+      newTask: openTaskDialog,
       /** **与侧栏那个 × 同一个动作。** 面板里选中的那个会话 */
       deleteSession: () => {
         // 两拨都找（2026-08-23 审查抓的：远端 / 散的会话住在 `tempSessions`，只查 `sessions` 时命令亮着、按下去没反应）
@@ -4516,7 +4555,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         void 开回退Ref.current(session.sessionId, 最后.id, 最后.text)
       },
     }),
-    [client, session, sessions, askDeleteSession, 回到初始画面, 压缩],
+    [client, session, sessions, askDeleteSession, openTaskDialog, 压缩],
   )
 
   /** 子 agent 名册（命令面板里「派」与「按规矩聊」两组用）。启动取一次，项目切换时再取；停用的不列 */
@@ -4734,7 +4773,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       if (s.remote) {
         const connection = connections.find(c => c.id === s.remote?.connectionId)
         if (!connection) throw new Error(t("这台服务器已经不在连接列表里了"))
-        await startRemoteSession(connection, options)
+        await startRemoteSession(connection, s.kind === "native" ? options : { ...options, ...remoteProjectOption(s.remote) })
       } else {
         const project = projects.find(p => p.projectId === s.projectId && !p.temporary)
         await 新建任务({ ...options, ...(project ? { workspace: project.workspace } : {}) })
@@ -4763,7 +4802,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       护粘贴: 艾特设置.ignorePasted,
       ...(槽 === 主槽 ? { 引用文件, onOpenReference: 打开引用 } : 槽 === Bot槽 ? {
         引用文件: s.remote && s.remote.connectionId !== 文件所在?.connectionId ? undefined : 引用文件 && s.remote ? { ...引用文件, 根: s.remote.cwd } : 引用文件,
-        onOpenReference: (path: string) => openFile(s.remote ? `${s.remote.cwd.replace(/\/+$/, "")}/${path}` : path),
+        onOpenReference: (path: string) => openFile(s.remote ? absoluteFilePath(path, s.remote.cwd) : path),
         ...(当前工作区路径 ? { workspace: 当前工作区路径 } : {}),
       } : { 引用文件: 坞引用文件, onOpenReference: 坞打开引用 }),
       loadLocalImage: 读本机图,
@@ -5628,7 +5667,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           远端
             ? () => {
                 const c = connections.find((x) => x.id === 远端)
-                if (c) void startRemoteSession({ id: c.id, label: c.label })
+                if (c) void startRemoteSession({ id: c.id, label: c.label }, remoteProjectOption(session.remote))
               }
             : 项目
               ? () => void 新建任务({ workspace: 项目.workspace }).catch(fail)
@@ -5687,7 +5726,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         {/* 返回与品牌紧邻；右侧两颗图标贴齐侧栏边界。 */}
         <div className="brand-stack">
           <HomeButton onClick={() => { 设快捷键开着(false); 设搜索开着(false); closePalette(); showHome() }} />
-          <Button variant="text" size="inline" className="brand" aria-label="DAWN Science" data-tooltip={t("新建任务")} onClick={回到初始画面}>
+          <Button variant="text" size="inline" className="brand" aria-label="DAWN Science" data-tooltip={t("新建任务")} aria-haspopup="dialog" onClick={() => openTaskDialog()}>
             <img className="brand-mark" src={rpIcon} alt="" aria-hidden="true" /><span className="brand-name">{sidebarWidth < 300 ? 'DAWN' : 'DAWN Science'}</span>
           </Button>
 
@@ -5800,9 +5839,57 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       /> : null}
 
       {/* 不可逆操作的确认。**自己写的**——Electron 里 confirm() 直接抛错 */}
-      {layoutProjectId && <AnalysisLayoutDialog key={layoutProjectId} client={client} projectId={layoutProjectId}
-        onSaved={目录批次完成} onClose={() => setLayoutProjectId(undefined)} />}
-      {homeProjectDialog ? <ProjectDialog client={client} project={homeProjectDialog.project} defaultParent={默认工作区?.path} onClose={() => setHomeProjectDialog(undefined)} onSaved={saved => {
+      {projectPicker && <RemoteProjectDialog client={client} target={projectPicker}
+        onClose={() => setProjectPicker(undefined)} onSaved={saveRemoteProject} />}
+      {layoutTarget && <AnalysisLayoutDialog client={client} target={layoutTarget}
+        onSaved={目录批次完成} onClose={() => setLayoutTarget(undefined)} />}
+      {homeProjectDialog ? <ProjectDialog client={client} project={homeProjectDialog.project} defaultParent={默认工作区?.path}
+        creation={homeProjectDialog.project ? undefined : {
+          task: !!homeProjectDialog.task,
+          initialServer: homeProjectDialog.initialServer,
+          addedServer: homeProjectDialog.addedServer,
+          connections,
+          unavailable: 远端能用的agentIds.length ? undefined : t("当前模型不支持远端会话，请在设置中添加支持服务器的模型"),
+          onAddServer: addServer,
+          onLocalTask: async workspace => {
+            const selected = workspace ? await chooseWorkspaceDirectory(workspace, true) : undefined
+            setHomeProjectDialog(undefined)
+            if (appPageRevision() !== homeProjectDialog.revision) return
+            await enterHomeConversation(() => {
+              回到初始画面()
+              if (selected) {
+                setActiveProjectId(selected.projectId)
+                setHomeWorkspaceIntent({ path: selected.path })
+                设刚选的工作区(selected.path)
+              }
+            })
+          },
+          onRemote: async (server, path, scienceLayout) => {
+            const id = await startRemoteSession(server, { 不切过去: true, ...(path ? { remoteProjectPath: path } : {}) })
+            if (!id) throw new Error(t("未能创建远端会话，请检查服务器设置后重试"))
+            // Keep the dialog busy until the requested files are in place, even if navigation changed.
+            const owner = { remoteSessionId: id }
+            let retryLayout = false
+            if (scienceLayout) {
+              try {
+                const plan = await client.get<ResponseOf<"previewScienceLayout">>("previewScienceLayout", owner)
+                if (plan.root !== path) throw new Error(t("会话目录已变化，请重新选择项目文件夹"))
+                await client.get("initScienceLayout", { ...owner, revision: plan.revision })
+                目录批次完成()
+              } catch (error) {
+                fail(error)
+                retryLayout = true
+              }
+            }
+            setHomeProjectDialog(undefined)
+            if (appPageRevision() !== homeProjectDialog.revision) return
+            await enterHomeConversation(() => {
+              setActiveSessionId(id)
+              if (retryLayout) setLayoutTarget({ ...owner, label: server.label })
+            })
+          },
+        }}
+        onClose={() => setHomeProjectDialog(undefined)} onSaved={saved => {
         const previous = $projects.get()
         setProjects(previous.some(row => row.projectId === saved.projectId) ? previous.map(row => row.projectId === saved.projectId ? saved : row) : [saved, ...previous])
         const shouldEnter = !homeProjectDialog.project && appPageRevision() === homeProjectDialog.revision
@@ -5821,6 +5908,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       {connDraft ? (
         <ConnectionDialog
           draft={connDraft}
+          nested={!!homeProjectDialog}
           saving={connSaving}
           connectAfterSave={connIntent === "add"}
           {...(connProblem ? { problem: connProblem } : {})}
@@ -5953,7 +6041,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           agents={agentIds}
           agentLabel={agentLabel}
           onDeleteProject={askDeleteProject}
-          onProjectLayout={setLayoutProjectId}
+          onProjectLayout={id => setLayoutTarget({ projectId: id })}
           activeProjectId={projectId}
           activeSessionId={sessionId}
           view={view}
@@ -6004,10 +6092,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             busyId: connBusy,
             problem: connProblem,
             problemId: connProblemId,
-            onAdd: () => { setConnIntent("add"); setConnProblem(undefined); setConnProblemId(undefined); setConnDraft({ label: "", host: "", username: "", hasSecret: false }) },
+            onAdd: addServer,
             onEdit: (c) => { setConnIntent("edit"); setConnProblem(undefined); setConnProblemId(undefined); setConnDraft({ id: c.id, label: c.label, group: c.group, host: c.host, port: c.port, username: c.username, privateKeyPath: c.privateKeyPath, hasSecret: c.hasSecret }) },
             onConnect: (id) => { void connectRemote(id) },
-            onNewTask: (c) => { void startRemoteSession(c) },
+            onNewTask: c => openTaskDialog(c.id),
             onDisconnect: (id) => {
               setConnProblem(undefined); setConnProblemId(id)
               void client.get("disconnectRemote", { id }).then(() => loadConnections(client))
@@ -6015,7 +6103,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             },
           }}
           tasks={tasks}
-          onNewTask={回到初始画面}
+          onNewTask={() => openTaskDialog()}
           onNewTaskIn={(workspace) =>
             // 这条路没有输入卡可以摆错误，所以它走全局提示
             void 新建任务({ workspace }).catch(fail)
@@ -6243,7 +6331,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 artifacts={artifacts}
                 onOpenArtifact={openArtifact}
                 turnReview={turnReview}
-                {...(当前任务 && !session.remote
+                {...(session.remote
+                  ? { onPickWorkspace: () => chooseRemoteProject(session.remote!.projectPath ?? session.remote!.cwd) }
+                  : 当前任务
                   ? /**
                      * **只给「选 / 换」，不给「改回普通对话」**（2026-08-13，
                      * 作者定的：*「这个也可以删除掉。」*）。

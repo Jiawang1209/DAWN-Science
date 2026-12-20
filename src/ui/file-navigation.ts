@@ -38,6 +38,17 @@ export function relativeFilePath(project: string, input: string): string | undef
   return key(path).startsWith(key(prefix)) ? path.slice(prefix.length) : undefined
 }
 
+// Copy paths from the project root. @ references resolve from the conversation's current directory.
+export function fileRowPaths(path: string, project: string, cwd = project) {
+  const absolute = absoluteFilePath(path, project)
+  const reference = relativeFilePath(cwd, absolute)
+  return {
+    相对: relativeFilePath(project, absolute),
+    绝对: absolute,
+    插入: reference ? "@" + reference : absolute,
+  }
+}
+
 export function fileAncestors(input: string): { label: string; path: string }[] {
   const path = normalizeFilePath(input), root = pathRoot(path)
   if (!root) return []

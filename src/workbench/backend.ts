@@ -73,6 +73,8 @@ import type { EnvironmentStore } from "../store/environments.js"
 import { 探测机器, 本地执行 } from "../env/probe.js"
 import { probeLocalTools, validateLocalToolPath, type LocalToolProbeOptions } from '../env/local-tools.js'
 import { isLocalToolShimPath } from '../env/local-tool-execution.js'
+import { createLocalDirectory, createRemoteDirectory, FolderCreationError } from "../files/create-directory.js"
+import { previewRemoteLayout, applyRemoteLayout } from "../project/remote-layout.js"
 import { previewLayout, applyLayout } from "../project/science-layout.js"
 import { 审阅目录 } from "../policy/science-layout.js"
 import type { ShellEnvironment } from "../env/snapshot.js"
@@ -799,6 +801,26 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     return e
   }
 
+  // Accept only the canonical directory shown in the picker, never an alias
+  // that may have been repointed between browsing and confirmation.
+  const checkRemoteProject = async (connectionId: string, path: string) => {
+    const remote = 连着的(connectionId)
+    if (path === "/" || !posix.isAbsolute(path) || await remote.realpath(path).catch(() => null) !== path ||
+        (await remote.lstat(path).catch(() => null))?.kind !== "directory")
+      throw fault("invalid_request", "请选择服务器根目录以外的有效文件夹")
+    await remote.readdir(path).catch((error: unknown) => {
+      throw fault("invalid_request", "读不了 {0}：{1}", path, error instanceof Error ? error.message : String(error))
+    })
+    if (连着的(connectionId) !== remote) throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
+  }
+
+  const remoteLayoutTarget = (id: string) => {
+    const session = sessions.get(id)
+    if (!session?.connectionId || !session.remoteCwd) throw fault("invalid_request", "需要已连接的服务器会话")
+    if (!session.remoteProjectPath) throw fault("invalid_request", "请先选择服务器上的项目工作目录")
+    return { executor: 连着的(session.connectionId), cwd: session.remoteProjectPath }
+  }
+
   const browserWorkspace = (owner: { projectId?: string | undefined; sessionId?: string | undefined }) => {
     const target = owner.sessionId ? sessions.get(owner.sessionId) : projectStore.get(owner.projectId!)
     if (!target) throw fault("not_found", "文件浏览目标不存在")
@@ -1155,6 +1177,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     ...rec,
     hasSecret: credentials.get(密钥名(rec.id)) !== undefined,
     state: remote ? remote.manager.stateOf(rec.id) : ({ kind: "idle" } as const),
+    home: remote?.manager.executorOf(rec.id)?.loginEnv()["HOME"] || undefined,
   })
 
   /** 会话开始时的 git 基线，用于算「这次会话改了什么」。进程重启后丢失——见下方注释。 */
@@ -1673,12 +1696,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
    * 抽成一处而不是复制一份：两处长得一样的东西迟早各自漂移，
    * 而这段里每一步都是踩出来的（登录环境取家目录、`cd` 要落库并推给界面）。
    *
-   * @param 起点 从哪个目录开始。**只有续接才给**（2026-08-19）：
-   *   新建一段对话从家目录开始，而**接着上一次聊要接在上一次那个目录里**——
+   * @param 起点 新会话从所选目录开始，未指定时用家目录。续接则从上次的工作目录开始——
    *   记录里存 `remoteCwd` 正是为了这个。退回家目录的话，
    *   界面上那条路径与 agent 实际所在的目录会对不上。
    */
-  async function 造远端参数(connectionId: string, 起点?: string) {
+  async function 造远端参数(connectionId: string, 起点?: string, projectPath?: string) {
     const { store, manager } = 远端()
     const rec = store.get(connectionId)
     if (!rec) throw fault("not_found", "没有这台服务器：{0}", connectionId)
@@ -1709,6 +1731,13 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       executor: manager.handleOf(connectionId, rec.label),
       cwd: {
         get: () => 现在在,
+        getProject: () => projectPath,
+        setProject: (path: string) => {
+          if (!会话id) throw new UserFacingError("请先打开对应的服务器主会话")
+          projects.setRemoteProject(会话id, path)
+          projectPath = 现在在 = path
+          events.setCwd(会话id, path, path)
+        },
         set: (v: string) => {
           现在在 = v
           /**
@@ -2876,7 +2905,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
              * 只是这一次发生在**续接**而不是**新建**。
              */
             const 远端参数 = 记录.connectionId
-              ? await 造远端参数(记录.connectionId, 记录.remoteCwd)
+              ? await 造远端参数(记录.connectionId, 记录.remoteCwd, 记录.remoteProjectPath)
               : undefined
             await sessions.resume(sessionId, 远端参数?.spec as never)
             远端参数?.认领(sessionId)
@@ -3200,7 +3229,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {...task, ...(owner?.title ? { title: owner.title } : {}), ...(!task.workspace && !task.connectionId && owner?.workspace ? {scratchWorkspace: owner.workspace} : {})}
     }),
 
-    createTask: async ({ agentId, workspace, connectionId, contextFromSessionId, contextThroughEntryId }) => {
+    createTask: async ({ agentId, workspace, connectionId, remoteProjectPath, contextFromSessionId, contextThroughEntryId }) => {
       const store = 任务库()
       if (!scratchRoot) throw fault("internal_error", "本次运行没有装配临时会话的目录根")
       /**
@@ -3257,8 +3286,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const sourceSession = contextFromSessionId ? sessions.get(contextFromSessionId) : undefined
       if (contextFromSessionId && !sourceSession) throw fault("not_found", "要继承的会话已经不存在")
       const 远端参数 = connectionId
-        ? await 造远端参数(connectionId, sourceSession?.remoteCwd)
+        ? await 造远端参数(connectionId, remoteProjectPath ?? sourceSession?.remoteCwd, remoteProjectPath ?? sourceSession?.remoteProjectPath)
         : undefined
+      if (connectionId && remoteProjectPath) await checkRemoteProject(connectionId, remoteProjectPath)
       /**
        * **没给工作目录的对话各自一个目录**（2026-08-23 审查抓的）：此前传 `undefined` 下去，`起一个会话` 退回临时项目的根——
        * 所有散的对话共用一个目录，文件互相可见、互相覆盖；而 `setTaskWorkspace(undefined)` 那条路早就是各自一个子目录。两条路现在一样。
@@ -3988,10 +4018,18 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     listConnections: async () => 远端().store.list().map(装配),
 
     saveConnection: async (req) => {
-      const { store } = 远端()
+      const { store, manager } = 远端()
       const 端口 = req.port ?? 22
       const 旧的 = req.id ? store.get(req.id) : undefined
       if (req.id && !旧的) throw fault("not_found", "没有这台服务器：{0}", req.id)
+
+      // A connection id also identifies its live executor and the server behind saved project paths.
+      if (旧的 && (旧的.host !== req.host || 旧的.port !== 端口 || 旧的.username !== req.username)) {
+        if (store.hasSessions(旧的.id))
+          throw fault("invalid_request", "这台服务器已有会话。要更换地址、端口或账号，请添加新的服务器连接")
+        if (manager.inUse(旧的.id))
+          throw fault("invalid_request", "请先断开连接，再修改服务器地址、端口或账号")
+      }
 
       const rec: ConnectionRecord = {
         id: 旧的?.id ?? `conn-${randomUUID()}`,
@@ -4806,10 +4844,17 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * **没配 = `allow-all`**，也就是今天的行为。默认改成拦截会让一个正在干活的人
      * 毫无预兆地开始撞墙，而这一版还没有「问一句、你点允许」那条路——撞了也没法放行。
      */
-    previewScienceLayout: async ({ projectId }) => previewLayout(requireProject(projectId).workspace),
-    initScienceLayout: async ({ projectId, revision }) => {
-      const project = requireProject(projectId)
-      try { return applyLayout(project.workspace, revision).result }
+    previewScienceLayout: async request => {
+      if ("projectId" in request) return previewLayout(requireProject(request.projectId).workspace)
+      const { executor, cwd } = remoteLayoutTarget(request.remoteSessionId)
+      return previewRemoteLayout(executor, cwd)
+    },
+    initScienceLayout: async request => {
+      try {
+        if ("projectId" in request) return applyLayout(requireProject(request.projectId).workspace, request.revision).result
+        const { executor, cwd } = remoteLayoutTarget(request.remoteSessionId)
+        return await applyRemoteLayout(executor, cwd, request.revision)
+      }
       catch (error) { throw fault("invalid_request", "未能补齐分析目录。{0}", error instanceof Error ? error.message : String(error)) }
     },
 
@@ -5302,11 +5347,57 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * **工作区从项目取，不从请求取**——让调用方传工作区，
      * 等于把路径守卫的起点也交给它，那守卫就形同虚设。
      */
+    setRemoteProject: async ({ sessionId, connectionId, path, expectedCwd, expectedProject }) => {
+      const current = () => {
+        const record = sessions.get(sessionId)
+        const runtime = sessions.runtimeOf(sessionId) as NativeRuntime | undefined
+        if (record?.connectionId !== connectionId || !runtime?.canControlTerminal?.(sessionId) || !sessions.isLive(sessionId))
+          throw fault("invalid_request", "请先打开对应的服务器主会话")
+        if (sessions.leases.current(sessionId)?.holder !== "user")
+          throw fault("conflict", "请先取得当前会话的写入权限")
+        if (record.remoteCwd !== expectedCwd || (record.remoteProjectPath ?? null) !== expectedProject)
+          throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
+        return runtime
+      }
+      const runtime = current()
+      await checkRemoteProject(connectionId, path)
+      // Recheck after SFTP I/O so a concurrent cd or second picker cannot be lost.
+      if (current() !== runtime)
+        throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
+      const context = runtime.remoteContextOf(sessionId)
+      if (context?.connectionId !== connectionId || !context.cwd.setProject)
+        throw fault("invalid_request", "请先打开对应的服务器主会话")
+      if (runtime.remoteProjectBusy(sessionId))
+        throw fault("conflict", "请等待当前任务结束或暂停持续目标，再切换项目文件夹")
+      const release = opts.beforeSessionWrite?.(sessionId, "user")
+      try { context.cwd.setProject(path) } finally { release?.() }
+      return { path }
+    },
+
+    createBrowserDirectory: async ({ projectId, sessionId, connectionId, path, name }) => {
+      try {
+        if (connectionId) await createRemoteDirectory(连着的(connectionId), path, name)
+        else createLocalDirectory(browserWorkspace({ projectId, sessionId }), path, name)
+        return {}
+      } catch (error) {
+        if (error instanceof FolderCreationError) {
+          switch (error.reason) {
+            case "invalid-name": throw fault("invalid_request", "请输入有效的单个文件夹名称")
+            case "outside": throw fault("invalid_request", "请在当前工作区内新建文件夹")
+            case "exists": throw fault("conflict", "已存在同名文件或文件夹")
+            case "changed": throw fault("conflict", "目录已变化，请刷新后重试")
+          }
+        }
+        throw fault("invalid_request", "无法新建文件夹。{0}", error instanceof Error ? error.message : String(error))
+      }
+    },
     browseDirectory: async ({ projectId, sessionId, connectionId, path, initialPath }) => {
       if (!connectionId) return browseLocalDirectory(browserWorkspace({ projectId, sessionId }), path)
       const executor = 连着的(connectionId)
-      const projectPath = posix.normalize(await executor.realpath(initialPath || '.'))
-      const canonical = posix.normalize(await executor.realpath(path || projectPath))
+      const projectPath = posix.normalize(await executor.realpath(initialPath || '.').catch((error: unknown) => {
+        throw fault("invalid_request", "读不了 {0}：{1}", initialPath || ".", error instanceof Error ? error.message : String(error))
+      }))
+      const canonical = !path || path === initialPath ? projectPath : posix.normalize(await executor.realpath(path))
       if (!(await executor.stat(canonical)).directory) throw new UserFacingError(`${canonical} 不是目录`)
       const listing = await 远端列目录(connectionId, canonical)
       const parentPath = posix.dirname(canonical)

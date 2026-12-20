@@ -54,6 +54,7 @@ test("会话标题与折叠按钮齐平，长标题在亮暗与收合布局内�
   await check()
   await page.screenshot({ animations: "disabled", path: testInfo.outputPath("dark-narrow.png") })
   await page.locator(".topbar .brand").click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(heading).toHaveCount(0)
 })
 

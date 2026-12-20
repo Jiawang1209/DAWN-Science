@@ -4,7 +4,7 @@ import {pdfOcrOperations} from './pdf-ocr.js'
 import {pdfResearchOperations} from './pdf-research.js'
 import {pdfReadingOperations} from './pdf-reading.js'
 import { TerminalQuotesSchema, TerminalQuoteUpdateSchema } from './selection-quotes.js'
-import { fileBrowserOperations } from './file-browser.js'
+import { fileBrowserOperations, remoteProjectPath } from './file-browser.js'
 import { validProjectFolderName } from './project-name.js'
 import { localToolOperations } from './local-tools.js'
 import {TaskArtifactSchema,TaskArtifactCheckSchema} from './task-artifacts.js'
@@ -791,12 +791,14 @@ export const OPERATIONS = {
         agentId: z.string().min(1),
         workspace: z.string().min(1).optional(),
         connectionId: z.string().min(1).optional(),
+        remoteProjectPath: remoteProjectPath.optional(),
         /** 从已有 native 会话分叉；新会话继续使用同一 agent 与运行环境 */
         contextFromSessionId: z.string().min(1).optional(),
         /** Inclusive, validated against the source's active transcript. */
         contextThroughEntryId: z.string().min(1).optional(),
       })
       .strict()
+      .refine(x => !x.remoteProjectPath || !!x.connectionId && !x.workspace && !x.contextFromSessionId)
       .refine(x => !x.contextThroughEntryId || !!x.contextFromSessionId),
     response: TaskSummarySchema,
     mutating: true,
@@ -2562,7 +2564,10 @@ export const OPERATIONS = {
    * 混成一句「已初始化」，人就会以为约定生效了，而实际上没有。
    */
   previewScienceLayout: {
-    request: z.object({ projectId: z.string().min(1) }).strict(),
+    request: z.union([
+      z.object({ projectId: z.string().min(1) }).strict(),
+      z.object({ remoteSessionId: z.string().min(1) }).strict(),
+    ]),
     response: z.object({
       root: z.string(), enableReports: z.boolean().optional(), revision: z.string(), guide: z.string(), snippet: z.string(), readme: z.string(),
       instructions: z.enum(["new", "ready", "custom"]),
@@ -2571,7 +2576,10 @@ export const OPERATIONS = {
     mutating: false,
   },
   initScienceLayout: {
-    request: z.object({ projectId: z.string().min(1), revision: z.string().optional() }).strict(),
+    request: z.union([
+      z.object({ projectId: z.string().min(1), revision: z.string().optional() }).strict(),
+      z.object({ remoteSessionId: z.string().min(1), revision: z.string().min(1) }).strict(),
+    ]),
     response: z.union([
       z
         .object({

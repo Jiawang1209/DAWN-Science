@@ -51,6 +51,8 @@ export interface SessionRecord {
    */
   connectionId?: string
   remoteCwd?: string
+  /** Only explicit user selection sets the project. Shell cd leaves it alone. */
+  remoteProjectPath?: string
 }
 
 /**
@@ -81,6 +83,7 @@ interface Row {
   sort_order: number | null
   connection_id: string | null
   remote_cwd: string | null
+  remote_project_path: string | null
 }
 
 function toRecord(r: Row): SessionRecord {
@@ -101,6 +104,7 @@ function toRecord(r: Row): SessionRecord {
     ...(r.acp_fingerprint ? { acpFingerprint: r.acp_fingerprint } : {}),
     ...(r.title === null || r.title === undefined ? {} : { title: r.title }),
     ...(r.connection_id ? { connectionId: r.connection_id } : {}),
+    ...(r.remote_project_path ? { remoteProjectPath: r.remote_project_path } : {}),
     ...(r.remote_cwd ? { remoteCwd: r.remote_cwd } : {}),
     pinned: r.pinned === 1,
     ...(r.archived_at ? { archivedAt: r.archived_at } : {}),
@@ -121,9 +125,9 @@ export class SessionStore {
     this.db
       .prepare(`
         INSERT INTO sessions (id, agent_id, workspace, session_dir, state, pid, exit_code, created_at, project_id,
-                              connection_id, remote_cwd, sort_order)
+                              connection_id, remote_cwd, remote_project_path, sort_order)
         VALUES (@id, @agentId, @workspace, @sessionDir, @state, @pid, @exitCode, @createdAt, @projectId,
-                @connectionId, @remoteCwd,
+                @connectionId, @remoteCwd, @remoteProjectPath,
                 COALESCE((SELECT MAX(sort_order) FROM sessions) + 1, 1))
       `)
       .run({
@@ -133,6 +137,7 @@ export class SessionStore {
         projectId: rec.projectId ?? null,
         connectionId: rec.connectionId ?? null,
         remoteCwd: rec.remoteCwd ?? null,
+        remoteProjectPath: rec.remoteProjectPath ?? null,
       })
   }
 
@@ -177,6 +182,12 @@ export class SessionStore {
    *
    * @returns 是否真的写进去了。调用方据此决定要不要通知界面刷新
    */
+  setRemoteProject(id: string, path: string): void {
+    const result = this.db.prepare(`UPDATE sessions SET remote_project_path = ?, remote_cwd = ?
+      WHERE id = ? AND connection_id IS NOT NULL`).run(path, path, id)
+    if (!result.changes) throw new Error("服务器会话不存在")
+  }
+
   /**
    * 记下这个会话此刻在远端的哪个目录（②-B · R4′）。
    *

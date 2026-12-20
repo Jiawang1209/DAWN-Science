@@ -7,7 +7,8 @@ async function call(page:Page,op:string,request:unknown={}){return page.evaluate
 async function remote(page:Page){
  const head=page.getByRole('button',{name:/^服务器/});if(await head.getAttribute('aria-expanded')!=='true')await head.click()
  await page.getByRole('button',{name:/添加服务器/}).click();await page.locator('#conn-host').fill('fake.example');await page.locator('#conn-user').fill('dawn');await page.locator('#conn-label').fill('下载任务验收');await page.locator('#conn-secret').fill('dawn');await page.getByRole('button',{name:'保存并连接',exact:true}).click()
- await page.locator('.remote-row').first().getByRole('button',{name:'新建远端任务',exact:true}).click();await expect(page.locator('.conv-remote')).toBeVisible();await 进坞(page,'文件')
+ await page.locator('.remote-row').first().getByRole('button',{name:'新建远端任务',exact:true}).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click();await expect(page.locator('.conv-remote')).toBeVisible();await 进坞(page,'文件')
 }
 async function download(page:Page){
  const before=(await call(page,'listTransferBatches')).length;await page.getByRole('button',{name:'下载',exact:true}).click()

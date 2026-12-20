@@ -90,6 +90,7 @@ async function 加一台并开对话(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "保存并连接", exact: true }).click()
   await expect(page.locator(".remote-row").first()).toHaveAttribute("data-state", "ready")
   await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 }
 

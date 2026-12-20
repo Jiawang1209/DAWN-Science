@@ -63,7 +63,8 @@ test("多文件确认可取消，统一任务保留每个文件与源文件，�
  const head=page.getByRole("button",{name:/^服务器/});if(await head.getAttribute("aria-expanded")!=="true")await head.click()
  await page.getByRole("button",{name:/添加服务器/}).click();await page.locator("#conn-host").fill("fake.example");await page.locator("#conn-user").fill("dawn");await page.locator("#conn-label").fill("上传体验演示");await page.locator("#conn-secret").fill("dawn");await page.getByRole("button",{name:"保存并连接",exact:true}).click()
  await expect(page.getByRole("dialog",{name:"添加服务器",exact:true})).toHaveCount(0)
- await page.locator(".remote-row").first().getByRole("button",{name:"新建远端任务",exact:true}).click();await 进坞(page,"文件")
+ await page.locator(".remote-row").first().getByRole("button",{name:"新建远端任务",exact:true}).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click();await 进坞(page,"文件")
  const choose=async()=>{await page.locator(".files-view").getByRole("button",{name:"上传",exact:true}).click();await page.getByRole("menuitem",{name:"上传文件",exact:true}).click()}
  await choose();const dialog=page.getByRole("dialog",{name:"上传到服务器",exact:true});await expect(dialog).toContainText("已选择 3 个文件");await expect(dialog).toContainText("/home/dawn");await expect(dialog).toContainText("上传是复制")
  await page.screenshot({path:info.outputPath("upload-confirmation-light.png")})

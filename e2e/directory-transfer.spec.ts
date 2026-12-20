@@ -11,7 +11,8 @@ async function remote(page: import("@playwright/test").Page) {
  const head=page.getByRole("button",{name:/^服务器/}); if(await head.getAttribute("aria-expanded")!=="true")await head.click()
  await page.getByRole("button",{name:/添加服务器/}).click(); await page.locator("#conn-host").fill("fake.example");await page.locator("#conn-user").fill("dawn");await page.locator("#conn-label").fill("目录传输验收");await page.locator("#conn-secret").fill("dawn");await page.getByRole("button",{name:"保存并连接",exact:true}).click()
  await expect(page.getByRole("dialog",{name:"添加服务器",exact:true})).toHaveCount(0)
- await page.locator(".remote-row").first().getByRole("button",{name:"新建远端任务",exact:true}).click();await expect(page.locator(".conv-remote")).toBeVisible();await 进坞(page,"文件")
+ await page.locator(".remote-row").first().getByRole("button",{name:"新建远端任务",exact:true}).click()
+ await page.getByRole("button", { name: "开始对话", exact: true }).click();await expect(page.locator(".conv-remote")).toBeVisible();await 进坞(page,"文件")
 }
 async function call(page: import("@playwright/test").Page, op:string, request:unknown={}) {return page.evaluate(async({op,request})=>{const r=await (window as any).dawn.invoke(op,request);if(!r.ok)throw new Error(JSON.stringify(r));return r.data},{op,request})}
 test("文件夹通过真实界面往返，保留空目录和二进制，批次跨面板可见",async({dawn},testInfo)=>{

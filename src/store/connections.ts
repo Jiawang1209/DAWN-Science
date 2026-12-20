@@ -96,6 +96,11 @@ export class ConnectionStore {
     return rows.map(toRecord)
   }
 
+  // Archived sessions can be reopened and still refer to this server's project paths.
+  hasSessions(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM sessions WHERE connection_id = ? LIMIT 1").get(id)
+  }
+
   get(id: string): ConnectionRecord | undefined {
     const row = this.db.prepare(`SELECT * FROM remote_connections WHERE id = ?`).get(id) as
       | Row

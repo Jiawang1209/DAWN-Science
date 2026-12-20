@@ -1,5 +1,6 @@
 /** 服务器连接表单；连接目录与会话列表由 ServerSidebar 统一呈现。 */
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { Button, Field } from "./primitives.js"
 import { InterpreterPicker } from "./interpreter-picker.js"
 import type { 探测结果 } from "./setup-wizard.js"
@@ -33,6 +34,7 @@ export function ConnectionDialog({
   onRemove,
   saving,
   connectAfterSave = false,
+  nested = false,
   problem,
   interpreters,
   onProbeInterpreters,
@@ -45,6 +47,7 @@ export function ConnectionDialog({
   onRemove?: (() => void) | undefined
   saving?: boolean | undefined
   connectAfterSave?: boolean | undefined
+  nested?: boolean
   problem?: string | undefined
   /** 这台服务器上配好的解释器（远程内核）。只在编辑已有的那台时给 */
   interpreters?: { python?: string | undefined; r?: string | undefined } | undefined
@@ -81,18 +84,25 @@ export function ConnectionDialog({
       .finally(() => 设探测中(false))
   }, [onProbeInterpreters])
 
-  return (
+  const modal = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const node = modal.current
+    node?.showModal()
+    return () => node?.close()
+  }, [nested])
+  const title = connectAfterSave || !draft.id ? t("添加服务器") : t("编辑服务器")
+  const content = (
     <div
       className="confirm-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={connectAfterSave ? t("添加服务器") : draft.id ? t("编辑服务器") : t("添加服务器")}
+      role={nested ? undefined : "dialog"}
+      aria-modal={nested ? undefined : true}
+      aria-label={nested ? undefined : title}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !saving) onCancel()
+        if (!nested && e.key === "Escape" && !saving) onCancel()
       }}
     >
       <div className="confirm conn-dialog">
-        <h2 className="confirm-title">{connectAfterSave ? t("添加服务器") : draft.id ? t("编辑服务器") : t("添加服务器")}</h2>
+        <h2 className="confirm-title">{title}</h2>
 
         {problem ? (
           <p className="remote-problem" role="alert">
@@ -248,4 +258,6 @@ export function ConnectionDialog({
       </div>
     </div>
   )
+  return nested ? createPortal(<dialog ref={modal} aria-label={title} className="connection-overlay"
+    onCancel={event => { event.preventDefault(); if (!saving) onCancel() }}>{content}</dialog>, document.body) : content
 }

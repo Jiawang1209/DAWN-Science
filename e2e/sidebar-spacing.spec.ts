@@ -17,6 +17,7 @@ test("300px紧凑导航、分组字体与计数列、服务器多选顺序", asy
   await page.getByRole("button", { name: "保存并连接", exact: true }).click()
   await expect(page.locator(".remote-row")).toHaveAttribute("data-state", "ready")
   await page.locator(".remote-row").getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   // 新建远端任务先回到页面，再异步刷新任务列表；等完整目录后量计数与操作列。
   await expect(page.locator(".server-bulk")).toBeVisible()
   await expect(page.locator(".side-action-archive")).toBeVisible()

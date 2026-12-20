@@ -75,6 +75,7 @@ test("会话统计跟随输入框下方，主区和280px侧边对话分别累计
   await dock.locator(".dock-close").click()
   await expect.poll(async () => reserved.evaluate(el => el.getBoundingClientRect().height)).toBe(20)
   await page.getByRole("button", { name: "新建任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(main.locator(".session-usage")).toHaveCount(0)
   await expect(main.locator(".composer-session-usage")).not.toBeVisible()
 })

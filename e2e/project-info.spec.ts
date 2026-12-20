@@ -64,6 +64,7 @@ test("项目卡可悬停及键盘打开，显示历史会话并跳转，适配�
   await page.getByRole("menuitem", { name: "项目信息", exact: true }).click()
   await expect(card).toContainText("7 段对话")
   await page.locator(".topbar .brand").click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(card).toHaveCount(0)
 })
 

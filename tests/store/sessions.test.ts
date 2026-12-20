@@ -21,6 +21,16 @@ const base = {
 }
 
 describe("migrate", () => {
+  it("升级旧库不会把上次 cd 的位置当作已选项目", () => {
+    const db = makeDb()
+    new SessionStore(db).insert({ ...base, id: "legacy", sessionDir: "/w/legacy", connectionId: "host", remoteCwd: "/tmp" })
+    db.exec("ALTER TABLE sessions DROP COLUMN remote_project_path; UPDATE schema_meta SET value = '21' WHERE key = 'version'")
+    migrate(db)
+    const saved = new SessionStore(db).get("legacy")
+    expect(saved?.remoteCwd).toBe("/tmp")
+    expect(saved?.remoteProjectPath).toBeUndefined()
+  })
+
   it("记录 schema 版本", () => {
     const db = makeDb()
     const row = db.prepare(`SELECT value FROM schema_meta WHERE key = 'version'`).get() as
@@ -52,6 +62,21 @@ describe("SessionStore", () => {
   let store: SessionStore
   beforeEach(() => {
     store = makeStore()
+  })
+
+  it("远端项目跨重载保留，后续 cd 只更新工作目录，同机的其他会话不受影响", () => {
+    const db = makeDb()
+    for (const id of ["one", "two"]) new SessionStore(db).insert({
+      ...base, id, sessionDir: "/w/" + id, connectionId: "host", remoteCwd: "/home/user",
+    })
+    store = new SessionStore(db)
+    store.setRemoteProject("one", "/work/研究")
+    expect(store.get("one")).toMatchObject({remoteCwd: "/work/研究", remoteProjectPath: "/work/研究"})
+    store.setRemoteCwd("one", "/tmp")
+    migrate(db)
+    expect(new SessionStore(db).get("one")).toMatchObject({remoteCwd: "/tmp", remoteProjectPath: "/work/研究"})
+    expect(store.get("two")?.remoteCwd).toBe("/home/user")
+    expect(store.get("two")?.remoteProjectPath).toBeUndefined()
   })
 
   it("插入后可按 id 读回", () => {

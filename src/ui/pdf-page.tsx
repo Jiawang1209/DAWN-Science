@@ -43,13 +43,22 @@ export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotati
    // Cancellation can happen while the dynamic text-layer import is pending.
    // Attach a handler immediately, including the early-return path below.
    const rendered=draw.promise;void rendered.catch(()=>{})
-   const container=text.current;container.replaceChildren()
+   // PDF.js alternates appending spans with measureText. Measuring after
+   // each live DOM mutation forces layout repeatedly on text-heavy pages.
+   const target=text.current
+   const container=target.cloneNode(false) as HTMLDivElement
    container.style.setProperty('--total-scale-factor',String(scale));container.style.setProperty('--scale-factor',String(scale))
    const {TextLayer}=await import('pdfjs-dist')
    if(!alive)return
    layer=new TextLayer({textContentSource:pdfPage.streamTextContent(),container,viewport})
    await Promise.all([rendered,layer.render()])
-   if(alive){el.dataset.cachePages=String(keepPage(doc,pdfPage));renderCount.current++;setPaintedAt({doc,page,scale});setTextReady(value=>value+1)}
+   if(!alive)return
+   const range=document.createRange()
+   range.selectNodeContents(container)
+   target.style.cssText=container.style.cssText
+   target.dataset.mainRotation=container.dataset.mainRotation ?? String(viewport.rotation)
+   target.replaceChildren(range.extractContents())
+   el.dataset.cachePages=String(keepPage(doc,pdfPage));renderCount.current++;setPaintedAt({doc,page,scale});setTextReady(value=>value+1)
   }).catch(reason=>{if(alive&&reason?.name!=='RenderingCancelledException'&&reason?.name!=='AbortException')setError(reason instanceof Error?reason.message:String(reason))}).finally(()=>{
    // An interrupted paint never reaches keepPage. Release its operator/image
    // resources once cancellation settles instead of leaving it outside the LRU.

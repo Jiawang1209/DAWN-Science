@@ -17,7 +17,18 @@ async function seed(workspace:string){
  }
 }
 async function open(page:Page,name='reading.pdf',initial=true){await 进坞(page,'文件');if(initial){await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click();await page.getByRole('button',{name:/^papers$/}).click()}await page.getByText(name,{exact:true}).click();await expect(page.locator('.pdf-page canvas').first()).toHaveAttribute('data-rendered','true');await page.getByRole('button',{name:'展开 PDF 阅读',exact:true}).click();await expect(page.locator('.pdf-page canvas').first()).toHaveAttribute('data-rendered','true')}
-async function clickText(page:Page,needle:string){const box=await page.locator('.pdf-page .textLayer span').filter({hasText:needle}).first().evaluate((span,needle)=>{const node=span.firstChild!,at=node.textContent!.indexOf(needle),range=document.createRange();range.setStart(node,at);range.setEnd(node,at+needle.length);const box=range.getBoundingClientRect();return{x:box.x,y:box.y,width:box.width,height:box.height}},needle);await page.mouse.click(box.x+box.width*.5,box.y+box.height*.5)}
+async function clickText(page:Page,needle:string){
+ // A page change can leave the previous spans hidden until the next paint.
+ const word=page.locator('.pdf-page .textLayer[data-ready="true"] span').filter({hasText:needle}).first()
+ await expect(word).toBeVisible()
+ const box=await word.evaluate((span,needle)=>{
+  const node=span.firstChild!,at=node.textContent!.indexOf(needle),range=document.createRange()
+  range.setStart(node,at);range.setEnd(node,at+needle.length)
+  const box=range.getBoundingClientRect()
+  return{x:box.x,y:box.y,width:box.width,height:box.height}
+ },needle)
+ await page.mouse.click(box.x+box.width*.5,box.y+box.height*.5)
+}
 async function collect(page:Page){await pdfOption(page,'项目阅读资料库');await page.getByRole('button',{name:'收藏或更新当前文献',exact:true}).click();await expect(page.locator('.pdf-library-entry')).toHaveCount(1);await page.getByRole('button',{name:'关闭阅读资料库',exact:true}).click()}
 test('native bookmarks, virtual thumbnails, numbered navigation and sharp zoom preserve the reader',async({dawn},info)=>{
  const {page,workspace}=dawn;await seed(workspace);await 在项目里开会话(page);await open(page)

@@ -143,11 +143,11 @@ test("坞开得起来也收得回去，**对话全程都在**；那颗按钮两�
   await expect(page.locator(".right-dock")).toBeVisible()
   await expect(颗).toHaveText(/^面板：/)
   // 常用三项常驻；其余入口收进更多，但仍可达。
-  for (const 名 of ["文件", "产物", "笔记本"]) {
+  for (const 名 of ["文件", "对话", "笔记本"]) {
     await expect(page.getByRole("tab", { name: 名, exact: true })).toBeVisible()
   }
   await page.getByRole("button", { name: "更多面板", exact: true }).click()
-  for (const 名 of ["审阅", "概览", "网页"]) {
+  for (const 名 of ["产物", "审阅", "概览", "网页"]) {
     // 自适应标签可能将当前面板升为常驻；所有入口仍须在标签或更多中可见。
     const tab = page.getByRole("tab", { name: 名, exact: true })
     if (await tab.count()) await expect(tab).toBeVisible()

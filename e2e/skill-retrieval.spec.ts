@@ -13,6 +13,10 @@ async function openSkillProcess(page: Page) {
 
 test.describe('Skill 检索与读取证据', () => {
   test.use({ dawnOptions: { toolCall: [
+    { toolName: 'todo_write', args: { todos: [
+      { content: '检索 EDA 工作流', status: 'in_progress' },
+      { content: '读取技能说明', status: 'pending' },
+    ] } },
     { toolName: 'search_skills', args: { query: 'EDA', limit: 3 } },
     { toolName: 'use_skill', args: { name: 'dataset-first-look', limit: 4000 } },
   ] } })

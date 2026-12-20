@@ -67,7 +67,7 @@ test('已安装技能详情、标签批量管理与当前会话刷新接通真�
   await page.getByRole('button', { name: '刷新产物', exact: true }).click()
   await expect(page.getByRole('button', { name: '刷新产物', exact: true })).toBeEnabled()
   await 进坞(page, '文件')
-  await expect(page.getByRole('button', { name: '刷新当前文件夹和文件内容', exact: true })).toContainText('刷新')
+  await expect(page.getByRole('button', { name: '刷新当前文件夹和文件内容', exact: true })).toHaveAttribute('data-tooltip', '刷新')
   await page.getByRole('button', { name: '刷新当前文件夹和文件内容', exact: true }).click()
   await expect(page.getByRole('button', { name: '刷新当前文件夹和文件内容', exact: true })).toBeEnabled()
   await page.screenshot({ path: 'test-results/dock-refresh-visible.png', animations: 'disabled' })

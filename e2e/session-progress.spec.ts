@@ -237,7 +237,10 @@ test.describe('先询问细节再列清单', () => {
   const steps = ['按报名人数核对记录', '汇总各月人数']
   test.use({ dawnOptions: { toolCall: [
     { toolName:'ask_user_question', args:{questions:[
-      {id:'unit',header:'统计口径',question:'统计哪项人数？',options:[{label:'报名人数'},{label:'到场人数'}]},
+      {id:'unit',header:'统计口径',question:'统计哪项人数？',options:[
+        {label:'报名人数',description:'我在计划批准后核对报名记录。'},
+        {label:'到场人数'},
+      ]},
       {id:'period',question:'按什么周期汇总？'},
     ]}},
     { toolName:'todo_write',args:{todos:steps.map((content,i)=>({content,status:i?'pending':'in_progress'}))} },

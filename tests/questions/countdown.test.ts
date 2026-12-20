@@ -28,6 +28,23 @@ afterEach(() => {
 })
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 const step = () => events.at(-1)?.step
+it('选项描述在计划批准后查看资料，来源题和后续题仍各有 60 秒', async () => {
+  const source = {
+    id: 'source', question: '这次以哪份活动记录为准？',
+    options: [
+      { label: '使用工作区现有记录', description: '我在计划批准后检查工作区；若只有一份明确的活动记录就直接使用，若有多份再列出请你确认。' },
+      { label: '我指定文件或路径' },
+    ],
+  }
+  const pending = book.ask('r', [source, qs[1]!], undefined, async () => count)
+  expect(step()?.timer).toBe(Date.now() + 60000)
+  await advance(12000)
+  book.step('s', 'r', 'source', { answer: { id: 'source', selected: ['使用工作区现有记录'] } })
+  expect(step()?.timer).toBe(Date.now() + 60000)
+  await advance(60000)
+  expect(await pending).toMatchObject({ modelAnswerIds: ['count'] })
+})
+
 it('每题独立等待 60 秒，保留真人回答，模型只能依次代答当前题，最后整组落盘', async () => {
   const model = vi.fn(async ({ question }) => question.id === 'count' ? count : format)
   const pending = book.ask('r', qs, undefined, model)

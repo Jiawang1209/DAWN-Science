@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { planningAnswer } from '../../src/questions/model-answer.js'
+import { needsHuman, planningAnswer } from '../../src/questions/model-answer.js'
 import { 消息转历史 } from '../../src/runtime/history.js'
 import { createAskUserQuestionTool } from '../../src/tools/ask-user-question.js'
 
@@ -18,6 +18,12 @@ it('模型只能回答当前题，明确要求等待或代答结果需要人工�
 })
 it.each(['不要代答', '请勿替我做决定', '等我的回复', '别帮我回答', 'Wait for my answer', 'Do not answer for me'])('明确要求本人作答时不启用计时器：%s', text => {
   expect(planningAnswer(text, vi.fn())).toBeUndefined()
+})
+it.each([
+  '选择此项即批准现在执行', '在计划批准后删除旧文件', '我在计划批准后检查并发送报告',
+  '我在计划批准后检查资料，请授权导出。', '在方案批准后查看文件，请提供密码。',
+])('选项中实际涉及批准、对外操作或凭证时仍保留人工确认：%s', description => {
+  expect(needsHuman({ ...question, options: [{ label: 'PDF', description }] })).toBe(true)
 })
 it('选项说明里包含授权请求时也等待本人确认', async () => {
   const ask = vi.fn(async () => ({ text: JSON.stringify({ answer }) }))

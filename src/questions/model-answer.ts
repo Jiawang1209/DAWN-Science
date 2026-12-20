@@ -13,11 +13,19 @@ const system = `DAWN_PLANNING_DEFAULT_V1
 否则只输出 {"answer":{"id":"原题 id","selected":["原选项标签"]}}。逐字复制标签，单选只选一个，结合上下文判断，不要一律选首项。
 没有合适选项或是开放题时只输出 {"answer":{"id":"原题 id","selected":[],"custom":"简短的默认方案"}}。按用户语言回答，不能冒充用户同意。不要输出 Markdown。`
 
+// An option can describe a read-only step *after* approval without asking for it.
+// Only omit that introductory clause. Keep the question, labels and remaining
+// description intact, including any separate request for permission or secrets.
+function optionDetail(description = '') {
+  if (/删除|覆盖|支付|发送|发布|上传|转账|写入|执行命令/.test(description)) return description
+  return description.replace(/^(?:我[会将]?)?在(?:计划|方案)(?:获|被)?批准后[，,\s]*(?=先?(?:检查|查看|核对|读取|查找|列出))/, '')
+}
+
 // An approval or credential request has no unattended answer. Permission cards
 // have a separate protocol and are never routed through this service.
 export function needsHuman(question: Question) {
   return /(?:授权|批准|是否允许|是否同意|确认(?:删除|覆盖|支付|发送|发布)|密码|口令|验证码|密钥|访问令牌|\b(?:api[ _-]?key|password|passcode|secret|approve|authorize|consent|permission)\b)/i
-    .test([question.header, question.question, ...question.options?.flatMap(o => [o.label, o.description]) ?? []].join(' '))
+    .test([question.header, question.question, ...question.options?.flatMap(o => [o.label, optionDetail(o.description)]) ?? []].join(' '))
 }
 
 const waitForUser = /(?:等待?|待|由|让|必须经)(?:我|用户|本人|人工)(?:的|来|手动|亲自)?(?:确认|批准|同意|决定|回答|回复|答复|作答)/

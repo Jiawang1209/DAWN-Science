@@ -6,8 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Type } from 'typebox'
 import { z } from 'zod'
 import type { GoalReviewer } from './goal-review.js'
-import { ASK_USER_QUESTION, type QuestionRecord } from '../protocol/questions.js'
-import { checklistOpening, type ChecklistOpening } from './checklist-opening.js'
+import { ASK_USER_QUESTION, type Question, type QuestionRecord } from '../protocol/questions.js'
+import { checklistOpening, offersMultipleSessions, requestsOneSession, startsWithUserDecision, type ChecklistOpening } from './checklist-opening.js'
 import {
   Checklist,
   GoalReport,
@@ -150,7 +150,7 @@ export type GoalTool = 'create_goal' | 'report_goal'
 
 // These belong to the paused goal, not to the next ordinary chat. Keep them
 // in the same atomic save as the UI state, but out of transcript snapshots.
-const SavedProgress = SessionProgressSchema.omit({ preparingChecklist: true }).extend({
+const SavedProgress = SessionProgressSchema.omit({ preparingChecklist: true, planningStage: true }).extend({
   goalTodos: Checklist.optional(),
   samples: z.array(z.string().min(1).max(300)).max(8).optional(),
 })
@@ -171,9 +171,11 @@ export class SessionProgressBook {
   private hasEvidence = false
   private allowedReads = new Set<string>()
   private missedUpdates = 0
-  private preparingChecklist = false
+  private preparation?: SessionProgress['planningStage'] | 'checklist'
+  private planningTimer: ReturnType<typeof setTimeout> | undefined
   private opening: ChecklistOpening | undefined
-  private clarification: 'answered' | 'unanswered' | undefined
+  private oneSession = false
+  private clarification: 'pending' | 'answered' | 'unanswered' | undefined
   private deferred = new Set<string>()
   private planningRetries = 0
   private rejectedThisTurn = false
@@ -206,18 +208,35 @@ export class SessionProgressBook {
   }
   read(): SessionProgress {
     const { goalTodos, samples, ...published } = this.state
-    return structuredClone(this.preparingChecklist ? { ...published, preparingChecklist: true as const } : published)
+    const snapshot: SessionProgress = structuredClone(published)
+    if (this.preparation === 'checklist') snapshot.preparingChecklist = true
+    else if (this.preparation) snapshot.planningStage = this.preparation
+    return snapshot
+  }
+  // Arm only for an actual planning request. Fast responses skip the hint.
+  // Waiting for a human never counts as model work.
+  startPlanning() {
+    if (this.opening !== 'plan' || this.failure || this.clarification === 'pending' || this.preparation || this.planningTimer || this.state.todos.length) return
+    this.planningTimer = setTimeout(() => {
+      this.planningTimer = undefined
+      this.preparation = this.clarification === 'answered' ? 'incorporating' : 'reviewing'
+      this.publish(this.read())
+    }, 600)
+    this.planningTimer.unref()
   }
   // A streamed call is a transient UI hint. Only write() commits model-authored rows.
   prepareChecklist() {
-    if (this.opening === 'omit' || this.preparingChecklist || this.state.todos.length) return
-    this.preparingChecklist = true
+    if (this.opening === 'omit' || this.preparation === 'checklist' || this.state.todos.length) return
+    this.clearPreparation(false)
+    this.preparation = 'checklist'
     this.publish(this.read())
   }
-  private clearPreparation() {
-    if (!this.preparingChecklist) return
-    this.preparingChecklist = false
-    this.publish(this.read())
+  private clearPreparation(publish = true) {
+    clearTimeout(this.planningTimer)
+    this.planningTimer = undefined
+    if (!this.preparation) return
+    this.preparation = undefined
+    if (publish) this.publish(this.read())
   }
   get goalTool(): GoalTool | undefined {
     const { goal, running } = this.state
@@ -252,17 +271,17 @@ export class SessionProgressBook {
   get reminder() {
     if ((this.armed && !this.state.running) || this.opening === 'omit' || this.failure || this.report) return ''
     const choice = this.clarification === 'answered'
-      ? '结合本次回答和原始要求，直接把用户选定的对象、方法、口径或交付格式写进相应步骤。不要再列“确认需求”或重复提问。跳过的选项不代表授权。'
-      : '先判断是否存在两种合理理解，会导致交付结果实质不同。若缺少用户决定，首个动作必须单独调用 ask_user_question，等回答后再规划。' +
-        '重点检查目标受众、工作范围、技术路线、统计口径（如何分组、按什么计数）和交付形式。' +
-        '材料可核实事实，但不能替用户决定业务含义。不要把提问列为待办，也不要先查文件或用正文追问。' +
-        '已有明确要求、沿用已确认的上下文、已委托你选择，或只缺可核实的事实和实现细节时，不要提问。'
+      ? '结合本次回答与原要求，把已选对象、方法、口径或格式写进对应步骤。保留数量和单位，不重复提问。跳过不等于授权，不把假设当成已确认条件。'
+      : '沿用用户已定的范围、数量和单位、限制及上下文。只列了流程，不代表结果已经明确。' +
+        '先判断是否存在两种合理选择，会让交付内容、适用对象或验收标准明显不同。若有且未获授权自定，先单独调用 ask_user_question，等回答再列单。' +
+        '例如统计口径的分组依据和计数单位都未定时分别问清。材料能核实事实，不能替用户决定业务含义。' +
+        '优先问不可兼容的关键选择，不要把提问列为待办。已有信息足以交付并验收时直接规划。可查证、可兼容或可逆的执行细节自行处理，不必等用户授权每个细节。'
     if (this.opening === 'plan') {
       const status = this.armed ? '当前目标还没有任务清单。' : '当前委托包含多个阶段。'
-      return status + '现在是独立的规划步骤。' + choice +
-        '条件明确时直接单独调用 todo_write，按顺序分列主要阶段，最后核验交付。' +
-        '不要把后续工作缩成“按计划执行”。清单返回后再加载工具、读文件或执行。' +
-        '长任务通常 5 到 8 项，短任务不用凑数。仅询问方法或评价方案时直接回答。'
+      const scope = this.oneSession ? '用户明确限定仅一次，保持单次安排。如需确定时长，仅提供单次时长，不提供多次或系列选项。' : ''
+      return status + '现在是独立的规划步骤，本阶段禁止执行。不要查看目录或文件、加载工具或运行命令。' + scope + choice +
+        '关键选择已定时单独调用 todo_write，首项写可以立即动手的工作，核对输入可列为第一步。分列主要阶段和最终核验，不凑数。' +
+        '清单返回后再加载工具、读文件或执行。仅讨论时直接回答。用户已委托多步工作时不要用正文方案代替提问或清单。'
     }
     if (this.opening === 'assess') return (this.armed ? '当前目标还没有任务清单。' : '') + choice +
       '简单问答或单步操作直接完成。若需要分步执行，首个操作前单独调用 todo_write，列出每个可核对的步骤，等清单返回后再动手。'
@@ -309,7 +328,7 @@ export class SessionProgressBook {
     this.wake?.abort()
     this.checking?.abort()
     this.state = next
-    this.preparingChecklist = false
+    this.clearPreparation(false)
     this.publish(this.read())
   }
   private updateGoal(goal: Goal, patch: Partial<Goal>, running = this.state.running) {
@@ -324,6 +343,7 @@ export class SessionProgressBook {
     // A goal may be created or advanced before its first checklist arrives.
     const carryOpening = this.direct || command.action === 'advance'
     const pendingPlan = carryOpening && this.opening === 'plan'
+    const single = pendingPlan && this.oneSession
     const answered = carryOpening && this.clarification === 'answered'
     const omit = carryOpening && this.opening === 'omit'
     if (command.action === 'start') {
@@ -395,11 +415,13 @@ export class SessionProgressBook {
       else if (command.action === 'start' || command.action === 'resume') {
         this.opening = checklistOpening(this.state.goal!.objective, true)
       }
+      this.oneSession = this.opening === 'plan' && (single || requestsOneSession(this.state.goal!.objective))
       if (answered && this.opening) this.clarification = 'answered'
     }
   }
   private resetRound() {
     this.opening = undefined
+    this.oneSession = false
     this.clarification = undefined
     this.deferred.clear()
     this.planningRetries = 0
@@ -444,13 +466,27 @@ export class SessionProgressBook {
       })
     }
     this.direct = direct && (!goal || goal.phase === 'complete')
-    if (input) this.opening = checklistOpening(input, false)
+    if (input) {
+      this.opening = checklistOpening(input, false)
+      this.oneSession = this.opening === 'plan' && requestsOneSession(input)
+    }
   }
-  write(value: unknown) {
+  write(value: unknown, callId?: string) {
     if (this.opening === 'omit') throw new Error('用户已要求跳过任务清单，请直接处理委托。')
+    if (this.clarification === 'pending' || this.clarification === 'unanswered') {
+      throw new Error('未收到关键问题的回答，不能写入任务清单。')
+    }
     const todos = Checklist.parse(value)
     if (this.opening === 'plan' && !todos.length) {
       throw new Error('首份任务清单不能为空，请列出已知阶段并标明当前一步。')
+    }
+    if (this.opening === 'plan' && startsWithUserDecision(todos[0]!.content)) {
+      throw new Error('清单未写入。不要把提问列为待办。缺少关键选择时单独调用 ask_user_question，等用户回答。条件已定时首项直接写可执行的具体工作。')
+    }
+    // Enforce distinct titles on new writes, without invalidating older saved sessions.
+    if (new Set(todos.map(t => t.content)).size !== todos.length) {
+      if (callId) this.deferUntilPlanned(callId)
+      throw new Error('任务标题重复，原清单未变。请区分各项的对象或阶段，合并重复项后重新提交完整清单。')
     }
     if (this.armed && this.repairs > 0) {
       // A repair-only checklist must not erase the work already delivered.
@@ -600,8 +636,19 @@ export class SessionProgressBook {
   beginModelTurn() {
     this.rejectedThisTurn = false
   }
+  validatePlanningQuestions(questions: readonly Question[]) {
+    if (this.opening !== 'plan' || !this.oneSession) return
+    if (questions.some(q => q.options?.some(o => offersMultipleSessions(o.label)))) {
+      throw new Error('用户已限定单次。请保持原定场次，重新提出符合单次安排的选项，或跳过不必要的时长问题。')
+    }
+  }
   question(record: QuestionRecord) {
-    if ((this.opening !== 'plan' && this.opening !== 'assess') || record.state === 'pending') return
+    if (this.opening !== 'plan' && this.opening !== 'assess') return
+    this.clearPreparation()
+    if (record.state === 'pending') {
+      this.clarification = 'pending'
+      return
+    }
     // Use the validated card, never a model-authored promise or a truncated tool result.
     this.clarification = record.answer?.answers.some(a => a.selected.length || a.custom)
       ? 'answered' : 'unanswered'
@@ -611,7 +658,7 @@ export class SessionProgressBook {
     this.deferred.add(id)
   }
   observed(name: string, output: string, error: boolean, id?: string) {
-    if (name === 'todo_write') this.clearPreparation()
+    if (name === 'todo_write' || name === ASK_USER_QUESTION) this.clearPreparation()
     // Rejected calls are not work. Bound retries without opening the
     // execution catalog for a missing or malformed checklist.
     const deferred = id && this.deferred.delete(id)
@@ -761,11 +808,11 @@ export function progressTools(book: SessionProgressBook, review: GoalReviewer) {
       label: '更新任务清单',
       executionMode: 'sequential' as const,
       description:
-        '多步工作在关键条件确认后列清单，简单任务跳过。若有可分别核对的步骤或交付物，即使一轮能完成，也在首个实际操作前列出步骤，查明后再细化。仅讨论、引用示例或用户要求不列时跳过。每步开始或完成时立即提交完整清单，保留已完成项。串行时保持一项进行中，实际并行时才可有多项。仅展示进度，不开启自动续行。',
+        '多步工作在首个实际操作前列出具体步骤。简单任务、仅讨论或用户要求不列时跳过。关键选择未定先提问，等回答后再列。每步开始或完成时更新完整清单，标题不重复，保留已完成项。串行保持一项进行中，实际并行时才可有多项。仅展示进度，不开启自动续行。',
       parameters: Type.Object({ todos: Type.Unsafe(z.toJSONSchema(Checklist)) }, { additionalProperties: false }),
       async execute(id: string, input: { todos: unknown }) {
         const opening = book.checklistOpening === 'plan'
-        const result = run(() => book.write(input.todos))
+        const result = run(() => book.write(input.todos, id))
         if (result.isError && (opening || book.checklistOpening === 'omit')) book.deferUntilPlanned(id)
         if (!result.isError) {
           const { todos } = book.read()
@@ -781,6 +828,7 @@ export function progressTools(book: SessionProgressBook, review: GoalReviewer) {
             (opening && count('in_progress')
               ? '清单已展示。若用户已委托执行且条件具备，本轮继续，立即调用所需工具开展当前步骤。不要仅复述计划后结束。仍须遵守用户限制和权限要求。'
               : count('pending') ? '进入下一步前更新清单。' : '')
+          if (opening && count('in_progress')) return { ...result, details: { initialChecklist: true } }
         }
         return result
       },

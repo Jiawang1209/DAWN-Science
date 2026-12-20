@@ -119,6 +119,8 @@ Both ordinary requests and `/goal` can show a checklist above the composer. For 
 
 If a choice would materially change the outcome, the model can first ask up to three questions on the existing clarification card. You can select an option or enter your own answer. For a multi-step request, DAWN waits for your response before planning the work. If you cancel or skip every question in this opening step, the current turn stops and an active goal waits for you to resume it. A skipped answer grants no permission.
 
+For a multi-step request, a short status appears if planning takes more than 0.6 seconds. It disappears while you answer, then indicates when DAWN is using your answers. Only the model's completed checklist creates task rows. The model is asked to respect your stated quantities and units, clarify decisions that change the result, and handle reversible details directly.
+
 When the scope is unclear, DAWN lets the model investigate. If an ordinary task still has no checklist after two successful operations or the first file edit, whichever comes first, DAWN asks the model to reassess. Resuming a goal keeps its existing steps.
 
 In a native API main conversation, ask DAWN to deliver a multi-step result in plain language. After a project review, try “Apply the fixes in order, add regression tests and deliver once verified.” The model decides whether to create a persistent goal from the request and context. To start one explicitly, type `/goal` followed by the objective. A checklist alone does not start automatic continuation.
@@ -422,7 +424,11 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 普通对话和 `/goal` 都能在输入框上方显示任务清单。比如「核对两份表，按年份汇总，再复核总数」，DAWN 会让模型给每个能单独核对的阶段起一个短标题。范围较大的新目标也会先规划。模型开始列清单时会显示「正在整理步骤…」，收到完整步骤后自动展开。下一次请求才提供工具加载和执行能力，后续可根据实际情况细化清单。查一个数字、读一个文件等简单操作可以直接做，不用特意说明是否列清单。
 
-如果存在会影响结果的关键选择，模型可以先用澄清卡片集中询问 1 到 3 个问题。例如，同一张活动记录表可以统计去重人数，也可以统计参与人次。你可以点选或直接填写答案，多步任务会在收到回答后再列清单。开头这一步若取消提问或跳过全部问题，本轮停止，持续目标会等待你确认后继续。跳过不代表同意任何选项。
+如果几种合理选择会让交付结果明显不同，模型应先用提问卡片集中询问 1 到 3 个问题。例如，要统计「各期参与情况」，按月还是按场次分组、统计去重人数还是参与人次，都会影响结果。你可以点选或直接填写答案。已有答案、已委托模型决定或只涉及可调整的执行细节时，可以直接开始规划。
+
+具体问题和选项由模型生成。DAWN 会检查部分明确的单次活动限制，并退回以「向用户确认」等占位步骤开头的首份清单。提问期间会等待回答，提交后再按选择列出步骤。取消提问或跳过全部问题会停止本轮，持续目标会等待你确认后继续。跳过不代表同意任何选项。
+
+多步任务的规划请求等待超过 0.6 秒后，输入框上方会提示「正在梳理需求…」。提问卡出现时提示收起，提交答案后如果仍需等待，会显示「正在根据回答整理步骤…」。这些提示不占用清单条目。清单更新时若标题重复，DAWN 会保留原清单并提示模型修正。
 
 如果起初看不出工作量，模型可以先调查。普通对话中，如果还没有清单，第 2 次成功操作或首次用文件工具写入、修改后，DAWN 会提醒模型重新判断，以先发生的为准。恢复目标时沿用已有清单。
 

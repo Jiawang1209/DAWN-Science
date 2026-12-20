@@ -98,7 +98,7 @@ const labels: Record<AgentSession["thinkingLevel"], string> = {
 
 export function responsePolicy(
   session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>,
-  progress: () => Pick<SessionProgressBook, 'checklistOpening' | 'goalTool' | 'deferUntilPlanned' | 'beginModelTurn'> | undefined = () => undefined,
+  progress: () => Pick<SessionProgressBook, 'checklistOpening' | 'goalTool' | 'deferUntilPlanned' | 'beginModelTurn' | 'startPlanning'> | undefined = () => undefined,
 ) {
   const timer = new RequestTimer()
   const {agent, settingsManager} = session
@@ -151,6 +151,7 @@ export function responsePolicy(
     canClarify = (opening === 'plan' || opening === 'assess') && offered.some(t => t.name === ASK_USER_QUESTION)
     openingTools = opening === 'plan' && offered.some(t => t.name === 'todo_write')
       ? new Set(offered.map(t => t.name)) : undefined
+    if (openingTools) book?.startPlanning()
     const autoQuick = quick && automatic()
     const params = autoQuick ? quick.options : options
     return stream(model, request, {

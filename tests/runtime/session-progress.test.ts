@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { SessionProgressBook, goalRoundPrompt, progressTools } from '../../src/runtime/session-progress.js'
 import { GoalChangeSchema, goalInput, SessionProgressSchema } from '../../src/protocol/session-progress.js'
 import { 执行指令 } from '../../src/policy/execution-boundary.js'
+import { createAskUserQuestionTool } from '../../src/tools/ask-user-question.js'
 
 const dirs: string[] = []
 function fixture() {
@@ -313,8 +314,153 @@ describe('session goal admission', () => {
     expect(book.reminder).toContain('统计口径')
     expect(book.reminder).toContain('不能替用户决定')
     expect(book.reminder).toContain('不要把提问列为待办')
+    expect(book.reminder).toContain('分组依据和计数单位')
+    expect(book.reminder).toContain('可逆')
+    expect(book.reminder).toContain('数量和单位')
+    expect(book.reminder).toContain('本阶段禁止执行')
+    expect(book.reminder).toContain('不要查看目录或文件、加载工具或运行命令')
+    expect(book.reminder).toContain('核对输入可列为第一步')
+    expect(book.reminder).toContain('两种合理选择')
+    expect(book.reminder).toContain('只列了流程')
+    expect(book.reminder).toContain('足以交付并验收')
+    expect(book.reminder).toContain('不必等用户授权每个细节')
+    expect(book.reminder).toContain('不可兼容')
+    expect(book.reminder.indexOf('ask_user_question')).toBeLessThan(book.reminder.indexOf('足以交付并验收'))
+    expect(book.reminder).toContain('不要用正文方案代替提问或清单')
     expect(book.reminder).not.toContain('报名表')
   })
+
+  it.each(['明确需求', '向用户确认交付对象', '等待用户选择统计口径', '明确活动基本信息与约束', 'Ask the user which audience to target'])(
+    'returns an unresolved opening decision to the model before publishing %s', async content => {
+      const {book} = fixture()
+      book.beginOrdinary(true,'先整理材料，再撰写说明')
+      const tool = progressTools(book, async () => ({decision:'pass',reason:'ok'})).find(t => t.name==='todo_write')!
+      const result = await tool.execute('draft',{todos:[{content,status:'in_progress'}]})
+      expect(result.isError).toBe(true)
+      expect(result.content[0]!.text).toContain('ask_user_question')
+      book.observed('todo_write',result.content[0]!.text,true,'draft')
+      expect(book.read().todos).toEqual([])
+      expect(book.checklistOpening).toBe('plan')
+      expect(book.yielding).toBe(false)
+      book.write([{content:'核对附件已给出的字段与单位',status:'in_progress'}])
+      expect(book.checklistOpening).toBeUndefined()
+    })
+
+  it.each(['核对数据字段和约束', '检查需求文档', '确认用户权限配置', '确认文件基本信息', '明确说明的章节结构', '向用户展示原型'])(
+    'keeps an actionable first step and later approval gates: %s', content => {
+      const {book} = fixture()
+      book.beginOrdinary(true,'先查阅需求文档，再制作原型')
+      book.write([{content,status:'in_progress'},{content:'等待用户批准后发布',status:'pending'}])
+      expect(book.read().todos).toHaveLength(2)
+    })
+
+  it('never publishes a draft while a question is pending or cancelled', () => {
+    const {book} = fixture()
+    book.beginOrdinary(true,'先汇总数据，再绘制图表')
+    const question = {requestId:'q', questions:[{id:'scope',question:'按什么汇总？'}]}
+    for (const state of ['pending','cancelled'] as const) {
+      book.question({...question,state})
+      expect(()=>book.write([{content:'按月汇总',status:'in_progress'}])).toThrow('回答')
+      expect(book.read().todos).toHaveLength(0)
+    }
+    book.beginOrdinary(true,'先按周汇总，再绘制图表')
+    book.write([{content:'按周汇总',status:'in_progress'}])
+  })
+
+  it('rejects repeated titles after trimming without altering an active goal or replaying invalid rows', async () => {
+    const {book,open} = fixture()
+    const tool = progressTools(book, async () => ({decision:'pass',reason:'ok'})).find(t => t.name==='todo_write')!
+    const current = {content:'核验总数',status:'in_progress'}
+    book.write([current])
+    const prior = book.read()
+    const result = await tool.execute('duplicated',{todos:[current,{content:' 核验总数 ',status:'completed'}]})
+    expect(result.isError).toBe(true)
+    expect(result.content[0]!.text).toContain('重复')
+    book.observed('todo_write',result.content[0]!.text,true,'duplicated')
+    expect(book.read()).toEqual(prior)
+    expect(open().read().todos).toEqual([current])
+    book.write([{content:'核验总数',status:'completed'}])
+    book.finish()
+    expect(book.read().goal?.phase).toBe('active')
+  })
+
+  it.each([true, false])('checks even non-recommended choices against an explicit one-session request (goal %s)', goal => {
+    const {book} = fixture()
+    book.control({action:'clear', revision:1})
+    const objective = '设计一堂绘画入门课，先定内容，再准备教案'
+    if (goal) book.control({action:'start', objective})
+    else book.beginOrdinary(true, objective)
+    expect(book.reminder).toContain('仅一次')
+    const q = {id:'duration',question:'时长如何安排？',options:[{label:'单次 90 分钟'},{label:'四次课，每次 60 分钟'}]}
+    expect(() => book.validatePlanningQuestions([q])).toThrow('单次')
+    expect(() => book.validatePlanningQuestions([{...q,options:[{label:'2 次 × 45 分钟'}]}])).toThrow('单次')
+    expect(() => book.validatePlanningQuestions([{...q,options:[{label:'45 分钟，含 3 次练习'}]}])).not.toThrow()
+    book.beginOrdinary(false,'先规划系列课程，再准备教案')
+    expect(book.reminder).not.toContain('仅一次')
+    expect(() => book.validatePlanningQuestions([q])).not.toThrow()
+    book.beginOrdinary(false,'先检查文稿，再做摘要\n[以下是随消息附上的资料]\n准备一堂交流课')
+    expect(() => book.validatePlanningQuestions([q])).not.toThrow()
+  })
+
+  it('requires every proposed option to fit the existing scope', () => {
+    const tool = createAskUserQuestionTool(async () => { throw new Error('description only') })
+    expect(tool.description).toContain('每个选项')
+    expect(tool.description).toContain('不得扩大范围')
+    expect(tool.description).toContain('单次')
+    expect(tool.parameters.properties.questions.items.properties.options.items).toMatchObject({
+      additionalProperties:false,
+      properties:{description:{description:expect.stringContaining('推荐理由')}},
+    })
+  })
+
+  it('shows a delayed planning hint without saving rows and clears it while the question is open', () => {
+    vi.useFakeTimers()
+    try {
+      const { book, open } = fixture()
+      book.control({ action: 'clear', revision: 1 })
+      book.finish()
+      book.beginOrdinary(true, '先整理输入，再核对并汇总')
+      const initial = book.read()
+      book.startPlanning()
+      vi.advanceTimersByTime(599)
+      expect(book.read()).toEqual(initial)
+      vi.advanceTimersByTime(1)
+      expect(book.read()).toEqual({ ...initial, planningStage: 'reviewing' })
+      expect(open().read()).toEqual(initial)
+      const card = { requestId:'q', questions:[{ id:'scope',question:'按什么汇总？' }] }
+      book.question({ ...card, state:'pending' })
+      expect(book.read()).toEqual(initial)
+      book.question({ ...card, state:'answered', answer:{answers:[{id:'scope',selected:[],custom:'按地区'}]} })
+      book.startPlanning()
+      vi.advanceTimersByTime(600)
+      expect(book.read()).toEqual({ ...initial, planningStage: 'incorporating' })
+      book.prepareChecklist()
+      expect(book.read()).toEqual({ ...initial, preparingChecklist:true })
+      book.write([{content:'按地区汇总',status:'in_progress'}])
+      expect(book.read().planningStage).toBeUndefined()
+      expect(book.read().preparingChecklist).toBeUndefined()
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each(['fast', 'question', 'stop', 'finish', 'fail', 'simple', 'omit', 'next'] as const)(
+    'does not leave a delayed hint after %s', action => {
+      vi.useFakeTimers()
+      try {
+        const { book } = fixture()
+        book.control({ action: 'clear', revision: 1 })
+        const text = action === 'simple' ? '查看最后一行' : action === 'omit' ? '不用列清单，先读再核对' : '先检查数据，再汇总'
+        book.control({ action: 'start', objective: text })
+        book.startPlanning()
+        if (action === 'fast') book.write([{content:'检查数据',status:'in_progress'}])
+        if (action === 'question') book.question({requestId:'q',questions:[{id:'q',question:'口径？'}],state:'pending'})
+        if (action === 'stop') book.interrupt('停止')
+        if (action === 'finish') book.finish()
+        if (action === 'fail') book.fail('失败')
+        if (action === 'next') book.beginOrdinary(false, '先整理，再导出')
+        vi.advanceTimersByTime(1000)
+        expect(book.read().planningStage).toBeUndefined()
+      } finally { vi.useRealTimers() }
+    })
 
   it('teaches multi-step timing in the checklist tool itself, independent of goal authority', () => {
     const { book } = fixture()
@@ -362,13 +508,17 @@ describe('session goal admission', () => {
     const tool = progressTools(book, async () => ({decision:'pass', reason:'ok'})).find(t => t.name === 'todo_write')!
     const write = async (status: 'in_progress' | 'completed') => {
       const result = await tool.execute('write', { todos: [{ content: '核对输入', status }] })
-      return result.content[0]!.text
+      return result
     }
-    expect(await write('in_progress')).toContain('本轮继续')
+    const first = await write('in_progress')
+    expect(first.content[0]!.text).toContain('本轮继续')
+    expect(first.details).toEqual({initialChecklist:true})
     expect(book.read().goal).toBeUndefined()
-    expect(await write('completed')).not.toContain('本轮继续')
+    expect((await write('completed')).details).toBeUndefined()
     book.beginOrdinary(true, '仅讨论分析方案')
-    expect(await write('in_progress')).not.toContain('本轮继续')
+    const other = await write('in_progress')
+    expect(other.content[0]!.text).not.toContain('本轮继续')
+    expect(other.details).toBeUndefined()
   })
 
   it('starts an empty goal with a checklist request, without inventing any rows', () => {

@@ -148,6 +148,91 @@ test.describe('单步工作跳过清单', () => {
   })
 })
 
+test.describe('规划中的等待反馈', () => {
+  test.use({dawnOptions:{firstChunkDelayMs:1900,toolCall:[
+    {toolName:'ask_user_question',args:{questions:[{id:'unit',question:'按什么分组？'}]}},
+    {toolName:'todo_write',args:{todos:[{content:'按区域汇总',status:'in_progress'},{content:'核验合计',status:'pending'}]}},
+  ]}})
+  for(const prefix of ['', '/goal ']){
+    test((prefix || '普通会话')+'在首段之前提示，等待回答时隐藏，提交后再提示',async({dawn},info)=>{
+      const {page}=dawn
+      await 在项目里开会话(page)
+      const main=page.locator('main.main')
+      const input=main.locator('textarea.composer-field')
+      const hint=main.locator('.checklist-start')
+      await input.fill(prefix+'先核对数据，再分组汇总，最后验证合计')
+      await input.press('Enter')
+      await expect(hint).toContainText('正在梳理需求',{timeout:1700})
+      await expect(main.locator('.progress-strip li')).toHaveCount(0)
+      await hint.screenshot({path:info.outputPath('reviewing.png')})
+      const card=main.locator('.question-card')
+      await expect(card).toBeVisible()
+      await expect(hint).toHaveCount(0)
+      await card.getByRole('textbox').fill('按区域')
+      await card.getByRole('button',{name:'提交答案'}).click()
+      await expect(hint).toContainText('正在根据回答整理步骤',{timeout:1700})
+      await expect(main.locator('.progress-strip li')).toHaveCount(0)
+      await expect(main.locator('.progress-strip li')).toHaveText(['按区域汇总','核验合计'])
+      await expect(hint).toHaveCount(0)
+    })
+  }
+})
+
+test.describe('单次活动的提问选项', () => {
+  const options = (labels: string[]) => labels.map(label => ({label}))
+  test.use({dawnOptions:{toolCall:[
+    {toolName:'ask_user_question',args:{questions:[{id:'sessions',question:'共安排几次？',options:options(['一次课','四次课（推荐）'])}]}},
+    {toolName:'ask_user_question',args:{questions:[{id:'duration',question:'单次多长时间？',options:options(['45 分钟','90 分钟'])}]}},
+    {toolName:'todo_write',args:{todos:[{content:'规划 45 分钟流程',status:'in_progress'},{content:'制作讲义',status:'pending'}]}},
+  ]}})
+  test('不展示扩大场次的选项，模型更正后可正常回答和列单', async ({dawn})=>{
+    await 在项目里开会话(dawn.page)
+    const main=dawn.page.locator('main.main')
+    const input=main.locator('textarea.composer-field')
+    await input.fill('帮我设计一堂绘画入门课，先定内容，再准备教案')
+    await input.press('Enter')
+    const card=main.locator('.question-card')
+    await expect(card).toContainText('单次多长时间？')
+    await expect(card).not.toContainText('四次课')
+    expect(JSON.stringify(dawn.requests[1])).toContain('用户已限定单次')
+    await card.getByRole('radio',{name:/45 分钟/}).check()
+    await card.getByRole('button',{name:'提交答案'}).click()
+    await expect(main.locator('.progress-strip li')).toHaveText(['规划 45 分钟流程','制作讲义'])
+    await expect(main.locator('.question-summary')).toHaveCount(1)
+  })
+})
+
+test.describe('把待确认的关键决定退回提问', () => {
+  test.use({dawnOptions:{toolCall:[
+    {toolName:'todo_write',args:{todos:[{content:'向用户确认目标读者',status:'in_progress'},{content:'编写说明',status:'pending'}]}},
+    {toolName:'ask_user_question',args:{questions:[{id:'audience',question:'说明面向谁？'}]}},
+    {toolName:'todo_write',args:{todos:[{content:'编写新手说明',status:'in_progress'},{content:'核对示例',status:'pending'}]}},
+    {toolName:'read',args:{path:'manual.txt'}},
+  ]}})
+  for (const prefix of ['', '/goal ']) {
+    test((prefix || '普通会话')+'忽略占位清单，用户回答后才显示步骤并读取资料',async({dawn})=>{
+      await 在项目里开会话(dawn.page)
+      writeFileSync(join(dawn.workspace,'manual.txt'),'document-649')
+      const main=dawn.page.locator('main.main')
+      const input=main.locator('textarea.composer-field')
+      await input.fill(prefix+'先基于 manual.txt 撰写说明，再核对示例')
+      await input.press('Enter')
+      const card=main.locator('.question-card')
+      await expect(card).toContainText('说明面向谁？')
+      await expect(main.locator('.progress-strip li')).toHaveCount(0)
+      const requests=()=>dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))
+      expect(requests()).toHaveLength(2)
+      expect(JSON.stringify(requests()[1])).toContain('不要把提问列为待办')
+      await card.getByRole('textbox').fill('新手')
+      await card.getByRole('button',{name:'提交答案'}).click()
+      await expect(main.locator('.progress-strip li')).toHaveText(['编写新手说明','核对示例'])
+      await expect.poll(()=>requests().length).toBeGreaterThanOrEqual(5)
+      for (const names of offeredTools(requests()).slice(0,3)) expect(names).not.toContain('read')
+      expect(JSON.stringify(requests()[4])).toContain('document-649')
+    })
+  }
+})
+
 test.describe('先询问细节再列清单', () => {
   const steps = ['按报名人数核对记录', '汇总各月人数']
   test.use({ dawnOptions: { toolCall: [
@@ -185,6 +270,8 @@ test.describe('先询问细节再列清单', () => {
       }
       expect(JSON.stringify(requests()[1])).toContain('每月')
       expect(JSON.stringify(requests()[1])).toContain('本次回答')
+      expect(JSON.stringify(requests()[2])).toContain('清单规划已结束')
+      expect(JSON.stringify(requests()[3])).not.toContain('清单规划已结束')
       expect(work).toContain('read')
       expect(JSON.stringify(requests()[3])).toContain('4187')
       await expect(main.locator('.goal-strip')).toHaveCount(goal?1:0)

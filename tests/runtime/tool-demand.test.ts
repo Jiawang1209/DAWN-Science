@@ -43,6 +43,18 @@ describe('checklist timing', () => {
       expect(tools.filter(t => t.endsWith('_goal'))).toEqual(goal ? [goal] : [])
     }
   })
+  it('marks the first accepted checklist as the end of planning only for the next request', () => {
+    const list = {...result('todo_write'), details:{initialChecklist:true}} as Message
+    const next = (...messages: Message[]) => JSON.stringify(projectTools(request(...messages),new Set(),'create_goal').messages)
+    expect(next(list)).toContain('清单规划已结束')
+    expect(next(list)).toContain('仅要求方案')
+    expect(next(list)).not.toContain('尚未创建持续目标')
+    expect(next({...list,isError:true} as Message)).not.toContain('清单规划已结束')
+    expect(next(result('todo_write'))).not.toContain('清单规划已结束')
+    expect(next(list,result('read'))).not.toContain('清单规划已结束')
+    expect(next({...result('read'),details:{initialChecklist:true}} as Message)).not.toContain('清单规划已结束')
+  })
+
   it('separates planning from actual work and never adds unavailable tools or authority', () => {
     for (const goal of ['create_goal','report_goal',undefined] as const) {
       const ctx = request()
@@ -55,6 +67,8 @@ describe('checklist timing', () => {
       const description = getCurrentTools(first.messages).find(t => t.name === 'todo_write')!.description
       expect(description).toContain('独立核对')
       expect(description).toContain('短句')
+      expect(description).toContain('20 字')
+      expect(description).toContain('不写参数')
       expect(description).not.toContain('load_tools')
       expect(JSON.stringify(first)).toContain('单独调用 todo_write')
       expect(getCurrentTools(ctx.messages)).toHaveLength(tools.length)

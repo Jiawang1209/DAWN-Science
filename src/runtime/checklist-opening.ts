@@ -2,6 +2,28 @@ import { executionRequest, 执行指令 } from '../policy/execution-boundary.js'
 
 export type ChecklistOpening = 'plan' | 'assess' | 'omit'
 
+// A model can postpone its own question by putting it on the checklist.
+// Limit this check to the opening step. Later approvals and inspecting
+// supplied material are legitimate work, not missing user decisions.
+export function startsWithUserDecision(title: string) {
+  return /^(?:(?:先|首先)\s*)?(?:向用户(?:询问|确认|征询)|(?:与|跟)用户(?:确认|澄清|商定)|询问用户|等待用户(?:选择|确认|回答|决定)|请用户(?:选择|确认|回答|决定))/.test(title)
+    || /^(?:(?:明确|确认|澄清)(?:需求|关键条件)|明确.{0,18}基本信息(?:与约束)?)$/.test(title)
+    || /^(?:ask the user\b|wait for (?:the )?user(?:'s)? (?:answer|input|choice)\b|clarify requirements$)/i.test(title)
+}
+
+// Only enforce an unambiguous, explicitly commissioned single session.
+// Leave comparisons, mixed schedules and counts inside a session to the model.
+export function requestsOneSession(input: string) {
+  const { text } = executionRequest(input)
+  if (/系列|多场|多次|分期|(?:或|至|到|[-–~～])\s*[二两三四五六七八九十\d]/.test(text)) return false
+  return /(?:设计|安排|组织|筹备|策划|准备|举办|规划|开设|办)\s*(?:一|1)\s*(?:堂|节|场)[^，,。；;\n]{0,24}(?:课|活动|会|讲座|培训|工作坊)/.test(text)
+}
+
+export function offersMultipleSessions(label: string) {
+  // The leading count must describe sessions, not exercises, groups or minutes.
+  return /^(?:(?:共|分|安排|连续|共计)\s*)?(?:[2-9]|[1-9]\d+|[二两三四五六七八九十]+)\s*(?:[堂节]\s*课|场\s*(?:活动|会议|讲座|培训|工作坊|分享会)|次\s*(?:课(?!堂|间|前|后|内)|活动|会议|培训|工作坊|[×xX]|每次|\d+\s*(?:小时|分钟)))/.test(label)
+}
+
 // Keep only the instruction for this heuristic. A translation or explanation
 // can include an entire sequence of commands as its input after the colon.
 function checklistInstruction(text: string) {

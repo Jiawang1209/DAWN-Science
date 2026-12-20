@@ -240,15 +240,17 @@ export function SessionProgressDock({
   })
   const heading = showTeam ? t("协作任务") : t("任务")
   const visible = goal && goal.phase !== "complete"
-  const preparing = !showTeam && !hasRows && progress?.preparingChecklist
+  const stage = progress?.preparingChecklist ? "checklist" : progress?.planningStage
+  const preparing = !showTeam && !hasRows && stage
   if (!hasRows && !visible && !preparing) return null
   return (
     <div className="session-progress">
       {preparing ? (
-        <div className="progress-strip checklist-start" role="status">
+        <div className="progress-strip checklist-start" role="status" data-stage={stage}>
           <Glyph kind="list" />
           <strong>{heading}</strong>
-          <span>{t("正在整理步骤…")}</span>
+          <span>{stage === "reviewing" ? t("正在梳理需求…")
+            : stage === "incorporating" ? t("正在根据回答整理步骤…") : t("正在整理步骤…")}</span>
         </div>
       ) : null}
       {rows.length ? (

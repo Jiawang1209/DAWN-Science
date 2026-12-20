@@ -2326,7 +2326,10 @@ export class NativeRuntime implements AgentRuntime {
      */
     const questions = new QuestionRequests(spec.sessionId, spec.sessionDir, (question) => this.emit({ kind: "question", sessionId: spec.sessionId, question }))
     this.questionBooks.set(spec.sessionId, questions)
-    const questionTool = createAskUserQuestionTool((id, qs, signal) => questions.ask(id, qs, signal))
+    const questionTool = createAskUserQuestionTool((id, qs, signal) => {
+      this.progressBooks.get(spec.sessionId)?.validatePlanningQuestions(qs)
+      return questions.ask(id, qs, signal)
+    })
     const 方案工具 = [
       createProposePlanTool({ ...(this.opts.planningContracts?{contracts:()=>this.opts.planningContracts!(spec.sessionId)}:this.opts.subagentChildEntry&&!spec.bot&&!spec.remote?{planningContext:()=>this.planningContext(spec.sessionId)}:{}),...(this.opts.subagentChildEntry&&!spec.bot&&!spec.remote?{executionAgents:()=>loadSubagentsFrom(this.子agent层(spec.workspace),{自带停用:this.opts.subagents?.自带停用}).agents.filter(a=>!a.disabled).map(({name,description,tools})=>({name,description,...(tools?{tools}:{})}))}:{}),requireArrangement:()=>{const current=this.sessions.get(spec.sessionId);return !!current&&!!this.用户消息们(current).at(-1)?.文.startsWith(autoArrangementRequestPrefix)},交: (toolCallId, p) => this.收方案(spec.sessionId, toolCallId, p) }),
       ...(this.opts.subagentChildEntry&&!this.opts.planningContracts&&!spec.bot&&!spec.remote?[createGetPlanContractsTool({isPlanning:()=>this.方案簿(spec.sessionId).阶段==='planning',context:()=>this.planningContext(spec.sessionId)})]:[]),

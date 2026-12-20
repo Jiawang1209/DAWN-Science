@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { checklistOpening } from '../../src/runtime/checklist-opening.js'
+import { checklistOpening, offersMultipleSessions, requestsOneSession } from '../../src/runtime/checklist-opening.js'
+
+describe('single-session clarification choices', () => {
+  it('recognizes an explicit one-off event, without inferring it from quoted material or a series', () => {
+    expect(requestsOneSession('请筹备一场社区科普讲座，然后整理主持稿')).toBe(true)
+    expect(requestsOneSession('请安排 1 场交流会，再撰写邀请函')).toBe(true)
+    expect(requestsOneSession('规划系列工作坊，每周组织一场交流会')).toBe(false)
+    expect(requestsOneSession('先翻译“设计一堂示范课”，再润色')).toBe(false)
+    expect(requestsOneSession('策划一场或两场讲座，最后比较优缺点')).toBe(false)
+  })
+
+  it('distinguishes a proposed run of sessions from activities within one session', () => {
+    for (const name of ['3 场分享会', '两次 60 分钟', '4 次 × 90 分钟', '共 12 节课']) {
+      expect(offersMultipleSessions(name)).toBe(true)
+    }
+    for (const name of ['1 次课', '90 分钟', '3 次练习', '2 次课堂练习', '2 组互动', '10–20 人线下']) {
+      expect(offersMultipleSessions(name)).toBe(false)
+    }
+  })
+})
 
 describe('checklist scope from the user request', () => {
   it.each(['，', ', ', ' ', '。', '\n', '；'])('treats a request for the last line identically with separator %j', separator => {

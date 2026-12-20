@@ -15,6 +15,7 @@ export const Checklist = z
 export const SessionProgressSchema = z
   .object({
     todos: Checklist,
+    planningStage: z.enum(['reviewing', 'incorporating']).optional(),
     preparingChecklist: z.literal(true).optional(),
     running: z.boolean(),
     goal: z

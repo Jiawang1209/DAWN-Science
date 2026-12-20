@@ -18,12 +18,14 @@ it.each(['plan','assess'] as const)('isolates a clarification from other calls i
     async beforeToolCall(_ctx:unknown):Promise<{block:boolean}|undefined>{ return undefined },
   }
   const session = {agent} as unknown as AgentSession
-  const book = {checklistOpening:opening, goalTool:undefined, beginModelTurn(){}, deferUntilPlanned:(id:string)=>deferred.push(id)}
+  let planningStarts = 0
+  const book = {checklistOpening:opening, goalTool:undefined, beginModelTurn(){}, startPlanning(){planningStarts++}, deferUntilPlanned:(id:string)=>deferred.push(id)}
   responsePolicy(session, '', false, ()=>false, new Set(), ()=>book)
   agent.streamFunction(flash, normalizeContext({
     tools:['ask_user_question','todo_write','read'].map(name=>({name,description:name,parameters:Type.Object({})})),
     messages:[{role:'user',content:'先读取文件，再整理结果',timestamp:1}],
   }))
+  expect(planningStarts).toBe(opening==='plan'?1:0)
   const content=['todo_write','ask_user_question','read','ask_user_question'].map((name,i)=>({type:'toolCall',id:String(i),name}))
   for(const toolCall of content){
     const result=await agent.beforeToolCall({assistantMessage:{content},toolCall})

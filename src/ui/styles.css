@@ -8871,10 +8871,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .side-section .side-bulk,
 .sidebar .side-section .server-bulk { width: max-content; min-width: var(--dawn-space-8); flex: 0 0 auto; justify-content: center; }
 .sidebar .side-section .server-add { width: var(--dawn-space-8); flex: 0 0 var(--dawn-space-8); justify-content: center; }
-/* 导航图标统一跟随外观强调色；状态圆点仍由各自状态规则管理。 */
+/* 导航图标跟随外观强调色；服务器及其项目另按连接状态着色。 */
 .sidebar .side-section .side-section-icon,
 .sidebar .proj-head .row-icon,
-.sidebar .server-navigation .side-subhead > svg:not(.twisty),
 .sidebar .side-bottom .side-action-schedule .row-icon,
 .sidebar .side-bottom .side-action-archive .row-icon,
 .sidebar .side-bottom .panel-entry .row-icon { color: var(--dawn-accent); }
@@ -8917,6 +8916,25 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .server-navigation .side-subhead-row { margin-inline: 0; padding-right: var(--dawn-space-1); border-radius: var(--dawn-radius-row); background: transparent; }
 .sidebar .server-navigation .side-subhead { min-height: 48px; padding-left: var(--dawn-space-2); padding-right: 0; font-weight: var(--dawn-weight-medium); background: transparent; }
 .sidebar .server-navigation .side-subhead-row:hover { background: var(--dawn-row-hover); }
+/* 仅给机器和文件夹着色，保留会话、连接错误和操作按钮各自的状态提示。 */
+.sidebar .side-server {
+  --server-icon: var(--dawn-text-3);
+  --server-label: var(--dawn-text-2);
+}
+/* 无彩色主题下用在线指示灯的绿色，避免连接前后都是灰色。 */
+.sidebar .server-navigation[data-neutral-accent] { --server-online: var(--dawn-success); }
+.sidebar .side-server[data-state="ready"] {
+  --server-icon: var(--server-online, var(--dawn-live));
+  --server-label: color-mix(in srgb, var(--server-icon) 75%, var(--dawn-text-1));
+  --server-highlight: color-mix(in srgb, var(--server-icon) var(--mix-accent-soft), transparent);
+}
+.sidebar .side-server .side-subhead > svg:not(.twisty),
+.sidebar .side-server .proj-head .row-icon { color: var(--server-icon); }
+.sidebar .side-server .remote-label,
+.sidebar .side-server .proj-head > .row { color: var(--server-label); }
+.sidebar .side-server .proj-head:has(> .row.active) {
+  background: var(--server-highlight, var(--dawn-row-active));
+}
 /* remote-row 已缩进 28px；子任务只补剩余距离，与全局 33px 会话列表对齐。 */
 /* 父机器行已留右侧12px：内层会话补回宽度，时间/菜单才与项目和普通会话同列。 */
 .sidebar .server-navigation .server-session-list {

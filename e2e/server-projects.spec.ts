@@ -2,6 +2,7 @@ import type { Page, Locator, TestInfo } from "@playwright/test"
 import type { ResponseOf, SessionSummary } from "../src/protocol/index.js"
 import { test, expect } from "./fixtures.js"
 import { SIDEBAR_WIDTH_KEY, SIDEBAR_MIN } from "../src/ui/state/sidebar.js"
+import { ACCENT_STORAGE_KEY } from "../src/ui/state/accent.js"
 
 test.use({ dawnOptions: { fakeSsh: true } })
 
@@ -35,6 +36,79 @@ async function folder(page: Page, connectionId: string, name: string, titles: st
 async function shot(page: Page, info: TestInfo, name: string, root: Locator) {
   await page.mouse.move(850, 30)
   await root.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled", caret: "hide" })
+}
+
+for (const theme of ["light", "dark"]) {
+  test(`服务器和项目文件夹随断开与重连一起变色，其他服务器保持原色（${theme}）`, async ({ dawn }, info) => {
+    const { page } = dawn
+    const first = await add(page, "Compute-01"), second = await add(page, "Compute-02")
+    await folder(page, first, "样地调查", ["核对数据"])
+    await folder(page, first, "气象分析", ["统计月降水量"])
+    await folder(page, second, "样地调查", ["绘制分布图"], true)
+    await page.evaluate(({ key, theme }) => {
+      localStorage.setItem(key, "366")
+      localStorage.setItem("dawn.global.theme", theme)
+    }, { key: SIDEBAR_WIDTH_KEY, theme })
+    await page.reload()
+    await expect(page.locator("html")).toHaveClass(new RegExp("dawn-" + theme))
+    const nav = page.locator(".server-navigation")
+    const a = nav.locator('[data-connection-id="' + first + '"]')
+    const b = nav.locator('[data-connection-id="' + second + '"]')
+    for (const server of [a, b]) {
+      const head = server.locator('[data-project-path="/home/dawn/样地调查"] .proj-head > .row')
+      if (await head.getAttribute("aria-expanded") !== "true") await head.click()
+    }
+    const palette = await nav.evaluate(el => {
+      const probe = document.createElement("span")
+      el.appendChild(probe)
+      const color = (token: string) => {
+        probe.style.color = "var(--dawn-" + token + ")"
+        return getComputedStyle(probe).color
+      }
+      const colors = { accent: color("accent"), muted: color("text-2"), icon: color("text-3"), active: color("row-active") }
+      probe.remove()
+      return colors
+    })
+    const colors = (server: Locator) => server.evaluate(el => {
+      const read = (selector: string) => Array.from(el.querySelectorAll(selector), node => getComputedStyle(node).color)
+      return {
+        icons: read(".side-subhead > svg:not(.twisty), .proj-head .row-icon"),
+        names: read(".remote-label, .proj-head .sess-title"),
+        selected: getComputedStyle(el.querySelector(".proj-head:has(.row.active)")!).backgroundColor,
+      }
+    })
+    await page.mouse.move(850, 30)
+    const online = await colors(a), other = await colors(b)
+    expect(online.icons).toEqual(Array(3).fill(palette.accent))
+    await call(page, "disconnectRemote", { id: first })
+    await expect(a).toHaveAttribute("data-state", "idle")
+    const offline = {
+      icons: Array(3).fill(palette.icon), names: Array(3).fill(palette.muted), selected: palette.active,
+    }
+    expect(await colors(a)).toEqual(offline)
+    await a.locator(".proj-head > .row.active").first().hover()
+    expect(await colors(a)).toEqual(offline)
+    expect(await colors(b)).toEqual(other)
+    await shot(page, info, "disconnected", nav)
+    await call(page, "connectRemote", { id: first })
+    await expect(a).toHaveAttribute("data-state", "ready")
+    expect(await colors(a)).toEqual(online)
+    expect(new Set(online.names).size).toBe(1)
+    expect(online.names).not.toContain(palette.muted)
+    expect(await colors(b)).toEqual(other)
+    await shot(page, info, "reconnected", nav)
+
+    // 灰色主题下，同一服务器及其文件夹仍应能靠颜色区分在线与离线。
+    await page.evaluate(key => localStorage.setItem(key, "#5d5d5d"), ACCENT_STORAGE_KEY)
+    await page.reload()
+    await expect(a).toHaveAttribute("data-state", "ready")
+    const connected = await a.locator(".server-dot.ready").evaluate(el => getComputedStyle(el).backgroundColor)
+    expect((await colors(a)).icons).toEqual(Array(3).fill(connected))
+    await call(page, "disconnectRemote", { id: first })
+    await expect(a).toHaveAttribute("data-state", "idle")
+    expect(await colors(a)).toEqual(offline)
+    await shot(page, info, "gray-accent", nav)
+  })
 }
 
 test("不同服务器的同名项目独立，目录、普通会话、菜单与离线历史均可用", async ({ dawn }, info) => {

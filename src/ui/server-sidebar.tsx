@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useStore } from "@nanostores/react"
 import type { RemoteConnection, TaskSummary } from "../protocol/index.js"
+import { $accent, hex转hsv } from "./state/accent.js"
 import { groupServerProjects, type ServerProject, type ServerGroup, type ServerProjectGroup } from "./server-navigation.js"
 import { Button } from "./primitives.js"
 import { HoverCard, 浮层事件, type 悬停浮层 } from "./hover-card.js"
@@ -42,7 +44,8 @@ export function ServerSidebar(p: ServerSidebarProps) {
     return () => document.removeEventListener("pointerdown", close)
   }, [menuId])
   const folded = p.folded("服务器")
-  return <section className="server-navigation" aria-label={t("服务器")}>
+  const neutralAccent = hex转hsv(useStore($accent)).s === 0
+  return <section className="server-navigation" aria-label={t("服务器")} data-neutral-accent={neutralAccent || undefined}>
     <HoverCard 浮着的={浮着的} />
     <div className="side-section side-section-primary" data-section="servers">
       <Button variant="text" size="inline" className="side-section-toggle" aria-expanded={!folded} onClick={() => p.onToggle("服务器")}>

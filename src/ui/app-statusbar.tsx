@@ -17,7 +17,6 @@ export interface AppStatusBarProps {
     error?: string | undefined
     kernels?: readonly KernelState[] | undefined
     probe: () => Promise<ProbeResult>
-    configure: () => void
   }
   counts: Record<Extension, number | undefined>
   scopeLabel: string
@@ -156,7 +155,7 @@ export function AppStatusBar({ model, environment, counts, scopeLabel, version, 
         {interpreter.problem ? <p className="caveat" role="alert">{interpreter.problem}</p> : null}
         <div className="app-status-detail-actions">
           <Button variant="secondary" size="sm" disabled={!!currentProbe?.busy || environment.paths === undefined || !!environment.error} onClick={() => void detect()}>{currentProbe?.busy ? t("正在检测…") : t("检测解释器")}</Button>
-          <Button variant="ghost" size="sm" onClick={() => { setDetail(undefined); environment.configure() }}>{t("配置解释器")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => openSettings('kernels')}>{t("配置解释器")}</Button>
         </div>
       </> : null}
     </StatusDetails> : null}

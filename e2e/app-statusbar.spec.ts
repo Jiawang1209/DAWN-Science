@@ -46,7 +46,11 @@ test('底部数量来自实际名册，模型切换同步，详情及设置入�
   await expect(page.getByRole('dialog', { name: 'Python 解释器状态' })).toContainText('本机')
   await expect(page.getByRole('button', { name: '检测解释器', exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('statusbar-environment.png') })
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '配置解释器', exact: true }).click()
+  const settings = page.locator('.settings-column')
+  await expect(settings.getByRole('textbox', { name: 'Python 解释器' })).toBeVisible()
+  await expect(settings.getByRole('textbox', { name: 'R 解释器' })).toBeVisible()
+  await expect(settings.locator('.local-tools')).toBeVisible()
   for (const [name, heading] of [[expected[0]!, '插件'], [expected[1]!, 'Skills'], [expected[2]!, 'MCP 服务器'], [expected[3]!, '子 Agent']] as const) {
     await bar.getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.settings-column')).toContainText(heading!)

@@ -8246,6 +8246,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .ip-problem { font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); margin: 0 0 0 1.8rem; white-space: pre-wrap; }
 .ip-manual form { display: flex; gap: var(--dawn-space-2); }
 .ip-manual .control { flex: 1; }
+.kernel-settings { overflow-wrap: anywhere; }
 .ip-setting { padding: var(--dawn-space-4) 0; gap: var(--dawn-space-2); min-width: 0; }
 .ip-setting + .ip-setting { border-top: 1px solid var(--dawn-stroke-4); }
 .ip-setting .ip-head { flex-wrap: wrap; }

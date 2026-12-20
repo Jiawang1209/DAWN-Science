@@ -5,7 +5,7 @@ import { AppStatusBar, type AppStatusBarProps } from '../../src/ui/app-statusbar
 const candidate = { path: '/env/python', source: 'settings' as const, kernelPackage: 'present' as const, version: '3.12' }
 const props = (): AppStatusBarProps => ({
   model: { name: 'Analysis Model', provider: 'Research', kind: 'API' },
-  environment: { scopeId: 'local', label: '本机', paths: { python: candidate.path }, probe: vi.fn(async () => ({ python: [candidate], r: [] })), configure: vi.fn() },
+  environment: { scopeId: 'local', label: '本机', paths: { python: candidate.path }, probe: vi.fn(async () => ({ python: [candidate], r: [] })) },
   counts: { plugins: 0, skills: 12, mcp: 2, subagents: 4 },
   scopeLabel: '项目甲', version: '0.0.38', onOpenSettings: vi.fn(),
 })
@@ -56,7 +56,8 @@ describe('App 底部状态栏', () => {
     await screen.findByRole('button', { name: 'Python：异常' })
     expect(screen.getByRole('dialog').textContent).toContain('ipykernel')
     fireEvent.click(screen.getByRole('button', { name: '配置解释器' }))
-    expect(p.environment.configure).toHaveBeenCalledOnce()
+    expect(p.onOpenSettings).toHaveBeenCalledExactlyOnceWith('kernels')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('远端切换及路径修改后丢弃旧检测，不能显示本机就绪', async () => {
@@ -119,7 +120,7 @@ describe('App 底部状态栏', () => {
     fireEvent.click(screen.getByRole('button', { name: '检测解释器' }))
     await screen.findByText('检测到 1 个候选，其中 1 个可用；请在配置中选择。')
     expect(screen.getByRole('button', { name: 'Python：未配置' })).toBeTruthy()
-    expect(p.environment.configure).not.toHaveBeenCalled()
+    expect(p.onOpenSettings).not.toHaveBeenCalled()
   })
 
   it('内核 busy/starting/detached 如实显示，退出后回到配置检测状态', () => {

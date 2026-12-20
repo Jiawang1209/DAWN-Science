@@ -147,27 +147,30 @@ export interface KernelRow {
  *   - **坏掉的注册项**：一条读不出来的 kernel.json 要能被看见，不是悄悄少一个
  *   - **被同名挡住的**：「我明明改了配置为什么没生效」的唯一答案
  */
-export function KernelsPanel({
-  kernels,
-  problems,
-  shadowed,
-  interpreters,
-  onRefresh,
-  onSetInterpreter,
-  onProbe,
-  autoProbe = false,
-}: {
+type LocalKernelSettings = {
   autoProbe?: boolean
   kernels: readonly KernelRow[]
   problems: readonly { dir: string; reason: string }[]
   shadowed: readonly { name: string; dir: string }[]
-  /** 当前配置。**没配的那个是 undefined**，不是空串 */
-  interpreters: { python?: string; r?: string }
   onRefresh: () => void
+}
+
+export function KernelsPanel({
+  interpreters,
+  onSetInterpreter,
+  onProbe,
+  ...target
+}: {
+  /** 当前配置。**没配的那个是 undefined**，不是空串 */
+  interpreters: { python?: string | undefined; r?: string | undefined }
   onSetInterpreter: (language: "python" | "R", path: string) => void
-  /** 探测本机解释器；不给仍保留手动路径配置。 */
+  /** 不给探测能力时仍保留手动路径配置。 */
   onProbe?: (() => Promise<{ python: readonly InterpreterCandidate[]; r: readonly InterpreterCandidate[] }>) | undefined
-}) {
+} & (LocalKernelSettings | { remoteLabel: string })) {
+  // 远端探测可能会建立 SSH 连接，只在用户点击检测时发起。
+  const remote = "remoteLabel" in target
+  const remoteLabel = remote ? target.remoteLabel : undefined
+  const autoProbe = !remote && target.autoProbe
   const [探到, 设探到] = useState<{ python: readonly InterpreterCandidate[]; r: readonly InterpreterCandidate[] } | undefined>(undefined)
   const [探测中, 设探测中] = useState(false)
   const [探测错, 设探测错] = useState<string | undefined>(undefined)
@@ -190,23 +193,22 @@ export function KernelsPanel({
   }
   return (
     <Section
-      desc={
-        /* AI 对话与 Agent 不要求本地解释器；执行 R/Python 时才需要对应路径。 */
-        <>
-          {t("解释器可稍后配置，不影响 AI 对话和 Agent。运行 R/Python 代码时，再连接对应解释器。")}
-        </>
-      }
+      className="kernel-settings"
+      title={remoteLabel ? tf("远程解释器 · {0}", remoteLabel) : undefined}
+      desc={remoteLabel
+        ? t("使用此服务器连接的所有项目共用以下路径。")
+        : t("解释器可稍后配置，不影响 AI 对话和 Agent。运行 R/Python 代码时，再连接对应解释器。")}
     >
       {探测错 ? <p className="field-error" role="alert">{tf("检测失败：{0}", 探测错)}</p> : null}
-      <InterpreterPicker layout="setting" language="R" candidates={探到?.r} probing={探测中} current={interpreters.r} onPick={(p) => onSetInterpreter("R", p)} onProbe={onProbe ? 探 : undefined} />
-      <InterpreterPicker layout="setting" language="python" candidates={探到?.python} probing={探测中} current={interpreters.python} onPick={(p) => onSetInterpreter("python", p)} onProbe={onProbe ? 探 : undefined} />
+      <InterpreterPicker layout="setting" language="R" where={remoteLabel} candidates={探到?.r} probing={探测中} current={interpreters.r} onPick={(p) => onSetInterpreter("R", p)} onProbe={onProbe ? 探 : undefined} />
+      <InterpreterPicker layout="setting" language="python" where={remoteLabel} candidates={探到?.python} probing={探测中} current={interpreters.python} onPick={(p) => onSetInterpreter("python", p)} onProbe={onProbe ? 探 : undefined} />
 
       {/* 参考：本机注册过的 kernelspec。**它只是帮你填上面那两个框**，不是机制 */}
-      {kernels.length > 0 ? (
+      {!remote && target.kernels.length > 0 ? (
         <details className="kernel-ref">
-          <summary>{tf("参考：本机注册过的 Jupyter 内核（{0}）", kernels.length)}</summary>
+          <summary>{tf("参考：本机注册过的 Jupyter 内核（{0}）", target.kernels.length)}</summary>
           <ul className="kernel-list">
-            {kernels.map((k) => (
+            {target.kernels.map((k) => (
               <li key={k.dir} className="kernel">
                 <span className="name">{k.displayName}</span>
                 <span className="sub">{k.language ?? t("语言未声明")}</span>
@@ -214,26 +216,26 @@ export function KernelsPanel({
               </li>
             ))}
           </ul>
-          {shadowed.length > 0 ? (
+          {target.shadowed.length > 0 ? (
             <p className="caveat">
               {tf(
                 "⚠ 有 {0} 个同名内核被前面的挡住了：{1}",
-                shadowed.length,
-                shadowed.map((x) => ` ${x.name}（${x.dir}）`).join("；"),
+                target.shadowed.length,
+                target.shadowed.map((x) => ` ${x.name}（${x.dir}）`).join("；"),
               )}
             </p>
           ) : null}
-          {problems.length > 0 ? (
+          {target.problems.length > 0 ? (
             <p className="caveat">
               {tf(
                 "⚠ 有 {0} 条注册项读不出来：{1}",
-                problems.length,
-                problems.map((x) => ` ${x.dir}——${x.reason}`).join("；"),
+                target.problems.length,
+                target.problems.map((x) => ` ${x.dir}——${x.reason}`).join("；"),
               )}
             </p>
           ) : null}
           <div className="state-action">
-            <Button variant="primary" size="sm" onClick={onRefresh}>
+            <Button variant="primary" size="sm" onClick={target.onRefresh}>
               {t("重新扫描")}
             </Button>
           </div>

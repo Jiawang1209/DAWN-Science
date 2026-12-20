@@ -89,8 +89,8 @@ export function InterpreterPicker({
           {probing
             ? t("正在检测…")
             : candidates === undefined
-              ? 设置布局 ? t("检测本机解释器") : where
-                ? tf("检测 {0} 上的解释器", where)
+              ? where
+                ? 设置布局 ? t("检测远程解释器") : tf("检测 {0} 上的解释器", where)
                 : t("检测本机解释器")
               : t("重新检测")}
         </Button> : null}

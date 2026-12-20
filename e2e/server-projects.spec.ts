@@ -2,6 +2,7 @@ import type { Page, Locator, TestInfo } from "@playwright/test"
 import type { ResponseOf, SessionSummary } from "../src/protocol/index.js"
 import { test, expect } from "./fixtures.js"
 import { SIDEBAR_WIDTH_KEY, SIDEBAR_MIN } from "../src/ui/state/sidebar.js"
+import { RIGHT_DOCK_WIDTH_KEY, RIGHT_DOCK_MIN } from "../src/ui/state/right-dock.js"
 import { ACCENT_STORAGE_KEY } from "../src/ui/state/accent.js"
 
 test.use({ dawnOptions: { fakeSsh: true } })
@@ -37,6 +38,98 @@ async function shot(page: Page, info: TestInfo, name: string, root: Locator) {
   await page.mouse.move(850, 30)
   await root.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled", caret: "hide" })
 }
+
+async function configureInterpreter(page: Page, language: "R" | "Python", server: string) {
+  await page.locator(".app-statusbar").getByRole("button", { name: new RegExp("^" + language + "：") }).click()
+  const status = page.getByRole("dialog", { name: language + " 解释器状态" })
+  await expect(status).toContainText(server, { timeout: 3000 })
+  await button(status, "配置解释器").click()
+  await expect(page.getByRole("dialog", { name: "编辑服务器" })).toHaveCount(0, { timeout: 3000 })
+  const panel = page.locator(".settings-column")
+  await expect(panel).toContainText(server)
+  await expect(panel.locator(".local-tools, .kernel-ref")).toHaveCount(0)
+  return panel
+}
+
+test("新建服务器项目还没发消息时，状态栏就能配置该服务器的 Python", async ({ dawn }) => {
+  const { page } = dawn
+  const id = await add(page, "Compute-01")
+  await page.reload()
+  await button(page, "管理服务器：Compute-01").click()
+  await item(page, "新建项目").click()
+  const create = page.getByRole("dialog", { name: "新建项目", exact: true })
+  await create.getByLabel("项目名称", { exact: true }).fill("站点调查")
+  await button(create, "创建项目").click()
+  await expect(page.locator(".empty-conv .composer-environment")).toContainText("Compute-01")
+  const panel = await configureInterpreter(page, "Python", "Compute-01")
+  const python = panel.getByRole("group", { name: "Python 解释器", exact: true })
+  await python.getByRole("textbox").fill("/srv/venv/bin/python")
+  await button(python, "保存").click()
+  await expect(button(python, "保存")).toBeDisabled()
+  expect(await call(page, "listConnections")).toMatchObject([{ id, interpreters: { python: "/srv/venv/bin/python" } }])
+  expect(await call(page, "getInterpreters")).toEqual({})
+  expect(await sessions(page)).toHaveLength(0)
+  await button(panel, "关闭面板").click()
+  const welcome = page.locator(".empty-conv")
+  await welcome.locator("textarea").first().fill("检查工作目录")
+  await button(welcome, "发送").click()
+  await expect(page.locator(".conv-remote-host")).toHaveText("Compute-01")
+  await configureInterpreter(page, "Python", "Compute-01")
+  await button(panel, "展开").click()
+  const full = page.locator(".settings-page").getByRole("group", { name: "Python 解释器", exact: true })
+  await expect(full.getByRole("textbox")).toHaveValue("/srv/venv/bin/python")
+  await full.getByRole("textbox").fill("")
+  await button(full, "保存").click()
+  await expect(full).toContainText("还没配置")
+  const [server] = await call(page, "listConnections") as ResponseOf<"listConnections">
+  expect(server?.id).toBe(id)
+  expect(server?.interpreters?.python).toBeUndefined()
+})
+
+test("远端会话从 R 状态进入内核设置，保存和切换服务器时路径及草稿隔离", async ({ dawn }, info) => {
+  const { page } = dawn
+  const second = "environmentalmodelinglaboratory.compute.example"
+  const a = await add(page, "Compute-01"), b = await add(page, second)
+  await folder(page, a, "", ["实验一"])
+  await folder(page, b, "", ["实验二"])
+  await call(page, "setRemoteInterpreter", { connectionId: a, language: "R", path: "/pub/R/bin/R" })
+  await page.evaluate(([key, width]) => localStorage.setItem(key, width), [RIGHT_DOCK_WIDTH_KEY, String(RIGHT_DOCK_MIN)] as const)
+  await page.reload()
+  const open = (title: string) => page.locator(".server-navigation .sess-item").filter({ hasText: title }).locator(".row").click()
+  await open("实验一")
+  await expect(page.locator(".conv-remote")).toBeVisible()
+  const panel = await configureInterpreter(page, "R", "Compute-01")
+  const r = panel.getByRole("group", { name: "R 解释器", exact: true })
+  await expect(r.getByRole("textbox")).toHaveValue("/pub/R/bin/R")
+  await shot(page, info, "remote-interpreters", panel)
+  await button(panel, "检测 R 解释器").click()
+  await expect(panel.getByRole("radiogroup", { name: "Python 解释器候选" })).toContainText("/usr/bin/python3")
+  await r.getByRole("textbox").fill("/opt/R/bin/R")
+  await button(r, "保存").click()
+  await expect(button(r, "保存")).toBeDisabled()
+  await r.getByRole("textbox").fill("/unsaved/R")
+  await open("实验二")
+  await expect(page.locator(".conv-remote-host")).toHaveText(second)
+  await configureInterpreter(page, "Python", second)
+  await expect(r.getByRole("textbox")).toHaveValue("")
+  await expect(panel.getByRole("radiogroup")).toHaveCount(0)
+  expect(await panel.locator(".set-section-title").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await shot(page, info, "remote-long-name", panel)
+  await open("实验一")
+  await expect(page.locator(".conv-remote-host")).toHaveText("Compute-01")
+  await configureInterpreter(page, "R", "Compute-01")
+  await expect(r.getByRole("textbox")).toHaveValue("/opt/R/bin/R")
+  expect(await call(page, "getInterpreters")).toEqual({})
+  await button(page, "新建任务").click()
+  await button(page, "开始对话").click()
+  await expect(page.locator(".empty-conv textarea").first()).toBeVisible()
+  await page.locator(".app-statusbar").getByRole("button", { name: /^R：/ }).click()
+  const local = page.getByRole("dialog", { name: "R 解释器状态" })
+  await expect(local).toContainText("本机")
+  await button(local, "配置解释器").click()
+  await expect(r.getByRole("textbox")).toHaveValue("")
+  await expect(panel.locator(".local-tools")).toBeVisible()
+})
 
 for (const theme of ["light", "dark"]) {
   test(`服务器和项目文件夹随断开与重连一起变色，其他服务器保持原色（${theme}）`, async ({ dawn }, info) => {

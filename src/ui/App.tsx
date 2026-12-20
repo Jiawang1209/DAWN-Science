@@ -1130,12 +1130,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const saveInterpreter = useCallback((language: "python" | "R", path: string) => {
     void 存解释器(language, path).catch(fail)
   }, [存解释器])
-  // 设置在场就取——窄栏也算（2026-09-28：此前只认整页，而窄栏打开时会把 view 切走，窄栏里的「内核」从没刷新过）
-  useEffect(() => {
-    if (!设置在场) return
-    refreshKernels()
-    refreshInterpreters()
-  }, [设置在场, refreshKernels, refreshInterpreters])
+  const saveRemoteInterpreter = (connectionId: string, language: 内核语言, path: string) => {
+    void client.get("setRemoteInterpreter", { connectionId, language, path })
+      .then(() => loadConnections(client))
+      .catch(fail)
+  }
 
   /**
    * 这个会话现在有哪些变量（②-A · K5 · S14）。
@@ -1327,6 +1326,17 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   // An empty server project owns the file browser and first message without a temporary session.
   const remoteDraft = !sessionId && !projectId ? homeWorkspaceIntent?.remote : undefined
   const 文件所在 = session?.remote ?? remoteDraft
+  // 首条消息之前也按项目所在的服务器读写解释器。连接记录暂缺时不能回退到本机。
+  const connectionId = 文件所在?.connectionId
+  const probeCurrentInterpreters = connectionId
+    ? () => client.get<探测结果>("probeInterpreters", { connectionId })
+    : 探测解释器
+  useEffect(() => {
+    if (!设置在场 || connectionId) return
+    refreshKernels()
+    refreshInterpreters()
+  }, [设置在场, connectionId, refreshKernels, refreshInterpreters])
+
   const openingRemote = useRef(false)
   useLayoutEffect(() => {
     if ((sessionId || projectId) && homeWorkspaceIntent?.remote) setHomeWorkspaceIntent({path:undefined})
@@ -1572,7 +1582,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 正在编辑哪一台、哪一台正在连、上一次操作出了什么错。
    */
   const connections = useStore($connections)
-  const reportServerReady = connections.some(c => c.id === 文件所在?.connectionId && c.state.kind === "ready")
+  const currentServer = connections.find(c => c.id === connectionId)
+  const reportServerReady = currentServer?.state.kind === "ready"
   // A remote project may change or reconnect without changing the active session.
   const remoteReportScope = session?.remote ? JSON.stringify([
     session.remote.connectionId, session.remote.projectPath, reportServerReady,
@@ -5463,21 +5474,25 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       id: "kernels",
       title: t("内核"),
       icon: <终端图标 className="row-icon" />,
-      body: (
+      body: connectionId ? (
+        currentServer ? <KernelsPanel
+          key={connectionId}
+          remoteLabel={currentServer.label}
+          interpreters={currentServer.interpreters ?? {}}
+          onSetInterpreter={(language, path) => saveRemoteInterpreter(connectionId, language, path)}
+          onProbe={probeCurrentInterpreters}
+        /> : <p className="field-error" role="alert">{t("未找到当前会话的服务器配置")}</p>
+      ) : (
         <>
-  {/* 内核：**带解释器路径**。不显示它，选内核就是蒙（作者 2026-08-10） */}
-  <KernelsPanel
-    kernels={kernels.kernels}
-    problems={kernels.problems}
-    shadowed={kernels.shadowed}
-    interpreters={interpreters}
-    onRefresh={refreshKernels}
-    onSetInterpreter={saveInterpreter}
-    onProbe={探测解释器}
-    autoProbe
-  />
-  <LocalToolsPanel client={client} />
-
+          <KernelsPanel
+            {...kernels}
+            interpreters={interpreters}
+            onRefresh={refreshKernels}
+            onSetInterpreter={saveInterpreter}
+            onProbe={探测解释器}
+            autoProbe
+          />
+          <LocalToolsPanel client={client} />
         </>
       ),
     },
@@ -6003,11 +6018,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   */
                 interpreters: connections.find((c) => c.id === connDraft.id)?.interpreters,
                 onProbeInterpreters: () => client.get<探测结果>("probeInterpreters", { connectionId: connDraft.id }),
-                onPickInterpreter: (language: "python" | "R", path: string) =>
-                  void client
-                    .get("setRemoteInterpreter", { connectionId: connDraft.id, language, path })
-                    .then(() => loadConnections(client))
-                    .catch(fail),
+                onPickInterpreter: (language: 内核语言, path: string) => saveRemoteInterpreter(connDraft.id!, language, path),
                 onRemove: () => {
                   const id = connDraft.id!
                   const 名字 = connDraft.label
@@ -6974,14 +6985,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                         * 远端会话的解释器（远程内核，2026-09-03）：路径按**服务器**存，
                         * 所以从连接名单里取，而不是会话里。选完重拉名单——面板据此换回正常视图。
                         */
-                      remoteInterpreters: connections.find((c) => c.id === session.remote!.connectionId)?.interpreters ?? {},
-                      remoteProbe: () =>
-                        client.get<探测结果>("probeInterpreters", { connectionId: session.remote!.connectionId }),
+                      remoteInterpreters: currentServer?.interpreters ?? {},
+                      remoteProbe: probeCurrentInterpreters,
                       onPickRemoteInterpreter: (language: 内核语言, path: string) =>
-                        void client
-                          .get("setRemoteInterpreter", { connectionId: session.remote!.connectionId, language, path })
-                          .then(() => loadConnections(client))
-                          .catch(fail),
+                        saveRemoteInterpreter(session.remote!.connectionId, language, path),
                     }
                   : {})}
                 kernels={对话内核}
@@ -7131,23 +7138,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           kind: 状态栏agent?.kind === 'native' ? 'API' : 状态栏agent?.kind?.toUpperCase(),
         } : undefined}
         environment={{
-          scopeId: session?.remote?.connectionId ?? 'local',
-          label: session?.remote ? connections.find(c => c.id === session.remote!.connectionId)?.label ?? session.remote.connectionId : t("本机"),
-          paths: session?.remote
-            ? (connections.find(c => c.id === session.remote!.connectionId) ? connections.find(c => c.id === session.remote!.connectionId)?.interpreters ?? {} : undefined)
+          scopeId: connectionId ?? 'local',
+          label: currentServer?.label ?? 文件所在?.label ?? t("本机"),
+          paths: connectionId
+            ? (currentServer ? currentServer.interpreters ?? {} : undefined)
             : interpreterRead.loaded ? interpreters : undefined,
-          error: !ready ? t("未连接") : session?.remote
-            ? connections.some(c => c.id === session.remote!.connectionId) ? undefined : t("未找到当前会话的服务器配置")
+          error: !ready ? t("未连接") : connectionId
+            ? currentServer ? undefined : t("未找到当前会话的服务器配置")
             : interpreterRead.error,
           kernels: session ? 对话内核 : undefined,
-          probe: () => client.get<探测结果>("probeInterpreters", session?.remote ? { connectionId: session.remote.connectionId } : {}),
-          configure: () => {
-            if (!session?.remote) { 开设置栏('kernels'); return }
-            const c = connections.find(c => c.id === session.remote!.connectionId)
-            if (!c) { note(t("未连接")); return }
-            setConnIntent("edit"); setConnProblem(undefined); setConnProblemId(undefined)
-            setConnDraft({ id: c.id, label: c.label, group: c.group, host: c.host, port: c.port, username: c.username, privateKeyPath: c.privateKeyPath, hasSecret: c.hasSecret })
-          },
+          probe: probeCurrentInterpreters,
         }}
         counts={{ plugins: 插件开着数, skills: 技能数, mcp: MCP开着数,
           subagents: 子agent名册快照?.projectId === 子agent项目id ? 子agent名册快照?.agents.length : undefined }}

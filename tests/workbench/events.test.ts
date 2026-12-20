@@ -1218,3 +1218,22 @@ it("首个分片之前记录本轮模型，收尾和换模型不改写记录", (
   expect(items[0]).toMatchObject({ responseTiming: {...identity, endedAt: expect.any(Number)} })
   expect(items.at(-1)).toMatchObject({ responseTiming: {provider: "other", model: "next"} })
 })
+
+it("remote run progress updates one cell, showing script output while evidence is being recorded",()=>{
+  const h=hub()
+  h.track("a","native")
+  h.subscribe("a")
+  const id=h.beginCell("a","python","print(42)")!
+  h.cellPhase("a",id,"script","checking")
+  h.cellPhase("a",id,"script","executing")
+  h.scriptOutput("a",id,"stdout","42\n")
+  h.cellPhase("a",id,"script","recording")
+  expect(h.subscribe("a").items).toMatchObject([
+    {id,status:"running",progress:{mode:"script",phase:"recording"}},
+    {type:"kernelOutput",output:{kind:"stream",text:"42\n"}},
+  ])
+  h.finishCell("a",id,{status:"ok"})
+  h.cellPhase("a",id,"script","executing")
+  expect(h.subscribe("a").items[0]).toMatchObject({id,status:"ok",progress:{phase:"recording"}})
+  expect(h.subscribe("a").kernelInstanceId).toBeUndefined()
+})

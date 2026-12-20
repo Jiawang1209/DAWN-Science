@@ -2354,6 +2354,7 @@ export const OPERATIONS = {
     request: z
       .object({
         expectedCellId: z.string().min(1).max(256).optional(),
+        scriptVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
         previewOnly: z.boolean().optional(),
         sessionId: z.string().min(1),
         language: z.enum(["python", "R"]),

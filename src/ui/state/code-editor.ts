@@ -48,8 +48,8 @@ export interface EditorServices {
   debug?: (q:import('../../protocol/code-assist.js').DebugInput)=>Promise<import('../../protocol/code-assist.js').DebugResult>
   progress?: (sessionId:string,ticket:string,stop:boolean)=>Promise<{text:string}>
   read: (scope: EditorScope, path: string) => Promise<{ path: string; text: string; version: string }>
-  save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null) => Promise<{ path: string; version: string; bytes: number }>
-  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string } | { previewOnly: true }, stepRun?:boolean) => Promise<{ cellId: string }>
+  save: (scope: EditorScope, path: string, text: string, expectedVersion: string | null, runSessionId?:string) => Promise<{ path: string; version: string; bytes: number }>
+  run: (scope: EditorScope, language: 'python' | 'R', code: string, expectedCellId?:string, editor?: { script: string; version?: string } | { previewOnly: true }, stepRun?:boolean) => Promise<{ cellId: string }>
 }
 
 export function codeLanguage(language: string): string {
@@ -429,7 +429,7 @@ export function createCodeEditorStore(services: EditorServices) {
     },
     setSelection(id: string, selection: CodeSelection) { patch(id, { selection }) },
     toggleOutput(id: string) { patch(id, { outputOpen: !get(id).outputOpen }) },
-    async save(id: string, newPath?: string) {
+    async save(id: string, newPath?: string, forRun=false) {
       const before = get(id)
       if (before.saving) return
       const path = before.path ?? newPath?.trim()
@@ -437,7 +437,10 @@ export function createCodeEditorStore(services: EditorServices) {
       if (!before.path && (isAbsoluteFilePath(path) || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.split(/[\\/]/).some(part => part === '..' || part === '.'))) throw new Error(t("新脚本请使用工作区内相对路径"))
       patch(id, { saving: true, error: undefined })
       try {
-        const result = await services.save(before.scope, path, before.text, before.version)
+        const session = forRun && before.path && before.version && before.scope.owner.connectionId &&
+          before.language==='python' && before.scope.sessionId
+        const result = session ? await services.save(before.scope,path,before.text,before.version,session)
+          : await services.save(before.scope, path, before.text, before.version)
         if (before.savedText !== undefined) checkpoint(id, before.savedText)
         checkpoint(id, before.text)
         patch(id, { path: result.path, workspacePath: before.path ? before.workspacePath : path, version: result.version, savedText: before.text, saving: false, language: before.path ? get(id).language : pathLanguage(result.path) })
@@ -466,10 +469,15 @@ export function createCodeEditorStore(services: EditorServices) {
         patch(id, { running: true, error: undefined, lastRun })
         // A fragment or unsaved file is exploratory, even if it writes a known output.
         const exploratory = selected || (before.path && before.savedText !== code)
+        const script = before.path && !exploratory ? {
+          script: before.path,
+          ...(before.scope.owner.connectionId && before.language === 'python' && before.version && !expectedCellId
+            ? {version: before.version} : {}),
+        } : undefined
         const result = stepRun ? await services.run(before.scope,before.language,code,expectedCellId,
-          exploratory ? {previewOnly:true} : before.path ? {script:before.path} : undefined,true)
+          exploratory ? {previewOnly:true} : script,true)
           : exploratory || before.path
-          ? await services.run(before.scope, before.language, code, expectedCellId, exploratory ? {previewOnly:true} : {script: before.path!})
+          ? await services.run(before.scope, before.language, code, expectedCellId, exploratory ? {previewOnly:true} : script)
           : expectedCellId ? await services.run(before.scope, before.language, code, expectedCellId)
           : await services.run(before.scope, before.language, code)
         remember(before,{...lastRun,elapsedMs:Math.round(performance.now()-started),cellId:result.cellId})

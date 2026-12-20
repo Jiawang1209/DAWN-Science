@@ -62,18 +62,18 @@ export interface EnvironmentSnapshot {
  * 与变量内省同样中间套一层 base64：`user_expressions` 回来的是 `repr()`，
  * 直接返回 JSON 会拿到一个带外层引号且内部全是转义的东西，在 JS 侧反解析很脆。
  */
-const PYTHON_PROBE = `__import__('base64').b64encode(__import__('json').dumps({
+const PYTHON_PROBE = `(lambda _all: __import__('base64').b64encode(__import__('json').dumps({
   'language': 'python',
   'version': __import__('sys').version.split()[0],
   'executable': __import__('sys').executable,
   'platform': __import__('platform').platform(),
   'libraryPaths': [_p for _p in __import__('sys').path if _p],
   'packages': sorted([
-    {'name': _d.metadata['Name'] or '?', 'version': _d.version or '?'}
-    for _d in __import__('importlib.metadata', fromlist=['x']).distributions()
+    {'name': _m['Name'] or '?', 'version': _m['Version'] or '?'}
+    for _m in (_d.metadata for _d in _all)
   ], key=lambda _x: _x['name'].lower())[:${PACKAGES_MAX}],
-  'packagesTotal': len(list(__import__('importlib.metadata', fromlist=['x']).distributions())),
-}, default=str).encode('utf-8')).decode('ascii')`.replace(/\n\s*/g, " ")
+  'packagesTotal': len(_all),
+}, default=str).encode('utf-8')).decode('ascii'))(list(__import__('importlib.metadata', fromlist=['x']).distributions()))`.replace(/\n\s*/g, " ")
 
 /**
  * R 的探测表达式。

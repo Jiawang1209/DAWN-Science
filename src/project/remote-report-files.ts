@@ -60,9 +60,12 @@ export function decode(file: Snapshot) {
 export async function readSnapshot(target: RemoteReportTarget, path: string, limit = reportLimit): Promise<Snapshot | undefined> {
   const file = absolute(target, path)
   const remote = target.executor
-  const stat = await remote.lstat(file).catch(error => { if (!missingFile(error)) throw error })
+  const [stat,canonical] = await Promise.all([
+    remote.lstat(file).catch(error => { if (!missingFile(error)) throw error }),
+    remote.realpath(file).catch(error => { if (!missingFile(error)) throw error }),
+  ])
   if (!stat) return
-  if (stat.kind !== 'file' || stat.size > limit || await remote.realpath(file) !== file)
+  if (stat.kind !== 'file' || stat.size > limit || canonical !== file)
     throw Error('文件不是普通文件、含有链接或超出大小限制：' + path)
   const bytes = await remote.readFileBounded(file, limit)
   if (bytes.length !== stat.size || bytes.length > limit || await remote.realpath(file) !== file)
@@ -72,7 +75,10 @@ export async function readSnapshot(target: RemoteReportTarget, path: string, lim
 
 export async function readIndex(target: RemoteReportTarget) {
   const original = await readSnapshot(target, reportIndex)
-  if (!original) return
+  return original && parseIndex(original)
+}
+
+export function parseIndex(original: Snapshot) {
   const index = indexSchema.safeParse(JSON.parse(decode(original)))
   if (!index.success) throw Error('无法读取服务器项目的分析记录，请检查项目文件夹。')
   return {original, index:index.data}

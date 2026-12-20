@@ -90,3 +90,17 @@ describe('remote human code documents', () => {
     await expect(documents.saveRemoteCodeDocument('c', executor, file, 'mine', hash('old'))).rejects.toThrow(/permission denied.*cleanup denied/)
   })
 })
+
+it('only uses the fast replacement for existing scripts and never retries an uncertain write',async()=>{
+  const {root,executor}=await fixture()
+  const file=join(root,'a.py')
+  const replace=vi.fn(async()=>{throw Error('response missing')})
+  await documents.saveRemoteCodeDocument('server',executor,file,'old',null,replace)
+  expect(replace).not.toHaveBeenCalled()
+  await expect(documents.saveRemoteCodeDocument('server',executor,file,'new',hash('old'),replace)).rejects.toThrow('response missing')
+  expect(await readFile(file,'utf8')).toBe('old')
+  const fallback=vi.fn(async()=>false)
+  await documents.saveRemoteCodeDocument('server',executor,file,'new',hash('old'),fallback)
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(await readFile(file,'utf8')).toBe('new')
+})

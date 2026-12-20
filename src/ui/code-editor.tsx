@@ -200,6 +200,22 @@ function CodeInput({ document, store, wordWrap, onSave, onRun, interrupt, editor
   return <div className="code-editor-code" ref={host} />
 }
 
+function RemoteRunStatus({phase,since,script}:{phase:"saving"|"starting"|"checking"|"executing"|"recording";since:number;script:boolean}) {
+  const [now,setNow] = useState(Date.now)
+  useEffect(()=>{
+    const timer=setInterval(()=>setNow(Date.now()),500)
+    return ()=>clearInterval(timer)
+  },[])
+  const label = {
+    saving:t("保存并核对脚本"),starting:t("启动远端内核"),checking:t("检查项目文件"),
+    executing:script ? t("运行独立 Python 脚本") : t("在远端内核中执行"),
+    recording:t("保存分析记录"),
+  }[phase]
+  return <p role="status" className="code-editor-note" data-run-phase={phase}>
+    {label} · {Math.floor(Math.max(0,now-since)/1000)} s
+  </p>
+}
+
 function RunTimer() {
   const [elapsed,setElapsed]=useState(0)
   useEffect(()=>{
@@ -224,6 +240,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   onAsk?: ((text: string, reference?: import('./plot-attachment.js').PlotAttachment) => void) | undefined
   onInterrupt?: ((language: 'python' | 'R') => Promise<unknown>) | undefined
 }) {
+  const [preparing,setPreparing]=useState<{id:string;since:number}>()
   const [overwrite, setOverwrite] = useState<ConfirmRequest>()
   const docs = useStore(store.$documents), active = useStore(store.$active)
   const wordWrap = useStore(store.$wordWrap)
@@ -317,7 +334,12 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const runReason = doc.scope.kind !== 'native' || !doc.scope.sessionId ? t("当前会话不支持共享内核运行，可编辑和保存脚本") : !language ? t("选区运行支持 Python 和 R，其他脚本可编辑保存") : undefined
   const step = doc.path ? results?.conversation?.steps.find(s => matchesScript(doc, s.script)) : undefined
   const stale = step && (step.stale || doc.text!==doc.savedText || (step.version && step.version!==doc.version))
-  const cell = doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
+  const savingRun = preparing?.id===doc.id ? preparing : undefined
+  const inFlight = doc.running && doc.scope.owner.connectionId
+    ? cells.findLast(c=>c.who==='you' && c.status==='running' && c.language===doc.lastRun?.language && c.code===doc.lastRun?.code)
+    : undefined
+  const progress = inFlight?.progress
+  const cell = doc.running ? inFlight : doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
     step?.latestRun ? cells.find(c=>c.runId===step.latestRun) : step?.tool ? results?.cellIndex?.get(step.tool) : undefined
   const kernelOutput = cell?.outputs.filter(output => !isKernelPlotOutput(output)).map(output =>
     <KernelOutputRow key={output.id} item={output} interrupted={cell.interrupted === true} />)
@@ -350,7 +372,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     if (currentId.current === doc.id) setLocalError(String(e))
   }) : undefined
   const run = async (mode?: 'smart'|ReviewRun, acceptAndRun=false) => {
-    if (doc.running || doc.saving) return
+    if (doc.running || doc.saving || savingRun) return
     setLocalError(undefined); setNotice(undefined)
     try {
       const view = editor.current, state = view?.state
@@ -366,8 +388,14 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         if (!api.active() || before?.id!==doc.id) throw Error(t("请在当前对话空闲时操作"))
         if (!before.path && !(language==='R' ? /\.r$/i : /\.py$/i).test(path))
           throw Error(t("请使用与代码语言一致的脚本扩展名"))
-        if (!before.path || before.savedText!==before.text) await store.save(doc.id,path)
-        const disk=await store.disk(doc.id)
+        if (before.scope.owner.connectionId) setPreparing({id:doc.id,since:Date.now()})
+        let disk
+        try {
+          if (!before.path || before.savedText!==before.text) await store.save(doc.id,path,true)
+          disk=await store.disk(doc.id)
+        } finally {
+          if (before.scope.owner.connectionId) setPreparing(current=>current?.id===doc.id ? undefined : current)
+        }
         const current=store.current(scopeKey)
         if (!api.active() || current?.id!==doc.id || current.text!==before.text ||
             current.text!==current.savedText || current.version!==disk.version)
@@ -538,7 +566,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           {scriptContext}
         </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
-        <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={!!repairId || doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
+        <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={!!repairId || !!savingRun || doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
         {!runReason ? <EditorMenu label={t("运行选项")} variant="run">
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
@@ -655,9 +683,11 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     {notice && !savedNotice ? <p className="code-editor-note" role="status">{notice}</p> : null}
     {editPreview && editPreview.request.scopeKey === scopeKey && editPreview.request.documentId === doc.id ? <CodeEditorDiff key={editPreview.request.id} request={editPreview.request} code={editPreview.code} targetLabel={doc.path ?? editPreview.request.label} canRun={!runReason} onApply={applyAI} onClose={() => store.closeEditReview()} problem={store.editProblem(editPreview.request.id, scopeKey) ?? editApplyError} /> : null}
     {!direct.current && (stale || (doc.lastRun && doc.lastRun.snapshot !== doc.text)) ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
-    {doc.running && doc.lastRun && onInterrupt ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
+    {savingRun && <RemoteRunStatus phase="saving" since={savingRun.since} script={false}/>}
+    {progress && <RemoteRunStatus phase={progress.phase} since={progress.since} script={progress.mode==="script"}/>}
+    {doc.running && doc.lastRun && onInterrupt && progress?.phase!=="recording" ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
-      {doc.running ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
+      {doc.running && !doc.scope.owner.connectionId ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
       {step && results && !doc.running && !doc.lastRun?.selection && <StepResults step={step} links={results} blocked={!!stale || doc.saving}/>}
       {!step && !doc.lastRun ? <p className="hint">{t("运行后在这里查看输出")}</p> : null}
       <KernelPlotGallery results={results} key={scopeKey} cells={cells} source={cellId=>{
@@ -675,7 +705,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         }
       }}/>
       {step && !doc.lastRun?.selection && cell?.status==="ok" && kernelOutput?.length ? <details key={cell.id}>
-        <summary>{tf("{0} 内核输出", language==="R" ? "R" : "Python")}</summary>
+        <summary>{cell.progress?.mode==="script" ? t("独立 Python 脚本输出") : tf("{0} 内核输出", language==="R" ? "R" : "Python")}</summary>
         {kernelOutput}
       </details> : kernelOutput}
       {cell?.status === 'error' ? <p className="field-error">{t("执行失败，请检查当前会话中的错误详情")}</p> : null}

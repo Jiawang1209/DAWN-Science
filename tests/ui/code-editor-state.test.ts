@@ -439,3 +439,29 @@ it('rejects duplicate attached script snapshots before they can be submitted', (
   expect(store.prepareLinkedEdit(scope.key, prompt)).toBe(prompt)
   expect(() => store.prepareLinkedEdit(scope.key, prompt + '\n' + prompt)).toThrow(/脚本请求/)
 })
+
+it('only sends a verified version for saved whole remote Python scripts',async()=>{
+  const api=services(),store=createCodeEditorStore(api)
+  const remote={...scope,owner:{connectionId:'server'},cwd:'/work'}
+  const id=await store.openFile(remote,'a.py')
+  await store.run(id,undefined,undefined,true)
+  await store.run(id,{from:0,to:1,text:'x'})
+  await store.run(id,undefined,'prior-cell')
+  store.edit(id,'x = 7')
+  await store.run(id)
+  expect(vi.mocked(api.run).mock.calls.map(call=>call[4])).toEqual([
+    {script:'/work/a.py',version:'v1'},{previewOnly:true},{script:'/work/a.py'},{previewOnly:true},
+  ])
+})
+
+it('only opts into a batched save when rerunning an existing remote Python file',async()=>{
+  const api=services(),store=createCodeEditorStore(api)
+  const remote={...scope,owner:{connectionId:'server'},cwd:'/work'}
+  const id=await store.openFile(remote,'a.py')
+  store.edit(id,'x = 2')
+  await store.save(id,undefined,true)
+  expect(api.save).toHaveBeenCalledWith(remote,'/work/a.py','x = 2','v1',scope.sessionId)
+  store.edit(id,'x = 3')
+  await store.save(id)
+  expect(api.save).toHaveBeenLastCalledWith(remote,'/work/a.py','x = 3','v2')
+})

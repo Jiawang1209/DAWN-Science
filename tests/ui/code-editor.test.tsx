@@ -435,3 +435,23 @@ it('keeps an edited CSV in a separate draft without overwriting the source', asy
   expect(store.current(scope.key)).toMatchObject({text:'b',draftPath:'copy-data.CSV',version:null})
   expect(save).not.toHaveBeenCalled()
 })
+
+it('shows remote stdout and recording progress before the notebook run settles',async()=>{
+  let finish!:(result:{cellId:string})=>void
+  const store=createCodeEditorStore({run:()=>new Promise(resolve=>{finish=resolve}),read:vi.fn(),save:vi.fn()})
+  const id=store.openSource({...scope,owner:{connectionId:'server'}},'remote','print(42)','python')
+  store.toggleOutput(id)
+  const pending=store.run(id)
+  const {container}=render(<CodeEditorPanel store={store} scopeKey="s" cells={[{
+    n:1,id:'c',code:'print(42)',language:'python',languageKnown:true,who:'you',status:'running',
+    progress:{mode:'script',phase:'recording',since:Date.now()-2400},
+    outputs:[{type:'kernelOutput',id:'o',kernelInstanceId:'script-c',kernelRevision:0,output:{kind:'stream',stream:'stdout',text:'42.0'}}],
+  }]} onClose={()=>{}}/>)
+  try {
+    expect(container.querySelector('[data-run-phase="recording"]')?.textContent).toContain('保存分析记录')
+    expect(container.querySelector('.code-editor-output')?.textContent).toContain('42.0')
+    expect(container.textContent).not.toContain('正在当前会话内核中执行')
+  } finally {
+    await act(async()=>{finish({cellId:'c'});await pending})
+  }
+})

@@ -73,6 +73,10 @@ export interface ExecResult {
 }
 
 export interface ExecOptions {
+  /** A complete input document. Keep user bytes out of the shell's command line. */
+  stdin?: Buffer
+  /** Optional bound per stream for interactive script output. */
+  streamLimit?: number
   /** 在哪个目录下跑。**必须是绝对路径**——相对路径的含义取决于登录目录 */
   cwd?: string
   /** 上层给的取消信号 */
@@ -368,6 +372,7 @@ export class RemoteExecutor {
     if (this.state.kind !== "ready") {
       throw new Error(`远端不可用（${this.state.kind}）：${this.说明()}`)
     }
+    options.signal?.throwIfAborted()
     const 前缀 = Object.entries(this.环境)
       .map(([k, v]) => `export ${k}=${单引号(v)}`)
       .join("; ")
@@ -394,7 +399,7 @@ export class RemoteExecutor {
     const 中止 = () => void this.杀掉(pid文件)
     options.signal?.addEventListener("abort", 中止, { once: true })
     try {
-      return await this.原始执行(整条, options.signal)
+      return await this.原始执行(整条, options.signal, options.streamLimit, options.stdin)
     } finally {
       if (超时) clearTimeout(超时)
       options.signal?.removeEventListener("abort", 中止)
@@ -549,14 +554,25 @@ export class RemoteExecutor {
   }
 
   /** 不加任何包装地跑一条。**只有本文件内部用**——外面一律走 `exec` */
-  private 原始执行(cmd: string, signal?: AbortSignal): Promise<ExecResult> {
+  private 原始执行(cmd: string, signal?: AbortSignal, limit?:number, input?:Buffer): Promise<ExecResult> {
     const c = this.client
     if (!c) throw new Error("还没连上")
     return new Promise<ExecResult>((resolve, reject) => {
       c.exec(cmd, (err, ch) => {
         if (err) return reject(err)
-        let stdout = ""
-        let stderr = ""
+        const capture = () => {
+          const chunks:Buffer[] = []
+          let kept=0, total=0
+          return {
+            add(data:Buffer) {
+              total += data.length
+              const chunk = limit===undefined ? data : data.subarray(0,limit-kept)
+              if (chunk.length) { chunks.push(chunk); kept+=chunk.length }
+            },
+            text:()=>Buffer.concat(chunks).toString()+(kept<total ? "\n[已省略 "+(total-kept)+" 字节]" : ""),
+          }
+        }
+        const out = capture(), errout = capture()
         let code: number | undefined
         let sig: string | undefined
         const 停 = () => {
@@ -567,16 +583,21 @@ export class RemoteExecutor {
           }
         }
         signal?.addEventListener("abort", 停, { once: true })
-        ch.on("data", (d: Buffer) => (stdout += d.toString()))
-        ch.stderr.on("data", (d: Buffer) => (stderr += d.toString()))
+        ch.on("data",out.add)
+        ch.stderr.on("data",errout.add)
         ch.on("exit", (c2: number | null, s: string | null) => {
           code = c2 ?? undefined
           sig = s ?? undefined
         })
         ch.on("close", () => {
           signal?.removeEventListener("abort", 停)
-          resolve({ code, ...(sig ? { signal: sig } : {}), stdout, stderr })
+          resolve({ code, ...(sig ? { signal: sig } : {}), stdout:out.text(), stderr:errout.text() })
         })
+        if (signal?.aborted) 停()
+        else if (input !== undefined) {
+          ch.on("error", reject)
+          try { ch.end(input) } catch (error) { 停(); reject(error) }
+        }
       })
     })
   }

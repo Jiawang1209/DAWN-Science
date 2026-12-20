@@ -3,7 +3,9 @@
  *
  * **与 `wiring.test.ts` 分开一个文件**：那份正在被任务 9 改，而这几条是任务 8 的收尾。
  */
-import { describe, expect, it } from "vitest"
+import { RemoteExecutor } from "../../src/remote/ssh.js"
+import { codeVersion } from "../../src/files/code-document.js"
+import { describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync, existsSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -186,6 +188,31 @@ describe("连上就跑：扫残留不该杀掉刚起的那一台", () => {
   }, 30_000)
 })
 
+it("未选项目的服务器会话仍能在运行前通过 SFTP 保存，失效的会话不能代写", async () => {
+  const cfg=configFile(), db=newDbPath()
+  const wb=createWorkbench({
+    configPath:cfg.file,dbPath:db.file,credentials:memoryCredentials({deepseek:"sk-test"}),fakeSsh:true,scratchRoot:db.dir,
+  })
+  try {
+    const result=await wb.server.handle("saveConnection",{label:"home-test",host:"h",username:"u",secret:假口令})
+    const connectionId=(result as {data:{id:string}}).data.id
+    expect(await wb.server.handle("connectRemote",{id:connectionId})).toMatchObject({ok:true})
+    const task=await wb.server.handle("createTask",{connectionId,agentId:"ds-chat"})
+    const {sessionId}=(task as {data:{sessionId:string}}).data
+    const path="/home/dawn/home-test.py"
+    const saved=await wb.server.handle("saveCodeDocument",{connectionId,path,text:"print(1)",expectedVersion:null})
+    const expectedVersion=(saved as {data:{version:string}}).data.version
+    const save={connectionId,path,text:"print(2)",expectedVersion}
+    expect(await wb.server.handle("saveCodeDocument",{...save,runSessionId:"missing"})).toMatchObject({ok:false,error:{code:"conflict"}})
+    expect(await wb.server.handle("saveCodeDocument",{...save,runSessionId:sessionId})).toMatchObject({ok:true})
+    expect(await wb.server.handle("readCodeDocument",{connectionId,path})).toMatchObject({ok:true,data:{text:save.text}})
+  } finally {
+    await wb.closeAsync(15000)
+    rmSync(cfg.dir,{recursive:true,force:true})
+    rmSync(db.dir,{recursive:true,force:true})
+  }
+})
+
 it.skipIf(!process.env.DAWN_FAKE_SSH_PYTHON)("服务器项目用编辑器重跑已存脚本，在同一项目中记录步骤和版本", async () => {
   const cfg = configFile()
   const db = newDbPath()
@@ -217,11 +244,72 @@ it.skipIf(!process.env.DAWN_FAKE_SSH_PYTHON)("服务器项目用编辑器重跑�
     const task=await wb.server.handle("createTask",{connectionId,remoteProjectPath:root,agentId:"ds-chat"})
     expect(task.ok,JSON.stringify(task)).toBe(true)
     const {sessionId}=(task as {data:{sessionId:string}}).data
-    const run=await wb.server.handle("runInKernel",{sessionId,language:"python",code,inputPaths:[path]})
+    const request={sessionId,language:"python" as const,code,inputPaths:[path],scriptVersion:version}
+    expect(await wb.server.handle("setRemoteInterpreter",{
+      connectionId,language:"python",path:process.env.DAWN_FAKE_SSH_PYTHON!,
+    })).toMatchObject({ok:true})
+    const original=RemoteExecutor.prototype.exec
+    let direct=0
+    const spy=vi.spyOn(RemoteExecutor.prototype,'exec').mockImplementation(async function(this:RemoteExecutor,cmd,opts){
+      if(!cmd.includes('DAWN_PYTHON_')) return original.call(this,cmd,opts)
+      direct++
+      return {stdout:'4\n',stderr:'',code:0}
+    })
+    try {
+      const standalone=await wb.server.handle("runInKernel",request)
+      expect(standalone.ok,JSON.stringify(standalone)).toBe(true)
+      expect(direct).toBe(1)
+      const preview=await wb.server.handle("runInKernel",{sessionId,language:"python",code:"x=42",previewOnly:true})
+      expect(preview.ok,JSON.stringify(preview)).toBe(true)
+    } finally {spy.mockRestore()}
+    // Reusing an existing kernel must validate the file again when the request reaches the queue head.
+    const oldCode="print('old version')\n"
+    const stale=await wb.server.handle("runInKernel",{...request,code:oldCode,scriptVersion:codeVersion(Buffer.from(oldCode))})
+    expect.soft(stale).toMatchObject({ok:false,error:{message:expect.stringContaining('脚本已变化')}})
+    const mismatch=await wb.server.handle("runInKernel",{...request,code:oldCode})
+    expect.soft(mismatch).toMatchObject({ok:false})
+    // Keep the real kernel idle while SFTP is checking the selected file.
+    const read=RemoteExecutor.prototype.readFileBounded
+    let release!:()=>void
+    const gate=new Promise<void>(resolve=>{release=resolve})
+    let checking=false
+    const slow=vi.spyOn(RemoteExecutor.prototype,'readFileBounded').mockImplementation(
+      async function(this:RemoteExecutor,file,limit){
+        if(file===path){checking=true;await gate}
+        return read.call(this,file,limit)
+      })
+    const pending=wb.server.handle("runInKernel",request)
+    try {
+      await vi.waitFor(()=>expect(checking).toBe(true),{timeout:5000})
+      expect(await wb.server.handle("interruptKernel",{sessionId,language:"python"})).toMatchObject({ok:true})
+    } finally { release(); slow.mockRestore() }
+    expect(await pending).toMatchObject({ok:false})
+    const cancelled=await wb.server.handle("subscribeSession",{sessionId})
+    expect(cancelled).toMatchObject({ok:true,data:{items:expect.arrayContaining([
+      expect.objectContaining({type:"cell",code,status:"error",interrupted:true}),
+    ])}})
+    const run=await wb.server.handle("runInKernel",request)
     expect(run.ok,JSON.stringify(run)).toBe(true)
     expect(await wb.server.handle("listArtifacts",{sessionId})).toMatchObject({
-      ok:true,data:{hasProjectAnalysis:true,analysisSteps:[{script:path,version,failed:false,attempts:1}]},
+      ok:true,data:{hasProjectAnalysis:true,analysisSteps:[{script:path,version,failed:false,attempts:2}]},
     })
+    const record=await wb.server.handle("readBrowserFile",{connectionId,path:root+"/results/reports/.dawn-analysis.json"})
+    expect(record.ok,JSON.stringify(record)).toBe(true)
+    const index=JSON.parse((record as {data:{text:string}}).data.text)
+    expect(index.steps[0].environment).toMatch(/^Python · 3\./)
+    // A new session with no saved interpreter must follow the normal discovery/selection path.
+    await wb.server.handle("setRemoteInterpreter",{connectionId,language:"python",path:""})
+    const other=await wb.server.handle("createTask",{connectionId,remoteProjectPath:root,agentId:"ds-chat"})
+    const otherSession=(other as {data:{sessionId:string}}).data.sessionId
+    const fallback=vi.spyOn(RemoteExecutor.prototype,'exec').mockImplementation(async function(this:RemoteExecutor,cmd,opts){
+      if(cmd.includes('DAWN_PYTHON_')) throw Error('unexpected standalone python3')
+      return original.call(this,cmd,opts)
+    })
+    try {
+      const result=await wb.server.handle("runInKernel",{...request,sessionId:otherSession})
+      expect(result.ok,JSON.stringify(result)).toBe(true)
+      expect(fallback.mock.calls.some(([cmd])=>cmd.includes('DAWN_PYTHON_'))).toBe(false)
+    } finally {fallback.mockRestore()}
   } finally {
     await wb.closeAsync(15000)
     rmSync(cfg.dir,{recursive:true,force:true})

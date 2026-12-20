@@ -80,7 +80,9 @@ export const fileBrowserOperations = {
     mutating: false,
   },
   saveCodeDocument: {
-    request: z.object({ ...owner, path: z.string().min(1), text: z.string(), expectedVersion: z.string().nullable() }).strict().refine(oneOwner, ownerMessage),
+    request: z.object({ ...owner, path: z.string().min(1), text: z.string(), expectedVersion: z.string().nullable(),
+      runSessionId:z.string().min(1).optional(),
+    }).strict().refine(oneOwner, ownerMessage).refine(r=>!r.runSessionId || (!!r.connectionId && !!r.expectedVersion)),
     response: z.object({ path: z.string().min(1), version: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.int().min(0) }).strict(),
     mutating: true,
   },

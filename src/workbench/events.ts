@@ -1054,6 +1054,23 @@ export class SessionTranscripts {
     return id
   }
 
+  cellPhase(sessionId:SessionId, id:string, mode:"script"|"kernel", phase:"starting"|"checking"|"executing"|"recording") {
+    const e = this.entries.get(sessionId)
+    const item = e?.items.find(i => i.id === id)
+    if (!e || item?.type !== "cell" || item.status !== "running") return
+    this.putItem(sessionId, e, {...item, progress:{mode, phase, since:this.now()}})
+  }
+
+  // A standalone process produces notebook streams without replacing the live kernel identity.
+  scriptOutput(sessionId:SessionId, id:string, stream:"stdout"|"stderr", text:string) {
+    const e = this.entries.get(sessionId)
+    if (!e || !text || !e.items.some(i=>i.id===id && i.type==="cell" && i.status==="running")) return
+    this.putItem(sessionId,e,{
+      type:"kernelOutput", id:"kout-"+(++e.turnSeq), language:"python",
+      kernelInstanceId:"script-"+id, kernelRevision:0, output:{kind:"stream",stream,text},
+    })
+  }
+
   /** 那段 cell 跑完了：按 id 找到它，改状态、盖上跑完的时刻。`interrupted` 是被人按「中断」停下的 */
   finishCell(sessionId: SessionId, id: string, 结果: { status: "ok" | "error"; runId?: string; interrupted?: true }): void {
     const e = this.entries.get(sessionId)

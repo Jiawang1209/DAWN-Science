@@ -638,7 +638,8 @@
 /** 8.82: connected server home directories, folder creation, remote project selection and layout setup. */
 /** 8.83: persistent server project folders and offline conversation filing. */
 /** 8.84: register a server project and its description without starting a conversation. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.84"
+/** 8.85: optional saved remote Python execution, scoped save for rerun and cell progress. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.85"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

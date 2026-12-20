@@ -833,7 +833,7 @@ describe("内核变化出声 · 接线", () => {
       起来了: { 解释器: "/srv/bio/bin/python", cwd: "/data/p", 服务器: "genek" },
     })
     expect(通知()).toEqual([
-      "正在在 genek 上起 Python 内核…",
+      "正在为 genek 启动 Python 内核…",
       "内核已在 genek 的 /data/p 起来（/srv/bio/bin/python）",
     ])
   })

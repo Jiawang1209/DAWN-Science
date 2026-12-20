@@ -25,3 +25,11 @@ describe("内核快照的 where（远程内核，2026-09-03）", () => {
     expect(a).not.toBe(b)
   })
 })
+
+it('enumerates Python distributions once and reads each metadata record only once',async()=>{
+  const {environmentProbeFor}=await import('../../src/kernel/environment.js')
+  const python=environmentProbeFor('python')!
+  expect(python.match(/\.distributions\(\)/g)).toHaveLength(1)
+  expect(python.match(/\.metadata\b(?!')/g)).toHaveLength(1)
+  expect(python).not.toContain('_d.version')
+})

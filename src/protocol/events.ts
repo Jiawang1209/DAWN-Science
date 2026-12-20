@@ -365,6 +365,11 @@ const KernelOutputItem = z
 const CellItem = z
   .object({
     type: z.literal("cell"),
+    progress: z.object({
+      mode: z.enum(["script","kernel"]),
+      phase: z.enum(["starting","checking","executing","recording"]),
+      since: z.int().nonnegative(),
+    }).strict().optional(),
     id: z.string().min(1),
     language: z.enum(["python", "R"]),
     code: z.string(),

@@ -165,6 +165,27 @@ describe("捕获环境 vs 跑命令 —— 两种 shell", () => {
 })
 
 describe("跑命令", () => {
+  it("把文件字节交给 SSH 标准输入，命令和清理请求不携带文件内容", async () => {
+    const f=造一个假客户端(), r=造(f)
+    await r.connect()
+    const open=f.client.exec.bind(f.client)
+    const end=vi.fn()
+    f.client.exec=(cmd,cb)=>open(cmd,(error,ch)=>{ch.end=end as typeof ch.end;cb(error,ch)})
+    const stdin=Buffer.from("private source\n")
+    await r.exec("cat",{stdin})
+    expect(end).toHaveBeenCalledExactlyOnceWith(stdin)
+    expect(f.跑过.join(" ")).not.toContain("private source")
+  })
+
+  it("为交互脚本分别限制输出大小，并拒绝已取消的调用", async () => {
+    const f=造一个假客户端(), r=造(f)
+    await r.connect()
+    f.下一次("1234567","abcdef")
+    expect(await r.exec("test",{streamLimit:4})).toMatchObject({stdout:"1234\n[已省略 3 字节]",stderr:"abcd\n[已省略 2 字节]"})
+    await expect(r.exec("cancel",{signal:AbortSignal.abort()})).rejects.toThrow()
+    expect(f.跑过.join(" ")).not.toContain("cancel")
+  })
+
   it("cwd 用单引号包住，**且进不去就 127**（不在错的目录里接着跑）", async () => {
     const f = 造一个假客户端()
     const r = 造(f)

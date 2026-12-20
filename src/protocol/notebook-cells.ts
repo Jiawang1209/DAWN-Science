@@ -34,6 +34,7 @@ export interface Cell {
   runId?: string
   /** 被人按「中断」停下的（协议 7.27）。没被中断就没有这个键 */
   interrupted?: true
+  progress?: Extract<TranscriptItem, {type:"cell"}>["progress"]
   outputs: Extract<TranscriptItem, { type: "kernelOutput" }>[]
   /**
    * 孤儿输出兜底出来的 cell——没有对应的 `run_code` 或 `cell` 条目，
@@ -162,6 +163,7 @@ export function cells(items: readonly TranscriptItem[]): Cell[] {
           runId: item.runId,
           interrupted: item.interrupted,
         })
+        if (item.progress) result[result.length-1]!.progress = item.progress
         break
       }
       case "kernelOutput": {

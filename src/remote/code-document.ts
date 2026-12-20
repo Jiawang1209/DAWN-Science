@@ -1,4 +1,4 @@
-/** Human editor operations over the existing SFTP connection, with no remote runtime dependency. */
+/** Editor operations over SFTP. An explicit rerun may supply a verified server-side replacement. */
 import { posix } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { UserFacingError } from '../errors.js'
@@ -23,19 +23,20 @@ function absolute(path: string) {
   if (!posix.isAbsolute(path)) throw new UserFacingError('远端代码文件需要绝对路径；请使用当前会话工作目录，不能猜测 SSH 主目录')
   return posix.normalize(path)
 }
-async function snapshot(executor: CodeDocumentExecutor, path: string) {
+async function snapshot(executor: CodeDocumentExecutor, path: string, saving = false) {
   const before = await executor.lstat(path)
+  if (before.kind !== 'file' && saving) throw conflict()
   if (before.kind !== 'file') throw new UserFacingError(`${path} 不是普通文件（或路径已被符号链接替换）`)
   if (before.size > CODE_DOCUMENT_MAX_BYTES) throw new UserFacingError('代码文件超过 1 MiB，未读取或保存')
   const bytes = await executor.readFileBounded(path, CODE_DOCUMENT_MAX_BYTES)
   const text = codeText(bytes)
-  if (!same(before, await executor.lstat(path)) || await executor.realpath(path) !== path) throw conflict()
+  const [after, resolved] = await Promise.all([executor.lstat(path),executor.realpath(path)])
+  if (!same(before, after) || resolved !== path) throw conflict()
   return { text, version: codeVersion(bytes), stat: before }
 }
 async function versionedSnapshot(executor: CodeDocumentExecutor, path: string) {
   try {
-    if ((await executor.lstat(path)).kind !== 'file') throw conflict()
-    return await snapshot(executor, path)
+    return await snapshot(executor, path, true)
   } catch (error) {
     if (missingFile(error)) throw conflict()
     throw error
@@ -46,12 +47,15 @@ export async function readRemoteCodeDocument(executor: CodeDocumentExecutor, pat
   const read = await snapshot(executor, canonical)
   return { path: canonical, text: read.text, version: read.version }
 }
-export async function saveRemoteCodeDocument(connectionId: string, executor: CodeDocumentExecutor, path: string, text: string, expectedVersion: string | null) {
+export async function saveRemoteCodeDocument(connectionId: string, executor: CodeDocumentExecutor, path: string, text: string, expectedVersion: string | null,
+  replaceForRun?: (path:string,bytes:Buffer,version:string)=>Promise<boolean>) {
   const bytes = codeBytes(text)
   const target = absolute(path)
   const parent = posix.normalize(await executor.realpath(posix.dirname(target)))
   const canonical = posix.join(parent, posix.basename(target))
   return serializeCodeSave(`remote:${connectionId}:${canonical}`, async () => {
+    if (expectedVersion && canonical===target && await replaceForRun?.(canonical,bytes,expectedVersion))
+      return {path:canonical,version:codeVersion(bytes),bytes:bytes.length}
     if ((await executor.lstat(parent)).kind !== 'directory') throw new UserFacingError('保存代码的父目录不存在或不是目录')
     let original: Awaited<ReturnType<typeof snapshot>> | undefined
     if (expectedVersion === null) {
@@ -67,7 +71,8 @@ export async function saveRemoteCodeDocument(connectionId: string, executor: Cod
       await executor.writeFileExclusive(temp, bytes, original?.stat.mode === undefined ? 0o600 : original.stat.mode & 0o777)
       tempCreated = true
       if ((await executor.lstat(temp)).size !== bytes.length) throw new UserFacingError('远端临时文件大小与保存内容不一致，未提交')
-      if (await executor.realpath(posix.dirname(target)) !== parent || (await executor.lstat(parent)).kind !== 'directory') throw conflict()
+      const [resolved,dir] = await Promise.all([executor.realpath(posix.dirname(target)),executor.lstat(parent)])
+      if (resolved !== parent || dir.kind !== 'directory') throw conflict()
       if (original) {
         const current = await versionedSnapshot(executor, canonical)
         if (current.version !== expectedVersion || !same(original.stat, current.stat)) throw conflict()

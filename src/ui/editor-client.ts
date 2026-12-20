@@ -24,11 +24,13 @@ export function createEditorClient(client: WorkbenchClient, onRun: (scope:Editor
     progress:(sessionId,ticket,stop)=>client.get('codeProgress',{sessionId,ticket,stop}),
     suggest: async (sessionId, kind, context,ticket) => (await client.get<{ text: string }>('suggestCode', { sessionId, kind, context,...(ticket?{ticket}:{}) })).text,
     read: (scope, path) => client.get('readCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path) }),
-    save: (scope, path, text, expectedVersion) => client.get('saveCodeDocument', { ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion }),
+    save: (scope, path, text, expectedVersion, runSessionId) => client.get('saveCodeDocument', {
+      ...scope.owner, path: editorDocumentPath(scope, path), text, expectedVersion, ...(runSessionId ? {runSessionId} : {}),
+    }),
     run: (scope, language, code, expectedCellId, editor, stepRun) => {
       if (!stepRun) onRun(scope, !!expectedCellId)
       return client.get('runInKernel', { sessionId: scope.sessionId!, language, code,
-        ...(editor && "script" in editor ? {inputPaths: [editor.script]} : editor ?? {}),
+        ...(editor && "script" in editor ? {inputPaths: [editor.script], ...(editor.version ? {scriptVersion:editor.version} : {})} : editor ?? {}),
         ...(expectedCellId ? {expectedCellId} : {}) })
     },
   })

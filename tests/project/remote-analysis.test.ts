@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto"
 import {afterEach, beforeEach, expect, it, vi} from "vitest"
 import type { ArtifactExecution } from "../../src/artifacts/model.js"
 import { RemoteExecutor } from "../../src/remote/ssh.js"
@@ -52,6 +53,19 @@ it('普通目录、未派发的代码、检查操作和非脚本命令不产生�
   expect(await beginRemoteAnalysis(target,{tool:'bash',code:'{"command":"ls"}'},vi.fn())).toBeUndefined()
   await (await beginRemoteAnalysis(target,request,vi.fn()))!.finish({failed:true})
   expect((await readIndex(target))?.index.steps).toHaveLength(0)
+})
+it('普通项目没有报告索引时仍然核对已保存脚本和待执行代码',async()=>{
+  await init()
+  await executor.unlink(root+'/'+reportIndex)
+  const code='print(4)'
+  const request={tool:'notebook',language:'python',code,inputPaths:[root+'/'+script]}
+  const runtime={scriptVersion:createHash('sha256').update(code).digest('hex'),environment:{}}
+  await write(script,code)
+  expect(await beginRemoteAnalysis(target,request,vi.fn(),runtime)).toBeUndefined()
+  await expect(beginRemoteAnalysis(target,{...request,code:'print(5)'},vi.fn(),runtime)).rejects.toThrow(/脚本已变化/)
+  await write(script,'print(5)')
+  await expect(beginRemoteAnalysis(target,request,vi.fn(),runtime)).rejects.toThrow(/脚本已变化/)
+  expect(await readIndex(target)).toBeUndefined()
 })
 it('在服务器项目中生成报告、分步记录及快照，重复生成复用结果，保留人工说明',async()=>{
   await init()
@@ -207,4 +221,65 @@ it('重算上游结果表后，已声明使用旧版本的下游步骤必须更�
   expect(ask).not.toHaveBeenCalled()
   await consume()
   expect((await remoteAnalysisForSession(target))!.analysisSteps[1]?.stale).toBe(false)
+})
+
+it('核对脚本与输出并行，同一份脚本只读一次',async()=>{
+  await init()
+  await write(script,'print(1)')
+  const stat=vi.spyOn(executor,'lstat')
+  const readSpy=vi.spyOn(executor,'readFileBounded')
+  const scan=executor.readdir.bind(executor)
+  let started=false
+  vi.spyOn(executor,'readdir').mockImplementation(async path=>{
+    if(path===root+'/results') started=stat.mock.calls.some(([p])=>p===root+'/'+script)
+    return scan(path)
+  })
+  const h=await beginRemoteAnalysis(target,{tool:'notebook',language:'python',code:'print(1)',inputPaths:[root+'/'+script]},vi.fn())
+  expect(started).toBe(true)
+  expect(readSpy.mock.calls.filter(([p])=>p===root+'/'+script)).toHaveLength(1)
+  expect(h).toBeDefined()
+})
+
+it('远端脚本直接重跑保留历史，提前送出输出，等待报告记录落盘',async()=>{
+  const {runRemotePython}=await import('../../src/project/remote-python.js')
+  await init()
+  await run()
+  const code='print(6)\n'
+  await write(script,code)
+  const exec=vi.spyOn(executor,'exec').mockImplementation(async(cmd,opts)=>{
+    expect(opts?.cwd).toBe(root)
+    expect(cmd).toContain("'/bin/python3'")
+    await write(table,'group,mean\nA,6\n')
+    return {stdout:'6\n',stderr:'',code:0}
+  })
+  const seen:string[]=[]
+  const request={target,path:root+'/'+script,interpreter:'/bin/python3',code,
+    version:(await import('node:crypto')).createHash('sha256').update(code).digest('hex'),
+    signal:new AbortController().signal,notify:vi.fn(),phase:(s:string)=>seen.push(s),output:(stream:string,text:string)=>seen.push(stream+':'+text.trim())}
+  await expect(runRemotePython(request)).resolves.toMatchObject({failed:false})
+  expect(seen).toEqual(['checking','executing','stdout:6','recording'])
+  expect((await remoteAnalysisForSession(target))?.analysisSteps).toMatchObject([{attempts:2,version:request.version,failed:false,outputs:[table]}])
+  await expect(runRemotePython({...request,version:'0'.repeat(64)})).rejects.toThrow()
+  await expect(runRemotePython({...request,path:'/home/other/demo.py'})).rejects.toThrow()
+  await write(script,'print(99)')
+  await expect(runRemotePython(request)).rejects.toThrow()
+  expect(exec).toHaveBeenCalledTimes(1)
+})
+
+it('取消或校验失败时不转交内核重试，脚本失败时保持错误状态',async()=>{
+  const {runRemotePython}=await import('../../src/project/remote-python.js')
+  await init()
+  const code='raise ValueError("test")'
+  const version=(await import('node:crypto')).createHash('sha256').update(code).digest('hex')
+  await write(script,code)
+  const exec=vi.spyOn(executor,'exec').mockResolvedValue({code:1,stdout:'',stderr:'ValueError: test'})
+  const request={target,interpreter:'python3',path:root+'/'+script,version,code,
+    notify:vi.fn(),phase:vi.fn(),output:vi.fn()}
+  await expect(runRemotePython({...request,signal:AbortSignal.abort()})).rejects.toThrow()
+  expect(exec).not.toHaveBeenCalled()
+  const signal=new AbortController().signal
+  await expect(runRemotePython({...request,signal})).resolves.toMatchObject({failed:true,reason:'ValueError: test'})
+  expect(exec).toHaveBeenCalledTimes(1)
+  expect(request.output).toHaveBeenCalledWith('stderr','ValueError: test')
+  expect((await remoteAnalysisForSession(target))?.analysisSteps).toMatchObject([{failed:true,attempts:1,version}])
 })

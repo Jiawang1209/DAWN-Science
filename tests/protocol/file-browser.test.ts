@@ -39,7 +39,7 @@ describe('user browser protocol', () => {
     expect(request.safeParse({sessionId:'s',evidence:'injected text'}).success).toBe(false)
   })
   it('registers the browser operations with one explicit owner', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.84')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.85')
     for (const op of ['browseDirectory', 'readBrowserFile', 'searchBrowserFiles'] as const) {
       const request = OPERATIONS[op].request
       const fields = { path: '/tmp/data.txt', ...(op === 'searchBrowserFiles' ? { query: 'data' } : {}) }
@@ -71,7 +71,7 @@ describe('user browser protocol', () => {
 
 describe('code document protocol', () => {
   it('requires one explicit owner, full text and expected version; blocks saves in readonly mode', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.84')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.85')
     for (const owner of [{ projectId: 'p' }, { sessionId: 's' }, { connectionId: 'c' }]) {
       expect(OPERATIONS.readCodeDocument.request.safeParse({ ...owner, path: '/tmp/x.py' }).success).toBe(true)
       expect(OPERATIONS.saveCodeDocument.request.safeParse({ ...owner, path: 'x.py', text: '', expectedVersion: null }).success).toBe(true)
@@ -83,6 +83,10 @@ describe('code document protocol', () => {
     }
     expect(OPERATIONS.saveCodeDocument.request.safeParse({ projectId: 'p', path: 'x', text: '' }).success).toBe(false)
     expect(OPERATIONS.saveCodeDocument.request.safeParse({ projectId: 'p', path: 'x', text: '', expectedVersion: 'x' }).success).toBe(true)
+    const rerun={path:'/work/a.py',text:'',expectedVersion:'a'.repeat(64),runSessionId:'s'}
+    expect(OPERATIONS.saveCodeDocument.request.safeParse({...rerun,connectionId:'c'}).success).toBe(true)
+    expect(OPERATIONS.saveCodeDocument.request.safeParse({...rerun,projectId:'p'}).success).toBe(false)
+    expect(OPERATIONS.saveCodeDocument.request.safeParse({...rerun,connectionId:'c',expectedVersion:null}).success).toBe(false)
     expect(只读模式该拦('saveCodeDocument')).toBe(true)
     expect(只读模式该拦('readCodeDocument')).toBe(false)
   })

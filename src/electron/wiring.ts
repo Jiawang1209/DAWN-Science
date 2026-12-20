@@ -51,6 +51,7 @@ import { RemoteTerminalRuntime } from "../runtime/remote-terminal.js"
 import { PtyRuntime } from "../runtime/pty.js"
 import { TerminalControl } from '../terminal/control.js'
 import { KernelRuntime } from "../runtime/kernel.js"
+import type { EnvironmentSnapshot } from "../kernel/environment.js"
 import { 对话内核, type 内核状态变化 } from "../kernel/挂载.js"
 import { familyOf } from "../runtime/family.js"
 import { createWorkbenchBackend, type CredentialsPort } from "../workbench/backend.js"
@@ -309,7 +310,7 @@ export function 内核变化出声(events: SessionTranscripts, 对话: SessionId
   if (变化.state === "starting") {
     // 远端要点名是哪台（定案 2，审查 2026-09-04）：一句「正在起 Python 内核…」
     // 在一段远端会话里读起来像是在本机起——而这两件事的等待时长、失败原因完全不同
-    events.notice(对话, 变化.服务器 ? `正在在 ${变化.服务器} 上起 ${名} 内核…` : `正在起 ${名} 内核…`)
+    events.notice(对话, 变化.服务器 ? `正在为 ${变化.服务器} 启动 ${名} 内核…` : `正在起 ${名} 内核…`)
   } else if (变化.起来了) {
     /**
      * **起来了要有下文**（定案 2，审查 2026-09-04）。只说「正在起…」而不说「起来了」，
@@ -524,14 +525,20 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   const 内核运行时 = new KernelRuntime({ installId: 装机id,onEnvironment:(inner,snapshot)=>{const snapshotId=environments.put(snapshot,new Date().toISOString());kernelEnvironmentIds.set(inner,{snapshotId,instanceId:内核运行时.kernelInstanceId(inner)})} })
 
   // 远端路径只通过该连接读取，不能交给本机的工作区探针。
-  const captureRemoteAnalysis = async (sessionId:string, request:CaptureRequest, kernelCwd?:string) => {
+  const captureRemoteAnalysis = async (sessionId:string, request:CaptureRequest, kernelCwd?:string, snapshot?:EnvironmentSnapshot, scriptVersion?:string) => {
     const session = sessionStore.get(sessionId)
     if (opts.readOnly || !session?.projectId || !session.connectionId || !session.remoteProjectPath ||
-        registry.agents[session.agentId]?.kind !== 'native') return
+        registry.agents[session.agentId]?.kind !== 'native') {
+      if (scriptVersion) throw Error("服务器项目已变化，请重新打开脚本。")
+      return
+    }
     const { connectionId, remoteProjectPath:root, projectId } = session
     const executor = remoteConnections.executorOf(connectionId)
     const cwd = kernelCwd ?? session.remoteCwd
-    if (!executor || !cwd) return
+    if (!executor || !cwd) {
+      if (scriptVersion) throw Error("服务器已断开，请重新连接。")
+      return
+    }
     const valid = () => {
       const current = sessionStore.get(sessionId)
       return current?.connectionId === connectionId && current.remoteProjectPath === root &&
@@ -542,8 +549,17 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       else for (const row of connectionStore.projectSessions(connectionId,root)) events.invalidateArtifacts(row.id as SessionId)
     }
     try {
-      return await beginRemoteAnalysis({executor,connectionId,root,cwd,projectId,sessionId,store:artifactStore,valid},request,notify)
-    } catch (error) { notify(error); return }
+      // Reuse the version captured at admission. Never infer it from a configured path.
+      const environment = snapshot?.where?.connectionId === connectionId && snapshot.language === request.language
+        ? {version:snapshot.version} : {}
+      const python = connectionStore.get(connectionId)?.interpreters?.python
+      return await beginRemoteAnalysis({executor,connectionId,root,cwd,projectId,sessionId,store:artifactStore,valid,python},
+        request,notify,{environment,...(scriptVersion ? {scriptVersion} : {})})
+    } catch (error) {
+      if (scriptVersion) throw error
+      notify(error)
+      return
+    }
   }
   /**
    * 对话的内核（②）。**每种语言一台、各自懒起**——
@@ -551,7 +567,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
    */
   const 对话的内核 = new 对话内核({
     captureExecution: async request => {
-      await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId)
+      const snapshot = await 内核运行时.waitForEnvironment(`${request.sessionId}::${request.language}` as SessionId)
       let inputPaths = request.inputPaths
       if (!request.toolCallId && !request.inspection && inputPaths?.length === 1) {
         const session = sessionStore.get(request.sessionId)
@@ -567,8 +583,8 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
         kernelId: request.kernelId, sequence: request.sequence, toolCallId: request.toolCallId, runId: request.runId,
         inputPaths, analysisStep: request.analysisStep, inspection: request.inspection, snapshotOutputs: true,
       }
-      return sessionStore.get(request.sessionId)?.connectionId
-        ? captureRemoteAnalysis(request.sessionId,capture,request.remoteCwd) : artifactCapture.begin(request.sessionId, capture)
+      return request.scriptVersion || sessionStore.get(request.sessionId)?.connectionId
+        ? captureRemoteAnalysis(request.sessionId,capture,request.remoteCwd,snapshot,request.scriptVersion) : artifactCapture.begin(request.sessionId, capture)
     },
     runtime: 内核运行时,
     // **工作区从会话表取**：代码总得有个地方跑，取不到就起不了（那时如实报错）

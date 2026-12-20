@@ -155,6 +155,8 @@ import { discoverKernelSpecs } from "../kernel/specs.js"
 import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subagent/definitions.js"
 import { 会话全文搜索 } from "./session-search.js"
 import { interpretStep } from "../project/analysis-reading.js"
+import { isSavedRemotePython, runRemotePython } from "../project/remote-python.js"
+import { remoteRunFiles } from "../project/remote-run-files.js"
 import { remoteAnalysisForSession, type RemoteAnalysisScope } from "../project/remote-analysis.js"
 import { publishRemoteAnalysis } from "../project/remote-publish.js"
 import { analysisForSession } from "../project/conversation-steps.js"
@@ -824,11 +826,19 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     return store
   }
 
+  type ScriptStage = "starting"|"checking"|"executing"|"recording"
+  type RemoteScriptRun = {controller:AbortController; stage:ScriptStage; connectionId:string; cellId:string; direct:boolean}
+  const remoteScriptRuns = new Map<string, RemoteScriptRun>()
+  opts.注册收摊?.(async()=>{for (const run of remoteScriptRuns.values()) run.controller.abort()})
+  const checkScriptJobs = (connectionId: string) => {
+    if ([...remoteScriptRuns.values()].some(run=>run.connectionId===connectionId))
+      throw fault("conflict","服务器脚本仍在执行或记录结果，请先中断或等待完成")
+  }
   const checkFiling = (sessionId: string) => {
     const holder = sessions.leases.current(sessionId)?.holder
     if (holder && holder !== "user") throw fault("conflict", "请先取得当前会话的写入权限")
     const runtime = sessions.runtimeOf(sessionId) as NativeRuntime | undefined
-    if (runtime?.remoteProjectBusy?.(sessionId))
+    if (remoteScriptRuns.has(sessionId) || runtime?.remoteProjectBusy?.(sessionId))
       throw fault("conflict", "请等待当前任务结束或暂停持续目标，再切换项目文件夹")
   }
 
@@ -855,7 +865,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     const {connectionId, projectId, remoteProjectPath:root} = rec
     const executor = 远端().manager.executorOf(connectionId)
     if (!executor) return
-    return {connectionId,projectId,root,executor,sessionId,store:opts.artifactStore,valid:()=>{
+    const python = 远端().store.get(connectionId)?.interpreters?.python
+    return {connectionId,projectId,root,executor,sessionId,python,store:opts.artifactStore,valid:()=>{
       const current = sessions.get(sessionId)
       return current?.connectionId === connectionId && current.remoteProjectPath === root &&
         current.projectId === projectId && 远端().manager.executorOf(connectionId) === executor
@@ -4136,6 +4147,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const rec = store.get(id)
       if (!rec) throw fault("not_found", "没有这台服务器：{0}", id)
       // 先断开：留着一条连着的连接，它的状态推送会指向一台已经不存在的机器
+      checkScriptJobs(id)
       await opts.beforeRemoteDisconnect?.(id)
       manager.disconnect(id)
       store.remove(id)
@@ -4212,6 +4224,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const rec = store.get(id)
       if (!rec) throw fault("not_found", "没有这台服务器：{0}", id)
       // 连接还活着的这一刻先把它上面的内核停干净（定案 3：断开 = 内核死），再断
+      checkScriptJobs(id)
       await opts.beforeRemoteDisconnect?.(id)
       manager.disconnect(id)
       return 装配(rec)
@@ -4778,12 +4791,22 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 等内核这一轮吐完（内核输出经 `转发` 自己进转录），再把 cell 收成 ok / error、
      * 账本记一条 user 的 Run、把「代码 + 输出摘要」攒进不在场缓冲——下一条你发给模型的话会带上它。
      */
-    runInKernel: async ({ sessionId, language, code, inputPaths, expectedCellId, previewOnly }) => {
+    runInKernel: async ({ sessionId, language, code, inputPaths, expectedCellId, previewOnly, scriptVersion }) => {
+      if (remoteScriptRuns.has(sessionId)) throw fault("conflict","请等待当前服务器脚本完成")
       const k = opts.kernels
       if (!k) throw fault("internal_error", "这台没有接对话内核")
       拒远端(sessionId)
       // 空代码在 `beginCell` 之前拦：运行时对空白静默不执行，cell 会永远 running、后面的段全排在它后面
       if (code.trim() === "") throw fault("invalid_request", "code 是空的，没有东西可以跑")
+      const rec = sessions.get(sessionId)
+      const remoteTarget = scriptVersion && rec?.connectionId
+        ? remoteReportTarget(sessionId) : undefined
+      const saved = remoteTarget && isSavedRemotePython({language,inputPaths,expectedCellId,previewOnly,scriptVersion},
+        remoteTarget.root)
+      // Without an explicit interpreter keep the standard discovery / selection flow.
+      const direct = !!(saved && remoteTarget?.python && rec?.remoteCwd === remoteTarget.root &&
+        posix.isAbsolute(remoteTarget.python) && !k.hasContext(sessionId,language))
+      if (saved) checkFiling(sessionId)
       const cellId = events.beginCell(sessionId, language, code)
       if (!cellId) throw fault("invalid_request", "这种会话没有内核，笔记本不可用")
       /**
@@ -4804,22 +4827,58 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       // 执行前取一次：Run 的时长要是真的（送进去到 idle），不是记账那一刻的零
       const startedAt = new Date().toISOString()
       const notebookRunId=runRecorder?.beginNotebook(sessionId,language)
+      const job:RemoteScriptRun | undefined = saved && remoteTarget
+        ? {controller:new AbortController(),stage:"starting",connectionId:remoteTarget.connectionId,cellId,direct}
+        : undefined
+      let release: (()=>void) | undefined
       try {
-        const path = !previewOnly && inputPaths?.find(p => /\.(py|r)$/i.test(p))
+        if (job) {
+          release = opts.beforeSessionWrite?.(sessionId,"user")
+          remoteScriptRuns.set(sessionId,job)
+        }
+        const path = previewOnly ? undefined : inputPaths?.find(p => /\.(py|r)$/i.test(p))
         // Remote editor paths are absolute SFTP paths. Only resolve local scripts on this host.
         const script = path && !sessions.get(sessionId)?.connectionId ? scriptPath(browserWorkspace({sessionId}),path) : undefined
         const paths = script ? inputPaths?.map(p=>p===path ? script : p) : inputPaths
-        const r = await k.执行(sessionId, language, code, { cellId, expectedCellId, evidence:{runId:notebookRunId,inputPaths:paths,inspection:previewOnly},开始了: () => 真在跑.set(键, cellId) })
-        const s = 输出摘要(r.输出)
-        // 出错时 Run 的原因只取 `ename: evalue`——traceback 是给人看的，账本要的是一句能检索的话
-        const 原因 = s.出错了 ? 首个错误(r.输出) : undefined
+        const mode = direct ? "script" : "kernel"
+        const phase = (stage:ScriptStage) => {
+          if (job) job.stage = stage
+          events.cellPhase(sessionId,cellId,mode,stage)
+        }
+        const run = async () => {
+          if (direct && job && remoteTarget?.python) {
+            真在跑.set(键,cellId)
+            const {store} = 远端()
+            const result = await runRemotePython({
+              target:remoteTarget, interpreter:remoteTarget.python, path:inputPaths![0]!, version:scriptVersion!, code,
+              runId:notebookRunId, signal:job.controller.signal,
+              phase,
+              output:(stream,text)=>events.scriptOutput(sessionId,cellId,stream,text),
+              notify:error=>{
+                if (error) events.notice(sessionId,"分析步骤未能记录。"+String(error))
+                else for (const row of store.projectSessions(remoteTarget.connectionId,remoteTarget.root)) events.invalidateArtifacts(row.id)
+              },
+            })
+            return {出错了:result.failed,文字:result.text.slice(0,4096),原因:result.reason}
+          }
+          const r = await k.执行(sessionId,language,code,{
+            ...(job ? {signal:job.controller.signal} : {}),
+            cellId,expectedCellId,evidence:{runId:notebookRunId,inputPaths:paths,inspection:previewOnly,...(saved ? {scriptVersion} : {})},
+            ...(rec?.connectionId ? {onPhase:phase} : {}),开始了:()=>真在跑.set(键,cellId),
+          })
+          const summary = 输出摘要(r.输出)
+          return {...summary,原因:summary.出错了 ? 首个错误(r.输出) : undefined}
+        }
+        const s = await run()
+        const 原因 = s.原因
         const runId = notebookRunId ?? runRecorder?.记内核执行(sessionId, language, { hasError: s.出错了, ...(原因 ? { terminalReason: 原因 } : {}) }, startedAt)
         if(notebookRunId)runRecorder?.finishNotebook(notebookRunId,{hasError:s.出错了,...(原因?{terminalReason:原因}:{})})
         收尾({ status: s.出错了 ? "error" : "ok", ...(runId ? { runId } : {}) })
         const current = script ? "当前脚本 " + JSON.stringify(script) + "，继续分析时以此版本及最新运行状态为准，忽略同一步的旧代码与旧结果。\n" : previewOnly ? "仅运行片段，未替换完整分析结果。\n" : ""
         攒一段(
           sessionId,
-          `[用户在 ${language === "R" ? "R" : "Python"} 内核里跑了]\n${current}\`\`\`${language === "R" ? "r" : "python"}\n${code}\n\`\`\`\n输出：${s.文字 || "（没有输出）"}`, script,
+          direct ? "[用户通过服务器独立 Python 进程运行脚本，未修改交互内核变量]\n"+JSON.stringify(path)+"\n"+code+"\n输出："+(s.文字 || "（没有输出）") :
+          `[用户在 ${language === "R" ? "R" : "Python"} 内核里跑了]\n${current}\`\`\`${language === "R" ? "r" : "python"}\n${code}\n\`\`\`\n输出：${s.文字 || "（没有输出）"}`, direct ? path : script,
         )
         return { cellId }
       } catch (err) {
@@ -4830,6 +4889,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         收尾({ status: "error" })
         throw fault原样("invalid_request", 消息)
       } finally {
+        if (job && remoteScriptRuns.get(sessionId)===job) remoteScriptRuns.delete(sessionId)
+        release?.()
         if (真在跑.get(键) === cellId) 真在跑.delete(键)
       }
     },
@@ -4844,7 +4905,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
        * **await 之前**记下此刻在内核上跑的是谁：中断走一趟运行时，回来时那段可能已经收尾——晚记就丢了。
        * agent 的 run_code 在跑时这里是 undefined：没有 cell 可标，排在后面的用户 cell 更不该被贴上。
        */
-      中断请求.set(键, 真在跑.get(键))
+      const job = language==="python" ? remoteScriptRuns.get(sessionId) : undefined
+      if (job?.stage==="recording") throw fault("conflict","脚本已结束，正在保存分析记录")
+      中断请求.set(键, job?.cellId ?? 真在跑.get(键))
+      // Until dispatch, cancel the queued request instead of interrupting an unrelated kernel cell.
+      if (job && (job.direct || job.stage!=="executing")) { job.controller.abort(); return {} }
       try {
         await k.中断(sessionId, language)
       } catch (err) {
@@ -5484,7 +5549,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const context = runtime.remoteContextOf(sessionId)
       if (context?.connectionId !== connectionId || !context.cwd.setProject)
         throw fault("invalid_request", "请先打开对应的服务器主会话")
-      if (runtime.remoteProjectBusy(sessionId))
+      if (remoteScriptRuns.has(sessionId) || runtime.remoteProjectBusy(sessionId))
         throw fault("conflict", "请等待当前任务结束或暂停持续目标，再切换项目文件夹")
       const release = opts.beforeSessionWrite?.(sessionId, "user")
       try { context.cwd.setProject(path) } finally { release?.() }
@@ -5597,6 +5662,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     generateAnalysisReport: async ({sessionId}) => {
       const rec = sessions.get(sessionId)
       if (rec?.connectionId && !opts.readOnly) {
+        if (remoteScriptRuns.has(sessionId)) throw fault("conflict","脚本执行和分析记录完成后才能生成报告")
         const target = remoteReportTarget(sessionId)
         if (!target) throw fault("invalid_request","请先连接服务器并打开项目的原生 API 会话。")
         try {
@@ -5658,11 +5724,23 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       }
     },
 
-    saveCodeDocument: async ({ projectId, sessionId, connectionId, path, text, expectedVersion }) => {
+    saveCodeDocument: async ({ projectId, sessionId, connectionId, path, text, expectedVersion, runSessionId }) => {
       const workspace = connectionId ? undefined : browserWorkspace({ projectId, sessionId })
       const executor = connectionId ? 连着的(connectionId) : undefined
+      // A home-directory session can still save via SFTP without an analysis project.
+      if (runSessionId && (!connectionId || sessions.get(runSessionId)?.connectionId !== connectionId))
+        throw fault("conflict","服务器会话已变化，请重新打开脚本")
+      const target = runSessionId ? remoteReportTarget(runSessionId) : undefined
       try {
-        const saved = executor ? await saveRemoteCodeDocument(connectionId!, executor, path, text, expectedVersion) : await saveLocalCodeDocument(workspace!, path, text, expectedVersion)
+        const batch = target && remoteRunFiles(target,target.python)
+        const replaceForRun = target && batch ? async (file:string,bytes:Buffer,version:string) => {
+          if (!isSavedRemotePython({language:"python",inputPaths:[file],scriptVersion:version},target.root)) return false
+          if (!await batch.available()) return false
+          await batch.replace(posix.relative(target.root,file),bytes,version)
+          return true
+        } : undefined
+        const saved = executor ? await saveRemoteCodeDocument(connectionId!,executor,path,text,expectedVersion,replaceForRun)
+          : await saveLocalCodeDocument(workspace!, path, text, expectedVersion)
         const script = sessionId && workspace && scriptPath(workspace,saved.path)
         if (sessionId && script && /\.(py|r)$/i.test(script))
           攒一段(sessionId, "[用户已保存脚本] " + JSON.stringify(script) + "，尚未重跑。请重新读取该文件，勿沿用旧代码或旧结果。", script)

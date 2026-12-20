@@ -3,7 +3,13 @@ import {mkdirSync,writeFileSync,readdirSync,readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {test,expect,在项目里开会话} from './fixtures.js'
 import {collectTree} from '../src/runtime/process-tree.js'
-test.use({dawnOptions:{gitInit:true,toolCall:{toolName:'subagent',args:{agent:'scout',task:'子任务慢：运行慢工具后回报。',handoff:{recentMessages:1}},once:true}}})
+test.use({dawnOptions:{gitInit:true,toolCall:[
+ {toolName:'todo_write',args:{todos:[
+  {content:'启动慢子任务',status:'in_progress'},
+  {content:'检查退出时的进程回收',status:'pending'},
+ ]}},
+ {toolName:'subagent',args:{agent:'scout',task:'子任务慢：运行慢工具后回报。',handoff:{recentMessages:1}}},
+]}})
 test('app quit drains an active delegated process before restart and retains the frozen context',async({dawn})=>{
  const {page,workspace}=dawn
  mkdirSync(join(workspace,'.dawn/agents'),{recursive:true})

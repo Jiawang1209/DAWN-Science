@@ -12,6 +12,10 @@ const points = Array.from({ length: 32 }, (_, i) => {
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="440" viewBox="0 0 480 440"><rect width="480" height="440" fill="white"/><g font-family="Arial" fill="#18232b"><text x="240" y="35" text-anchor="middle" font-size="19">Soil pH and microbial diversity</text><g stroke="#e7ecef">${[0,1,2,3,4].map(i=>`<path d="M60 ${90+i*60}H430M${60+i*90} 75V350"/>`).join("")}</g><path d="M60 75V350H430" fill="none" stroke="#46515b"/><path d="M60 330L420 120L420 170L60 350Z" fill="#208a7b" opacity=".1"/><path d="M60 340L420 145" stroke="#208a7b" stroke-width="2"/>${points}<text x="240" y="395" text-anchor="middle" font-size="15">Soil pH</text><text transform="translate(24 225) rotate(-90)" text-anchor="middle" font-size="15">Shannon diversity</text><text x="410" y="425" text-anchor="end" font-size="11" fill="#87949d">Illustrative data</text></g></svg>`
 
 test.use({ dawnOptions: { fakeSsh: true, reply: "## 分析已完成\n\n已检查数据，并绘制 pH 与 Shannon 多样性的关系图。图表、分析脚本和结果说明已保存。\n\n- **数据检查**：字段类型、缺失值与样本分布\n- **关系分析**：散点分布与拟合趋势\n- **结果整理**：图表、脚本与分析说明", toolCall: [
+  { toolName: "todo_write", args: { todos: [
+    { content: "绘制多样性关系图", status: "in_progress" },
+    { content: "保存分析脚本和结果说明", status: "pending" },
+  ] } },
   { toolName: "write", args: { path: "outputs/ph_shannon.svg", content: svg } },
   { toolName: "write", args: { path: "outputs/analysis.R", content: '# Example analysis\nlibrary(ggplot2)\nggplot(data, aes(pH, Shannon)) + geom_point() + geom_smooth(method="lm")\n' } },
   { toolName: "write", args: { path: "outputs/README.md", content: "# Analysis outputs\n\nIllustrative data for UI verification.\n" } },

@@ -175,7 +175,7 @@ export function ProjectDialog({ client, project: localProject, serverProject, de
               else setShowScienceLayout(value => !value)
             }}>
             {scienceLayout ? <勾图标 /> : <新增文件夹图标 />}
-            {scienceLayout ? t("已选择数据分析项目") : t("数据分析项目")}
+            {t("自动创建科研目录")}
             <下拉图标 className={showScienceLayout ? "project-science-chevron expanded" : "project-science-chevron"} />
           </Button>
           <section id={sciencePreviewId} className="project-science-preview" role="region" aria-label={t("科研目录预览")} hidden={!showScienceLayout}>

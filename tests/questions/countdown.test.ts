@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { QuestionRequests } from '../../src/questions/requests.js'
+import { planningAnswer } from '../../src/questions/model-answer.js'
 import { QuestionRecordSchema, type QuestionRecord } from '../../src/protocol/questions.js'
 
 const qs = [
@@ -28,6 +29,24 @@ afterEach(() => {
 })
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 const step = () => events.at(-1)?.step
+it('模型反问文件位置时仍等本人作答，不能拿追问作为已确认答案继续列清单', async () => {
+  const request = '请整理活动记录，统计各期的参与情况，再做成图表交付。'
+  const source = { id: 'source', question: '活动记录在哪里？' }
+  const custom = '请提供活动记录文件路径或直接粘贴表格内容（需包含期次/批次、参与者等字段），以便统计各期参与人次并制作图表。'
+  const model = planningAnswer(request, async () => ({
+    text: JSON.stringify({ answer: { id: 'source', selected: [], custom } }),
+  }))
+  const pending = book.ask('r', [source], undefined, model)
+  await advance(60000)
+  expect(step()).toEqual({ index: 0, timer: 'manual', answers: [] })
+  expect(events.at(-1)?.state).toBe('pending')
+  const answer = { id: 'source', selected: [], custom: 'attendance.csv' }
+  book.step('s', 'r', 'source', { answer })
+  const done = await pending
+  expect(done.answer?.answers).toEqual([answer])
+  expect(done.modelAnswerIds).toBeUndefined()
+})
+
 it('选项描述在计划批准后查看资料，来源题和后续题仍各有 60 秒', async () => {
   const source = {
     id: 'source', question: '这次以哪份活动记录为准？',

@@ -6,6 +6,18 @@ import { createAskUserQuestionTool } from '../../src/tools/ask-user-question.js'
 const question = { id: 'q', question: '交付格式？', options: [{ label: 'PPTX' }, { label: 'PDF' }] }
 const answer = { id: 'q', selected: ['PDF'] }
 const input = { question, previous: [], signal: new AbortController().signal }
+it.each([
+  ['请告诉我源文件位置。', false],
+  ['Please provide the path to your input file.', false],
+  ['Which file should I use?', false],
+  ['先检查工作区里的数据表，若有多份候选再请用户指定。', true],
+  ['按自然季度汇总，输出 CSV。', true],
+] as const)('区别模型追问和可执行的默认方案：%s', async (custom, valid) => {
+  const value = { id: 'q', selected: [], custom }
+  const reply = planningAnswer('先整理活动记录，再做成图表', async () => ({ text: JSON.stringify({ answer: value }) }))!
+  expect(await reply(input)).toEqual(valid ? value : undefined)
+})
+
 it('模型只能回答当前题，明确要求等待或代答结果需要人工时不猜答案', async () => {
   const ask = vi.fn(async () => ({ text: '{"wait":true}' }))
   expect(planningAnswer('先整理，再排版，等我确认后再做', ask)).toBeUndefined()

@@ -86,24 +86,27 @@ for (const extension of ["R", "py"]) {
       const fileRow = navigation.getByRole("button", { name: new RegExp(`^${file.replace(".", "\\.")}\\s`) })
       await navigation.getByRole("button", { name: /^navigation-0\.txt\s/ }).click()
       await expect(selectedName).toHaveText("navigation-0.txt")
+      // Unchanged files show metadata. Generated files show the current turn's change.
+      await expect(navigation.locator(".tree-row.active .file-when")).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+      await expect(navigation.locator(".tree-row.active .sub")).toContainText(/ · \d+(?:\.\d+)? (?:字节|KB|MB)/)
       expect(await selectedName.evaluate(el => getComputedStyle(el).color)).toBe(await frame.evaluate(el => getComputedStyle(el).borderTopColor))
       expect(await fileRow.locator(".name").evaluate(el => getComputedStyle(el).color)).not.toBe(await selectedName.evaluate(el => getComputedStyle(el).color))
       await fileRow.click()
       await expect(selectedName).toHaveText(file)
       await expect(pre).toHaveAttribute("data-highlighted", "true")
-      await expect(navigation.locator(".tree-row.active .file-when")).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
-      await expect(navigation.locator(".tree-row.active .sub")).toContainText(/ · \d+(?:\.\d+)? (?:字节|KB|MB)/)
+      await expect(navigation.locator(".tree-row.active .file-turn-status")).toHaveText("新建")
       expect(await tree.evaluate(el => getComputedStyle(el).borderBottomWidth)).toBe("0px")
-      expect(await navigation.evaluate(el => getComputedStyle(el).paddingTop)).toBe("8px")
-      const navigationStyle = await navigation.evaluate(el => {
-        const s = getComputedStyle(el)
-        return { borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], color: s.borderTopColor, radius: parseFloat(s.borderTopLeftRadius) }
-      })
-      expect(navigationStyle.borders).toEqual(["1px", "1px", "1px", "1px"])
-      expect(navigationStyle.color).toBe(await frame.evaluate(el => getComputedStyle(el).borderTopColor))
-      expect(navigationStyle.radius).toBe(frameStyle.radius)
-      expect((await navigation.boundingBox())!.x).toBeCloseTo((await frame.boundingBox())!.x, 0)
-      expect((await navigation.boundingBox())!.width).toBeCloseTo((await frame.boundingBox())!.width, 0)
+      // The compact tree has no frame. The script keeps its own accent border.
+      const expectCompactTree = async () => {
+        await expect(navigation).toHaveCSS("border-width", "0px")
+        await expect(navigation).toHaveCSS("padding-block", "4px")
+        await expect(navigation).toHaveCSS("margin-inline", "8px")
+        await expect(frame).toHaveCSS("border-width", "1px")
+      }
+      await expectCompactTree()
+      const treeBox = (await navigation.boundingBox())!, scriptBox = (await frame.boundingBox())!
+      expect(scriptBox.x - treeBox.x).toBeCloseTo(4, 0)
+      expect(treeBox.width - scriptBox.width).toBeCloseTo(8, 0)
       const treeHandle = await tree.elementHandle()
       const treeHeight = (await tree.boundingBox())!.height
       await tree.locator(".file-tree").evaluate(el => { el.scrollTop = 90 })
@@ -135,8 +138,7 @@ for (const extension of ["R", "py"]) {
       await page.locator(".body").evaluate(el => el.style.removeProperty("--dawn-dock-w"))
       await dock.getByRole("button", { name: "加宽", exact: true }).click()
       await expect(dock.locator(".files-wide")).toBeVisible()
-      expect(await navigation.evaluate(el => getComputedStyle(el).borderRightWidth)).toBe("1px")
-      expect(await navigation.evaluate(el => getComputedStyle(el).borderTopColor)).toBe(await frame.evaluate(el => getComputedStyle(el).borderTopColor))
+      await expectCompactTree()
       const normalWidth = (await pre.boundingBox())!.width
       await dock.getByRole("button", { name: "展开阅读", exact: true }).click()
       expect((await pre.boundingBox())!.width).toBeGreaterThan(normalWidth + 100)
@@ -152,7 +154,7 @@ for (const extension of ["R", "py"]) {
         await expect(pre).toHaveAttribute("data-highlighted", "true")
         await expect(navigation).toBeVisible()
         expect(await selectedName.evaluate(el => getComputedStyle(el).color)).toBe(await frame.evaluate(el => getComputedStyle(el).borderTopColor))
-        expect(await navigation.evaluate(el => getComputedStyle(el).borderTopColor)).toBe(await frame.evaluate(el => getComputedStyle(el).borderTopColor))
+        await expectCompactTree()
         await dock.screenshot({ path: testInfo.outputPath("python-file-frame-wide-dark-english.png") })
         await dock.getByRole("button", { name: "Reading view", exact: true }).click()
         await expect(dock.getByRole("button", { name: "Wrap lines", exact: true })).toHaveCount(0)

@@ -31,6 +31,8 @@ test.describe('route outputs in the artifacts dock', () => {
     await expect(generated).toContainText('已生成 3 个文件')
     await generated.getByRole('button', { name: '查看产物', exact: true }).click()
     const dock = page.locator('.right-dock')
+    await expect(dock.getByRole('img', { name: '预览：outputs/figure.png', exact: true })).toBeVisible()
+    await dock.getByRole('button', { name: '回到清单', exact: true }).click()
     await expect(dock.getByRole('button', { name: 'outputs/figure.png', exact: true })).toBeVisible()
     await expect(dock.getByRole('button', { name: 'references/figure.png', exact: true })).toBeVisible()
     await expect(dock.getByText('路线登记', { exact: true })).toHaveCount(4)

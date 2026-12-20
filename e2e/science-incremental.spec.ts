@@ -10,7 +10,7 @@ test('visibly reuses accepted A and reruns failed B through actual parent tools 
  await 进坞(page,'团队');const openRecords=async()=>{const legacy=page.locator('.collaboration-legacy');if(await legacy.getAttribute('open')===null)await legacy.locator('summary').first().click()};await openRecords();await expect(page.locator('.science-acceptance-status').first()).toContainText('期望 3，实际 999');await page.screenshot({path:join(dir,'03-source-blocked.png'),fullPage:true})
  // Wait for the captain turn to finish before taking the actual incremental request delta.
  await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();const before=dawn.requests.length
- await page.getByPlaceholder(/输入问题/).fill('局部重跑：B 的生成错误已修正，请派生新批次，复用满足全部条件的历史项，只重跑必要项。');await page.getByRole('button',{name:'发送',exact:true}).click()
+ await page.locator('main.main .composer-field').fill('局部重跑：B 的生成错误已修正，请派生新批次，复用满足全部条件的历史项，只重跑必要项。');await page.getByRole('button',{name:'发送',exact:true}).click()
  await expect.poll(()=>{const next=readTeam()?.team;return next?.id!==source.team.id?next?.scienceBatch?.status:undefined},{timeout:45000}).toBe('completed');const derived=readTeam()!.team
  expect(derived.scienceBatch.items.map((i:any)=>i.reuse.mode)).toEqual(['reused','rerun']);expect(readFileSync(source.file,'utf8')).toBe(sourceBytes)
  await expect(page.locator('.science-reuse-status')).toContainText('复用 1 项，重跑 1 项');await openRecords();await expect(page.locator('.science-reuse-status')).toBeVisible();await page.locator('.science-reuse-status').scrollIntoViewIfNeeded();await page.screenshot({path:join(dir,'04-derived-full.png'),fullPage:true});await page.locator('.science-reuse-status').screenshot({path:join(dir,'04-derived-decisions.png')})

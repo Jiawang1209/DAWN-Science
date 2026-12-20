@@ -38,7 +38,7 @@ export const 静默超时 = 5 * 60_000
 export type 内核语言 = "python" | "R"
 
 export interface 挂载选项 {
-  captureExecution?: (request: { sessionId: string; language: string; code: string; kernelId: string; sequence: number; toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined; analysisStep?: import("../artifacts/capture.js").AnalysisStep | undefined; inspection?: boolean | undefined }) => Promise<import('../artifacts/capture.js').CaptureHandle | undefined>
+  captureExecution?: (request: { sessionId: string; remoteCwd?: string; language: string; code: string; kernelId: string; sequence: number; toolCallId?: string | undefined; runId?: string | undefined; inputPaths?: string[] | undefined; analysisStep?: import("../artifacts/capture.js").AnalysisStep | undefined; inspection?: boolean | undefined }) => Promise<import('../artifacts/capture.js').CaptureHandle | undefined>
   /**
    * 起内核用的运行时。**注入进来的**——测试塞 `FakeRuntime`，生产是 `KernelRuntime`。
    * 不在这里 `new` 一个：那会让这一层没法脱离真内核测试。
@@ -152,6 +152,8 @@ export interface 内核状态项 {
 }
 
 interface 一台 {
+  /** The terminal can change directory or project while this kernel stays in its original folder. */
+  remoteCwd?: string
   内核会话: SessionId
   handle: SessionHandle
   对话: SessionId
@@ -406,7 +408,7 @@ export class 对话内核 {
      * 所以这里不用再等一条 `started` 事件；`starting` 只存在于上面那个 await 期间，
      * 而那时它还不在表里，`状态列表` 看不到（起不起得来还没定，不该先显示一台）。
      */
-    const 一: 一台 = { 内核会话, handle, 对话, 语言, 状态: "idle", 解监听: () => {}, 队列: Promise.resolve(), 排队中: 0 }
+    const 一: 一台 = { 内核会话, handle, 对话, 语言, ...(远 ? {remoteCwd:远.cwd} : {}), 状态: "idle", 解监听: () => {}, 队列: Promise.resolve(), 排队中: 0 }
     // 收() 正在等这次启动；晚到实例只交回清理方，不入表、不推 idle、不执行。
     if (!当前()) { 一.状态 = "exited"; return 一 }
     this.表.set(键, 一)
@@ -582,7 +584,8 @@ export class 对话内核 {
       let identity = this.evidenceKernels.get(一)
       if (!identity) { identity={id:globalThis.crypto.randomUUID(),sequence:0};this.evidenceKernels.set(一,identity) }
       let capture: import('../artifacts/capture.js').CaptureHandle | undefined
-      try { capture=await this.opts.captureExecution?.({sessionId:对话,language:语言,code:代码,kernelId:identity.id,sequence:++identity.sequence,...opts?.evidence}) }
+      try { capture=await this.opts.captureExecution?.({sessionId:对话,language:语言,code:代码,kernelId:identity.id,sequence:++identity.sequence,
+        ...(一.remoteCwd ? {remoteCwd:一.remoteCwd} : {}),...opts?.evidence}) }
       catch(e) { console.error('[产物来源] 内核执行前采集失败',e instanceof Error?e.message:String(e)) }
       // Cancellation can arrive during pre-execution hashing. Do not dispatch it.
       if(opts?.signal?.aborted){await capture?.finish({failed:true});throw new Error('这一轮已经停了，这段没有跑')}

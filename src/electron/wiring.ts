@@ -70,6 +70,8 @@ import { 造一台假服务器 } from "../remote/fake-ssh.js"
 import type { RemoteState, SshClientLike } from "../remote/ssh.js"
 import type { SessionId } from "../runtime/types.js"
 import { AnalysisBackground } from "../project/analysis-background.js"
+import { beginRemoteAnalysis } from "../project/remote-analysis.js"
+import type { CaptureRequest } from "../artifacts/capture.js"
 import { rerunInputs, updateAnalysisReports } from "../project/analysis-reports.js"
 import { WorkbenchServer } from "../workbench/server.js"
 import { MemoryStore, gitBranch } from "../memory/store.js"
@@ -521,6 +523,28 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
    */
   const 内核运行时 = new KernelRuntime({ installId: 装机id,onEnvironment:(inner,snapshot)=>{const snapshotId=environments.put(snapshot,new Date().toISOString());kernelEnvironmentIds.set(inner,{snapshotId,instanceId:内核运行时.kernelInstanceId(inner)})} })
 
+  // 远端路径只通过该连接读取，不能交给本机的工作区探针。
+  const captureRemoteAnalysis = async (sessionId:string, request:CaptureRequest, kernelCwd?:string) => {
+    const session = sessionStore.get(sessionId)
+    if (opts.readOnly || !session?.projectId || !session.connectionId || !session.remoteProjectPath ||
+        registry.agents[session.agentId]?.kind !== 'native') return
+    const { connectionId, remoteProjectPath:root, projectId } = session
+    const executor = remoteConnections.executorOf(connectionId)
+    const cwd = kernelCwd ?? session.remoteCwd
+    if (!executor || !cwd) return
+    const valid = () => {
+      const current = sessionStore.get(sessionId)
+      return current?.connectionId === connectionId && current.remoteProjectPath === root &&
+        current.projectId === projectId && remoteConnections.executorOf(connectionId) === executor
+    }
+    const notify = (error?:unknown) => {
+      if (error) events.notice(sessionId as SessionId, "分析步骤未能记录。" + (error instanceof Error ? error.message : String(error)))
+      else for (const row of connectionStore.projectSessions(connectionId,root)) events.invalidateArtifacts(row.id as SessionId)
+    }
+    try {
+      return await beginRemoteAnalysis({executor,connectionId,root,cwd,projectId,sessionId,store:artifactStore,valid},request,notify)
+    } catch (error) { notify(error); return }
+  }
   /**
    * 对话的内核（②）。**每种语言一台、各自懒起**——
    * 没人跑代码时它一个进程都不占。
@@ -538,11 +562,13 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
           } catch { /* A missing or damaged index cannot prevent a kernel run. */ }
         }
       }
-      return artifactCapture.begin(request.sessionId, {
+      const capture: CaptureRequest = {
         tool: request.toolCallId ? "run_code" : "notebook", code: request.code, language: request.language,
         kernelId: request.kernelId, sequence: request.sequence, toolCallId: request.toolCallId, runId: request.runId,
         inputPaths, analysisStep: request.analysisStep, inspection: request.inspection, snapshotOutputs: true,
-      })
+      }
+      return sessionStore.get(request.sessionId)?.connectionId
+        ? captureRemoteAnalysis(request.sessionId,capture,request.remoteCwd) : artifactCapture.begin(request.sessionId, capture)
     },
     runtime: 内核运行时,
     // **工作区从会话表取**：代码总得有个地方跑，取不到就起不了（那时如实报错）
@@ -776,7 +802,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     planningCountdown: true,
     pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
     localToolEnvironment,
-    artifactCapture,
+    artifactCapture, captureRemoteAnalysis,
     analysisReports,
     terminals: terminalControl,
     credentials: piCredentials,

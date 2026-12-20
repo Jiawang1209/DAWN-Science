@@ -98,6 +98,15 @@ describe("后台分析总报告", () => {
     expect(read(summaryPath)).toContain("组间差值为 0.6。")
   })
 
+  it("计数与均值不能证明个体独立，允许如实描述不确定性",()=>{
+    const evidence="count = 3 mean = 0.6"
+    const assumed=draft.replace("以样地为单位。","对三个独立个体计算均值。")
+    expect(()=>validateNarrative(evidence,assumed)).toThrow("独立样本")
+    expect(()=>validateNarrative(evidence+"\n未记录是否为独立个体",assumed)).toThrow("独立样本")
+    expect(()=>validateNarrative(evidence+"\n三个独立个体",assumed)).not.toThrow()
+    expect(()=>validateNarrative(evidence,draft.replace("限于样本。","无法确认是否为独立个体。"))).not.toThrow()
+  })
+
   it("去除跨章节重复句，校验表号和重复数字", async () => {
     await prepare()
     const evidence = evidenceText((await load()).body)

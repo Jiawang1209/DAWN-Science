@@ -7222,7 +7222,7 @@ export function EmptyConversation({
   workspaceMenu,
   先出方案,
 }: {
-  workspaceIntent?: { path: string | undefined } | undefined
+  workspaceIntent?: { path: string | undefined; remote?: SessionSummary["remote"] } | undefined
   agents: readonly string[]
   /** agent id → 该怎么称呼（`ds-chat` → `DeepSeek`）。缺省时用 id */
   agentLabel?: ((agentId: string) => string) | undefined
@@ -7281,7 +7281,9 @@ export function EmptyConversation({
    */
   先出方案?: { on: boolean; 不能的原因?: string | undefined; onToggle: (on: boolean) => void } | undefined
 }) {
-  const first = agents[0]
+  const remote = workspaceIntent?.remote
+  const [remoteAgent, setRemoteAgent] = useState<string>()
+  const first = remote && remoteAgent && agents.includes(remoteAgent) ? remoteAgent : agents[0]
   // 新建任务这一屏的附栏也报行数：坞里那张跟着排（2026-09-29，见 `footer-rows.ts`）
   const 空态附栏ref = use报主区附栏行数(true)
   /** 这一屏的草稿。**不进 `$drafts`**：那份是按会话分的，而这里还没有会话 */
@@ -7460,7 +7462,7 @@ export function EmptyConversation({
         <div className="welcome">
           <img className="welcome-mark" src={rpIcon} alt="" aria-hidden="true" />
           <h2 className="welcome-title">{t("今天想分析什么？")}</h2>
-          <p className="welcome-sub">{t("直接输入问题，按需选择本机文件夹。")}</p>
+          <p className="welcome-sub">{remote ? t("发送第一条消息后，将在此服务器项目中创建会话。") : t("直接输入问题，按需选择本机文件夹。")}</p>
 
           {/**
            * 建议卡片。**点了要真的发生事情**——建会话，并把这句话发出去。
@@ -7584,8 +7586,8 @@ export function EmptyConversation({
             }}
           >
             <div className="composer-card">
-            <ComposerEnvironment>
-                {onPickDirectory ? (
+            <ComposerEnvironment remote={remote}>
+                {remote ? <WorkspaceEntry workspace={remote.cwd} /> : onPickDirectory ? (
                   <WorkspaceEntry
                     menu={workspaceMenu}
                     onSelect={async path => {
@@ -7855,7 +7857,7 @@ export function EmptyConversation({
                      * 走的是与「打字发送」同一个出口（`设开场出错`）——
                      * 一个失败一个家，不再多一处长得不一样的报错。
                      */
-                    onPick={(a) => 开场(a, 草稿.trim() || undefined)}
+                    onPick={(a) => remote ? setRemoteAgent(a) : 开场(a, 草稿.trim() || undefined)}
                     {...(onOpenSettings ? { onConfigure: onOpenSettings } : {})}
                     triggerLabel={agentLabel ? agentLabel(first) : first}
                   />

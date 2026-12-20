@@ -185,3 +185,46 @@ describe("连上就跑：扫残留不该杀掉刚起的那一台", () => {
     }
   }, 30_000)
 })
+
+it.skipIf(!process.env.DAWN_FAKE_SSH_PYTHON)("服务器项目用编辑器重跑已存脚本，在同一项目中记录步骤和版本", async () => {
+  const cfg = configFile()
+  const db = newDbPath()
+  const wb = createWorkbench({
+    configPath: cfg.file, dbPath: db.file,
+    credentials: memoryCredentials({deepseek:"sk-test"}), fakeSsh:true, scratchRoot:db.dir,
+  })
+  try {
+    const result = await wb.server.handle("saveConnection", {
+      label:"report-test", host:"h", username:"u", secret:假口令,
+    })
+    expect(result.ok,JSON.stringify(result)).toBe(true)
+    const connectionId = (result as {data:{id:string}}).data.id
+    expect(await wb.server.handle("connectRemote",{id:connectionId})).toMatchObject({ok:true})
+    const name="editor-report"
+    const root="/home/dawn/"+name
+    expect(await wb.server.handle("createBrowserDirectory",{
+      connectionId,path:"/home/dawn",name,serverProject:{description:""},
+    })).toMatchObject({ok:true})
+    const owner={connectionId,path:root}
+    const preview=await wb.server.handle("previewScienceLayout",owner)
+    const revision=(preview as {data:{revision:string}}).data.revision
+    expect(await wb.server.handle("initScienceLayout",{...owner,revision})).toMatchObject({ok:true})
+    const path=root+"/analysis/scripts/mean.py"
+    const code="print(4)\n"
+    const saved=await wb.server.handle("saveCodeDocument",{connectionId,path,text:code,expectedVersion:null})
+    expect(saved).toMatchObject({ok:true})
+    const version=(saved as {data:{version:string}}).data.version
+    const task=await wb.server.handle("createTask",{connectionId,remoteProjectPath:root,agentId:"ds-chat"})
+    expect(task.ok,JSON.stringify(task)).toBe(true)
+    const {sessionId}=(task as {data:{sessionId:string}}).data
+    const run=await wb.server.handle("runInKernel",{sessionId,language:"python",code,inputPaths:[path]})
+    expect(run.ok,JSON.stringify(run)).toBe(true)
+    expect(await wb.server.handle("listArtifacts",{sessionId})).toMatchObject({
+      ok:true,data:{hasProjectAnalysis:true,analysisSteps:[{script:path,version,failed:false,attempts:1}]},
+    })
+  } finally {
+    await wb.closeAsync(15000)
+    rmSync(cfg.dir,{recursive:true,force:true})
+    rmSync(db.dir,{recursive:true,force:true})
+  }
+},30000)

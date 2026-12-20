@@ -227,6 +227,8 @@ export interface NativeRuntimeOptions {
   /** Trusted host-owned planning contracts; never sourced from model JSON or other sessions. */
   planningContracts?: (sessionId:string)=>Record<string,import('../protocol/task-contract.js').TaskContract>
   artifactCapture?: import('../artifacts/capture.js').ArtifactCapture
+  captureRemoteAnalysis?: (sessionId: string, request: import('../artifacts/capture.js').CaptureRequest) =>
+    Promise<import('../artifacts/capture.js').CaptureHandle | undefined>
   analysisReports?: Pick<import("../project/analysis-background.js").AnalysisBackground, "idle">
   terminals?: TerminalControl
   /**
@@ -1415,6 +1417,7 @@ export class NativeRuntime implements AgentRuntime {
     const gate = this.opts.gate
     const provenance = this.opts.provenance !== false
     const thisCapture = this.opts.artifactCapture
+    const remoteCapture = this.opts.captureRemoteAnalysis
     // 即使没有权限 / 溯源，也显式注册内置工具，确保外层讨论门和方案门没有旁路。
     const probe = provenance ? new ProvenanceProbe(cwd) : undefined
     const emit = (e: AgentEvent) => this.emit(e)
@@ -1464,7 +1467,10 @@ export class NativeRuntime implements AgentRuntime {
           let logText: string | undefined
           let source: import('../artifacts/capture.js').CaptureHandle | undefined
           let failed = true
-          try { if(!remote) source=await thisCapture?.begin(sessionId,{tool:name,toolCallId,code:JSON.stringify(params),reading:name==='read',inputPaths:name==='read'&&typeof params.path==='string'?[params.path]:[],direct:['write','edit','multiedit','apply_patch'].includes(name)}) }
+          try {
+            if (remote && name === 'bash') source = await remoteCapture?.(sessionId, {tool:name, toolCallId, code:JSON.stringify(params)})
+            else if (!remote) source=await thisCapture?.begin(sessionId,{tool:name,toolCallId,code:JSON.stringify(params),reading:name==='read',inputPaths:name==='read'&&typeof params.path==='string'?[params.path]:[],direct:['write','edit','multiedit','apply_patch'].includes(name)})
+          }
           catch(e){console.error('[产物来源] 工具前置采集失败',e instanceof Error?e.message:String(e))}
           try {
             source?.dispatched()

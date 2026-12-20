@@ -155,6 +155,8 @@ import { discoverKernelSpecs } from "../kernel/specs.js"
 import { AGENTS_DIR, loadSubagentsFrom, loadSubagentDefinitions } from "../subagent/definitions.js"
 import { 会话全文搜索 } from "./session-search.js"
 import { interpretStep } from "../project/analysis-reading.js"
+import { remoteAnalysisForSession, type RemoteAnalysisScope } from "../project/remote-analysis.js"
+import { publishRemoteAnalysis } from "../project/remote-publish.js"
 import { analysisForSession } from "../project/conversation-steps.js"
 import { publishAnalysis, type ReportUsage, type Ask } from "../project/publish-report.js"
 import { routeDeliverableEvidence } from "../runtime/analysis-route-files.js"
@@ -844,6 +846,20 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     } finally {
       for (const release of releases.reverse()) release()
     }
+  }
+
+  const remoteReportTarget = (sessionId: string): RemoteAnalysisScope | undefined => {
+    const rec = sessions.get(sessionId)
+    if (!rec?.connectionId || !rec.projectId || !rec.remoteProjectPath ||
+        !opts.artifactStore || registry.agents[rec.agentId]?.kind !== "native") return
+    const {connectionId, projectId, remoteProjectPath:root} = rec
+    const executor = 远端().manager.executorOf(connectionId)
+    if (!executor) return
+    return {connectionId,projectId,root,executor,sessionId,store:opts.artifactStore,valid:()=>{
+      const current = sessions.get(sessionId)
+      return current?.connectionId === connectionId && current.remoteProjectPath === root &&
+        current.projectId === projectId && 远端().manager.executorOf(connectionId) === executor
+    }}
   }
 
   const remoteLayoutTarget = (owner: { remoteSessionId: string } | { connectionId: string; path: string }) => {
@@ -2868,7 +2884,12 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const records = 会话?.projectId && !会话.connectionId && opts.artifactStore ?
         opts.artifactStore.latest({projectId:会话.projectId,workspace:会话.workspace},sessionId) : undefined
       let analysis: ReturnType<typeof analysisForSession> | undefined
-      if (会话?.projectId && !会话.connectionId && opts.artifactStore) {
+      if (会话?.connectionId && 会话.remoteProjectPath) {
+        try {
+          const target = remoteReportTarget(sessionId)
+          if (target) analysis = await remoteAnalysisForSession(target)
+        } catch { /* A disconnected host or damaged index must not hide other artifacts. */ }
+      } else if (会话?.projectId && !会话.connectionId && opts.artifactStore) {
         try { analysis = analysisForSession(会话.workspace,会话.projectId,sessionId,opts.artifactStore,records) }
         catch { /* An unavailable report index must not hide the file list. */ }
       }
@@ -4785,7 +4806,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const notebookRunId=runRecorder?.beginNotebook(sessionId,language)
       try {
         const path = !previewOnly && inputPaths?.find(p => /\.(py|r)$/i.test(p))
-        const script = path ? scriptPath(browserWorkspace({sessionId}),path) : undefined
+        // Remote editor paths are absolute SFTP paths. Only resolve local scripts on this host.
+        const script = path && !sessions.get(sessionId)?.connectionId ? scriptPath(browserWorkspace({sessionId}),path) : undefined
         const paths = script ? inputPaths?.map(p=>p===path ? script : p) : inputPaths
         const r = await k.执行(sessionId, language, code, { cellId, expectedCellId, evidence:{runId:notebookRunId,inputPaths:paths,inspection:previewOnly},开始了: () => 真在跑.set(键, cellId) })
         const s = 输出摘要(r.输出)
@@ -5469,10 +5491,21 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return { path }
     },
 
-    createBrowserDirectory: async ({ projectId, sessionId, connectionId, path, name }) => {
+    createBrowserDirectory: async ({ projectId, sessionId, connectionId, path, name, serverProject }) => {
       try {
-        if (connectionId) await createRemoteDirectory(连着的(connectionId), path, name)
-        else createLocalDirectory(browserWorkspace({ projectId, sessionId }), path, name)
+        if (connectionId) {
+          const executor = 连着的(connectionId)
+          await createRemoteDirectory(executor, path, name)
+          if (serverProject) {
+            const root = posix.join(path, name)
+            if (await executor.realpath(root) !== root || 连着的(connectionId) !== executor)
+              throw new FolderCreationError('changed')
+            const { store } = 远端()
+            store.rememberProject(connectionId, root)
+            store.updateProject(connectionId, root, name, serverProject.description)
+            opts.remoteListChanged?.()
+          }
+        } else createLocalDirectory(browserWorkspace({ projectId, sessionId }), path, name)
         return {}
       } catch (error) {
         if (error instanceof FolderCreationError) {
@@ -5563,6 +5596,17 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
     generateAnalysisReport: async ({sessionId}) => {
       const rec = sessions.get(sessionId)
+      if (rec?.connectionId && !opts.readOnly) {
+        const target = remoteReportTarget(sessionId)
+        if (!target) throw fault("invalid_request","请先连接服务器并打开项目的原生 API 会话。")
+        try {
+          const result = await trackedReport(target.projectId,sessionId,ask=>publishRemoteAnalysis(target,ask))
+          for (const row of 远端().store.projectSessions(target.connectionId,target.root)) events.invalidateArtifacts(row.id)
+          return {path:posix.join(target.root,result.path)}
+        } catch (error) {
+          throw new UserFacingError(error instanceof Error ? error.message : "分析报告未生成。")
+        }
+      }
       if (!rec?.projectId || rec.connectionId || registry.agents[rec.agentId]?.kind !== "native" || opts.readOnly)
         throw fault("invalid_request","请在本机科研项目中生成报告。")
       const root = resolve(rec.workspace)

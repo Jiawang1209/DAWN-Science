@@ -24,7 +24,9 @@ describe('App homepage', () => {
           session('early', 'a', { lastActiveAt: at(-1, 12, 0) })],
         i: [session('other', 'i', { createdAt: at(1, 0, 0), title })],
       })
-      render(<AppHome {...props} />)
+      // Let the async project list mount and attach its delegated focus listener.
+      // Still require a single focus event to show the project path immediately.
+      await act(async () => { render(<AppHome {...props} />) })
       const list = within(screen.getByRole('region', { name: '最近会话' }))
       const resume = await list.findByRole('button', { name: /继续上次会话/ })
       expect(resume.textContent).toContain('8分钟前')

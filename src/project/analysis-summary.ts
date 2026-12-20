@@ -4,7 +4,7 @@ export { verifiedBytes } from "./report-assets.js"
 import { basename } from "node:path"
 import { 读成表 } from "../files/table.js"
 import {
-  clean, clock, indexSchema, inline, link, shorten, stepPath, summarySnapshot,
+  clean, clock, indexSchema, inline, inputVersionChanged, link, outputOwners, shorten, stepPath, summarySnapshot,
   type AnalysisNote, type CompletedReport, type Index,
 } from "./analysis-reports.js"
 
@@ -154,15 +154,8 @@ async function compose(root: string, index: Index, notes: AnalysisNote[], assets
   lines.push("", "## 分析结果", "")
   const budget = {left: 32 * 1024 * 1024}
   let figures = 0, tables = 0, changed = false
-  const owners = new Map<string, Index["steps"][number]>()
-  for (const s of [...steps].sort((a,b) => a.time.localeCompare(b.time))) {
-    for (const p of s.outputs) owners.set(p, s)
-  }
-  const stale = steps.some(s => s.inputs?.some(p => {
-    const producer = owners.get(p)
-    return producer && producer !== s && producer.versions?.[p] && s.versions?.[p] &&
-      producer.versions[p] !== s.versions[p]
-  }))
+  const owners = outputOwners(steps)
+  const stale = steps.some(s => inputVersionChanged(s, owners))
   for (const s of steps) {
     lines.push("### " + inline(s.title), "", (s.failed ? "**执行失败** · " : "") + inline(s.summary), "")
     for (const path of s.outputs) {

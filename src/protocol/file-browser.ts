@@ -114,8 +114,10 @@ export const fileBrowserOperations = {
     mutating: true,
   },
   createBrowserDirectory: {
-    request: z.object({ ...owner, path: z.string().min(1), name: z.string().refine(validProjectFolderName) })
-      .strict().refine(oneOwner, ownerMessage),
+    request: z.object({
+      ...owner, path: z.string().min(1), name: z.string().refine(validProjectFolderName),
+      serverProject: z.object({ description: z.string().trim().max(4000) }).strict().optional(),
+    }).strict().refine(oneOwner, ownerMessage).refine(r => !r.serverProject || !!r.connectionId),
     response: z.object({}).strict(),
     mutating: true,
   },

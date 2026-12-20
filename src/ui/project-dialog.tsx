@@ -26,7 +26,7 @@ export interface ProjectDialogProps {
     unavailable?: string | undefined
     onAddServer: () => void
     onLocalTask: (workspace?: string) => Promise<void>
-    onRemote: (server: RemoteConnection, path: string | undefined, scienceLayout: boolean, description: string) => Promise<void>
+    onRemote: (server: RemoteConnection, path: string | undefined, scienceLayout: boolean) => Promise<void>
   } | undefined
   onSaved: (project: ProjectSummary) => void
   onClose: () => void
@@ -104,14 +104,10 @@ export function ProjectDialog({ client, project: localProject, serverProject, de
           const current = await connected(server)
           const root = path || current.home
           if (!root) throw new Error(tf("问不出 {0} 上的家目录，没法决定从哪儿开始", current.label))
-          await client.get('createBrowserDirectory', {connectionId: server.id, path: root, name: trimmed})
+          await client.get('createBrowserDirectory', {connectionId: server.id, path: root, name: trimmed, serverProject: { description: description.trim() }})
           path = root.replace(/\/$/, '') + '/' + trimmed
         }
-        try { await creation.onRemote(server, path, !task && scienceLayout, task ? '' : description.trim()) }
-        catch (error) {
-          if (!task && path) throw new Error(tf("已创建 {0}，但会话未能打开。请从「新建任务」选择该文件夹。{1}", path, error instanceof Error ? error.message : String(error)))
-          throw error
-        }
+        await creation.onRemote(server, path, !task && scienceLayout)
       } else if (task && creation) {
         await creation.onLocalTask(parent.trim() || undefined)
       } else {
@@ -194,8 +190,8 @@ export function ProjectDialog({ client, project: localProject, serverProject, de
                   <div className="project-science-detail">{detail}</div></dd>
               </div>
             })}</dl>
-            <LayoutNotes remote={remote} />
-            {!remote && <p className="field-hint">{t("点击「生成报告」时更新 README、分步报告与总报告。")}</p>}
+            <LayoutNotes />
+            <p className="field-hint">{t("点击「生成报告」时更新 README、分步报告与总报告。")}</p>
           </section>
           {!showScienceLayout ? <p className="field-hint project-science-hint">{scienceLayout ? t("将添加分析目录、README.md 和 AGENTS.md。") : t("可选。也可以稍后在项目菜单中选择「项目文件夹」。")}</p> : null}
         </div> : null}

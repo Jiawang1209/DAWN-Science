@@ -9,18 +9,18 @@ import { t, tf } from "./i18n/index.js"
 
 type Plan = ResponseOf<"previewScienceLayout">
 
-export function LayoutNotes({ plan, remote = false }: { plan?: Plan; remote?: boolean }) {
+export function LayoutNotes({ plan }: { plan?: Plan }) {
   const [copy, setCopy] = useState<"ok" | "failed">()
   const custom = plan?.instructions === "custom"
   const showGuide = !plan || !plan.conflicts.includes(plan.guide)
   return <div className="layout-notes">
     {(!plan || plan.missing.includes("README.md")) && <details>
       <summary>{t("README.md · 项目说明与复现步骤")}</summary>
-      <pre>{plan?.readme ?? 项目说明模板(undefined, !remote)}</pre>
+      <pre>{plan?.readme ?? 项目说明模板()}</pre>
     </details>}
     {showGuide && plan?.instructions !== "ready" && <details>
       <summary>{custom ? t("查看建议约定") : t("AGENTS.md · AI 分析约定")}</summary>
-      <pre>{plan?.snippet ?? 项目约定(undefined, !remote)}</pre>
+      <pre>{plan?.snippet ?? 项目约定()}</pre>
       {custom && <Button variant="outline" size="sm" onClick={async () => {
         try { await navigator.clipboard.writeText(plan.snippet); setCopy("ok") }
         catch { setCopy("failed") }
@@ -97,7 +97,7 @@ export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
         {plan.instructions === "custom" && !plan.conflicts.includes(plan.guide) &&
           <p className="hint">{tf("已保留 {0}，可自行复制需要的约定。", plan.guide)}</p>}
         {plan.enableReports && !ready && <p className="field-hint">{t("执行时记录分析步骤。点击「生成报告」后更新 README.md，并将分步报告和总报告保存到 results/reports/。")}</p>}
-        <LayoutNotes plan={plan} remote={!("projectId" in target)} />
+        <LayoutNotes plan={plan} />
         <p className="field-hint">{t("仅在项目根目录补齐缺失内容，不移动或覆盖已有文件。")}</p>
       </> : !error && <p role="status">{t("正在检查项目目录…")}</p>}
       {error && <p role="alert" className="field-error">{error}</p>}

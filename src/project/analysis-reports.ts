@@ -52,6 +52,27 @@ export const indexSchema = z.object({
 export type Index = z.infer<typeof indexSchema>
 type Entry = Index["steps"][number]
 
+// Re-running a step replaces it in place. Use execution time, not array order,
+// to decide which step last wrote a result consumed later in the project.
+export function outputOwners(steps: Entry[]) {
+  const owners = new Map<string, Entry>()
+  for (const step of steps) {
+    for (const path of step.outputs) {
+      const previous = owners.get(path)
+      if (!previous || previous.time <= step.time) owners.set(path,step)
+    }
+  }
+  return owners
+}
+
+export function inputVersionChanged(step: Entry, owners: Map<string,Entry>) {
+  return step.inputs?.some(path => {
+    const producer = owners.get(path)
+    const version = producer?.versions?.[path]
+    return producer !== step && version && step.versions?.[path] && version !== step.versions[path]
+  }) ?? false
+}
+
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 export const clock = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZoneName: "shortOffset" })
 export const shorten = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s
@@ -113,7 +134,9 @@ export function readingEvidence(ex: ArtifactExecution) {
   return {output,method}
 }
 
-function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: AnalysisStep) {
+type ScriptResolver = (path:string) => string | undefined
+
+function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: AnalysisStep, resolveScript?: ScriptResolver) {
   const raw = ex.code ?? ""
   if (ex.tool === "bash") {
     let command: unknown, description: unknown
@@ -121,7 +144,8 @@ function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: 
     if (typeof command !== "string") return
     // Only direct script invocations, never a script merely named in a shell string.
     const match = command.trim().match(/^(?:[^\s;&|]*\/)?(python(?:3(?:\.\d+)?)?|Rscript)\s+(?:--vanilla\s+)?(["']?)([^"'\n;&|<>]+?\.(?:py|r))\2(?:\s|$)/i)
-    const script = match?.[3]?.replace(/^\.\//, "")
+    const rawPath = match?.[3]?.replace(/^\.\//, "")
+    const script = rawPath && resolveScript ? resolveScript(rawPath) : rawPath
     if (!script || !ArtifactPath.safeParse(script).success || /[;&|\n]/.test(command)) return
     const title = basename(script).replace(/\.[^.]+$/, "").replace(/^\d+[_-]/, "")
     return { title, key: hash("script:" + script), script, source: command, method: typeof description === "string" ? description : "" }
@@ -138,6 +162,10 @@ function describe(ex: ArtifactExecution, outputs: ArtifactObservation[], step?: 
   const title = name || label || (ex.language ?? "代码") + " 分析 " + (ex.sequence ?? ex.id.slice(0, 6))
   const identity = name ? ["plan", step?.number, step?.plan] : primary ? ["output", primary] : ["code", ex.codeSha256]
   return { title, key: hash(JSON.stringify(identity)), source: raw, script: undefined, method: comments.filter(c => c !== title).slice(0, 4).join(" · ") }
+}
+
+export function analysisScript(ex: ArtifactExecution, resolveScript: ScriptResolver) {
+  return ex.tool === "bash" ? describe(ex, [], undefined, resolveScript)?.script : undefined
 }
 
 function environment(ex: ArtifactExecution) {
@@ -266,18 +294,28 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
   }
   const original = inspect(root, reportIndex)
   if (!original) return // Only explicitly initialized analysis projects participate.
+  const index = indexSchema.parse(JSON.parse(original.text))
+  if (!appendAnalysisStep(index, ex, files, step, output)) return
+  writeIndex(root, original, index)
+  return {filesWritten: [] as string[], filesCreated: [] as string[]}
+}
+
+// Keep the step format and rerun semantics identical across local and SFTP projects.
+export function appendAnalysisStep(index: Index, ex: ArtifactExecution, files: ArtifactObservation[], step?: AnalysisStep, output?: string,
+  remote?: {resolveScript: ScriptResolver; trustedHistory: (entry:Entry) => boolean}) {
   const outputs = files.filter(f => (f.relation === "changed" || f.relation === "write") &&
     f.path !== "README.md" && !f.path.startsWith(报告目录 + "/"))
   const inputs = files.filter(f => f.relation === "declared_input")
-  const info = describe(ex, outputs, step)
+  const info = describe(ex, outputs, step, remote?.resolveScript)
   if (!info) return
-  const index = indexSchema.parse(JSON.parse(original.text))
   if (index.steps.some(s => s.execution === ex.id)) return
-  const script = capturedScript(ex,inputs)
+  const script = info.script ?? capturedScript(ex,inputs)
   const matches = script ? index.steps.filter(s => s.script === script) : []
   // Explicit plans can legitimately reuse one file for multiple steps.
-  const previous = ex.tool === "notebook" && matches.length === 1 ? matches[0] :
+  const candidate = ex.tool === "notebook" && matches.length === 1 ? matches[0] :
     index.steps.find(s => s.key === (script && !step ? hash("script:" + script) : info.key))
+  // Re-running can replace a damaged record, but must never certify its edited history.
+  const previous = candidate && (!remote || remote.trustedHistory(candidate)) ? candidate : undefined
   const key = previous?.key ?? (script && !step ? hash("script:" + script) : info.key)
   const log = shorten(clean(ex.log?.head ?? output ?? ""), 4000)
   // A table has a dedicated preview. Keep its caption, not a second flattened
@@ -308,16 +346,15 @@ export function updateAnalysisReports(ex: ArtifactExecution, files: ArtifactObse
       outputs.length ? "运行期间有 " + outputs.length + " 个文件变动" : "未记录文本输出或文件变动"), 320),
     environment: environment(ex), outputs: outputs.map(f => f.path),
   }
-  const i = previous ? index.steps.indexOf(previous) : index.steps.length
+  const i = candidate ? index.steps.indexOf(candidate) : index.steps.length
   index.steps[i] = entry
-  if (previous && index.notes) index.notes = index.notes.filter(n => !n.executions.includes(previous.execution))
+  if (candidate && index.notes) index.notes = index.notes.filter(n => !n.executions.includes(candidate.execution))
   if (step) index.remaining = step.plan.slice(step.number).map(clean)
   // Bound unpublished history while a script is being revised. Public files are published together on request.
   const body = executionReport(ex, info, inputs, outputs, entry, log, step)
   entry.pending = previous?.pending && previous.pending.length + body.length < 64000
     ? body + "\n\n---\n\n" + previous.pending : body
-  writeIndex(root, original, index)
-  return {filesWritten: [] as string[], filesCreated: [] as string[]}
+  return true
 }
 
 function writeIndex(root:string, original:NonNullable<ReturnType<typeof inspect>>, index:Index) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import type { RemoteExecutor } from '../remote/ssh.js'
 import { missingFile } from '../remote/transfer-io.js'
+import { indexSchema, reportIndex, summaryPath } from './analysis-reports.js'
 import { checkLayoutPreview } from './layout-preview.js'
 import { 科研目录, 图目录, 旧图目录, 项目约定, 项目说明模板, pi会读的指令文件, 我们写的指令文件 } from '../policy/science-layout.js'
 
@@ -44,15 +45,26 @@ export async function previewRemoteLayout(remote: RemoteExecutor, cwd: string) {
     if (stat && stat.kind !== 'file') conflicts.add(name)
     else (stat ? existing : missing).push(name)
   }
-  // Remote sessions do not have a local execution ledger or report publisher.
-  const snippet = 项目约定(plots, false)
-  const readme = 项目说明模板(plots, false)
+  const [index, summary] = existing.includes(posix.dirname(reportIndex))
+    ? await Promise.all([reportIndex, summaryPath].map(path => inspect(remote, posix.join(root, path)))) : []
+  if (index) {
+    try {
+      const limit = 2 * 1024 * 1024
+      if (index.kind !== 'file' || index.size > limit ||
+          !indexSchema.safeParse(JSON.parse((await remote.readFileBounded(posix.join(root, reportIndex), limit)).toString('utf8'))).success)
+        conflicts.add(reportIndex)
+    } catch { conflicts.add(reportIndex) }
+  }
+  if (summary && (summary.kind !== 'file' || !index)) conflicts.add(summaryPath)
+  const enableReports = !index
+  const snippet = 项目约定(plots)
+  const readme = 项目说明模板(plots)
   const stat = entries.get(guide)
   const matches = stat?.kind === 'file' && stat.size < 65536 &&
     (await remote.readFileBounded(posix.join(root, guide), 65536)).toString('utf8').replace(/\r\n/g, '\n').includes(snippet.trim())
   const instructions = !original ? 'new' as const : matches ? 'ready' as const : 'custom' as const
-  const revision = JSON.stringify([root, missing, existing, [...conflicts], instructions, plots])
-  return { root, missing, existing, conflicts: [...conflicts], instructions, guide, snippet, readme, revision }
+  const revision = JSON.stringify([root, missing, existing, [...conflicts], instructions, plots, enableReports])
+  return { root, enableReports, missing, existing, conflicts: [...conflicts], instructions, guide, snippet, readme, revision }
 }
 
 export async function applyRemoteLayout(remote: RemoteExecutor, cwd: string, expected: string) {
@@ -75,15 +87,18 @@ export async function applyRemoteLayout(remote: RemoteExecutor, cwd: string, exp
         parent = target
       }
     }
-    for (const name of ['README.md', guide]) {
-      if (!missing.includes(name)) continue
-      await check(root)
+    const files = new Map([['README.md', plan.readme], [guide, snippet]])
+    if (plan.enableReports) files.set(reportIndex, JSON.stringify({version:1, steps:[]}) + '\n')
+    for (const [name, content] of files) {
+      if (name !== reportIndex && !missing.includes(name)) continue
+      const parent = posix.dirname(posix.join(root, name))
+      await check(parent)
       // Only the temporary name is ours to clean up. Standard SFTP rename refuses to replace a concurrent writer.
       const target = posix.join(root, name)
-      const staged = posix.join(root, '.dawn-layout-' + randomUUID() + '.tmp')
-      await remote.writeFileExclusive(staged, Buffer.from(name === guide ? snippet : plan.readme))
+      const staged = posix.join(parent, '.dawn-layout-' + randomUUID() + '.tmp')
+      await remote.writeFileExclusive(staged, Buffer.from(content))
       try {
-        await check(root)
+        await check(parent)
         if (await inspect(remote, target)) throw new Error('路径已存在 ' + target)
         await remote.rename(staged, target)
       } catch (error) {

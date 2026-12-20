@@ -159,6 +159,10 @@ test.describe('science process files and announced next step', () => {
     thinkingBeforeTools: true,
     thinkingHoldMs: 1400,
     toolCall: [
+      { toolName: 'todo_write', args: { todos: [
+        { content: '核对样点数据', status: 'in_progress' },
+        { content: '绘制利用强度分布图', status: 'pending' },
+      ] } },
       { toolName: 'read', args: { path: 'samples.csv' }, thinking: '先检查 CSV 中样点的利用强度分级。' },
       {
         toolName: 'bash',
@@ -188,7 +192,7 @@ test.describe('science process files and announced next step', () => {
     await page.getByRole('button', { name: '发送', exact: true }).click()
     const process = page.locator('.response-process').last()
     const whole = process.locator('.response-process-head')
-    const prior = process.getByRole('button', { name: '读取了文件 · samples.csv', exact: true })
+    const prior = process.getByRole('button', { name: '更新任务清单、读取了文件', exact: true })
     const current = process.getByRole('button', { name: '正在运行命令 · 生成草地利用强度分布图', exact: true })
     const next = process.locator('.response-progress')
     await expect(current).toHaveAttribute('aria-expanded', 'false')
@@ -199,6 +203,7 @@ test.describe('science process files and announced next step', () => {
     await expect(process.locator('.response-process-body')).toHaveCount(0)
     await shot(page, '12-science-running-collapsed', process)
     await prior.click()
+    await expect(process.getByRole('button', { name: 'samples.csv', exact: true })).toBeVisible()
     await expect(process.locator('.response-thought-preview').first()).toContainText('先检查 CSV 中样点的利用强度分级')
     await expect(process.locator('.response-thought-preview').last()).toContainText('可以按等级汇总样点数量')
     await expect(current).toHaveAttribute('aria-expanded', 'false')

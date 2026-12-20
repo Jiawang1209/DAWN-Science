@@ -3,12 +3,35 @@ import {getBuiltinModel} from '@earendil-works/pi-ai/providers/all'
 import {streamSimple} from '@earendil-works/pi-ai/compat'
 import {normalizeContext, getCurrentTools, Type} from '@earendil-works/pi-ai'
 import {projectTools} from '../../src/runtime/tool-demand.js'
-import {quickRequest, isQuickChat, RequestTimer} from '../../src/runtime/response-latency.js'
+import type { AgentSession } from '@earendil-works/pi-coding-agent'
+import {quickRequest, isQuickChat, RequestTimer, responsePolicy} from '../../src/runtime/response-latency.js'
 import {terminalRequestMessage} from '../../src/terminal/request.js'
 
 const flash = getBuiltinModel('deepseek', 'deepseek-flash')!
 const example = normalizeContext({systemPrompt:'rules', tools:[{name:'demo',description:'demo',parameters:Type.Object({})}],
   messages:[{role:'user',content:[{type:'text',text:'你好'}],timestamp:0}]})
+
+it.each(['plan','assess'] as const)('isolates a clarification from other calls in the same %s reply', async opening => {
+  const deferred:string[]=[]
+  const agent = {
+    streamFunction(_model:unknown, _ctx:unknown) {},
+    async beforeToolCall(_ctx:unknown):Promise<{block:boolean}|undefined>{ return undefined },
+  }
+  const session = {agent} as unknown as AgentSession
+  const book = {checklistOpening:opening, goalTool:undefined, beginModelTurn(){}, deferUntilPlanned:(id:string)=>deferred.push(id)}
+  responsePolicy(session, '', false, ()=>false, new Set(), ()=>book)
+  agent.streamFunction(flash, normalizeContext({
+    tools:['ask_user_question','todo_write','read'].map(name=>({name,description:name,parameters:Type.Object({})})),
+    messages:[{role:'user',content:'先读取文件，再整理结果',timestamp:1}],
+  }))
+  const content=['todo_write','ask_user_question','read','ask_user_question'].map((name,i)=>({type:'toolCall',id:String(i),name}))
+  for(const toolCall of content){
+    const result=await agent.beforeToolCall({assistantMessage:{content},toolCall})
+    expect(result?.block).toBe(toolCall.id==='1'?undefined:true)
+  }
+  expect(deferred).toEqual(['0','2','3'])
+  expect(await agent.beforeToolCall({assistantMessage:{content:[content[0]]},toolCall:content[0]})).toBeUndefined()
+})
 
 describe('按模型能力选择快速回答', () => {
   it('区分隐藏的模型切换提示和连续用户指令，保留原始提示', () => {

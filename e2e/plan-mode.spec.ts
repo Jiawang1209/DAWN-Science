@@ -139,6 +139,19 @@ async function 批准并等执行完(page: Page, workspace: string): Promise<str
 test.describe("先出方案 · 假模型", () => {
   test.use({ dawnOptions: { gitInit: true } })
 
+  test("先出方案时多步请求只生成方案，不催执行清单", async ({ dawn }) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    await 等进了对话(page)
+    await 切换方案(page, 主区(page), true)
+    await 说(主区(page), "先核对字段，再统计样本量，最后导出汇总表")
+    await expect(卡(主区(page)).first()).toContainText("等你看", { timeout: 30_000 })
+    const request = dawn.requests.find(r => JSON.stringify(r).includes("propose_plan"))
+    expect(request).toBeDefined()
+    expect(JSON.stringify(request)).not.toContain("独立的规划步骤")
+    await expect(主区(page).locator(".progress-strip")).toHaveCount(0)
+  })
+
   test("**开关 → 方案卡 → 照这个做**：文件真存进 analysis/plans、开关关了、执行话进转录、对照 1 / 2", async ({ dawn }) => {
     const { page, workspace } = dawn
     await 进方案期并交方案(page)

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { test, expect, 在项目里开会话, 等进了对话, 进坞 } from "./fixtures.js"
 
@@ -60,7 +60,7 @@ test("结构化澄清：多题、单选、多选补充、跳过；模型收到�
  await expect(input).toBeVisible()
 })
 
-test("停止等待使提问中断；取消提问返回取消结果", async ({ dawn }) => {
+test("停止等待使提问中断，取消后结束本轮并在下次请求中保留取消记录", async ({ dawn }) => {
  const { page } = dawn
  await 在项目里开会话(page); await 等进了对话(page)
  const main = page.locator("main.main"), input = main.locator(".composer-field")
@@ -72,11 +72,18 @@ test("停止等待使提问中断；取消提问返回取消结果", async ({ da
  await expect(main.locator(".question-summary")).toContainText("提问已中断")
  await input.fill("再次结构化澄清"); await input.press("Enter")
  await expect(main.locator(".question-card")).toBeVisible({ timeout: 30000 })
+ const beforeCancel = dawn.requests.length
  await main.getByRole("button", { name: "不再提问" }).click()
  await expect(main.locator(".question-card")).toHaveCount(0)
  await expect(main.locator(".question-summary").last()).toContainText("已取消提问")
  await expect(input).toBeVisible()
- await expect(main.locator(".turn.agent").last()).toContainText('"cancelled":true', { timeout: 30000 })
+ await expect(main.getByRole("button", { name: "停止", exact: true })).toHaveCount(0)
+ expect(dawn.requests).toHaveLength(beforeCancel)
+ await input.fill("只回复收到"); await input.press("Enter")
+ await expect.poll(() => dawn.requests.length).toBeGreaterThan(beforeCancel)
+ const next = dawn.requests[beforeCancel] as { body: { messages: {role: string, content: unknown}[] } }
+ const result = next.body.messages.findLast(m => m.role === "tool")
+ expect(JSON.parse(String(result?.content))).toMatchObject({ cancelled: true, state: "cancelled" })
 })
 
 
@@ -168,20 +175,32 @@ test("暗色主题与窄窗：提问不横向溢出，正文可滚动，操作�
 })
 
 
-test("同一模型消息问答后接写入：等待答案期间绝不提前执行后续工具", async ({ dawn }) => {
- const { page, workspace } = dawn
- await 在项目里开会话(page); await 等进了对话(page)
- const main = page.locator("main.main"), input = main.locator(".composer-field")
- const file = join(workspace, "results/tables/after-question.txt")
- await input.fill("结构化澄清带写入"); await input.press("Enter")
- const card = main.locator(".question-card")
- await expect(card).toBeVisible({ timeout: 30000 })
- // Observe the asynchronous writer across multiple frames, not just the first render.
- await page.waitForTimeout(300)
- expect(existsSync(file)).toBe(false)
- await card.getByRole("button", { name: "跳过", exact: true }).click()
- await card.getByRole("button", { name: "跳过", exact: true }).click()
- await card.getByRole("button", { name: "跳过", exact: true }).click()
- await expect.poll(() => existsSync(file)).toBe(true)
- expect(readFileSync(file, "utf8")).toBe("answered-first")
-})
+for (const answer of [false, true]) {
+ test("同一消息中预先生成的写入不会执行" + (answer ? "（已作答）" : "（全部跳过）"), async ({ dawn }) => {
+  const { page, workspace } = dawn
+  await 在项目里开会话(page); await 等进了对话(page)
+  const main = page.locator("main.main"), input = main.locator(".composer-field")
+  const file = join(workspace, "results/tables/after-question.txt")
+  await input.fill("结构化澄清带写入"); await input.press("Enter")
+  const card = main.locator(".question-card")
+  await expect(card).toBeVisible({ timeout: 30000 })
+  const beforeAnswer = dawn.requests.length
+  expect(existsSync(file)).toBe(false)
+  if (answer) {
+    await card.getByRole("radio", { name: /全部样本/ }).check()
+    await card.getByRole("button", { name: "下一题" }).click()
+  } else await card.getByRole("button", { name: "跳过", exact: true }).click()
+  await card.getByRole("button", { name: "跳过", exact: true }).click()
+  expect(existsSync(file)).toBe(false)
+  await card.getByRole("button", { name: "跳过", exact: true }).click()
+  await expect(card).toHaveCount(0)
+  await expect(main.getByRole("button", { name: "停止", exact: true })).toHaveCount(0)
+  expect(dawn.requests).toHaveLength(beforeAnswer + (answer ? 1 : 0))
+  if (answer) {
+    const next = JSON.stringify(dawn.requests[beforeAnswer])
+    expect(next).toContain("全部样本（推荐）")
+    expect(next).toContain("提问须单独进行")
+  }
+  expect(existsSync(file)).toBe(false)
+ })
+}

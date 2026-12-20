@@ -322,6 +322,8 @@ export interface DawnFixture {
 export interface MockToolCallSpec {
   toolName: string
   args: Record<string, unknown>
+  /** Stream the tool name before sending its arguments. */
+  argumentsDelayMs?: number
   /** Resolve only from one complete, host-labelled tool result in this task. */
   evidenceReferences?: Partial<Record<'execution'|'verification',string>>
   /** Match the current task's latest user instruction across its tool-result turns. */
@@ -591,6 +593,7 @@ function 一条的状态机(spec: MockToolCallSpec) {
     const call = () => ({
       toolName: spec.toolName,
       args: evidenceArguments(spec, body),
+      ...(spec.argumentsDelayMs ? { argumentsDelayMs: spec.argumentsDelayMs } : {}),
       ...(spec.say ? { say: spec.say } : {}),
       ...(spec.thinking ? { thinking: spec.thinking } : {}),
     })

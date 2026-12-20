@@ -115,11 +115,17 @@ For remote work, first open a remote conversation through DAWN's server navigati
 
 ## Persistent goals and independent review
 
+Both ordinary requests and `/goal` can show a checklist above the composer. For a clear sequence of tasks or a broad new goal, DAWN asks the model to give each independently verifiable stage a short title. The model can refine the list as it learns more. Tool discovery and execution become available on the next request after the initial list. A simple lookup or a single operation can proceed directly. You do not need to specify whether to use a checklist.
+
+If a choice would materially change the outcome, the model can first ask up to three questions on the existing clarification card. You can select an option or enter your own answer. For a multi-step request, DAWN waits for your response before planning the work. If you cancel or skip every question in this opening step, the current turn stops and an active goal waits for you to resume it. A skipped answer grants no permission.
+
+When the scope is unclear, DAWN lets the model investigate. If an ordinary task still has no checklist after two successful operations or the first file edit, whichever comes first, DAWN asks the model to reassess. Resuming a goal keeps its existing steps.
+
 In a native API main conversation, ask DAWN to deliver a multi-step result in plain language. After a project review, try “Apply the fixes in order, add regression tests and deliver once verified.” The model decides whether to create a persistent goal from the request and context. To start one explicitly, type `/goal` followed by the objective. A checklist alone does not start automatic continuation.
 
 While a regular turn is running, press **Enter** to queue `/goal` for a new turn. To stop the current step and start the goal immediately, press **Cmd/Ctrl+Enter** or choose **Redirect** on the queued message. You can take the goal back before it starts. Messages queued behind the goal wait until it finishes, pauses, gets blocked or is cleared. If you already have an unfinished goal, edit or clear it first.
 
-1. **Plan.** DAWN tracks work and verification steps in the task list. After a file change or several tool results, DAWN reminds the model to update stale progress. Only the model marks a step complete. Updates may arrive in batches. Completed steps stay visible when the model sends a repair-only list. The goal bar lets you pause, edit, resume or clear the objective.
+1. **Plan.** DAWN reminds the model to update stale progress after a file edit or several tool results. Only the model marks a step complete. Updates may arrive in batches. Completed steps stay visible when the model sends a repair-only list. The goal bar lets you pause, edit, resume or clear the objective.
 2. **Review.** Before accepting a completion request, DAWN asks the current session model for a separate, tool-free review. When file editing tools change multiple identified non-test files, an additional first check looks for counterexamples in the implementation and available specifications before seeing the completion claim or test logs. The final review checks proposed examples and the completion claim against bounded tool records. Up to eight examples stay with the goal across automatic repair rounds, even if the review groups them into fewer follow-up items. Each needs a separate quotation from fresh verification output. Test names and aggregate pass counts alone do not establish coverage. The agent should reproduce each case against the requirements before changing the work. For changes made with file editing tools, a passing review must cite successful checks or reads after the last change. A malformed review response gets one format retry. Reviews cost additional tokens. The reviewer cannot open files, run tests or inspect image pixels.
 3. **Revise.** The task list shows a short title for each gap. The original conversation receives the details. DAWN automatically continues when idle, verifies the changes and requests review again. A goal can pass on the first attempt. After three unsuccessful repair rounds, a missing prerequisite or a failed review request, automatic execution stops for your attention.
 
@@ -414,11 +420,17 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 ## 持续目标与独立复核
 
+普通对话和 `/goal` 都能在输入框上方显示任务清单。比如「核对两份表，按年份汇总，再复核总数」，DAWN 会让模型给每个能单独核对的阶段起一个短标题。范围较大的新目标也会先规划。模型开始列清单时会显示「正在整理步骤…」，收到完整步骤后自动展开。下一次请求才提供工具加载和执行能力，后续可根据实际情况细化清单。查一个数字、读一个文件等简单操作可以直接做，不用特意说明是否列清单。
+
+如果存在会影响结果的关键选择，模型可以先用澄清卡片集中询问 1 到 3 个问题。例如，同一张活动记录表可以统计去重人数，也可以统计参与人次。你可以点选或直接填写答案，多步任务会在收到回答后再列清单。开头这一步若取消提问或跳过全部问题，本轮停止，持续目标会等待你确认后继续。跳过不代表同意任何选项。
+
+如果起初看不出工作量，模型可以先调查。普通对话中，如果还没有清单，第 2 次成功操作或首次用文件工具写入、修改后，DAWN 会提醒模型重新判断，以先发生的为准。恢复目标时沿用已有清单。
+
 在原生 API 主会话中，可以直接描述需要交付的成果。比如先让 DAWN 审查项目，收到建议后回复「逐项进行修复，补齐回归测试，全部验收通过后交付」。模型会结合上下文判断是否创建持续目标。也可以输入 `/goal` 加目标内容，明确启动。仅出现任务清单时不会自动跨轮执行。
 
 普通任务运行时，输入 `/goal` 加目标内容并按**回车**，目标会先排队，等当前轮结束再启动。要停下当前步骤并立即启动目标，按 **Cmd/Ctrl + 回车**，或点击待发条上的**调整方向**。目标排队时可以**取回**。排在目标后面的消息，会等目标完成、暂停、受阻或清除后再依次发送。已有未完成的目标时，请先编辑或清除原目标。
 
-1. **自主规划**。模型将工作和验收步骤列入任务清单。文件修改或多次工具调用后，如果清单尚未同步，DAWN 会提醒模型核对进度。模型可批量更新清单，返修时会保留前面已完成的步骤。下方的目标栏可以暂停、编辑、恢复或清除目标。
+1. **自主规划**。文件修改或多次工具调用后，如果清单尚未同步，DAWN 会提醒模型核对进度。模型可批量更新清单，返修时会保留前面已完成的步骤。下方的目标栏可以暂停、编辑、恢复或清除目标。
 2. **独立复核**。模型申请完成时，DAWN 使用当前会话的模型独立检查。若文件编辑工具改动了多个可识别的非测试文件，首次复核会额外发起一次请求，先根据规范和实现片段找出可能出错的具体输入，这一步看不到完成说明和测试日志。验收时再对照原始要求和工具记录摘要，核实候选问题与完成说明。首次独立检查最多生成八组验收样例。复核可以把问题归并为较少的返修项，自动返修时仍保留全部样例。复核需逐项引用本轮验证输出，缺项会退回补验。仅列测试名称和通过总数不足以证明具体输入已覆盖。样例是待核实的问题，原会话应按原始约定实测后再决定是否修改。通过文件编辑工具修改产物后，复核通过还需引用最后一次修改后成功的验证或回读记录。复核返回格式无效时会自动重试一次。复核会额外消耗模型用量。复核请求没有工具权限，不能自行打开文件、执行测试或查看图片像素。
 3. **自动返修**。复核发现具体缺口时，DAWN 在清单中显示简短标题，将详细依据发回原会话，等会话空闲后自动接续。原会话核实问题、修复并重新验证，再次申请复核。首轮通过即可交付，无需刻意分轮。连续三次返修后仍未通过、缺少必要条件或复核请求失败时，自动执行会停止，等待用户处理。
 

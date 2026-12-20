@@ -22,6 +22,424 @@ afterEach(() => {
 })
 
 describe('session goal admission', () => {
+  it('separates the first planning response from work for a direct request or a newly admitted goal', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(true, '先排查导入错误，再修复并运行回归测试。')
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.read().goal).toBeUndefined()
+    book.write([{ content: '排查导入错误', status: 'in_progress' }])
+    expect(book.checklistOpening).toBeUndefined()
+    book.create('修复后运行回归测试，逐项验收')
+    expect(book.checklistOpening).toBeUndefined()
+    book.interrupt('停止')
+    book.control({ action: 'clear', revision: book.read().goal!.revision })
+    book.control({ action: 'start', objective: '完成整套交付并核验' })
+    expect(book.checklistOpening).toBe('plan')
+    book.observed('ask_user_question', '确认', false)
+    expect(book.checklistOpening).toBe('plan')
+    book.write([{ content:'核对交付条件', status:'in_progress' }])
+    book.finish()
+    book.control({ action: 'advance', revision: book.ready! })
+    expect(book.checklistOpening).toBeUndefined()
+    book.interrupt('暂停')
+    book.control({ action:'resume', revision: book.read().goal!.revision })
+    expect(book.checklistOpening).toBeUndefined()
+  })
+
+  it('defers only host-rejected calls and never treats matching error text as permission to keep working', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.control({ action: 'start', objective: '先核对输入，再汇总结果' })
+    const output = '本次调用未执行。当前回复只用于规划。'
+    book.deferUntilPlanned('early')
+    book.observed('bash', output, true, 'early')
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.reminder).toContain('todo_write')
+    book.observed('bash', output, true, 'actual')
+    book.finish()
+    expect(book.read().goal).toMatchObject({ phase: 'blocked', note: '工具调用失败，请核对后继续' })
+  })
+
+  it('allows a retry when multiple calls are rejected in one planning response', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(false, '先核对输入，再汇总结果')
+    for (const id of ['one', 'two']) {
+      book.deferUntilPlanned(id)
+      book.observed('read', 'deferred', true, id)
+    }
+    expect(book.yielding).toBe(false)
+    expect(book.checklistOpening).toBe('plan')
+    book.write([{ content: '核对输入', status: 'in_progress' }])
+    expect(book.checklistOpening).toBeUndefined()
+  })
+
+  it('keeps the planning boundary when the loader fails validation before dispatch', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(false, '先核对输入，再汇总结果')
+    book.observed('load_tools', 'Validation failed for tool "load_tools": invalid group', true, 'bad')
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.yielding).toBe(false)
+  })
+
+  it('keeps a missing checklist across goal auto-continuation, including after a shortened objective', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(true, '先核对输入，再汇总结果')
+    book.create('汇总结果')
+    book.finish()
+    expect(book.reminder).toBe('')
+    book.control({action:'advance',revision:book.ready!})
+    expect(book.checklistOpening).toBe('plan')
+    book.write([{content:'核对输入',status:'in_progress'}])
+    expect(book.checklistOpening).toBeUndefined()
+  })
+
+  it('does not display a guessed todo_write when the user opted out', async () => {
+    const { book } = fixture()
+    book.control({action:'clear',revision:1})
+    book.control({action:'start',objective:'不用列清单，先核对输入，再汇总结果'})
+    book.prepareChecklist()
+    expect(book.read().preparingChecklist).toBeUndefined()
+    const tool = progressTools(book,async()=>({decision:'pass',reason:'ok'})).find(t=>t.name==='todo_write')!
+    const result=await tool.execute('guessed',{todos:[{content:'核对输入',status:'in_progress'}]})
+    expect(result.isError).toBe(true)
+    book.observed('todo_write',result.content[0]!.text,true,'guessed')
+    expect(book.read().todos).toEqual([])
+    book.finish()
+    expect(book.ready).toBeDefined()
+  })
+
+  it('bounds repeated planning rejections without manufacturing a checklist or granting goal authority', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(false, '先核对输入，再汇总结果')
+    for (const id of ['one', 'two']) {
+      book.beginModelTurn()
+      expect(book.checklistOpening).toBe('plan')
+      book.deferUntilPlanned(id)
+      book.observed('read', 'deferred', true, id)
+    }
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.yielding).toBe(true)
+    expect(book.read().todos).toEqual([])
+    expect(book.goalTool).toBeUndefined()
+    book.finish()
+    book.beginOrdinary(true, '读取日志')
+    expect(book.yielding).toBe(false)
+    expect(book.checklistOpening).toBe('assess')
+  })
+
+  it('stops repeated rejected loader calls without opening work or auto-continuing a goal', () => {
+    const {book} = fixture()
+    book.control({action:'clear',revision:1})
+    book.control({action:'start',objective:'先检查文件，再导出验收记录'})
+    for (const id of ['one','two']) {
+      book.beginModelTurn()
+      book.deferUntilPlanned(id)
+      book.observed('load_tools','unavailable',true,id)
+      expect(book.checklistOpening).toBe('plan')
+    }
+    expect(book.yielding).toBe(true)
+    book.finish()
+    expect(book.read().goal?.phase).toBe('blocked')
+    expect(book.ready).toBeUndefined()
+  })
+
+  it('preserves an explicit sequence when creating a goal with a shorter objective', () => {
+    const { book } = fixture()
+    book.control({action:'clear',revision:1})
+    book.beginOrdinary(true, '先检查项目，再修正问题，最后复核交付')
+    expect(book.reminder).not.toContain('load_tools')
+    book.create('修复项目')
+    book.observed('create_goal','ok',false)
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.goalTool).toBe('report_goal')
+    expect(book.reminder).toContain('独立的规划步骤')
+    expect(book.reminder).not.toContain('load_tools')
+    book.write([{content:'检查项目',status:'in_progress'},{content:'修复问题',status:'pending'}])
+    expect(book.checklistOpening).toBeUndefined()
+  })
+
+  it('keeps planning after an empty initial submission and allows later updates to clear the list', async () => {
+    const {book} = fixture()
+    book.control({action:'clear',revision:1})
+    book.beginOrdinary(true,'先检查文件，再导出验收记录')
+    const tool = progressTools(book,async()=>({decision:'pass',reason:'ok'})).find(t=>t.name==='todo_write')!
+    book.prepareChecklist()
+    const result = await tool.execute('empty',{todos:[]})
+    expect(result.isError).toBe(true)
+    book.observed('todo_write',result.content[0]!.text,true,'empty')
+    expect(book.read().preparingChecklist).toBeUndefined()
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.goalTool).toBe('create_goal')
+    book.write([{content:'检查文件',status:'in_progress'}])
+    expect(book.checklistOpening).toBeUndefined()
+    book.write([])
+    expect(book.read().todos).toEqual([])
+  })
+
+  it('honors a request to omit the list across goal rounds', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(true, '不用列清单，先修复错误，再运行测试')
+    expect(book.checklistOpening).toBe('omit')
+    book.create('修复错误并运行测试')
+    expect(book.reminder).toBe('')
+    book.finish()
+    book.control({action:'advance',revision:book.ready!})
+    expect(book.reminder).toBe('')
+    book.interrupt('停止')
+    book.beginOrdinary(false)
+    expect(book.checklistOpening).toBeUndefined()
+  })
+
+  it.each([
+    '把录音转成文字，提取关键决定，最后发我一份纪要',
+    '把第一版翻译成中文并润色，再交叉检查专有名词',
+    '先读取数据，再按性别分组计算平均值',
+    '合并两个表格并验证结果',
+    '读取数据，画图，写入报告',
+    'Clean the input, group by year, then check the totals.',
+    '一步一步做完整套分析',
+  ])('recognizes an ordinary multi-step assignment: %s', text => {
+    const { dir } = fixture()
+    const book = new SessionProgressBook(join(dir,'other.json'),()=>{})
+    book.beginOrdinary(true, text)
+    expect(book.checklistOpening).toBe('plan')
+  })
+
+  it.each([
+    '请查一下最新运行状态', '把 notes.md 重命名为 log.md', '请计算 37 加 8 的结果',
+    '列出目录下的文件', '读取 notes.md', '先清洗再计算平均值合理吗？',
+    '请解释一下为什么先清洗，再统计', 'What is the difference between clean and export?',
+  ])('leaves straightforward work available without opt-out wording in both modes: %s', text => {
+    const { dir } = fixture()
+    const book = new SessionProgressBook(join(dir,'simple.json'),()=>{})
+    book.beginOrdinary(true, text)
+    expect(book.checklistOpening).not.toBe('plan')
+    book.control({action:'start', objective:text})
+    expect(book.checklistOpening).not.toBe('plan')
+  })
+
+  it.each([
+    '你好', '读取说明.txt', '只看一下运行日志', '请读取 a.csv、b.csv 和 c.csv',
+    '只讨论，先清洗再汇总最后导出是否合适？', '怎样先检查输入再画图？',
+    '分析这段话：“先核对内容，再重排格式，最后导出文件”',
+    '请看附件\n[以下是随消息附上的资料]\n先检查，再修改，最后导出',
+    'Explain how to clean, aggregate and verify the data.',
+    'What does this do?\n```\nfirst read, then update, then run\n```',
+  ])('does not restrict a simple step, discussion or example: %s', text => {
+    const { dir } = fixture()
+    const book = new SessionProgressBook(join(dir,'other.json'),()=>{})
+    book.beginOrdinary(true,text)
+    expect(book.checklistOpening).not.toBe('plan')
+  })
+
+  it('pauses goal continuation on enqueue without losing the current planning question', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.control({ action: 'start', objective: '先核对数据，再汇总并导出' })
+    book.queueFollowUp()
+    expect(book.read().goal?.phase).toBe('paused')
+    expect(book.goalTool).toBeUndefined()
+    expect(book.checklistOpening).toBe('plan')
+    book.question({ requestId: 'q', questions: [{ id: 'x', question: '按什么汇总？' }], state: 'cancelled' })
+    expect(book.yielding).toBe(true)
+    book.finish()
+    expect(book.ready).toBeUndefined()
+    book.beginOrdinary(false, '查看说明')
+    expect(book.yielding).toBe(false)
+    expect(book.checklistOpening).not.toBe('plan')
+    expect(book.goalTool).toBeUndefined()
+  })
+
+  it('lets the model clarify material choices before planning and uses the actual reply', () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    const steps = '从核对数据，到清洗，到按月汇总，到导出报告'
+    book.beginOrdinary(true, '我要做一轮数据整理，' + steps)
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.reminder).toContain('ask_user_question')
+    expect(book.reminder).not.toContain('先列清单再确认')
+    book.question({ requestId:'q', questions:[{id:'x',question:'统计哪个季度？'}], state:'answered',
+      answer:{answers:[{id:'x',selected:[],custom:'第三季度'}]} })
+    book.observed('ask_user_question', 'ok', false, 'q')
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.reminder).toContain('本次回答')
+    expect(book.reminder).not.toContain('第三季度')
+    expect(book.goalTool).toBe('create_goal')
+    book.write([{content:'整理第三季度数据',status:'in_progress'}])
+    expect(book.checklistOpening).toBeUndefined()
+    book.beginOrdinary(true, '请问' + steps + '这样合理吗？')
+    expect(book.checklistOpening).not.toBe('plan')
+    expect(book.reminder).not.toContain('本次回答')
+  })
+
+  it.each(['cancelled', 'skipped'] as const)('stops a goal if clarification was %s', reason => {
+    const {book} = fixture()
+    book.control({action:'clear',revision:1})
+    book.control({action:'start',objective:'先合并表格，再按季度生成报告'})
+    const question = {requestId:'q',questions:[{id:'x',question:'哪个季度？'}]}
+    book.question(reason === 'cancelled' ? {...question,state:'cancelled'} :
+      {...question,state:'answered',answer:{answers:[{id:'x',selected:[]}]}})
+    book.observed('ask_user_question', 'ok', false, 'q')
+    expect(book.yielding).toBe(true)
+    book.finish()
+    expect(book.ready).toBeUndefined()
+    expect(book.read().goal?.phase).toBe('blocked')
+    expect(book.read().todos).toEqual([])
+    book.control({action:'resume',revision:book.read().goal!.revision})
+    expect(book.yielding).toBe(false)
+    expect(book.checklistOpening).toBe('plan')
+  })
+
+  it('lets the model correct a malformed clarification without opening work', () => {
+    const {book}=fixture()
+    book.beginOrdinary(false,'先检查输入，再按季度整理报表')
+    book.observed('ask_user_question','问题 id 不能重复',true,'bad')
+    expect(book.checklistOpening).toBe('plan')
+    expect(book.yielding).toBe(false)
+  })
+
+  it.each([true,false])('separates user decisions from discoverable facts (goal %s)', goal => {
+    const {book} = fixture()
+    book.control({ action:'clear', revision:1 })
+    const objective = '整理报名表，统计参与情况，再制作图表'
+    if (goal) book.control({ action:'start',objective })
+    else book.beginOrdinary(true,objective)
+    expect(book.reminder).toContain('统计口径')
+    expect(book.reminder).toContain('不能替用户决定')
+    expect(book.reminder).toContain('不要把提问列为待办')
+    expect(book.reminder).not.toContain('报名表')
+  })
+
+  it('teaches multi-step timing in the checklist tool itself, independent of goal authority', () => {
+    const { book } = fixture()
+    const tool = progressTools(book, async () => ({decision:'pass', reason:'ok'})).find(t => t.name === 'todo_write')!
+    expect(tool.description).toContain('首个实际操作前')
+    expect(tool.description).toContain('简单')
+    expect(tool.description).toContain('用户要求不列')
+    expect(tool.description).not.toMatch(/create_goal|report_goal|\/goal/)
+  })
+
+  it('shows a transient preparation signal only before a real list and clears it on failure, stop or completion', () => {
+    const { dir } = fixture()
+    const changes: boolean[] = []
+    const open = () => new SessionProgressBook(join(dir,'draft.json'), value => {
+      changes.push(!!SessionProgressSchema.parse(value).preparingChecklist)
+    })
+    const book = open()
+    book.beginOrdinary()
+    book.prepareChecklist()
+    book.prepareChecklist()
+    expect(changes).toEqual([true])
+    expect(book.read()).toMatchObject({todos:[],preparingChecklist:true,version:0})
+    expect(open().read().preparingChecklist).toBeUndefined()
+    book.observed('todo_write','invalid',true)
+    expect(changes).toEqual([true,false])
+    book.prepareChecklist()
+    book.interrupt('停止')
+    expect(book.read().preparingChecklist).toBeUndefined()
+    book.beginOrdinary()
+    book.prepareChecklist()
+    book.finish()
+    expect(book.read().preparingChecklist).toBeUndefined()
+    book.beginOrdinary()
+    book.prepareChecklist()
+    book.write([{content:'汇总',status:'in_progress'}])
+    book.prepareChecklist()
+    expect(book.read().preparingChecklist).toBeUndefined()
+    expect(book.read().goal).toBeUndefined()
+  })
+
+  it('hands an initial actionable checklist back to the same turn without starting a goal', async () => {
+    const { book } = fixture()
+    book.control({ action: 'clear', revision: 1 })
+    book.beginOrdinary(true, '先核对输入，再汇总结果')
+    const tool = progressTools(book, async () => ({decision:'pass', reason:'ok'})).find(t => t.name === 'todo_write')!
+    const write = async (status: 'in_progress' | 'completed') => {
+      const result = await tool.execute('write', { todos: [{ content: '核对输入', status }] })
+      return result.content[0]!.text
+    }
+    expect(await write('in_progress')).toContain('本轮继续')
+    expect(book.read().goal).toBeUndefined()
+    expect(await write('completed')).not.toContain('本轮继续')
+    book.beginOrdinary(true, '仅讨论分析方案')
+    expect(await write('in_progress')).not.toContain('本轮继续')
+  })
+
+  it('starts an empty goal with a checklist request, without inventing any rows', () => {
+    const { book } = fixture()
+    expect(book.reminder).toContain('todo_write')
+    expect(book.read().todos).toEqual([])
+    book.write([])
+    expect(book.reminder).toContain('简单')
+    book.write([{content:'核对输入文件', status:'in_progress'}])
+    expect(book.reminder).toBe('')
+    book.write([])
+    expect(book.reminder).toContain('todo_write')
+    book.interrupt('暂停')
+    expect(book.reminder).toBe('')
+  })
+
+  it('rechecks an empty goal on later rounds and preserves an existing ordinary checklist', () => {
+    const { book } = fixture()
+    book.finish()
+    expect(book.reminder).toBe('')
+    book.control({ action:'advance', revision:book.ready! })
+    expect(book.reminder).toContain('todo_write')
+    book.control({ action:'clear', revision:book.read().goal!.revision })
+    book.beginOrdinary(true)
+    book.write([{content:'已列出步骤', status:'in_progress'}])
+    book.create('实施和验证')
+    expect(book.reminder).toBe('')
+  })
+
+  it('a resumed empty goal gets a reminder but may inspect what changed immediately', () => {
+    const { book } = fixture()
+    book.interrupt('先等一下')
+    book.control({ action:'resume', revision:book.read().goal!.revision })
+    expect(book.reminder).toContain('todo_write')
+  })
+
+  it('an empty ordinary list can still get an initial reminder after real work', () => {
+    const { book } = fixture()
+    book.control({action:'clear',revision:1})
+    book.beginOrdinary(true)
+    book.write([])
+    expect(book.reminder).toBe('')
+    book.observed('write','file',false)
+    expect(book.reminder).toContain('todo_write')
+    book.write([{content:'核对输出',status:'completed'}])
+    expect(book.reminder).toBe('')
+    expect(book.read().goal).toBeUndefined()
+  })
+
+  it('reminds ordinary work to refresh real steps without creating a goal or leaking checklist text', () => {
+    const { book } = fixture()
+    book.control({ action:'clear', revision:1 })
+    book.beginOrdinary()
+    book.write([{ content:'私有名称',status:'in_progress' }])
+    book.observed('load_tools', '', false)
+    book.observed('read', '1', false)
+    book.observed('read', '2', false)
+    expect(book.reminder).toBe('')
+    book.observed('read', '3', false)
+    expect(book.reminder).toContain('todo_write')
+    expect(book.reminder).not.toContain('私有名称')
+    book.write([{ content:'第二步',status:'in_progress' }])
+    expect(book.reminder).toBe('')
+    book.observed('edit', 'ok', false)
+    expect(book.reminder).toContain('todo_write')
+    book.finish()
+    expect(book.reminder).toBe('')
+    expect(book.read().goal).toBeUndefined()
+    expect(book.ready).toBeUndefined()
+  })
+
   it('accepts a model objective only once in a direct turn, preserving the current checklist', async () => {
     const { book, open } = fixture()
     book.control({ action: 'clear', revision: 1 })

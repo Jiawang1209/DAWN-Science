@@ -210,6 +210,11 @@ export function SessionProgressDock({
   const working = rows.findIndex((row) => row.status === "in_progress")
   const revealRepairs = !showTeam && goal?.review === "repair" && working < 0
   const current = revealRepairs ? rows.findIndex((row) => row.status === "pending") : working
+  // 折叠只属于这一份清单。换任务后第一份清单要可见，原任务更新时尊重手动折叠。
+  const hasRows = rows.length > 0
+  useLayoutEffect(() => {
+    if (!hasRows) setCollapsed(false)
+  }, [hasRows])
   useLayoutEffect(() => {
     const parent = list.current
     const row = parent?.children[current]
@@ -235,9 +240,17 @@ export function SessionProgressDock({
   })
   const heading = showTeam ? t("协作任务") : t("任务")
   const visible = goal && goal.phase !== "complete"
-  if (!rows.length && !visible) return null
+  const preparing = !showTeam && !hasRows && progress?.preparingChecklist
+  if (!hasRows && !visible && !preparing) return null
   return (
     <div className="session-progress">
+      {preparing ? (
+        <div className="progress-strip checklist-start" role="status">
+          <Glyph kind="list" />
+          <strong>{heading}</strong>
+          <span>{t("正在整理步骤…")}</span>
+        </div>
+      ) : null}
       {rows.length ? (
         <section className="progress-strip">
           <Button

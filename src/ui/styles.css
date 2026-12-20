@@ -10921,7 +10921,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   font-size: var(--dawn-fs-sub);
   overflow: hidden;
 }
-.session-progress .progress-heading, .goal-line {
+.session-progress .progress-heading, .checklist-start, .goal-line {
   display: flex;
   align-items: center;
   gap: var(--dawn-space-2);

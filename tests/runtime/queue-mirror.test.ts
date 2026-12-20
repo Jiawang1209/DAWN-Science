@@ -108,6 +108,20 @@ describe("持续目标与待发单", () => {
     return { ...x, book, finish, queue: () => x.rt.goalCommand("s1", start, "g", data) }
   }
 
+  it("普通消息只在 pi 真正送达时切换清单，不打断当前提问或授予创建目标权限", ({onTestFinished}) => {
+    const x = setup(onTestFinished)
+    x.book.beginOrdinary(true, "先检查源文件，再整理内容")
+    x.rt.write("s1", "先检查表头，再导出统计表", "followUp", "next")
+    expect(x.book.checklistOpening).toBe("plan")
+    x.book.write([{ content:"检查源文件", status:"in_progress" }])
+    expect(x.book.read().todos).toHaveLength(1)
+    x.送出()
+    expect(x.送到()).toEqual(["next"])
+    expect(x.book.checklistOpening).toBe("plan")
+    expect(x.book.read().todos).toEqual([])
+    expect(x.book.goalTool).toBeUndefined()
+  })
+
   it("调整方向时旧轮尚在预检，预检结束也不能再执行旧轮", async ({ onTestFinished }) => {
     const x = setup(onTestFinished)
     await x.finish()

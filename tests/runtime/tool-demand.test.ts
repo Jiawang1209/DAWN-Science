@@ -1,5 +1,5 @@
 import {getCurrentTools,normalizeContext,Type,type Message} from '@earendil-works/pi-ai'
-import {expect,it} from 'vitest'
+import {describe,expect,it} from 'vitest'
 import {projectTools,createLoadTools} from '../../src/runtime/tool-demand.js'
 
 const names = ['read','write','edit','bash','run_code','openalex_search','crossref_search','geo_search','uniprot_search','sra_save','browser_click','browser_open','docx_read','pdf_create','xlsx_read','pptx_create','team_create','list_subagents','subagent','start_science_batch','terminal_execute','memory_list','use_skill','ask_user_question','get_analysis_route','update_analysis_route','db__query','custom_example','load_tools']
@@ -25,6 +25,84 @@ it('only projects a scope reminder during a host-authorized human investigation'
 })
 const tools = names.map(name=>({name,description:name,parameters:Type.Object({})}))
 const user = (content:string):Message=>({role:'user',content,timestamp:1})
+describe('checklist timing', () => {
+  const tools = ['read','write','bash','load_tools','todo_write','create_goal','report_goal','ask_user_question']
+    .map(name=>({ name,description:name,parameters:Type.Object({}) }))
+  const result = (toolName:string,isError=false): Message => ({
+    role:'toolResult', toolCallId:toolName, toolName, isError, timestamp:2, content:[{type:'text',text:'私有内容'}],
+  })
+  const request = (...messages:Message[]) => normalizeContext({tools,systemPrompt:'rules', messages:[user('按刚才的方案做，先读文件再写入结果并测试'), ...messages]})
+  const hint = (...messages:Message[]) => {
+    const last=projectTools(request(...messages)).messages.at(-1)
+    return last?.role==='system' ? last.content : ''
+  }
+  it('keeps execution available with or without a goal so a simple operation can skip the list', () => {
+    for (const goal of ['create_goal', 'report_goal', undefined] as const) {
+      const tools = getCurrentTools(projectTools(request(),new Set(),goal).messages).map(t => t.name)
+      expect(tools).toEqual(expect.arrayContaining(['read','write','bash','todo_write']))
+      expect(tools.filter(t => t.endsWith('_goal'))).toEqual(goal ? [goal] : [])
+    }
+  })
+  it('separates planning from actual work and never adds unavailable tools or authority', () => {
+    for (const goal of ['create_goal','report_goal',undefined] as const) {
+      const ctx = request()
+      const first = projectTools(ctx,new Set(),goal,'plan')
+      const names = getCurrentTools(first.messages).map(t=>t.name)
+      expect(names).toContain('todo_write')
+      expect(names).toContain('ask_user_question')
+      expect(names).not.toContain('load_tools')
+      expect(names.filter(n=>!['todo_write','ask_user_question',goal].includes(n))).toEqual([])
+      const description = getCurrentTools(first.messages).find(t => t.name === 'todo_write')!.description
+      expect(description).toContain('独立核对')
+      expect(description).toContain('短句')
+      expect(description).not.toContain('load_tools')
+      expect(JSON.stringify(first)).toContain('单独调用 todo_write')
+      expect(getCurrentTools(ctx.messages)).toHaveLength(tools.length)
+      const next = projectTools(request(result('todo_write')),new Set(),goal)
+      expect(getCurrentTools(next.messages).map(t=>t.name)).toEqual(expect.arrayContaining(['read','write','bash']))
+    }
+    const narrow = normalizeContext({ tools, messages:[user('核对文件，再提交结果')] })
+    const namesAfter = (opening?: 'plan' | 'assess') =>
+      getCurrentTools(projectTools(narrow,new Set(),undefined,opening).messages).map(t=>t.name)
+    expect(namesAfter('plan')).not.toContain('load_tools')
+    expect(namesAfter('assess')).toContain('load_tools')
+    expect(namesAfter('assess')).toContain('ask_user_question')
+    expect(namesAfter()).toContain('load_tools')
+    const bare = normalizeContext({tools:tools.filter(t=>t.name==='read'),messages:[user('读取文件')]})
+    expect(getCurrentTools(projectTools(bare,new Set(),undefined,'plan').messages).map(t=>t.name)).toEqual(['read'])
+    const skip = projectTools(request(result('read'),result('read')),new Set(),'create_goal','omit')
+    expect(getCurrentTools(skip.messages).map(t=>t.name)).toContain('read')
+    expect(getCurrentTools(skip.messages).map(t=>t.name)).not.toContain('todo_write')
+    expect(JSON.stringify(skip)).not.toContain('已取得初步结果')
+  })
+  it('reassesses ordinary work after discovery or a file change without enabling a goal',()=>{
+    expect(hint(result('read'))).toBe('')
+    expect(hint(result('read'),result('load_tools'),result('read',true))).toBe('')
+    const discovered = hint(result('read'),result('read'))
+    expect(discovered).toContain('todo_write')
+    expect(discovered).not.toMatch(/私有内容|create_goal|report_goal/)
+    expect(hint(result('write'))).toContain('todo_write')
+    expect(hint(result('todo_write'),result('read'),result('write'))).toBe('')
+    expect(hint(result('todo_write'),user('继续处理'),result('read'),result('read'))).toContain('todo_write')
+    expect(hint(result('read'),result('read'),user('简单解释一下'))).toBe('')
+    const toolsOffered=getCurrentTools(projectTools(request(result('read'),result('read'))).messages)
+    expect(toolsOffered.map(t=>t.name)).not.toContain('create_goal')
+  })
+  it('prompts once at the first threshold even if multiple results arrive together', () => {
+    const nextBatch: Message = {
+      role: 'assistant', content: [], timestamp: 3, api: 'openai-completions', provider: 'openai',
+      model: 'mock', stopReason: 'toolUse',
+      usage: {
+        input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    }
+    expect(hint(result('write'), nextBatch, result('read'))).toBe('')
+    expect(hint(result('read'), result('read'), nextBatch, result('write'))).toBe('')
+    expect(hint(result('read'), nextBatch, result('read'), result('read'))).toContain('todo_write')
+    expect(hint(result('todo_write', true), result('read'), result('read'))).toContain('todo_write')
+  })
+})
 const context = (...messages:Message[])=>normalizeContext({tools,systemPrompt:'rules',messages})
 const request = (...messages:Message[])=>getCurrentTools(projectTools(context(...messages)).messages).map(t=>t.name)
 it.each([

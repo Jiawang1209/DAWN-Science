@@ -15,6 +15,7 @@ export const Checklist = z
 export const SessionProgressSchema = z
   .object({
     todos: Checklist,
+    preparingChecklist: z.literal(true).optional(),
     running: z.boolean(),
     goal: z
       .object({

@@ -7,7 +7,7 @@ export function createAskUserQuestionTool(ask: (id: string, questions: Question[
     // Pause subsequent tools in the same model message until the human answers.
     executionMode: "sequential" as const,
     label: ASK_USER_QUESTION,
-    description: "Ask 1–3 concise questions about missing information, preferences or choices before continuing. Offer options with descriptions or allow free text. A skipped or cancelled question is not permission. Use only when the answer materially affects the task.",
+    description: "需要用户决定关键条件时，先单独调用此工具，再根据回答制定方案。一次集中问 1–3 个真正影响结果的问题，先问最重要的。每题只问一个决定，给出简短标题。能明确列举时提供 2–4 个有区别的选项，说明差别；适合推荐时标明理由，可提供“由 DAWN 推荐”。事实、路径或具体数值允许自由填写，不编造默认值。已有答案或仅属实现细节时直接继续。跳过或取消不代表授权。",
     promptSnippet: "ask_user_question: ask the human for missing information or a choice",
     promptGuidelines: ["需要用户决定的分析范围、分组或方法时，调用 ask_user_question；已有明确指示不重复询问。取消或跳过不代表批准；不得编造答案。"],
     parameters: Type.Object({ questions: Type.Array(Type.Object({

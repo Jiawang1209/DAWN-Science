@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect, 在项目里开会话, 进设置 } from './fixtures.js'
 
@@ -24,6 +24,345 @@ function offeredTools(requests: unknown[]) {
   return requests.map(r => (r as {body:{ tools?: { function?: { name: string } }[] }})
     .body.tools?.map(t => t.function?.name) ?? [])
 }
+
+test.describe('任务清单出现时机', () => {
+  test.use({ dawnOptions: { firstChunkDelayMs: 1000 } })
+  test('新目标首个请求就提示列步骤，上一份清单收起不影响新任务', async ({dawn}, info) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    await page.mouse.move(750, 100)
+    const main = page.locator('main.main')
+    const input = main.locator('.composer-field')
+    await input.fill('演示任务清单')
+    await input.press('Enter')
+    await expect(main.locator('.progress-heading')).toContainText('1 未完成')
+    await main.locator('.progress-heading').click()
+    await expect(main.locator('.progress-strip ul')).toBeHidden()
+    const from = dawn.requests.length
+    await input.fill('/goal 演示持续目标，读取样方数据，运行脚本，核对结果并写入报告')
+    const start = Date.now()
+    await input.press('Enter')
+    await expect(main.locator('.progress-heading')).toContainText('1 进行中')
+    const elapsed = Date.now() - start
+    await expect(main.locator('.checklist-start')).toHaveCount(0)
+    await expect(main.locator('.progress-heading')).toHaveAttribute('aria-expanded','true')
+    await expect(main.locator('.progress-strip li').first()).toBeVisible()
+    await main.locator('.conversation').screenshot({path:info.outputPath('goal-first-checklist.png'),scale:'css'})
+    await expect(main.locator('.goal-strip')).toContainText('目标受阻')
+    const requests = dawn.requests.slice(from).filter(r => offeredTools([r])[0]!.includes('report_goal'))
+    const [first, next] = offeredTools(requests)
+    expect(first).toEqual(expect.arrayContaining(['todo_write','report_goal']))
+    for (const name of ['read','bash','write','run_code','load_tools']) expect(first).not.toContain(name)
+    expect(JSON.stringify(requests[0])).toContain('当前目标还没有任务清单')
+    expect(next).toEqual(expect.arrayContaining(['read','bash','write']))
+    expect(JSON.stringify(requests[1])).not.toContain('当前目标还没有任务清单')
+    console.log('模拟首段延迟 1000 ms，目标提交至首份清单可见',elapsed,'ms')
+  })
+})
+
+test.describe('/goal 和任务清单', () => {
+  const steps = ['核对样方表字段', '按年份汇总', '复核总数并导出']
+  test.use({ dawnOptions: { firstChunkDelayMs: 700, toolCall: [
+    { toolName: 'todo_write', args: { todos: steps.map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending' })) } },
+    { toolName: 'read', args: { path: 'plots.csv' } },
+    { toolName: 'report_goal', args: { action: 'blocked', note: '请补充年份列' } },
+  ] } })
+  test('显式多步目标在读文件之前展开清单，并保留目标栏', async ({ dawn }, info) => {
+    const { page, workspace } = dawn
+    writeFileSync(join(workspace, 'plots.csv'), 'plot_id,count\nP01,17\n')
+    await 在项目里开会话(page)
+    await page.mouse.move(750, 100)
+    const main = page.locator('main.main')
+    const input = main.locator('.composer-field')
+    const objective = '核对 plots.csv 的字段，按年份汇总，复核总数并导出结果。'
+    await input.fill('/goal ' + objective)
+    await input.press('Enter')
+    await expect(main.locator('.goal-text')).toHaveText(objective)
+    await expect(main.locator('.progress-strip li')).toHaveText(steps)
+    await expect(main.locator('.progress-heading')).toContainText('1 进行中')
+    await main.locator('.conversation').screenshot({ path: info.outputPath('goal-and-tasks.png'), scale: 'css' })
+    await expect(main.locator('.goal-strip')).toContainText('请补充年份列')
+    const requests = dawn.requests.filter(r => offeredTools([r])[0]!.includes('report_goal')).map(r => JSON.stringify(r))
+    expect(requests[0]).toContain('当前目标还没有任务清单')
+    expect(requests[1]).toContain('清单已更新')
+    expect(requests[1]).not.toContain('P01,17')
+    expect(requests[2]).toContain('P01,17')
+  })
+})
+
+test.describe('普通会话的工作量复判', () => {
+  const steps = ['核对两份输入', '汇总数据', '核验结果']
+  test.use({ dawnOptions: { firstChunkDelayMs: 750, toolCall: [
+    {toolName:'read', args:{path:'a.csv'}},
+    {toolName:'read', args:{path:'b.csv'}},
+    {toolName:'todo_write', args:{todos: steps.map((content,i)=>({content,status:['completed','in_progress','pending'][i]}))}},
+  ] } })
+  test('两次实际读取后提醒普通会话补清单，保持单轮执行', async ({dawn},info) => {
+    const {page, workspace} = dawn
+    for (const name of ['a.csv','b.csv']) writeFileSync(join(workspace,name),'value\n43')
+    await 在项目里开会话(page)
+    await page.mouse.move(750, 100)
+    const main=page.locator('main.main')
+    const input=main.locator('.composer-field')
+    await input.fill('看看 a.csv 和 b.csv 能不能直接合在一起。')
+    await input.press('Enter')
+    await expect(main.locator('.progress-strip li')).toHaveText(steps)
+    await expect(main.locator('.goal-strip')).toHaveCount(0)
+    await main.locator('.conversation').screenshot({path:info.outputPath('ordinary-checklist.png'),scale:'css'})
+    await expect(main.locator('.progress-heading')).toContainText('1 未完成')
+    const requests=dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write')).map(r=>JSON.stringify(r))
+    expect(offeredTools(dawn.requests).find(names => names.includes('todo_write'))).toContain('read')
+    expect(requests[0]).toContain('首个实际操作前')
+    expect(requests.map(text=>text.includes('已取得初步结果，请重新判断工作范围'))).toEqual([false,false,true,false])
+    await input.fill('你好')
+    await input.press('Enter')
+    await expect(main.locator('.session-progress')).toHaveCount(0)
+  })
+})
+
+test.describe('单步工作跳过清单', () => {
+  test.use({ dawnOptions: { toolCall: { toolName: 'read', args: {path: 'sample.txt'}, perTurn: true } } })
+  test('单步请求和明确省略清单时第一条请求直接提供读取工具', async ({ dawn }) => {
+    const { page, workspace } = dawn
+    writeFileSync(join(workspace,'sample.txt'), 'sample-entry-24')
+    await 在项目里开会话(page)
+    const main = page.locator('main.main')
+    const input = main.locator('.composer-field')
+    const questions = [
+      '请读取文件 sample.txt',
+      '帮我看看 sample.txt，最后一行是什么？',
+      '帮我看看 sample.txt 最后一行是什么？',
+      '不用列清单，先读取文件 sample.txt，再核对它的内容。',
+    ]
+    for (const [index, question] of questions.entries()) {
+      const start = dawn.requests.length
+      await input.fill(question)
+      await input.press('Enter')
+      await expect(main.locator('.turn.agent .bubble').nth(index)).toContainText('假模型已应答')
+      await expect(main.locator('.session-progress')).toHaveCount(0)
+      const requests = dawn.requests.slice(start).filter(r => offeredTools([r])[0]!.includes('read'))
+      expect(requests).toHaveLength(2)
+      if (question.startsWith('不用列清单')) expect(offeredTools(requests).flat()).not.toContain('todo_write')
+      expect(JSON.stringify(requests[1])).toContain('sample-entry-24')
+    }
+  })
+})
+
+test.describe('先询问细节再列清单', () => {
+  const steps = ['按报名人数核对记录', '汇总各月人数']
+  test.use({ dawnOptions: { toolCall: [
+    { toolName:'ask_user_question', args:{questions:[
+      {id:'unit',header:'统计口径',question:'统计哪项人数？',options:[{label:'报名人数'},{label:'到场人数'}]},
+      {id:'period',question:'按什么周期汇总？'},
+    ]}},
+    { toolName:'todo_write',args:{todos:steps.map((content,i)=>({content,status:i?'pending':'in_progress'}))} },
+    { toolName:'read',args:{path:'events.csv'} },
+  ] } })
+  for (const goal of [false,true]) {
+    test((goal ? '/goal' : '普通会话') + '等待用户提交后按答案列单，再开放读取', async ({dawn}) => {
+      const {page,workspace}=dawn
+      writeFileSync(join(workspace,'events.csv'),'n\n4187')
+      await 在项目里开会话(page)
+      const main=page.locator('main.main')
+      const input=main.locator('.composer-field')
+      await input.fill((goal?'/goal ':'')+'先检查 events.csv，再统计活动参与情况。')
+      await input.press('Enter')
+      const card=main.locator('.question-card')
+      await card.getByRole('radio',{name:/报名人数/}).check()
+      await card.getByRole('button',{name:'下一题'}).click()
+      await card.getByRole('textbox').fill('每月')
+      const requests=()=>dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))
+      expect(requests()).toHaveLength(1)
+      await expect(main.locator('.progress-strip li')).toHaveCount(0)
+      await card.getByRole('button',{name:'提交答案'}).click()
+      await expect(main.locator('.progress-strip li')).toHaveText(steps)
+      await expect.poll(()=>requests().length).toBeGreaterThanOrEqual(4)
+      const [first,afterAnswer,work]=offeredTools(requests())
+      for(const names of [first,afterAnswer]){
+        expect(names).toContain('ask_user_question')
+        expect(names).not.toContain('read')
+        expect(names).not.toContain('load_tools')
+      }
+      expect(JSON.stringify(requests()[1])).toContain('每月')
+      expect(JSON.stringify(requests()[1])).toContain('本次回答')
+      expect(work).toContain('read')
+      expect(JSON.stringify(requests()[3])).toContain('4187')
+      await expect(main.locator('.goal-strip')).toHaveCount(goal?1:0)
+    })
+  }
+  test('取消提问时目标受阻，不自动执行或列单', async ({dawn})=>{
+    await 在项目里开会话(dawn.page)
+    const main=dawn.page.locator('main.main')
+    const input=main.locator('.composer-field')
+    await input.fill('/goal 先检查 events.csv，再统计活动参与情况。')
+    await input.press('Enter')
+    await main.getByRole('button',{name:'不再提问'}).click()
+    await expect(main.locator('.goal-strip')).toContainText('未收到关键问题的回答')
+    await expect(main.locator('.progress-strip li')).toHaveCount(0)
+    expect(dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))).toHaveLength(1)
+  })
+})
+
+test.describe('普通清单与持续目标权限分离', () => {
+  const task='先读取 input.csv，再汇总记录数'
+  test.use({dawnOptions:{toolCall:[
+    {when:'稍等一会',toolName:'bash',args:{command:'sleep 2'},say:'开始等待。'},
+    {when:task,toolName:'todo_write',args:{todos:[
+      {content:'核对记录',status:'in_progress'},{content:'汇总记录数',status:'pending'},
+    ]}},
+  ]}})
+  for(const queued of [true,false]){
+    test(queued?'普通消息出队时先规划':'有受阻目标时普通任务也能先规划',async({dawn})=>{
+      const {page}=dawn
+      await 在项目里开会话(page)
+      const main=page.locator('main.main')
+      const input=main.locator('.composer-field')
+      await input.fill(queued?'稍等一会':'/goal 演示持续目标')
+      await input.press('Enter')
+      if(queued) await expect(main.locator('.turns')).toContainText('开始等待。')
+      else await expect(main.locator('.goal-strip')).toContainText('目标受阻')
+      const from=dawn.requests.length
+      await input.fill(task)
+      await input.press('Enter')
+      if(queued) await expect(main.locator('.queued-strip')).toContainText(task)
+      await expect(main.locator('.progress-strip li')).toHaveText(['核对记录','汇总记录数'])
+      const calls=dawn.requests.slice(from).filter(r=>JSON.stringify(r).includes(task)&&offeredTools([r])[0]!.includes('todo_write'))
+      expect(offeredTools(calls)[0]!.sort()).toEqual(['ask_user_question','todo_write'])
+      await expect(main.locator('.goal-strip')).toHaveCount(queued?0:1)
+    })
+  }
+})
+
+test.describe('清单前的工具参数错误', () => {
+  test.use({ dawnOptions: { toolCall: [
+    {toolName:'read',args:{}},
+    {toolName:'todo_write',args:{todos:[{content:'核对文件',status:'in_progress'}]}},
+    {toolName:'read',args:{path:'input.csv'}},
+  ]}})
+  test('SDK 在调用前拒绝无效参数时，下一次仍须先列清单',async({dawn})=>{
+    const {page,workspace}=dawn
+    writeFileSync(join(workspace,'input.csv'),'row-check-889')
+    await 在项目里开会话(page)
+    const main=page.locator('main.main')
+    const input=main.locator('.composer-field')
+    await input.fill('先读取 input.csv，再核对文件。')
+    await input.press('Enter')
+    await expect(main.locator('.turn.agent .bubble').last()).toContainText('假模型已应答')
+    const calls=dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))
+    const [first,retry,work]=offeredTools(calls)
+    expect(first).not.toContain('read')
+    expect(JSON.stringify(calls[1])).toContain('Validation failed')
+    expect(retry).not.toContain('read')
+    expect(work).toContain('read')
+    expect(JSON.stringify(calls[3])).toContain('row-check-889')
+  })
+})
+
+test.describe('清单前的工具加载', () => {
+  test.use({ dawnOptions: { toolCall: [
+    { toolName:'load_tools',args:{groups:['core']} },
+    { toolName:'todo_write',args:{todos:[{content:'检查字段',status:'in_progress'},{content:'复核合计',status:'pending'}]} },
+    { toolName:'load_tools',args:{groups:['files']} },
+    { toolName:'read',args:{path:'input.csv'} },
+  ] } })
+  test('先拒绝猜测的加载请求，列单后能正常加载和读取', async ({dawn}) => {
+    const {page,workspace} = dawn
+    writeFileSync(join(workspace,'input.csv'),'v,n\nexample,731')
+    await 在项目里开会话(page)
+    const main=page.locator('main.main')
+    const input=main.locator('.composer-field')
+    await input.fill('先检查 input.csv 的字段，再复核合计。')
+    await input.press('Enter')
+    await expect(main.locator('.turn.agent .bubble').last()).toContainText('假模型已应答')
+    const calls = dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))
+    const [first, retry, after] = offeredTools(calls)
+    expect(first).not.toContain('load_tools')
+    expect(retry).not.toContain('load_tools')
+    expect(JSON.stringify(calls[1])).toContain('本次调用未执行')
+    expect(JSON.stringify(calls[1])).not.toContain('未找到可用工具')
+    expect(after).toContain('load_tools')
+    expect(JSON.stringify(calls[3])).toContain('本轮已加载')
+    expect(JSON.stringify(calls[4])).toContain('example,731')
+    await expect(main.locator('.goal-strip')).toHaveCount(0)
+  })
+})
+
+test.describe('清单规划阶段', () => {
+  test.use({ dawnOptions: { toolCall: [
+    { toolName: 'bash', args: { command: 'echo early > premature.txt' } },
+    { toolName: 'todo_write', args: { todos: [{ content: '读取输入', status: 'in_progress' }, { content: '核对合计', status: 'pending' }] } },
+    { toolName: 'read', args: { path: 'input.csv' } },
+    { toolName: 'report_goal', args: { action: 'blocked', note: '需补充单位' } },
+  ] } })
+  test('模型猜到未提供的命令工具也不能抢跑，随后仍可列清单和执行', async ({dawn}) => {
+    const {page,workspace} = dawn
+    writeFileSync(join(workspace,'input.csv'),'a,b\n3,13')
+    await 在项目里开会话(page)
+    const input = page.locator('main.main .composer-field')
+    await input.fill('/goal 先读取 input.csv，再核对合计，最后运行命令保存结果。')
+    await input.press('Enter')
+    await expect(page.locator('.goal-strip')).toContainText('需补充单位')
+    expect(existsSync(join(workspace,'premature.txt'))).toBe(false)
+    const calls = dawn.requests.filter(r=>offeredTools([r])[0]!.includes('report_goal'))
+    const [first, retry, work] = offeredTools(calls)
+    expect(first).not.toContain('bash')
+    expect(retry).not.toContain('bash')
+    expect(JSON.stringify(calls[1])).toContain('本次调用未执行')
+    expect(work).toContain('read')
+    expect(JSON.stringify(calls[3])).toContain('3,13')
+  })
+})
+
+test.describe('普通会话首个操作', () => {
+  const steps = ['核对字段', '汇总各组记录数', '比对合计']
+  test.use({dawnOptions:{firstChunkDelayMs:600, toolCall:[
+    {toolName:'todo_write',argumentsDelayMs:1100,args:{todos:steps.map((content,i)=>({content,status:i===0?'in_progress':'pending'}))}},
+    {toolName:'read',args:{path:'input.csv'}},
+  ]}})
+  test('清单尚在生成时停止，准备提示随即消失', async ({ dawn }) => {
+    const { page } = dawn
+    await 在项目里开会话(page)
+    const main = page.locator('main.main')
+    const input = main.locator('.composer-field')
+    await input.fill('核对 input.csv 的字段，汇总记录并验证。')
+    await input.press('Enter')
+    await expect(main.locator('.checklist-start')).toBeVisible()
+    await main.getByRole('button', {name:'停止', exact:true}).click()
+    await expect(main.locator('.session-progress')).toHaveCount(0)
+    await expect(main.locator('.send-btn')).toBeVisible()
+  })
+  test('自然语言委托可以先显示清单再读文件，无需 /goal',async({dawn},info)=>{
+    const {page, workspace} = dawn
+    writeFileSync(join(workspace,'input.csv'),'group,value\n甲,43\n')
+    await 在项目里开会话(page)
+    await page.mouse.move(750,100)
+    const main = page.locator('main.main')
+    const input = main.locator('.composer-field')
+    await input.fill('帮我核对 input.csv 的字段，按组汇总记录数，再和总行数比对。')
+    await input.press('Enter')
+    await expect(main.locator('.checklist-start')).toBeVisible({timeout:3500})
+    await expect(main.locator('.progress-strip li')).toHaveCount(0)
+    await main.locator('.conversation').screenshot({path:info.outputPath('ordinary-preparing.png'),scale:'css'})
+    await expect(main.locator('.progress-strip li')).toHaveText(steps)
+    await expect(main.locator('.checklist-start')).toHaveCount(0)
+    await expect(main.locator('.goal-strip')).toHaveCount(0)
+    await expect(main.locator('.progress-heading')).toContainText('1 进行中')
+    await main.locator('.conversation').screenshot({path:info.outputPath('ordinary-first.png'),scale:'css'})
+    await expect(main.locator('.progress-heading')).toContainText('1 未完成')
+    const requests = dawn.requests.filter(r=>offeredTools([r])[0]!.includes('todo_write'))
+    expect(requests).toHaveLength(3)
+    const [first, afterList] = offeredTools(requests)
+    expect(first).not.toContain('read')
+    expect(first).not.toContain('load_tools')
+    expect(first).not.toContain('bash')
+    expect(afterList).toContain('read')
+    expect(JSON.stringify(requests[0])).toContain('首个实际操作前')
+    expect(JSON.stringify(requests[1])).toContain('清单已更新')
+    expect(JSON.stringify(requests[1])).toContain('本轮继续')
+    expect(JSON.stringify(requests[2])).toContain('甲,43')
+    await expect(main.locator('.goal-strip')).toHaveCount(0)
+  })
+})
 
 // Only the model is scripted. These tool calls must reach the live session
 // through the same declarations and execution checks as a real response.

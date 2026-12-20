@@ -5,7 +5,8 @@ import {
   type Api, type Model, type SimpleStreamOptions, type TranscriptContext,
 } from '@earendil-works/pi-ai'
 import { SUMMARY_OUTPUT_LIMIT } from './compaction-policy.js'
-import type { GoalTool } from './session-progress.js'
+import type { SessionProgressBook } from './session-progress.js'
+import { ASK_USER_QUESTION } from '../protocol/questions.js'
 import {projectTools, withTools} from './tool-demand.js'
 import type {AgentSession, AgentSessionEvent} from '@earendil-works/pi-coding-agent'
 
@@ -95,7 +96,10 @@ const labels: Record<AgentSession["thinkingLevel"], string> = {
   off:'关闭', minimal:'最少', low:'低', medium:'中', high:'高', xhigh:'更高', max:'最高',
 }
 
-export function responsePolicy(session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>, goalTool: () => GoalTool | undefined = () => undefined) {
+export function responsePolicy(
+  session: AgentSession, dir: string, localChat: boolean, planning: () => boolean, readOnlyMcp: ReadonlySet<string>,
+  progress: () => Pick<SessionProgressBook, 'checklistOpening' | 'goalTool' | 'deferUntilPlanned' | 'beginModelTurn'> | undefined = () => undefined,
+) {
   const timer = new RequestTimer()
   const {agent, settingsManager} = session
   const stream = agent.streamFunction
@@ -109,23 +113,51 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
       session.thinkingLevel === defaultLevel(model)
   }
   let eligible = false
+  // Pi executes from the full session registry, even when a provider guesses a
+  // name omitted from this request. Keep the planning boundary for the entire
+  // batch, including calls after a successful todo_write in the same response.
+  let openingTools: ReadonlySet<string> | undefined
+  let canClarify = false
+  const previous = agent.beforeToolCall
+  agent.beforeToolCall = async (context, signal) => {
+    const { id, name } = context.toolCall
+    // A sibling call was authored before the answer, even if Pi runs it later.
+    const question = canClarify && context.assistantMessage.content.find(
+      part => part.type === 'toolCall' && part.name === ASK_USER_QUESTION)
+    if (question && question.type === 'toolCall' && question.id !== id) {
+      progress()?.deferUntilPlanned(id)
+      return { block: true, reason: '提问须单独进行。本次调用未执行，请先看用户的回答，再决定下一步。' }
+    }
+    if (openingTools && !openingTools.has(name)) {
+      progress()?.deferUntilPlanned(id)
+      return { block: true, reason: '本次调用未执行。关键选择未定时先提问，已明确时先单独调用 todo_write。已有清单时在下一条回复重新调用执行工具。' }
+    }
+    return previous?.(context, signal)
+  }
 
   agent.streamFunction = (model, context, options) => {
     if (session.isCompacting && options?.maxTokens && options.maxTokens > SUMMARY_OUTPUT_LIMIT) {
       options = { ...options, maxTokens: SUMMARY_OUTPUT_LIMIT }
     }
     const candidate = eligible ? quickRequest(model, context, options, session.messages) : undefined
-    const goal = goalTool()
-    const quick = candidate && goal !== 'report_goal' && !planning() ? candidate : undefined
+    const book = progress()
+    const goal = book?.goalTool
+    const planned = planning()
+    const quick = candidate && goal !== 'report_goal' && !planned ? candidate : undefined
     eligible = false
-    const request = quick?.context ?? projectTools(context,readOnlyMcp,goal)
+    const opening = planned ? undefined : book?.checklistOpening
+    const request = quick?.context ?? projectTools(context,readOnlyMcp,goal,opening)
+    const offered = getCurrentTools(request.messages)
+    canClarify = (opening === 'plan' || opening === 'assess') && offered.some(t => t.name === ASK_USER_QUESTION)
+    openingTools = opening === 'plan' && offered.some(t => t.name === 'todo_write')
+      ? new Set(offered.map(t => t.name)) : undefined
     const autoQuick = quick && automatic()
     const params = autoQuick ? quick.options : options
     return stream(model, request, {
       ...params,
       async onPayload(payload, target) {
         const transformed = await params?.onPayload?.(payload, target)
-        timer.send(getCurrentTools(request.messages).length, !!autoQuick)
+        timer.send(offered.length, !!autoQuick)
         return transformed
       },
       onResponse(response, target) {
@@ -148,7 +180,15 @@ export function responsePolicy(session: AgentSession, dir: string, localChat: bo
       timer.begin()
     },
     observe(event: AgentSessionEvent) {
-      if (event.type === 'turn_start') timer.turn()
+      // Pi emits start even when schema validation or a missing tool will
+      // reject the call before beforeToolCall. No work was attempted.
+      if (event.type === 'tool_execution_start' && openingTools && !openingTools.has(event.toolName)) {
+        progress()?.deferUntilPlanned(event.toolCallId)
+      }
+      if (event.type === 'turn_start') {
+        timer.turn()
+        progress()?.beginModelTurn()
+      }
       if (event.type === 'message_update') {
         const e = event.assistantMessageEvent
         if (e.type === 'text_delta' || e.type === 'thinking_delta') timer.delta(e.type, e.delta)

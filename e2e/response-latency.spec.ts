@@ -34,7 +34,8 @@ test('Flash 自动问答、科研任务与手动推理切换逐次核对实际�
   expect(quick.tools).toBeUndefined()
   expect(quick.reasoning_effort).toBeUndefined()
   const task = await ask('请读取数据并完成回归分析')
-  expect(task.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['load_tools','read','run_code'])
+  // Keep high reasoning for multi-step work, but only offer planning tools before the checklist.
+  expect(task.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['ask_user_question','create_goal','todo_write'])
   expect(task.reasoning_effort).toBe('high')
   for (const [name,effort] of [['低','low'],['高','high'],['最高','max'],['关闭',undefined]] as const) {
     await select(name)
@@ -106,7 +107,7 @@ test.describe('不支持推理的原生模型',()=>{
     model: groq-mock
     capabilities: [chat, exec]
 `}})
-  test('Groq 简单对话省略工具，下一轮分析恢复工具',async({dawn})=>{
+  test('Groq 简单对话省略工具，下一轮多步分析先提供规划工具',async({dawn})=>{
     const {page,requests}=dawn
     await 开一段临时会话(page)
     await expect(page.locator('.composer .model-pill')).toContainText('groq-mock')
@@ -120,7 +121,7 @@ test.describe('不支持推理的原生模型',()=>{
       expect(body.model).toBe('groq-mock')
       expect(body).not.toHaveProperty('reasoning_effort')
       if (i===0) expect(body.tools??[]).toHaveLength(0)
-      else expect(body.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['load_tools','read','run_code'])
+      else expect(body.tools?.map(t=>(t as {function:{name:string}}).function.name).sort()).toEqual(['ask_user_question','create_goal','todo_write'])
     }
   })
 })

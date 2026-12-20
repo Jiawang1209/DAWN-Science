@@ -35,6 +35,7 @@ export const EN: Readonly<Record<string, string>> = {
   "调整目标": "Revise goal",
   "清除目标": "Discard objective",
   "更新任务清单": "Update checklist",
+  "正在整理步骤…": "Organizing steps…",
   "创建持续目标": "Create session goal",
   "报告目标进度": "Report goal status",
   "跨轮推进目标，完成、受阻或暂停时停止": "Work across rounds until complete, blocked or paused",

@@ -4799,7 +4799,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     initScienceLayout: async ({ projectId, revision }) => {
       const project = requireProject(projectId)
       try { return applyLayout(project.workspace, revision).result }
-      catch (error) { throw fault("invalid_request", error instanceof Error ? error.message : String(error)) }
+      catch (error) { throw fault("invalid_request", "未能补齐分析目录。{0}", error instanceof Error ? error.message : String(error)) }
     },
 
     getAtFileSettings: async ({ workspace }) => 读艾特设置(workspace),

@@ -82,6 +82,38 @@ function make(runtime: FakeRuntime = new 有待发单的()) {
 }
 
 describe("writeToSession · redirect", () => {
+  for (const behavior of ["followUp", "redirect"] as const) {
+    it(`准备 /goal 引用期间停止，${behavior} 只退回原文，不启动目标`, async () => {
+      const runtime = new class extends 有待发单的 {
+        goalCommand() { this.记.push("goal") }
+      }()
+      const ctx = make(runtime)
+      const sessionId = await ctx.开一段()
+      const data = "/goal 核对 @样品表.csv"
+      const pending = ctx.backend.writeToSession({ sessionId, as: "user", startGoal: true, behavior, data })
+      await ctx.backend.abortSession({ sessionId })
+      expect(await pending).toEqual({ withdrawn: [{ text: data }] })
+      expect(runtime.记).toEqual(["abort"])
+      expect(await ctx.backend.abortSession({ sessionId })).toEqual({})
+    })
+  }
+
+  it("无效 /goal 在调整方向前被拒，保留原会话和待发消息", async () => {
+    const ctx = make()
+    const sessionId = await ctx.开一段()
+    const request = { sessionId, as: "user", startGoal: true, behavior: "redirect", data: "/goal 目标" } as const
+    for (const invalid of [
+      { data: "/goal " }, { data: "/goal " + "字".repeat(4001) }, { data: "普通文字" },
+      { images: [{ from: "path" as const, path: "/missing.png" }] },
+    ]) {
+      await expect(ctx.backend.writeToSession({ ...request, ...invalid })).rejects.toThrow(/4000/)
+    }
+    await expect(ctx.backend.writeToSession({ ...request, as: "engine" })).rejects.toThrow(/主会话/)
+    await expect(ctx.backend.writeToSession({ ...request, terminalId: "tty" })).rejects.toThrow(/主会话/)
+    await expect(ctx.backend.writeToSession(request)).rejects.toThrow(/主会话/)
+    expect((ctx.runtime as 有待发单的).记).toEqual([])
+  })
+
   it("native：交给运行时的 redirect（带原文），不走 write", async () => {
     const ctx = make()
     const rt = ctx.runtime as 有待发单的

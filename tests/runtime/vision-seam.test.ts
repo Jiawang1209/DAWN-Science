@@ -20,7 +20,7 @@ function 摆一段(opts: { vision?: () => typeof 端点 | undefined; input?: str
     sinks: Map<string, ((e: AgentEvent) => void)[]>
     送一轮: (sessionId: string, data: string, images?: unknown, behavior?: unknown) => void
   }
-  内部.sessions.set("s1", { session: { model: { id: "deepseek-v4", input: opts.input ?? ["text"] } } })
+  内部.sessions.set("s1", { 待发: [], 转述中: 0, session: { model: { id: "deepseek-v4", input: opts.input ?? ["text"] } } })
   const 送了: { data: string; images?: unknown }[] = []
   内部.送一轮 = (_id, data, images) => 送了.push({ data, ...(images ? { images } : {}) })
   const 说了: string[] = []

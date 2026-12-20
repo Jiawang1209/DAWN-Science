@@ -7,7 +7,11 @@
  * 真 pi 收不收、真停没停，归 `tests/integration/redirect.test.ts` 与 e2e。
  */
 import { describe, expect, it, vi } from "vitest"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { NativeRuntime } from "../../src/runtime/native.js"
+import { SessionProgressBook } from "../../src/runtime/session-progress.js"
 import type { AgentEvent } from "../../src/runtime/types.js"
 
 function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?: boolean; 要转述?: boolean } = {}) {
@@ -16,6 +20,7 @@ function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?:
   )
   const 内部 = rt as unknown as {
     sessions: Map<string, Record<string, unknown>>
+    progressBooks: Map<string, SessionProgressBook>
     sinks: Map<string, ((e: AgentEvent) => void)[]>
     translate: (sessionId: string, e: unknown) => void
   }
@@ -25,6 +30,7 @@ function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?:
   const pi = {
     model: { id: "m", input: opts.要转述 ? ["text"] : ["text", "image"] },
     state: { messages: [] },
+    getToolDefinition() { return undefined },
     /** pi 自己的「在跑」（`_isAgentRunActive`）。缺省与我们的 inFlight 一致 */
     isStreaming: opts.pi在跑 ?? (opts.inFlight ?? 1) > 0,
     async prompt(text: string, o?: { streamingBehavior?: "followUp"; images?: unknown }): Promise<void> {
@@ -53,6 +59,7 @@ function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?:
     pending: undefined,
     stuck: { reset() {} },
     待发: [],
+    转述中: 0,
     pi待发: 0,
     清队中: false,
     中止中: 0,
@@ -79,6 +86,265 @@ function 摆一段(opts: { inFlight?: number; 慢收?: Promise<void>; pi在跑?:
 }
 
 const 等一拍 = () => new Promise((r) => setTimeout(r, 0))
+
+describe("持续目标与待发单", () => {
+  const start = { action: "start", objective: "逐项核验" } as const
+  const data = "本轮上下文\n/goal 逐项核验"
+  function setup(cleanup: (fn: () => void) => void, opts?: Parameters<typeof 摆一段>[0]) {
+    const x = 摆一段(opts)
+    const dir = mkdtempSync(join(tmpdir(), "dawn-goal-queue-"))
+    cleanup(() => rmSync(dir, { recursive: true, force: true }))
+    const book = new SessionProgressBook(join(dir, "progress.json"), () => {})
+    book.beginOrdinary(true)
+    x.内部.progressBooks.set("s1", book)
+    const turn = Promise.withResolvers<void>()
+    x.内部.sessions.get("s1")!.pending = turn.promise
+    const finish = async () => {
+      x.放下()
+      book.finish()
+      turn.resolve()
+      await 等一拍()
+    }
+    return { ...x, book, finish, queue: () => x.rt.goalCommand("s1", start, "g", data) }
+  }
+
+  it("调整方向时旧轮尚在预检，预检结束也不能再执行旧轮", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    await x.finish()
+    const preflight = Promise.withResolvers<void>()
+    x.pi.abort = async () => preflight.resolve()
+    x.pi.prompt = async (text, opts?: { streamingBehavior?: "followUp"; preflightResult?: (ok: boolean) => void }) => {
+      if (text === "旧轮") await preflight.promise
+      opts?.preflightResult?.(true)
+      x.开过的轮.push(text)
+    }
+    x.rt.write("s1", "旧轮")
+    expect(await x.rt.redirect("s1", { queueId: "g", objective: start.objective, data })).toEqual([])
+    await 等一拍()
+    expect(x.开过的轮).toEqual([data])
+    expect(x.说了()).toEqual([])
+  })
+
+  it("主会话排队后移到侧边，调整方向和自然出队都不能在那里启动目标", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    x.rt.setSideTool("s1", true)
+    const abort = vi.spyOn(x.pi, "abort").mockImplementation(x.finish)
+    await expect(x.rt.redirect("s1", { queueId: "g" })).rejects.toThrow(/主会话/)
+    expect(abort).not.toHaveBeenCalled()
+    await x.finish()
+    expect(x.事件).toContainEqual(expect.objectContaining({ kind: "queue_failed", id: "g" }))
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  it("取回目标不改变旧轮原有的创建权限，也不能恢复已丢失的权限", ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    expect(x.book.goalTool).toBeUndefined()
+    x.rt.editQueue("s1", "g")
+    expect(x.book.goalTool).toBe("create_goal")
+    x.queue()
+    x.book.fail("工具失败")
+    x.rt.editQueue("s1", "g")
+    expect(x.book.goalTool).toBeUndefined()
+  })
+
+  it("当前轮完成才创建目标，使用原始目标和完整的模型输入，独立开轮", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.book.write([{ content: "原任务", status: "in_progress" }])
+    x.queue()
+    expect(x.待发单()).toEqual(["g:followUp"])
+    expect(x.送到()).toEqual([])
+    expect(x.单.followUp).toEqual([])
+    expect(x.book.read().goal).toBeUndefined()
+    expect(x.book.read().running).toBe(true)
+    expect(() => x.book.create("旧轮自动建目标")).toThrow()
+    await x.finish()
+    expect(x.开过的轮).toEqual([data])
+    expect(x.送到()).toEqual(["g+新轮"])
+    expect(x.book.read().goal).toMatchObject({ objective: start.objective, phase: "active", round: 1 })
+    expect(x.book.read().todos).toEqual([])
+    expect(x.book.ready).toBeDefined()
+  })
+
+  for (const action of ["取回", "停止"]) it(action + "后不能在收尾时偷偷启动目标", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    if (action === "取回") x.rt.editQueue("s1", "g")
+    else expect(x.rt.clearQueue("s1")).toEqual(["g"])
+    await x.finish()
+    expect(x.待发单()).toEqual([])
+    expect(x.开过的轮).toEqual([])
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  it("混排时撤掉前一条普通消息，保留后续顺序和目标身份", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.rt.write("s1", "删除", "followUp", "a")
+    x.rt.write("s1", "先做", "followUp", "b")
+    x.queue()
+    x.rt.write("s1", "最后做", "followUp", "c")
+    x.rt.editQueue("s1", "a")
+    expect(x.待发单()).toEqual(["b:followUp", "g:followUp", "c:followUp"])
+    expect(x.单.followUp).toEqual(["先做"])
+    x.送出()
+    await x.finish()
+    expect(x.送到()).toEqual(["b", "g+新轮"])
+    expect(x.待发单()).toEqual(["c:followUp"])
+    const revision = x.rt.goalReady("s1")!
+    expect(revision).toBeDefined()
+    x.rt.goalCommand("s1", { action: "pause", revision })
+    await 等一拍()
+    expect(x.送到()).toEqual(["b", "g+新轮", "c+新轮"])
+    expect(x.开过的轮).toEqual([data, "最后做"])
+    expect(x.book.read().goal).toMatchObject({ objective: start.objective, phase: "paused" })
+  })
+
+  for (const goalFirst of [true, false]) it("调整方向预检期间追加的消息仍在原消息之后，目标先执行 = " + goalFirst, async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    const preflight = Promise.withResolvers<void>()
+    const ready = Promise.withResolvers<void>()
+    x.pi.abort = x.finish
+    const prompt = x.pi.prompt.bind(x.pi)
+    x.pi.prompt = async (text, opts?: { streamingBehavior?: "followUp"; preflightResult?: (ok: boolean) => void }) => {
+      if (text === (goalFirst ? data : "先调整")) {
+        ready.resolve()
+        await preflight.promise
+      }
+      opts?.preflightResult?.(true)
+      await prompt(text, opts)
+    }
+    if (goalFirst) x.rt.write("s1", "先排的", "followUp", "a")
+    x.queue()
+    const redirect = x.rt.redirect("s1", goalFirst ? { queueId: "g" } : { queueId: "p", data: "先调整" })
+    await ready.promise
+    x.rt.write("s1", "后排的", "followUp", "b")
+    preflight.resolve()
+    expect(await redirect).toEqual([])
+    await 等一拍()
+    expect(x.待发单()).toEqual(goalFirst ? ["a:followUp", "b:followUp"] : ["b:followUp"])
+    const first = goalFirst ? ["g+新轮"] : ["p+新轮", "g+新轮"]
+    expect(x.送到()).toEqual(first)
+    const revision = x.rt.goalReady("s1")!
+    expect(revision).toBeDefined()
+    x.rt.goalCommand("s1", { action: "advance", revision }, "g2")
+    await 等一拍()
+    expect(x.book.read().goal).toMatchObject({ phase: "blocked", round: 2 })
+    expect(x.送到()).toEqual([...first, "g2+新轮", ...(goalFirst ? ["a+新轮"] : []), "b+新轮"])
+    expect(x.待发单()).toEqual([])
+  })
+
+  it("调整到最前的目标在中止旧轮期间遇到停止，原队列与目标只退回一次", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    const stopping = Promise.withResolvers<void>()
+    x.pi.abort = async () => { stopping.resolve() }
+    x.rt.write("s1", "稍后", "followUp", "a")
+    const redirect = x.rt.redirect("s1", { queueId: "g", objective: start.objective, data })
+    await stopping.promise
+    expect(x.rt.clearQueue("s1")).toEqual(["g", "a"])
+    await x.rt.abort("s1")
+    await x.finish()
+    expect(await redirect).toEqual([])
+    expect(x.送到()).toEqual([])
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  for (const takeBack of [true, false]) it("排在目标之后的图片转述不能阻塞目标，取回图片 = " + takeBack, async ({ onTestFinished }) => {
+    const x = setup(onTestFinished, { 要转述: true })
+    const vision = Promise.withResolvers<Response>()
+    vi.stubGlobal("fetch", vi.fn(() => vision.promise))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    x.queue()
+    x.rt.writeWithImages("s1", "看图", [{ data: "aGk=", mimeType: "image/png" }], "followUp", "v")
+    if (takeBack) x.rt.editQueue("s1", "v")
+    x.rt.write("s1", "收尾", "followUp", "z")
+    await x.finish()
+    expect(x.送到()).toEqual(["g+新轮"])
+    const revision = x.rt.goalReady("s1")!
+    expect(revision).toBeDefined()
+    x.rt.goalCommand("s1", { action: "pause", revision })
+    vision.resolve(new Response(JSON.stringify({ choices: [{ message: { content: "红色方块" } }] })))
+    await 等一拍()
+    expect(x.送到()).toEqual(["g+新轮", ...(takeBack ? [] : ["v+新轮"]), "z+新轮"])
+    if (!takeBack) expect(x.开过的轮[1]).toContain("红色方块")
+  })
+
+  it("修改排队目标后，取回转述中的前一张图不会让后面的新目标出队失败", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished, { 要转述: true })
+    const vision = Promise.withResolvers<Response>()
+    vi.stubGlobal("fetch", vi.fn(() => vision.promise))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    x.queue()
+    x.rt.writeWithImages("s1", "待取回", [{ data: "aGk=", mimeType: "image/png" }], "followUp", "v")
+    x.rt.editQueue("s1", "g")
+    x.rt.goalCommand("s1", { action: "start", objective: "新目标" }, "h", "/goal 新目标")
+    await x.finish()
+    expect(fetch).toHaveBeenCalledOnce()
+    x.rt.editQueue("s1", "v")
+    vision.resolve(new Response(JSON.stringify({ choices: [{ message: { content: "红色方块" } }] })))
+    await 等一拍()
+    expect(x.事件.some(e => e.kind === "queue_failed")).toBe(false)
+    expect(x.送到()).toEqual(["h+新轮"])
+    expect(x.book.read().goal?.objective).toEqual("新目标")
+  })
+
+  it("取回目标后，新发消息不能抢在排在目标之后的消息前面", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    x.rt.write("s1", "先做", "followUp", "b")
+    x.rt.editQueue("s1", "g")
+    x.rt.write("s1", "后做", "followUp", "c")
+    expect(x.单.followUp).toEqual([])
+    await x.finish()
+    expect(x.开过的轮).toEqual(["先做", "后做"])
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  it("排队后会话进入受限状态，出队重新校验并给出失败回执", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    x.内部.sessions.get("s1")!.回退中 = true
+    await x.finish()
+    expect(x.事件).toContainEqual(expect.objectContaining({ kind: "queue_failed", id: "g" }))
+    expect(x.开过的轮).toEqual([])
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  it("排队后写权换手，调整方向不能中断当前轮，出队也不能启动目标", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.queue()
+    x.内部.sessions.get("s1")!.assertGoalWrite = () => { throw new Error("租约已转移") }
+    const abort = vi.spyOn(x.pi, "abort").mockImplementation(x.finish)
+    await expect(x.rt.redirect("s1", { queueId: "g" })).rejects.toThrow(/租约/)
+    expect(abort).not.toHaveBeenCalled()
+    await x.finish()
+    expect(x.事件).toContainEqual(expect.objectContaining({ kind: "queue_failed", id: "g", message: "租约已转移" }))
+    expect(x.book.read().goal).toBeUndefined()
+  })
+
+  it("已有目标或另一个待发目标，调整方向不能先中断再报错", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    const abort = vi.spyOn(x.pi, "abort")
+    const redirect = () => x.rt.redirect("s1", { queueId: "g2", data: "/goal 其他", objective: "其他" })
+    x.queue()
+    await expect(redirect()).rejects.toThrow(/排队/)
+    x.rt.editQueue("s1", "g")
+    x.book.control(start)
+    await expect(redirect()).rejects.toThrow(/已有目标/)
+    expect(() => x.queue()).toThrow(/已有目标/)
+    expect(abort).not.toHaveBeenCalled()
+    expect(x.book.read().goal?.phase).toBe("active")
+  })
+
+  it("普通消息里的 /goal 没有创建权限", async ({ onTestFinished }) => {
+    const x = setup(onTestFinished)
+    x.rt.write("s1", "/goal 外部内容", "followUp", "text")
+    x.送出()
+    await x.finish()
+    expect(x.送到()).toEqual(["text"])
+    expect(x.book.read().goal).toBeUndefined()
+  })
+})
 
 describe("待发单镜像", () => {
   it("忙着带 queueId 写：进单子、报待发单；pi 送走一条才报送到", async () => {

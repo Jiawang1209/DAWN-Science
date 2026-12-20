@@ -304,6 +304,7 @@ export class SessionManager {
       }
       // provider 的合法性已由 config/loader 的 assertProviders 在加载期保证
       spec.native = route
+      spec.assertGoalWrite = () => this.assertGoalWrite(id)
     }
 
     /**
@@ -497,6 +498,7 @@ export class SessionManager {
       workspace: rec.workspace,
       sessionDir: rec.sessionDir,
       native: route,
+      assertGoalWrite: () => this.assertGoalWrite(sessionId),
       resume: true,
       ...(remote ? { remote: { ...remote } } : {}),
     }
@@ -647,6 +649,7 @@ export class SessionManager {
    * 返回调整方向时没能重排上的 id（撤回时是空的）。
    */
   async editQueue(sessionId: SessionId, id: string, action: "remove" | "redirect", as: Holder): Promise<string[]> {
+    if (action === "redirect") this.assertAdmission()
     const lease = this.leases.current(sessionId)
     if (!lease || lease.holder !== as) {
       throw new Error(`写入被拒：${as} 未持有会话 "${sessionId}" 的租约（当前持有者：${lease?.holder ?? "无"}）`)
@@ -667,6 +670,7 @@ export class SessionManager {
    * 返回没能重排上的 id——调用方交回界面放回输入框。
    */
   async redirect(sessionId: SessionId, as: Holder, 那句: 调整的那句): Promise<string[]> {
+    this.assertAdmission()
     const lease = this.leases.current(sessionId)
     if (!lease || lease.holder !== as) {
       throw new Error(`写入被拒：${as} 未持有会话 "${sessionId}" 的租约（当前持有者：${lease?.holder ?? "无"}）`)
@@ -674,12 +678,17 @@ export class SessionManager {
     const rt = this.bound.get(sessionId)
     if (!rt) throw new Error(`会话 "${sessionId}" 未在本进程中活动`)
     if (!rt.redirect) throw new Error("这类会话不能调整方向")
+    if (那句.objective !== undefined && (as !== "user" || !rt.goalCommand)) throw new Error("持续目标仅支持原生 API 主会话")
     return rt.redirect(sessionId, 那句)
   }
 
-  goalCommand(sessionId:SessionId,command:import('../protocol/session-progress.js').GoalCommand,queueId?:string,initial?:string) {
+  private assertGoalWrite(sessionId: SessionId) {
     this.assertAdmission()
     if(this.leases.current(sessionId)?.holder!=='user') throw new Error('未持有当前会话的写入租约')
+  }
+
+  goalCommand(sessionId:SessionId,command:import('../protocol/session-progress.js').GoalCommand,queueId?:string,initial?:string) {
+    this.assertGoalWrite(sessionId)
     const rt=this.bound.get(sessionId)
     if(!rt?.goalCommand) throw new Error('持续目标仅支持活动的原生 API 主会话')
     rt.goalCommand(sessionId,command,queueId,initial)

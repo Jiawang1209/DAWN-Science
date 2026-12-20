@@ -4131,9 +4131,13 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       catch(error) { throw fault("invalid_request", "目标操作失败：{0}", error instanceof Error ? error.message : String(error)) }
     },
     writeToSession: async ({ sessionId, data, as, images, behavior, terminalId, startGoal, directUser }) => {
+      const 停过 = 停止次数.get(sessionId) ?? 0
       const objective=startGoal ? goalInput(data) : undefined
-      if(startGoal && (!objective || objective.length>4000 || as!=='user' || terminalId || behavior || images?.length || opts.bots?.bindingOfSession(sessionId))) {
-        throw fault("invalid_request", "请在空闲的原生 API 主会话中输入 /goal 和目标文字（最多 4000 字，不带图片）")
+      if (startGoal && (as !== 'user' || terminalId || opts.bots?.bindingOfSession(sessionId))) {
+        throw fault("invalid_request", "请在原生 API 主会话中使用持续目标")
+      }
+      if (startGoal && (!objective || objective.length > 4000 || images?.length)) {
+        throw fault("invalid_request", "请在 /goal 后输入目标文字（最多 4000 字，不带图片）")
       }
       if (terminalId) {
         validateTerminalOwner(sessionId, terminalId)
@@ -4199,9 +4203,12 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         throw fault("invalid_request", "这类会话不能调整方向——只有 native 会话有")
       }
       if (queueId) {
+        const 预览 = await 缩成预览(附图)
+        // 远端 @引用等准备工作可能很慢。此时还没有存根供停止撤回，直接交回原文。
+        if (objective && (停止次数.get(sessionId) ?? 0) !== 停过) return { withdrawn: [{ text: data }] }
         const 单 = 待发存根.get(sessionId) ?? new Map<string, 存根>()
         待发存根.set(sessionId, 单)
-        单.set(queueId, { text: data, images: [...(images ?? [])], 预览: await 缩成预览(附图), behavior: "followUp" })
+        单.set(queueId, { text: data, images: [...(images ?? [])], 预览, behavior: "followUp" })
       }
       try {
         /**
@@ -4209,10 +4216,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
          * 转录与记账照待发那条路：送到（`queue_delivered newTurn`）那一刻才进。重排不上的交回界面。
          */
         if (behavior === "redirect") {
-          const 停过 = 停止次数.get(sessionId) ?? 0
           const 没排回 = await sessions.redirect(sessionId, as, {
             queueId: queueId!,
             data: 带前缀,
+            ...(objective ? { objective } : {}),
             ...(附图.length ? { images: 附图 } : {}),
           })
           不在场缓冲.delete(sessionId)

@@ -375,6 +375,7 @@ export interface NativeRuntimeOptions {
 }
 
 interface NativeSession {
+  assertGoalWrite?: () => void
   response: ReturnType<typeof responsePolicy>
   session: Awaited<ReturnType<typeof createAgentSession>>["session"]
   /**
@@ -492,7 +493,7 @@ interface NativeSession {
  *   撤回重送时 `clearQueue()` 也会把它们一并清掉、再也回不来。所以一律进镜像，只是不上待发条。
  * - `在`：这条此刻在哪儿。
  *   - `"pi"`：交给了 pi，在它的 followUp 单子上；
- *   - `"缝"`：撞上「我们以为在跑、pi 说没在跑」的缝（`送一轮` 的 #5 分支），挂在这一轮的 `pending` 上、等收尾按新一轮送；
+ *   - `"缝"`：挂在本轮的 `pending` 上等收尾。包括 pi 尚未开始或已经结束流式时收到的消息、显式目标和排在它后面的消息；
  *   - `"转述"`：在等视觉模型转述图片，转述完才交给 pi。
  *   后两种 pi 的单子里没有：对账时跳过，撤单（`clearQueue()`）拿不回它们。
  *   **两种要分开**（审查 09-25 I-1）：转述中的那条文字还没定（要并进转述），不能拿去起新一轮；
@@ -500,6 +501,10 @@ interface NativeSession {
  */
 interface 待发条目 {
   replyTerminal?: boolean
+  /** 显式目标必须独立开轮，不能让 pi 当作本轮的普通 followUp 消费。 */
+  objective?: string
+  /** 在目标之后才轮到的图片，等轮到它时再请求视觉服务。 */
+  deferredImages?: boolean
   id: string | undefined
   文: string
   图: readonly ImageAttachment[] | undefined
@@ -826,9 +831,28 @@ export class NativeRuntime implements AgentRuntime {
       this.emit({kind:'notice',sessionId:id,text:'任务进度无法保存，已停止自动继续',rawError:String(error),failed:true})
     }
   }
-  private goalBusy(id:SessionId) {
-    return this.terminalBusy(id) || !!this.sessions.get(id)?.待发.length || this.停中.has(id) ||
-      this.方案答中.has(id) || this.taskScopes.has(id) || this.方案簿(id).阶段 === 'planning'
+  private goalUnavailable(id:SessionId) {
+    return this.停中.has(id) || this.方案答中.has(id) || this.taskScopes.has(id) || this.方案簿(id).阶段 === 'planning'
+  }
+  private goalBusy(id:SessionId, advancing = false) {
+    return this.terminalBusy(id) || this.goalUnavailable(id) ||
+      this.sessions.get(id)?.待发.some(x => !advancing || x.在 !== "缝")
+  }
+  /** 在撤单、中断之前检查一次，真送到时再检查。只有普通对话轮可以让目标排队。 */
+  private checkGoalStart(id: SessionId, s: NativeSession, queued?: 待发条目) {
+    s.assertGoalWrite?.()
+    const book = this.progressBooks.get(id)
+    if (!book || this.侧边工具开.has(id)) throw new UserFacingError('持续目标仅支持活动的原生 API 主会话')
+    const goal = book.read().goal
+    if (goal && goal.phase !== 'complete') throw new UserFacingError('已有目标，请编辑或清除后再创建')
+    if (s.待发.some(x => x !== queued && x.objective !== undefined)) {
+      throw new UserFacingError('已有持续目标在排队，请先取回再修改')
+    }
+    if (this.goalUnavailable(id) || s.中止中 || s.回退中 || s.转述中 || s.压缩待出声 ||
+        (!s.inFlight && (s.session.isStreaming || s.session.isCompacting || s.待发.some(x => x.在 !== "缝")))) {
+      throw new UserFacingError('请等当前执行结束并退出先出方案后，再启动目标')
+    }
+    if (s.inFlight) book.setGoalPending(true)
   }
   private canOfferGoal(id:SessionId, data:string) {
     const session = this.sessions.get(id)
@@ -841,16 +865,27 @@ export class NativeRuntime implements AgentRuntime {
     const book=this.progressBooks.get(id), session=this.sessions.get(id)
     if(!book || !session) throw new UserFacingError('持续目标仅支持活动的原生 API 主会话')
     const send=command.action==='start'||command.action==='advance'||command.action==='resume'
-    if(send && this.goalBusy(id)) {
+    if (command.action === 'start' && queueId && initial !== undefined) {
+      this.checkGoalStart(id, session)
+      if (session.inFlight) {
+        this.afterTurn(id, session, { id: queueId, 文: initial, 图: undefined, objective: command.objective })
+        return
+      }
+    } else if(send && this.goalBusy(id, command.action === 'advance')) {
       throw new UserFacingError('请等当前执行结束并退出先出方案后，再启动目标')
     }
     book.control(command)
-    if(!send) return
+    if (!send) {
+      // 在两轮间等待文件或计时期间暂停、清除目标，也要释放后面的待发消息。
+      this.drainAfterTurn(id, session)
+      return
+    }
     const { goal, todos }=book.read()
     const data=initial ?? goalRoundPrompt(goal!.round, goal!.objective, todos, goal!.review === 'repair' ? goal!.note : undefined, book.reviewSamples)
-    try { this.送一轮(id,data,undefined,undefined,queueId,false,'goal') }
+    try { return this.送一轮(id,data,undefined,undefined,queueId,false,'goal') }
     catch(error) {
       this.updateProgress(id,b=>b.interrupt('未能开始执行，请核对后继续'))
+      this.drainAfterTurn(id, session)
       throw error
     }
   }
@@ -2599,6 +2634,7 @@ export class NativeRuntime implements AgentRuntime {
 
     const pid = this.nextPid++
     this.sessions.set(spec.sessionId, {
+      ...(spec.assertGoalWrite ? { assertGoalWrite: spec.assertGoalWrite } : {}),
       response,
       session,
       sessionManager,
@@ -3151,6 +3187,10 @@ export class NativeRuntime implements AgentRuntime {
      */
     // 回退期间当场拒：下面转述那条路先报「送到了」、几秒后才进 `送一轮`——那时再拒，人那句已经进了转录
     if (s) this.不许在回退(s)
+    if (s?.待发.some(x => x.在 === "缝" || x.deferredImages)) {
+      this.afterTurn(sessionId, s, { id: queueId, 文: data, 图: images, deferredImages: true, replyTerminal: this.replySource.getStore() === sessionId })
+      return
+    }
     const 端点 = this.转述端点(sessionId, images)
     if (!端点) {
       this.送一轮(sessionId, data, images, behavior, queueId)
@@ -3259,6 +3299,63 @@ ${描述}`
     }
   }
 
+  /** 取回、停止、重排都只改待发单，收尾时只看单上仍在排的条目。 */
+  private afterTurn(sessionId: SessionId, s: NativeSession, item: Omit<待发条目, "在">) {
+    s.待发.push({ ...item, 在: "缝" })
+    if (item.id) this.发待发单(sessionId)
+    void (s.pending ?? Promise.resolve()).then(() => this.drainAfterTurn(sessionId, s))
+  }
+
+  /** 一次只启动一轮。目标在两轮之间仍有续行权，排在它后面的消息不能把它暂停。 */
+  private drainAfterTurn(sessionId: SessionId, s: NativeSession): Promise<void> | undefined {
+    while (true) {
+      const entry = s.待发.find(x => x.在 === "缝" || x.deferredImages)
+      if (!entry || entry.在 === "转述") return
+      try {
+        if (this.sessions.get(sessionId) !== s) throw new Error(`会话 "${sessionId}" 未启动`)
+        if (s.inFlight || s.中止中 || this.goalReady(sessionId) !== undefined) return
+        // 前面的图片刚被取回，视觉请求还在收尾。等它释放转述计数后再检查目标。
+        if (entry.objective !== undefined && s.转述中) return
+        if (entry.deferredImages && entry.图) {
+          const endpoint = this.转述端点(sessionId, entry.图)
+          if (endpoint) {
+            entry.在 = "转述"
+            void this.转述(sessionId, endpoint, entry.文, entry.图).then(text => {
+              if (s.待发.includes(entry)) {
+                entry.文 = text
+                entry.在 = "缝"
+                delete entry.deferredImages
+              }
+              this.drainAfterTurn(sessionId, s)
+            })
+            return
+          }
+          delete entry.deferredImages
+        }
+        this.摘条(s, entry)
+        if (entry.id) this.发待发单(sessionId)
+        return this.deliverQueued(sessionId, entry)
+      } catch (e) {
+        if (this.摘条(s, entry) && entry.id) this.发待发单(sessionId)
+        const message = e instanceof Error ? e.message : String(e)
+        if (entry.id) this.emit({ kind: "queue_failed", sessionId, id: entry.id, message })
+        else this.emit({ kind: "notice", sessionId, text: `这句没能送出去（${message}）：${entry.文}` })
+      }
+    }
+  }
+
+  private deliverQueued(sessionId: SessionId, item: Omit<待发条目, "在">) {
+    if (item.objective !== undefined) {
+      return this.goalCommand(sessionId, { action: 'start', objective: item.objective }, item.id, item.文)
+    }
+    const s = this.sessions.get(sessionId)
+    if (s && item.deferredImages) {
+      this.afterTurn(sessionId, s, item)
+      return
+    }
+    return this.送一轮(sessionId, item.文, item.图, "followUp", item.id, item.replyTerminal, 'queued')
+  }
+
   private 送一轮(
     sessionId: SessionId,
     data: string,
@@ -3267,7 +3364,7 @@ ${描述}`
     /** 有它才进待发单（2026-09-23）：后端据此把这句话的转录推迟到真送到的那一刻 */
     queueId?: string,
     replyTerminal = this.replySource.getStore() === sessionId,
-    origin?: 'direct' | 'goal',
+    origin?: 'direct' | 'goal' | 'queued',
   ): Promise<void> | undefined {
     this.validateRouteMessage(sessionId, data)
     if(this.方案答中.has(sessionId))throw new UserFacingError('正在处理方案，处理完再发送')
@@ -3300,6 +3397,11 @@ ${描述}`
      * 而模型其实还在跑。所以这里**不碰 `inFlight`、不挂 `pending`**，
      * 只把失败说出来。
      */
+    if (origin !== "goal" && (s.inFlight || origin !== "queued") &&
+        s.待发.some(x => x.在 === "缝" || x.deferredImages)) {
+      this.afterTurn(sessionId, s, { id: queueId, 文: data, 图: images, replyTerminal })
+      return
+    }
     if (s.inFlight > 0) {
       this.updateProgress(sessionId,b=>b.interrupt('已收到新消息，自动继续已暂停'))
       /**
@@ -3309,24 +3411,7 @@ ${描述}`
        * 那就先挂在镜像上（未进 pi），等这一轮收尾再按新一轮送。
        */
       if (!s.session.isStreaming) {
-        const 条: 待发条目 = { id: queueId, 文: data, 图: images, 在: "缝", replyTerminal }
-        s.待发.push(条)
-        if (queueId) this.发待发单(sessionId)
-        void (s.pending ?? Promise.resolve()).then(() => {
-          if (!this.摘条(s, 条)) return // 撤回或停止已经把它拿走了
-          if (条.id) this.发待发单(sessionId)
-          /**
-           * 收尾前会话被关了（`stop()` 不清镜像）：`送一轮` 会抛「未启动」——这里是 `void` 的链，
-           * 不接住就是一个未处理的 rejection、这句也无声无息没了。调整方向之后重排的几条都走这条缝（2026-09-25）。
-           */
-          try {
-            this.送一轮(sessionId, 条.文, 条.图, "followUp", 条.id, 条.replyTerminal)
-          } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e)
-            if (条.id) this.emit({ kind: "queue_failed", sessionId, id: 条.id, message: msg })
-            else this.emit({ kind: "notice", sessionId, text: `这句没能送出去（${msg}）：${条.文}` })
-          }
-        })
+        this.afterTurn(sessionId, s, { id: queueId, 文: data, 图: images, replyTerminal })
         return
       }
       /**
@@ -3451,7 +3536,7 @@ ${描述}`
           起跑了()
           // Pi can finish preflight after aborting auto-compaction and start
           // a fresh agent run. Stop before it resets the abort flag.
-          if (ok && (s.停止代 !== stopEpoch || this.停中.has(sessionId) || this.sessions.get(sessionId) !== s)) {
+          if (ok && (s.停止代 !== stopEpoch || s.中止中 || this.停中.has(sessionId) || this.sessions.get(sessionId) !== s)) {
             throw cancelled
           }
         },
@@ -3481,7 +3566,7 @@ ${描述}`
       })
     // 串起来而不是覆盖：连发两轮时，等待必须覆盖两轮，不能只等最后一轮
     s.pending = s.pending ? s.pending.then(() => run) : run
-    void s.pending
+    if (s.待发.some(x => x.在 === "缝")) void s.pending.then(() => this.drainAfterTurn(sessionId, s))
     return 起跑
   }
 
@@ -4152,12 +4237,18 @@ ${描述}`
     // 还没交给 pi 的（等转述 / 等收尾）：就地摘，不碰 pi 的单子
     if (它.在 !== "pi") {
       this.摘条(s, 它)
+      if (它.objective !== undefined) this.progressBooks.get(sessionId)?.setGoalPending(false)
       this.发待发单(sessionId)
+      if (它.在 === "转述" && 它.deferredImages) this.drainAfterTurn(sessionId, s)
       return
     }
-    const 留下 = this.清空待发(s).filter((x) => x.id !== id)
+    // 连同等收尾的目标一起按原顺序重排，避免前面的普通消息落到目标之后。
+    const 留下 = this.收回其余(s, 它)
     this.发待发单(sessionId)
-    for (const x of 留下) this.送一轮(sessionId, x.文, x.图, "followUp", x.id, x.replyTerminal)
+    for (const x of 留下) {
+      if (s.inFlight && x.在 === "缝") this.afterTurn(sessionId, s, x)
+      else this.deliverQueued(sessionId, x)
+    }
   }
 
   /**
@@ -4208,8 +4299,11 @@ ${描述}`
       // 等转述的那条文字还没定（转述要并进来），现在拿去起新一轮会丢掉转述。**缝里那条可以**（审查 09-25 I-1）
       if (单上的.在 === "转述") throw new Error("这句还在转述图片，稍等再调整方向")
     }
+    const objective = 单上的 ? 单上的.objective : 那句.objective
+    if (objective !== undefined) this.checkGoalStart(sessionId, s, 单上的)
     const 这句 = {
       id: 那句.queueId as string | undefined,
+      ...(objective !== undefined ? { objective } : {}),
       文: 单上的 ? 单上的.文 : (那句.data ?? ""),
       图: 单上的 ? 单上的.图 : 那句.images,
       replyTerminal: 单上的 ? (单上的.replyTerminal ?? false) : this.replySource.getStore() === sessionId,
@@ -4221,8 +4315,8 @@ ${描述}`
         this.发待发单(sessionId)
       }
       try {
-        if (!单上的 && 这句.图?.length) this.writeWithImages(sessionId, 这句.文, 这句.图, "followUp", 这句.id)
-        else this.送一轮(sessionId, 这句.文, 这句.图, "followUp", 这句.id, 这句.replyTerminal)
+        if ((!单上的 || 单上的.deferredImages) && 这句.图?.length) this.writeWithImages(sessionId, 这句.文, 这句.图, "followUp", 这句.id)
+        else this.deliverQueued(sessionId, 这句)
       } catch (e) {
         if (这句.id) return [这句.id]
         this.emit({ kind: "notice", sessionId, text: `这句没能发出去（${e instanceof Error ? e.message : String(e)}）：${这句.文}` })
@@ -4234,36 +4328,49 @@ ${描述}`
      * 不能交给 `writeWithImages` 的「先收下、后送出」——那样其余第一条会先起新一轮、这句反倒排在它后面，
      * 转述期间会话关了它也只能在 `void` 的链上出声；在这里等，失败就能交回 id。`转述` 永不 reject。
      */
-    const 端点 = !单上的 && 这句.图?.length ? this.转述端点(sessionId, 这句.图) : undefined
+    const 端点 = (!单上的 || 单上的.deferredImages) && 这句.图?.length ? this.转述端点(sessionId, 这句.图) : undefined
     const 转述好 = 端点 && 这句.图 ? this.转述(sessionId, 端点, 这句.文, 这句.图) : undefined
     // ② 撤单。**先不发 `queue`**：界面上的待发条这时不该闪空，重排完再发一次整份
     const 其余 = this.收回其余(s, 单上的)
+    // 持续目标会独占多轮。停旧轮前就把它与其余消息放回单上，期间新增的消息自然排在后面。
+    const priority: 待发条目 | undefined = objective !== undefined || 其余.some(x => x.objective !== undefined)
+      ? { ...这句, 在: "缝" } : undefined
+    if (priority) {
+      s.待发.push(priority, ...其余.map(x => ({ ...x, 在: "缝" as const })))
+      this.发待发单(sessionId)
+    }
     /**
      * 停之前先把方案的底挪到此刻（先出方案 D3，2026-09-28 审查）：被停下的那一轮收尾会核对它——
      * 人在这一轮里改了方案、按 Cmd/Ctrl+回车说「照我改的做」，不挪的话人改的会被当成 agent 改的恢复掉。
      */
-    await this.刷新轮基线(sessionId)
     // ③ 停下这一步
     let 没停住: string | undefined
     s.中止中 += 1
     try {
+      await this.刷新轮基线(sessionId)
       await s.session.abort()
       // 我们自己那一轮的收尾（inFlight 归零、idle 发出）挂在 `pending` 上：等它走完，④ 才是「新的一轮」
       await s.pending
     } catch (e) {
       没停住 = e instanceof Error ? e.message : String(e)
     } finally {
+      if (转述好) (priority ?? 这句).文 = await 转述好
       s.中止中 -= 1
     }
-    if (转述好) 这句.文 = await 转述好
-    if (停了()) return this.交回(sessionId, [这句, ...其余])
+    // 含目标的单子已经整体放回，停止会直接从单上交回原文。
+    if (停了()) return priority ? [] : this.交回(sessionId, [这句, ...其余])
     if (没停住 !== undefined) {
       this.emit({ kind: "notice", sessionId, text: `没能停下这一步（${没停住}），这句改为排队，排在最前` })
+    }
+    if (priority) {
+      if (s.inFlight) void s.pending?.then(() => this.drainAfterTurn(sessionId, s))
+      else await this.drainAfterTurn(sessionId, s)
+      return []
     }
     // ④ 这句起新的一轮（没停住就排在最前）
     let 起跑: Promise<void> | undefined
     try {
-      起跑 = this.送一轮(sessionId, 这句.文, 这句.图, "followUp", 这句.id, 这句.replyTerminal)
+      起跑 = this.deliverQueued(sessionId, 这句)
     } catch {
       // 会话在这期间没了：这句与其余全部交回，不许丢
       return this.交回(sessionId, [这句, ...其余])
@@ -4297,7 +4404,7 @@ ${描述}`
     try {
       for (const x of 其余) {
         try {
-          this.送一轮(sessionId, x.文, x.图, "followUp", x.id, x.replyTerminal)
+          this.deliverQueued(sessionId, x)
         } catch (e) {
           if (x.id) 没排回.push(x.id)
           else this.emit({ kind: "notice", sessionId, text: `这句没能重新排上（${e instanceof Error ? e.message : String(e)}）：${x.文}` })

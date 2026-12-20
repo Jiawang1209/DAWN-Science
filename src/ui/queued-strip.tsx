@@ -12,6 +12,7 @@
  */
 import { useId, useState } from "react"
 import type { QueuedMessage } from "../protocol/index.js"
+import { goalInput } from "../protocol/session-progress.js"
 import { 时钟描边图标, 调整方向图标, 对话描边图标, 新建会话图标, 取回图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -73,7 +74,7 @@ export function 待发条({
               <Button size="icon" variant="ghost" aria-label={t("调整方向")} data-tooltip={t("调整方向")} disabled={灰} aria-describedby={`${前缀}-${q.id}`} onClick={() => 动(q.id, () => onEdit(q.id, "redirect"))}>
                 <调整方向图标 />
               </Button>
-              {onToDock ? (
+              {onToDock && goalInput(q.text) === undefined ? (
                 <Button size="icon" variant="ghost" aria-label={t("到坞里问")} data-tooltip={t("到坞里问")} disabled={灰} aria-describedby={`${前缀}-${q.id}`} onClick={() => 动(q.id, () => onToDock(q.id))}>
                   <对话描边图标 />
                 </Button>

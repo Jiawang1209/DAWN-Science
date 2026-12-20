@@ -66,6 +66,8 @@ export type 送法 = "followUp"
 export interface 调整的那句 {
   queueId: string
   data?: string | undefined
+  /** 仅来自主会话显式的 startGoal。data 可能另带工作区引用或笔记本上下文。 */
+  objective?: string
   images?: readonly ImageAttachment[] | undefined
 }
 
@@ -100,6 +102,8 @@ export interface SessionSpec {
    * 现在只说「哪个 provider 的哪个模型」，连接与凭证解析都交给 pi。
    */
   native?: { provider: string; model: string }
+  /** 手动目标可能在提交很久后才启动，交付时再次检查会话写权。 */
+  assertGoalWrite?: () => void
   /**
    * **这个会话的活干在哪台机器上**（②-B · R2）。
    *

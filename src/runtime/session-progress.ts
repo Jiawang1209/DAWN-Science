@@ -183,6 +183,7 @@ export class SessionProgressBook {
   private seen = new Set<string>()
   private armed = false
   private direct = false
+  private goalPending = false
   constructor(
     private file: string,
     private publish: (state: SessionProgress) => void,
@@ -199,12 +200,16 @@ export class SessionProgressBook {
   get goalTool(): GoalTool | undefined {
     const { goal, running } = this.state
     if (this.armed && running && goal?.phase === 'active') return 'report_goal'
-    if (this.direct && (!goal || goal.phase === 'complete')) return 'create_goal'
+    if (this.direct && !this.goalPending && (!goal || goal.phase === 'complete')) return 'create_goal'
     return undefined
   }
   create(objective: string) {
     if (this.goalTool !== 'create_goal') throw new Error('当前轮不能创建持续目标')
     this.control({ action: 'start', objective })
+  }
+  /** Reserving a goal never grants or revokes the current turn's own authority. */
+  setGoalPending(pending: boolean) {
+    this.goalPending = pending
   }
   get ready() {
     const { goal, running } = this.state
@@ -332,6 +337,7 @@ export class SessionProgressBook {
     this.resetRound()
   }
   private resetRound() {
+    this.goalPending = false
     this.checking?.abort()
     this.repair = ''
     this.hasEvidence = false

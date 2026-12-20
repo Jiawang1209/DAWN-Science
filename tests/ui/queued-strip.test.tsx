@@ -11,6 +11,13 @@ const 两条 = [
 ]
 
 describe("待发条", () => {
+  it("持续目标只能在主区启动，可调整或取回，不能作为普通文字转去侧边", () => {
+    render(<待发条 items={[{ ...两条[0]!, text: "/goal 核对数据" }]} onEdit={async () => {}} onToDock={async () => {}} onError={() => {}} />)
+    expect(screen.queryByRole("button", { name: "到坞里问" })).toBeNull()
+    expect(screen.getByRole("button", { name: "调整方向" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "取回" })).toBeTruthy()
+  })
+
   it("纯图片只显示一次数量，多条时在消息前标出顺序", () => {
     const 图片 = { id: "img", text: "", behavior: "followUp" as const, images: ["a", "b"] }
     const props = { onEdit: async () => {}, onError: () => {} }

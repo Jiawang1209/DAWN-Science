@@ -26,7 +26,7 @@ export const EN: Readonly<Record<string, string>> = {
   "目标已暂停": "Goal paused",
   "持续目标": "Session goal",
   "目标操作失败：{0}": "Goal action failed: {0}",
-  "请在空闲的原生 API 主会话中输入 /goal 和目标文字（最多 4000 字，不带图片）": "In an idle native API chat, enter /goal followed by up to 4,000 characters of text without images.",
+  "请在 /goal 后输入目标文字（最多 4000 字，不带图片）": "Enter up to 4,000 characters of text after /goal without images.",
   "请在原生 API 主会话中使用持续目标": "Use goals in the main native API conversation.",
   "目标内容": "Objective",
   "更新目标": "Apply objective",

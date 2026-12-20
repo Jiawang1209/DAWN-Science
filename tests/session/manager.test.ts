@@ -237,6 +237,24 @@ describe("SessionManager · 写权守卫", () => {
     expect(() => ctx.mgr.write(s.id, "hi", "engine")).toThrow(/租约/)
   })
 
+  it("原生会话出队前重新核对用户租约及关闭状态", async () => {
+    let check: (() => void) | undefined
+    const runtime = stubRuntime({ start: async spec => {
+      check = spec.assertGoalWrite
+      return { sessionId: spec.sessionId, pid: 1 }
+    } })
+    const mgr = new SessionManager({ store: ctx.store, registry, runtimes: { native: runtime, pty: runtime }, workspaceRoot: "/tmp/dawn-test" })
+    const s = await mgr.create("ds-agent", "/tmp/w")
+    mgr.leases.acquire(s.id, "user")
+    expect(check).toBeTypeOf("function")
+    expect(() => check!()).not.toThrow()
+    mgr.leases.release(s.id)
+    mgr.leases.acquire(s.id, "engine")
+    expect(() => check!()).toThrow(/租约/)
+    await mgr.stopAll({ closeAdmission: true })
+    expect(() => check!()).toThrow(/正在关闭/)
+  })
+
   it("持有租约后可写入", async () => {
     const s = await ctx.mgr.create("ds-agent", "/tmp/w")
     ctx.mgr.leases.acquire(s.id, "engine")

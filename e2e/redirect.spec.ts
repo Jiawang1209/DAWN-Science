@@ -49,6 +49,101 @@ async function 停下(区: Locator) {
   await expect(区.locator(".tool[data-status='running']")).toHaveCount(0)
 }
 
+test.describe("运行中提交 /goal", () => {
+  const goal = "/goal 演示持续目标"
+  test.use({ dawnOptions: { toolCall: { when: "先等一会", toolName: "bash", args: { command: "sleep 4" }, say: "开始等待。" } } })
+
+  test("回车先排队，当前轮自然结束才启动持续目标", async ({ dawn }, info) => {
+    await 开一段临时会话(dawn.page)
+    const main = 主区(dawn.page)
+    await 说(main, "先等一会")
+    await expect(main.locator(".turns")).toContainText("开始等待。")
+    await 说(main, goal)
+    const queued = 一条(main, goal)
+    await expect(queued).toContainText("排队中", { timeout: 3000 })
+    await expect(main.locator(".goal-strip")).toHaveCount(0)
+    await expect(main.locator(".turn.user")).toHaveCount(1)
+    await main.locator(".conversation").screenshot({ path: info.outputPath("queued-goal.png"), scale: "css" })
+    await expect(main.locator(".goal-strip")).toContainText("请补充样方数据文件")
+    await expect(main.locator(".goal-text")).toHaveText("演示持续目标")
+    await expect(待发条(main)).toHaveCount(0)
+    await expect(main.locator(".turn.user")).toHaveCount(2)
+    await expect(main.locator(".turn.user").last()).toContainText(goal)
+    await expect(main.getByRole("button", { name: /执行过程.*已停止/ })).toHaveCount(0)
+  })
+
+  test("用普通消息调整方向后，原先排队的目标仍能跨轮继续到完成", async ({ dawn }) => {
+    await 开一段临时会话(dawn.page)
+    const main = 主区(dawn.page)
+    await 忙起来(main)
+    const long = "/goal 演示十轮目标"
+    await 说(main, long)
+    await expect(一条(main, long)).toBeVisible()
+    await 说(main, "先给出简短说明", "ControlOrMeta+Enter")
+    await expect(main.locator(".progress-heading")).toContainText("10 已完成", { timeout: 30000 })
+    // 长会话只渲染最近的转录，轮次导航保留了从第一轮起的完整顺序。
+    await expect(main.getByRole("button", { name: "第 2 轮：先给出简短说明", exact: true })).toHaveCount(1)
+    await expect(main.getByRole("button", { name: "第 3 轮：" + long, exact: true })).toHaveCount(1)
+    await expect(main.getByRole("button", { name: /^第 \d+ 轮：自动继续目标/ })).toHaveCount(9)
+    await expect(main.locator(".goal-strip")).toHaveCount(0)
+    await expect(待发条(main)).toHaveCount(0)
+  })
+
+  test("调整方向让十轮目标先完成，再送原先排着的普通消息", async ({ dawn }) => {
+    await 开一段临时会话(dawn.page)
+    const main = 主区(dawn.page)
+    await 忙起来(main)
+    const long = "/goal 演示十轮目标"
+    await 说(main, "最后给出摘要")
+    await expect(一条(main, "最后给出摘要")).toBeVisible()
+    await 说(main, long, "ControlOrMeta+Enter")
+    await expect(main.getByRole("button", { name: "第 12 轮：最后给出摘要", exact: true })).toHaveCount(1, { timeout: 30000 })
+    await expect(main.getByRole("button", { name: "第 2 轮：" + long, exact: true })).toHaveCount(1)
+    await expect(main.getByRole("button", { name: /^第 \d+ 轮：自动继续目标/ })).toHaveCount(9)
+    await expect(main.locator(".goal-strip")).toHaveCount(0)
+    await expect(待发条(main)).toHaveCount(0)
+  })
+
+  test("取回和停止都保留 /goal 原文，取消后不会创建目标", async ({ dawn }) => {
+    await 开一段临时会话(dawn.page)
+    const main = 主区(dawn.page)
+    await 忙起来(main)
+    await 说(main, goal)
+    await 一条(main, goal).getByRole("button", { name: "取回" }).click()
+    await expect(框(main)).toHaveValue(goal)
+    await expect(待发条(main)).toHaveCount(0)
+    await 框(main).press("Enter")
+    await expect(一条(main, goal)).toBeVisible()
+    await 停下(main)
+    await expect(框(main)).toHaveValue(goal)
+    await expect(待发条(main)).toHaveCount(0)
+    await expect(main.locator(".turn.user")).toHaveCount(1)
+    await expect(main.locator(".goal-strip")).toHaveCount(0)
+  })
+
+  for (const fromQueue of [true, false]) {
+    test((fromQueue ? "待发条调整方向" : "Cmd/Ctrl+回车") + "中断当前步骤后启动真正的持续目标", async ({ dawn }) => {
+      await 开一段临时会话(dawn.page)
+      const main = 主区(dawn.page)
+      await 忙起来(main)
+      await 说(main, goal, fromQueue ? "Enter" : "ControlOrMeta+Enter")
+      if (fromQueue) await 一条(main, goal).getByRole("button", { name: "调整方向" }).click({ timeout: 3000 })
+      // 目标也会调用工具。展开已停止的第一轮，核对原来的 bash 回执。
+      const stopped = main.getByRole("button", { name: /执行过程.*已停止/ })
+      await expect(stopped).toBeVisible({ timeout: 10000 })
+      if (await stopped.getAttribute("aria-expanded") === "false") await stopped.click()
+      const first = main.locator(".response-process").first()
+      const phase = first.locator(".response-phase-head").first()
+      if (await phase.getAttribute("aria-expanded") === "false") await phase.click()
+      await expect(first.locator('.tool[data-tool-name="bash"]')).toHaveAttribute("data-interrupted", "true")
+      await expect(main.locator(".goal-strip")).toContainText("请补充样方数据文件")
+      await expect(main.locator(".goal-text")).toHaveText("演示持续目标")
+      await expect(待发条(main)).toHaveCount(0)
+      await expect(main.locator(".turn.user")).toHaveCount(2)
+    })
+  }
+})
+
 test.describe("调整方向 · 假模型", () => {
   test("**待发条上点「调整方向」**：那一步已中断、那句进转录、新的一轮开始、其余那条仍排队中", async ({ dawn }) => {
     const { page } = dawn

@@ -229,6 +229,37 @@ test("**在服务器上开一段对话**：起点是家目录，命令打到那�
 
 })
 
+test.describe("远端会话排队", () => {
+  test.use({ dawnOptions: {
+    fakeSsh: true,
+    firstChunkDelayMs: 1500,
+    toolCall: { when: "切换目录", toolName: "bash", args: { command: "cd 数据 && pwd" } },
+  } })
+
+  test("远端主会话中提交 /goal，保持服务器和当前工作目录", async ({ dawn }, info) => {
+    const { page } = dawn
+    await 展开远端(page)
+    await 加一台(page, { label: "测试服务器" })
+    await page.getByRole("button", { name: "新建远端任务", exact: true }).click()
+    await expect(page.locator(".conv-remote-host")).toHaveText("测试服务器")
+    const main = page.locator("main.main")
+    const input = main.locator("textarea.composer-field")
+    await input.fill("切换目录到数据并确认当前路径")
+    await input.press("Enter")
+    await expect(page.locator(".conv-remote-cwd")).toHaveText("~/数据")
+    const goal = "/goal 演示持续目标，逐步核对数据并汇总"
+    await input.fill(goal)
+    await input.press("Enter")
+    await expect(main.locator(".queued-strip")).toContainText(goal)
+    await main.locator(".conversation").screenshot({ path: info.outputPath("remote-queued-goal.png"), scale: "css" })
+    await expect(main.locator(".goal-strip")).toContainText("请补充样方数据文件")
+    await expect(main.locator(".goal-text")).toHaveText(goal.slice(6))
+    await expect(main.locator(".turn.user")).toHaveCount(2)
+    await expect(page.locator(".conv-remote-host")).toHaveText("测试服务器")
+    await expect(page.locator(".conv-remote-cwd")).toHaveText("~/数据")
+  })
+})
+
 test("**命令跑在远端，`cd` 之后粘住**", async ({ dawn }) => {
   const { page } = dawn
   await 展开远端(page)

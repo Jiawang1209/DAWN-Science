@@ -442,8 +442,8 @@ function botAcceptanceTool(body) {
     if(role)return {toolName:'bash',args:{command:botMemberCommand(role)}}
   }
   if(!user.includes('Bot协作验收')||user.includes('[bot-result:'))return undefined
-  if(last?.role==='user')return {toolName:'bot_list',args:{}}
   const call=messages.findLast(m=>m.role==='assistant'&&m.tool_calls?.length)?.tool_calls?.at(-1)?.function?.name
+  if(last?.role==='user'||(last?.role==='tool'&&call==='todo_write'))return {toolName:'bot_list',args:{}}
   if(last?.role==='tool'&&call==='bot_list') {
     let bots=[];try{bots=JSON.parse(文本(last.content))}catch{return undefined}
     if(bots.length<3)return undefined
@@ -655,12 +655,22 @@ export function startMockInferenceServer(opts = {}) {
         const messages=body.messages??[]
         const start=messages.findLastIndex(m=>m.role==='user')
         const input=文本(messages[start]?.content)
-        if(!/演示任务清单|演示持续目标|演示十轮目标/.test(input)) return
         const has=name=>(body.tools??[]).some(t=>(t.function?.name??t.name)===name)
+        const n=messages.slice(start+1).filter(m=>m.role==='tool').length
+        // Multi-step requests first receive only the planning tools.
+        if (!n && has('todo_write') && !has('load_tools')) {
+          const tasks = input.includes('演示科研分析交付') ? ['建立合成数据', '运行分析并核对结果']
+            : input.includes('演示分析路线') ? ['读取现有路线', '规划分析步骤']
+            : input.includes('文献检索验收') ? ['检索文献', '核对 DOI 并保存所选记录']
+            : /^Bot(?:协作|交流)验收/.test(input) ? ['核对团队成员', '组队分析并核验交付'] : undefined
+          if (tasks) return {toolName:'todo_write',args:{todos:tasks.map((content,i)=>({
+            content,status:i===0?'in_progress':'pending'
+          }))}}
+        }
+        if(!/演示任务清单|演示持续目标|演示十轮目标/.test(input)) return
         const steps=['核对字段和单位','检查重复编号','按年份统计缺失值','标记待核实记录','导出核查表','复核脚本和结果']
         const long=input.includes('演示十轮目标')
         const round=Number(input.match(/继续推进第 (\d+) 轮/)?.[1]??1)
-        const n=messages.slice(start+1).filter(m=>m.role==='tool').length
         if(!n && has('todo_write')) return {toolName:'todo_write',args:{todos:(long?Array.from({length:10},(_,i)=>'核对第 '+(i+1)+' 组数据'):steps).map((content,i)=>({
           content,status:i<(long?round:0)?'completed':i===(long?round:0)?'in_progress':'pending'
         }))},say:'整理任务清单。'}

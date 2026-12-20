@@ -8,7 +8,7 @@ function turn(body) {
     let data
     try{data=JSON.parse(text(m.content))}catch{data={error:text(m.content)}}
     return {name:m.name??calls.find(c=>c.id===m.tool_call_id)?.function?.name,data}
-  })
+  }).filter(result=>result.name!=='todo_write')
   const crossref=request.includes('Crossref\u6587\u732e\u68c0\u7d22\u9a8c\u6536')
   return {request,results,source:crossref?'Crossref':'OpenAlex',searchName:crossref?'crossref_search':'openalex_search',doiName:crossref?'crossref_lookup_doi':'openalex_lookup_doi',saveName:crossref?'crossref_save':'literature_save',available:name=>(body.tools??[]).some(t=>t.function?.name===name)}
 }

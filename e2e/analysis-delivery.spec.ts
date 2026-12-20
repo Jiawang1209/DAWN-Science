@@ -55,7 +55,7 @@ test("科研交付：真实输出→选择→结果解读→独立重跑→保�
   await panel
     .getByLabel("交付名称", { exact: true })
     .fill("草地水分与生物量交付");
-  await panel.locator("textarea").fill("data/raw/grassland.csv");
+  await panel.locator("textarea").fill("data/processed/grassland.csv");
   await expect(panel.getByRole("radio", { name: /仅整理/ })).toBeChecked();
   await panel.getByRole("button", { name: "开始整理", exact: true }).click();
   await expect(
@@ -208,7 +208,7 @@ test("整理并验证先等核对；缺少预期输出保持部分验证并保�
       .check();
   await panel.getByRole("button", { name: "下一步", exact: true }).click();
   await panel.getByLabel("交付名称", { exact: true }).fill("验证缺项场景");
-  await panel.locator("textarea").fill("data/raw/grassland.csv");
+  await panel.locator("textarea").fill("data/processed/grassland.csv");
   await panel.getByRole("radio", { name: /^整理并验证/ }).check();
   await panel
     .getByRole("button", { name: "整理并准备验证", exact: true })

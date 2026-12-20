@@ -27,3 +27,30 @@ it('does not let the delivery demo override an explicitly selected scenario',asy
  const server=await startMockInferenceServer({scenario:{toolCall:()=>undefined,reply:()=> 'explicit delivery scenario'}})
  try{const result=await reply(server,{...body,messages:[{role:'user',content:'演示科研分析交付'}]});expect(result.choices[0].message.content).toBe('explicit delivery scenario')}finally{await server.close()}
 })
+
+it.each([
+  '演示科研分析交付：创建合成数据，并运行分析',
+  '演示分析路线：请先规划，不开始分析',
+  'Bot协作验收：组队检查并执行',
+  'Bot交流验收：先核查再交接',
+  'Crossref文献检索验收，请检索并核对 DOI，保存第一条。',
+])(
+  'starts the %s demo with a checklist when execution tools are deferred', async content => {
+    const server = await startMockInferenceServer()
+    try {
+      const tools = ['ask_user_question', 'todo_write', 'create_goal'].map(name => ({
+        type: 'function', function: { name, parameters: { type: 'object' } },
+      }))
+      const result = await reply(server, { ...body, messages: [{ role: 'user', content }], tools })
+      expect(result.choices[0].message.tool_calls?.[0].function.name).toBe('todo_write')
+    } finally { await server.close() }
+  },
+)
+
+it('does not report an analysis as successful without Python output', async () => {
+  const server = await startMockInferenceServer()
+  try {
+    const result = await reply(server, { ...body, messages: [{ role: 'user', content: '演示科研分析交付' }], tools: [] })
+    expect(result.choices[0].message.content).not.toContain('合成草地分析案例已运行')
+  } finally { await server.close() }
+})

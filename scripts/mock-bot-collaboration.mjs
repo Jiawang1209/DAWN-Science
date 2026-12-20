@@ -102,7 +102,7 @@ export function botCollaborationTool(body) {
   return undefined
  }
  if(!user.includes('Bot交流验收')||user.includes('[bot-result:'))return undefined
- if(last?.role==='user')return {toolName:'bot_list',args:{}}
+ if(last?.role==='user'||(last?.role==='tool'&&call==='todo_write'))return {toolName:'bot_list',args:{}}
  if(last?.role==='tool'&&call==='bot_list') {
   let bots;try{bots=JSON.parse(text(last.content))}catch{return undefined}
   const data=bots.find(b=>/数据/.test(b.role)),stats=bots.find(b=>/统计/.test(b.role)),plot=bots.find(b=>/绘图/.test(b.role))

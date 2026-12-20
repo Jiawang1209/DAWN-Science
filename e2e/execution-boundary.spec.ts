@@ -2,7 +2,18 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect, CANNED_REPLY, 在项目里开会话 } from './fixtures.js'
 
-test.use({ dawnOptions: { toolCall: { toolName: 'write', args: { path: 'results/tables/boundary.txt', content: 'executed' }, perTurn: true } } })
+const write = { toolName: 'write', args: { path: 'results/tables/boundary.txt', content: 'executed' } }
+const approval = '可以，开始执行分析并保存结果。'
+test.use({ dawnOptions: { toolCall: [
+  // The two discussion turns still attempt a direct write. The approved
+  // multi-step request must open a checklist before it can run tools.
+  { when: approval, toolName: 'todo_write', args: { todos: [
+    { content: '执行分析', status: 'in_progress' },
+    { content: '保存结果', status: 'pending' },
+  ] } },
+  { ...write, duringTask: approval },
+  { ...write, perTurn: true },
+] } })
 
 test('模型强行写文件：讨论门阻断，明确执行后连续任务无需逐步确认', async ({ dawn }) => {
   const { page, workspace, requests } = dawn
@@ -20,7 +31,7 @@ test('模型强行写文件：讨论门阻断，明确执行后连续任务无�
   // 普通追问不会悄悄解除用户先前的限制。
   await say('可以开始分析？', 2)
   expect(existsSync(path)).toBe(false)
-  await say('可以，开始执行分析并保存结果。', 3)
+  await say(approval, 3)
   expect(readFileSync(path, 'utf8')).toBe('executed')
   await say('继续', 4)
   expect(readFileSync(path, 'utf8')).toBe('executed')

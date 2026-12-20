@@ -21,3 +21,27 @@ export function buildServerGroups<T extends Pick<TaskSummary, "connectionId">>(
   }
   return [...groups.values()]
 }
+
+export type ServerProject = { path: string; name: string; description?: string | undefined }
+export type ServerProjectGroup<T> = ServerProject & { tasks: T[] }
+
+export function groupServerProjects<T>(server: ServerGroup<T>, selectedPath: (task: T) => string | undefined) {
+  const catalog = new Map(server.connection?.projects?.map(p => [p.path, p]))
+  const grouped = new Map<string, ServerProjectGroup<T>>()
+  const loose: T[] = []
+  const add = (path: string) => {
+    const stored = catalog.get(path)
+    if (!grouped.has(path)) grouped.set(path, {
+      path, name: stored?.name || path.split("/").filter(Boolean).at(-1) || path,
+      description: stored?.description, tasks: [],
+    })
+    return grouped.get(path)!
+  }
+  for (const task of server.tasks) {
+    const path = selectedPath(task)
+    if (path) add(path).tasks.push(task)
+    else loose.push(task)
+  }
+  for (const path of catalog.keys()) add(path)
+  return { projects: [...grouped.values()], loose }
+}

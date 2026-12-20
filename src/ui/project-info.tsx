@@ -10,9 +10,10 @@ import { t, tf, $lang } from "./i18n/index.js"
 let activeInfo: { card: HTMLDivElement; explicit: boolean; dismiss: () => void } | undefined
 
 /** Project identity and recent conversations, separate from the row's expand action. */
-export function ProjectInfo({ name, workspace, tasks, sessionOf, onPick, children }: {
+export function ProjectInfo({ name, workspace, description, tasks, sessionOf, onPick, children }: {
   name: string
   workspace: string
+  description?: string | undefined
   tasks: readonly TaskSummary[]
   sessionOf?: ((id: string) => SessionSummary | undefined) | undefined
   onPick?: ((task: TaskSummary) => void) | undefined
@@ -118,6 +119,7 @@ export function ProjectInfo({ name, workspace, tasks, sessionOf, onPick, childre
       </header>
       <p className="project-info-count"><对话描边图标 className="row-icon" />{tf("{0} 段对话", tasks.length)}</p>
       <p className="project-info-path"><文件夹描边图标 className="row-icon" /><span>{workspace}</span></p>
+      {description && <p className="project-info-description">{description}</p>}
       <h3 className="project-info-label">{t("最近会话")}</h3>
       {recent.length ? <ul className="project-info-sessions">{recent.map(({ task, title, at }) => <li key={task.taskId}>
         <Button variant="ghost" size="sm" disabled={!onPick} aria-label={tf("打开会话：{0}", title)} onClick={() => { close(); onPick?.(task) }}>

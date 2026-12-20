@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import type { SessionSummary } from "../protocol/index.js"
+import type { RemoteConnection, SessionSummary } from "../protocol/index.js"
 import type { WorkbenchClient } from "./client.js"
 import { Button } from "./primitives.js"
 import { 上箭头图标, 关闭图标, 文件夹图标, 服务器描边图标, 返回图标 } from "./icons.js"
@@ -113,5 +113,78 @@ export function RemoteProjectDialog({ client, target, onClose, onSaved }: {
         {selection ? t("选择此文件夹") : newSessionAgent ? t("在这里新开会话") : preview ? t("设置并预览") : t("设为项目文件夹")}
       </Button>
     </div>
+  </dialog>, document.body)
+}
+
+
+// An existing project can be selected with no SSH connection. Only browsing needs the server.
+export function FileRemoteSessionDialog({ client, session, server, onClose, onSaved }: {
+  client: Pick<WorkbenchClient, "get">
+  session: SessionSummary
+  server: RemoteConnection
+  onClose: () => void
+  onSaved: () => Promise<void>
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  const current = session.remote?.projectPath ?? ""
+  const [path, setPath] = useState(current)
+  const [start, setStart] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const folders = server.projects ?? []
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
+  const browse = async () => {
+    setBusy(true)
+    setError("")
+    try {
+      const connection = server.state.kind === "ready" && server.home ? server
+        : await client.get<RemoteConnection>("connectRemote", { id: server.id })
+      const root = path || connection.home
+      if (!root) throw new Error(tf("问不出 {0} 上的家目录，没法决定从哪儿开始", server.label))
+      setStart(root)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
+    finally { setBusy(false) }
+  }
+  const save = async () => {
+    if (busy || path === current) return
+    setBusy(true)
+    try {
+      await client.get("assignRemoteProject", { sessionId: session.sessionId, connectionId: server.id, path: path || null, expectedProject: current || null })
+      await onSaved()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+      setBusy(false)
+    }
+  }
+  return createPortal(<dialog ref={dialog} className="project-dialog" aria-labelledby={heading}
+    onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget && !busy && !start) onClose() }}>
+    <header><h2 id={heading}>{t("归入项目文件夹")}</h2>
+      <Button variant="ghost" size="icon" aria-label={t("关闭弹窗")} disabled={busy} onClick={onClose}><关闭图标 /></Button>
+    </header>
+    <div className="project-dialog-scroll">
+      <div className="remote-project-server"><服务器描边图标 /><span>{server.label} · {session.title || t("新对话")}</span></div>
+      <div className="project-folder-row">
+        <select className="control" aria-label={t("项目文件夹")} disabled={busy} value={path}
+          onChange={e => { setPath(e.target.value); setError("") }}>
+          <option value="">{t("不归入项目")}</option>
+          {folders.map(p => <option key={p.path} value={p.path}>{p.name ? p.name + " · " : ""}{p.path}</option>)}
+          {path && !folders.some(p => p.path === path) && <option value={path}>{path}</option>}
+        </select>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void browse()}><文件夹图标 />{t("选择文件夹")}</Button>
+      </div>
+      <p className="field-hint">{t("只更改会话归属，保留当前工作目录和原有文件。")}</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+    <div className="project-dialog-actions">
+      <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>{t("取消")}</Button>
+      <Button variant="primary" size="sm" disabled={busy || current === path} onClick={() => void save()}>{t("确认归类")}</Button>
+    </div>
+    {start && <RemoteProjectDialog client={client} target={{ connectionId: server.id, label: server.label, start, purpose: "project" }}
+      onSaved={async next => { setStart(undefined); setPath(next) }} onClose={() => setStart(undefined)} />}
   </dialog>, document.body)
 }

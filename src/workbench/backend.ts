@@ -814,8 +814,43 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     if (连着的(connectionId) !== remote) throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
   }
 
-  const remoteLayoutTarget = (id: string) => {
-    const session = sessions.get(id)
+  const requireServerProject = (connectionId: string, path: string) => {
+    const { store } = 远端()
+    if (!store.get(connectionId) || !store.hasProject(connectionId, path))
+      throw fault("not_found", "服务器项目不存在，请刷新后重试")
+    return store
+  }
+
+  const checkFiling = (sessionId: string) => {
+    const holder = sessions.leases.current(sessionId)?.holder
+    if (holder && holder !== "user") throw fault("conflict", "请先取得当前会话的写入权限")
+    const runtime = sessions.runtimeOf(sessionId) as NativeRuntime | undefined
+    if (runtime?.remoteProjectBusy?.(sessionId))
+      throw fault("conflict", "请等待当前任务结束或暂停持续目标，再切换项目文件夹")
+  }
+
+  // Sending starts with asynchronous input preparation before the runtime
+  // reports busy. Hold the same write guard across the whole synchronous change.
+  const applyFiling = (ids: readonly string[], change: () => void) => {
+    const releases: Array<() => void> = []
+    try {
+      for (const id of ids) {
+        checkFiling(id)
+        const release = opts.beforeSessionWrite?.(id, "user")
+        if (release) releases.push(release)
+      }
+      change()
+    } finally {
+      for (const release of releases.reverse()) release()
+    }
+  }
+
+  const remoteLayoutTarget = (owner: { remoteSessionId: string } | { connectionId: string; path: string }) => {
+    if ("connectionId" in owner) {
+      requireServerProject(owner.connectionId, owner.path)
+      return { executor: 连着的(owner.connectionId), cwd: owner.path }
+    }
+    const session = sessions.get(owner.remoteSessionId)
     if (!session?.connectionId || !session.remoteCwd) throw fault("invalid_request", "需要已连接的服务器会话")
     if (!session.remoteProjectPath) throw fault("invalid_request", "请先选择服务器上的项目工作目录")
     return { executor: 连着的(session.connectionId), cwd: session.remoteProjectPath }
@@ -1178,6 +1213,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     hasSecret: credentials.get(密钥名(rec.id)) !== undefined,
     state: remote ? remote.manager.stateOf(rec.id) : ({ kind: "idle" } as const),
     home: remote?.manager.executorOf(rec.id)?.loginEnv()["HOME"] || undefined,
+    projects: remote?.store.projects(rec.id),
   })
 
   /** 会话开始时的 git 基线，用于算「这次会话改了什么」。进程重启后丢失——见下方注释。 */
@@ -1731,11 +1767,14 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       executor: manager.handleOf(connectionId, rec.label),
       cwd: {
         get: () => 现在在,
-        getProject: () => projectPath,
+        // Offline filing can change the project without changing the shell's cwd.
+        getProject: () => 会话id ? sessions.get(会话id)?.remoteProjectPath : projectPath,
         setProject: (path: string) => {
           if (!会话id) throw new UserFacingError("请先打开对应的服务器主会话")
           projects.setRemoteProject(会话id, path)
-          projectPath = 现在在 = path
+          store.rememberProject(connectionId, path)
+          现在在 = path
+          opts.remoteListChanged?.()
           events.setCwd(会话id, path, path)
         },
         set: (v: string) => {
@@ -1751,7 +1790,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       },
     }
     // **会话建出来之后要认领它**，否则上面那个 `set` 永远找不到 id
-    return { spec, 认领: (id: string) => void (会话id = id) }
+    return { spec, 认领: (id: string) => {
+      会话id = id
+      const selected = sessions.get(id)?.remoteProjectPath
+      if (selected) store.rememberProject(connectionId, selected)
+    } }
   }
 
   /**
@@ -2268,15 +2311,21 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     const { 出 } = 侧边.忘掉(id)
     if (出) sessions.setSideTool(出, false)
   }
+  // The dock may still hold the previous pairing while a filing change is
+  // propagating. Check the persisted server and project at read time as well.
+  const sameRemoteScope = (a: import("../store/sessions.js").SessionRecord, b: import("../store/sessions.js").SessionRecord) =>
+    a.connectionId === b.connectionId && a.remoteProjectPath === b.remoteProjectPath
   opts.挂上读主对话?.((sideId) => {
     const main = 侧边.主对话of(sideId)
     if (!main) return undefined
+    const primary = sessions.get(main), secondary = sessions.get(sideId)
+    if (!primary || !secondary || !sameRemoteScope(primary, secondary)) return undefined
     // 主对话不在本进程（没起过 / 已停）→ undefined，工具那头如实说「读不到」
     const snap = events.peek(main)
     if (!snap) return undefined
     const { artifacts, unknown } = runs.artifactsOf(main)
     return 主对话摘要({
-      title: sessions.get(main)?.title,
+      title: primary.title,
       items: snap.items,
       queued: snap.queued ?? [],
       产出: artifacts.map((a) => a.path),
@@ -4025,8 +4074,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
 
       // A connection id also identifies its live executor and the server behind saved project paths.
       if (旧的 && (旧的.host !== req.host || 旧的.port !== 端口 || 旧的.username !== req.username)) {
-        if (store.hasSessions(旧的.id))
-          throw fault("invalid_request", "这台服务器已有会话。要更换地址、端口或账号，请添加新的服务器连接")
+        if (store.hasSessions(旧的.id) || store.projects(旧的.id).length)
+          throw fault("invalid_request", "这台服务器已有项目或会话。要更换地址、端口或账号，请添加新的服务器连接")
         if (manager.inUse(旧的.id))
           throw fault("invalid_request", "请先断开连接，再修改服务器地址、端口或账号")
       }
@@ -4579,9 +4628,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
        * **查无此会话的不记**（审查 09-24）：界面记住的那段可能在关着 DAWN 时被删了。记下它的话
        * 对照表里挂着一段死 id，界面还以为坞里有东西。当作没有侧边、把原来那段照常停掉，回 `sideGone` 让界面清坞并出声。
        */
-      const 侧边不在 = sideSessionId !== null && !sessions.get(sideSessionId)
-      const side = sideSessionId !== null && !侧边不在 ? sideSessionId : undefined
-      const main = mainSessionId !== null && sessions.get(mainSessionId) ? mainSessionId : undefined
+      const secondary = sideSessionId !== null ? sessions.get(sideSessionId) : undefined
+      const primary = mainSessionId !== null ? sessions.get(mainSessionId) : undefined
+      const 侧边不在 = sideSessionId !== null && !secondary
+      const side = secondary && (!primary || sameRemoteScope(primary, secondary)) ? secondary.id : undefined
+      const main = primary?.id
       const { 进, 出 } = 侧边.设({ side, main })
       if (出) sessions.setSideTool(出, false)
       if (进) sessions.setSideTool(进, true)
@@ -4846,13 +4897,13 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      */
     previewScienceLayout: async request => {
       if ("projectId" in request) return previewLayout(requireProject(request.projectId).workspace)
-      const { executor, cwd } = remoteLayoutTarget(request.remoteSessionId)
+      const { executor, cwd } = remoteLayoutTarget(request)
       return previewRemoteLayout(executor, cwd)
     },
     initScienceLayout: async request => {
       try {
         if ("projectId" in request) return applyLayout(requireProject(request.projectId).workspace, request.revision).result
-        const { executor, cwd } = remoteLayoutTarget(request.remoteSessionId)
+        const { executor, cwd } = remoteLayoutTarget(request)
         return await applyRemoteLayout(executor, cwd, request.revision)
       }
       catch (error) { throw fault("invalid_request", "未能补齐分析目录。{0}", error instanceof Error ? error.message : String(error)) }
@@ -5347,6 +5398,43 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * **工作区从项目取，不从请求取**——让调用方传工作区，
      * 等于把路径守卫的起点也交给它，那守卫就形同虚设。
      */
+    updateRemoteProject: async ({ connectionId, path, name, description }) => {
+      requireServerProject(connectionId, path).updateProject(connectionId, path, name, description)
+      opts.remoteListChanged?.()
+      return {}
+    },
+
+    assignRemoteProject: async ({ sessionId, connectionId, path, expectedProject }) => {
+      const { store } = 远端()
+      if (!store.get(connectionId)) throw fault("not_found", "没有这台服务器：{0}", connectionId)
+      const check = () => {
+        const record = sessions.get(sessionId)
+        if (record?.connectionId !== connectionId || (record.remoteProjectPath ?? null) !== expectedProject ||
+            !tasks?.list().some(t => t.sessionId === sessionId && t.connectionId === connectionId))
+          throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
+      }
+      check()
+      // Registered folders are available offline. A new path must come from this server.
+      if (path && !store.hasProject(connectionId, path)) {
+        await checkRemoteProject(connectionId, path)
+        check()
+      }
+      applyFiling([sessionId], () => {
+        if (!store.assignProject(connectionId, sessionId, path, expectedProject))
+          throw fault("conflict", "会话目录已变化，请重新选择项目文件夹")
+      })
+      opts.remoteListChanged?.()
+      return {}
+    },
+
+    removeRemoteProject: async ({ connectionId, path }) => {
+      const store = requireServerProject(connectionId, path)
+      const ids = store.projectSessions(connectionId, path).map(row => row.id)
+      applyFiling(ids, () => store.removeProject(connectionId, path))
+      opts.remoteListChanged?.()
+      return {}
+    },
+
     setRemoteProject: async ({ sessionId, connectionId, path, expectedCwd, expectedProject }) => {
       const current = () => {
         const record = sessions.get(sessionId)

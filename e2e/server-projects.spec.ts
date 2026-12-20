@@ -1,0 +1,261 @@
+import type { Page, Locator, TestInfo } from "@playwright/test"
+import type { ResponseOf, SessionSummary } from "../src/protocol/index.js"
+import { test, expect } from "./fixtures.js"
+import { SIDEBAR_WIDTH_KEY, SIDEBAR_MIN } from "../src/ui/state/sidebar.js"
+
+test.use({ dawnOptions: { fakeSsh: true } })
+
+async function call(page: Page, operation: string, input: unknown = {}) {
+  return page.evaluate(async ({ operation, input }) => {
+    const result = await window.dawn!.invoke(operation, input)
+    if (!result.ok) throw new Error(result.error?.message)
+    return result.data
+  }, { operation, input })
+}
+const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true })
+const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true })
+const sessions = (page: Page) => call(page, "listTemporarySessions") as Promise<SessionSummary[]>
+const home = "/home/dawn"
+async function add(page: Page, label: string) {
+  const { id } = await call(page, "saveConnection", { label, host: label.toLowerCase() + ".example", username: "dawn", secret: "dawn" }) as ResponseOf<"saveConnection">
+  await call(page, "connectRemote", { id })
+  return id
+}
+async function folder(page: Page, connectionId: string, name: string, titles: string[], existing = false) {
+  if (name && !existing) await call(page, "createBrowserDirectory", { connectionId, path: home, name })
+  const providers = await call(page, "getProviders") as ResponseOf<"getProviders">
+  const agentId = providers.agents.find(agent => agent.kind === "native")!.agentId
+  for (const title of titles) {
+    const { sessionId } = await call(page, "createTask", {
+      connectionId, agentId, ...(name ? { remoteProjectPath: home + "/" + name } : {}),
+    }) as ResponseOf<"createTask">
+    await call(page, "renameSession", { sessionId, title })
+  }
+}
+async function shot(page: Page, info: TestInfo, name: string, root: Locator) {
+  await page.mouse.move(850, 30)
+  await root.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled", caret: "hide" })
+}
+
+test("不同服务器的同名项目独立，目录、普通会话、菜单与离线历史均可用", async ({ dawn }, info) => {
+  const { page, app } = dawn
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1330, 1010))
+  const first = await add(page, "Compute-01"), second = await add(page, "Heitudi")
+  await folder(page, first, "样地调查", ["样点数据核对", "绘制分布图"])
+  await folder(page, first, "气象数据", ["月降水统计"])
+  await folder(page, first, "", ["检查服务器磁盘空间"])
+  // The test SSH adapter shares a filesystem across independently saved connections.
+  await folder(page, second, "样地调查", ["数据下载进度"], true)
+  await folder(page, second, "土壤分析", ["整理监测记录"])
+  await call(page, "disconnectRemote", { id: second })
+  await page.evaluate(key => localStorage.setItem(key, "366"), SIDEBAR_WIDTH_KEY)
+  await page.reload()
+  const nav = page.locator(".server-navigation")
+  const a = nav.locator('[data-connection-id="' + first + '"]')
+  const b = nav.locator('[data-connection-id="' + second + '"]')
+  const group = (parent: Locator) => parent.locator('[data-project-path="/home/dawn/样地调查"]')
+  await expect(a.locator(".server-project")).toHaveCount(2)
+  await expect(b.locator(".server-project")).toHaveCount(2)
+  await expect(b).not.toHaveAttribute("data-state", "ready")
+  for (const server of [a, b]) {
+    const head = group(server).locator(".proj-head > .row")
+    if (await head.getAttribute("aria-expanded") !== "true") await head.click()
+  }
+  await expect(group(a).locator(".sess-item")).toHaveCount(2)
+  await expect(group(b).locator(".sess-item")).toHaveCount(1)
+  await expect(group(a)).not.toContainText("数据下载进度")
+  await expect(a.locator(":scope > .server-session-list .sess-item")).toHaveCount(1)
+  await expect(a.locator(":scope > .server-session-list")).toContainText("检查服务器磁盘空间")
+  await shot(page, info, "server-folders", nav)
+  await group(b).locator(".proj-head > .row").click()
+  await page.reload()
+  await expect(group(b).locator(".proj-head > .row")).toHaveAttribute("aria-expanded", "false")
+  await expect(group(a).locator(".sess-item")).toHaveCount(2)
+  await button(nav, "多选服务器").click()
+  await group(a).getByRole("checkbox", { name: "选择项目：样地调查" }).check()
+  await expect(nav.locator(".side-bulk-count")).toContainText("2")
+  await expect(b.locator("input:checked")).toHaveCount(0)
+  await button(nav, "结束多选服务器").click()
+
+  const more = button(group(a), "项目操作：样地调查")
+  await more.click()
+  await expect(item(page, "项目文件夹")).toBeVisible()
+  await page.screenshot({ path: info.outputPath("project-menu.png"), clip: { x: 0, y: (await nav.boundingBox())!.y, width: 346, height: 335 }, animations: "disabled" })
+  await item(page, "项目信息").click()
+  const card = page.getByRole("dialog", { name: "项目信息：样地调查" })
+  await expect(card).toContainText(home + "/样地调查")
+  await expect(card).toContainText("2 段对话")
+  await expect(card).not.toContainText("数据下载进度")
+  await page.keyboard.press("Escape")
+  await more.click()
+  await item(page, "项目文件夹").click()
+  const layout = page.getByRole("dialog", { name: "项目文件夹", exact: true })
+  await expect(layout).toContainText("Compute-01 · /home/dawn/样地调查")
+  await button(layout, "取消").click()
+  await button(group(a), "在「样地调查」里开一段新对话").click()
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/样地调查")
+  await expect(group(a).locator(".sess-item")).toHaveCount(3)
+  await expect.poll(async () => (await sessions(page)).filter(s => s.remote?.connectionId === first && s.remote.projectPath === home + "/样地调查").length).toBe(3)
+  await more.click()
+  await item(page, "项目设置：样地调查").click()
+  const edit = page.getByRole("dialog", { name: "项目设置" })
+  await edit.getByLabel("项目名称", { exact: true }).fill("样地调查二期")
+  await edit.getByLabel("项目说明（可选）", { exact: true }).fill("春季样地复测与制图")
+  await button(edit, "保存设置").click()
+  await expect(group(a)).toContainText("样地调查二期")
+  await expect(group(b)).not.toContainText("样地调查二期")
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/样地调查")
+  await button(group(a), "项目操作：样地调查二期").click()
+  await item(page, "项目信息").click()
+  await expect(page.getByRole("dialog", { name: "项目信息：样地调查二期" })).toContainText("春季样地复测与制图")
+  await page.keyboard.press("Escape")
+  await button(group(a), "项目操作：样地调查二期").click()
+  await item(page, "删除项目：样地调查二期").click()
+  const confirm = page.getByRole("dialog").filter({ hasText: "服务器上的文件夹和文件不会被删除" })
+  await button(confirm, "移除项目").click()
+  await expect(group(a)).toHaveCount(0)
+  await expect(a.locator(":scope > .server-session-list .sess-item")).toHaveCount(4)
+  await expect(group(b)).toHaveCount(1)
+  const dir = await call(page, "browseDirectory", { connectionId: first, initialPath: home + "/样地调查" })
+  expect(dir).toMatchObject({ path: home + "/样地调查" })
+})
+
+test("窄栏离线归类和取消归类，不挪动会话的工作目录，保留空项目", async ({ dawn }, info) => {
+  const { page } = dawn
+  const id = await add(page, "Heitudi")
+  await folder(page, id, "气象数据", ["气象站汇总"])
+  await folder(page, id, "", ["核对历史数据"])
+  await call(page, "disconnectRemote", { id })
+  await page.evaluate(({ key, width }) => localStorage.setItem(key, String(width)), { key: SIDEBAR_WIDTH_KEY, width: SIDEBAR_MIN })
+  await page.reload()
+  const server = page.locator(".remote-row").filter({ hasText: "Heitudi" })
+  const project = server.locator(".server-project")
+  await expect(project).toHaveCount(1)
+  const open = async (title: string) => {
+    await server.locator(".sess-item").filter({ hasText: title }).click({ button: "right" })
+    await item(page, "归入项目文件夹…").click()
+    return page.getByRole("dialog", { name: "归入项目文件夹", exact: true })
+  }
+  const dialog = await open("核对历史数据")
+  await dialog.getByRole("combobox").selectOption(home + "/气象数据")
+  await shot(page, info, "move-session", dialog)
+  await button(dialog, "确认归类").click()
+  await expect(dialog).toHaveCount(0)
+  const head = project.locator(".proj-head > .row")
+  if (await head.getAttribute("aria-expanded") !== "true") await head.click()
+  await expect(project.locator(".sess-item")).toHaveCount(2)
+  await expect(server).not.toHaveAttribute("data-state", "ready")
+  const moved = (await sessions(page)).find(s => s.title === "核对历史数据")
+  expect(moved?.remote).toMatchObject({ connectionId: id, cwd: home, projectPath: home + "/气象数据" })
+  await shot(page, info, "narrow", page.locator(".server-navigation"))
+  for (const title of ["核对历史数据", "气象站汇总"]) {
+    const move = await open(title)
+    await move.getByRole("combobox").selectOption({ value: "" })
+    await button(move, "确认归类").click()
+    await expect(move).toHaveCount(0)
+  }
+  await page.reload()
+  await expect(project).toHaveCount(1)
+  await expect(project.locator(".sess-item")).toHaveCount(0)
+  await expect(server.locator(":scope > .server-session-list .sess-item")).toHaveCount(2)
+  // The old folder remains available without a conversation. Pick a new folder
+  // explicitly for the other session, even when its cwd is still the home folder.
+  const refile = await open("核对历史数据")
+  await button(refile, "选择文件夹").click()
+  const picker = page.getByRole("dialog", { name: "选择项目文件夹", exact: true })
+  await button(picker, "数据").click()
+  await button(picker, "选择此文件夹").click()
+  await button(refile, "确认归类").click()
+  await expect(refile).toHaveCount(0)
+  await expect(project).toHaveCount(2)
+  expect((await sessions(page)).find(s => s.title === "核对历史数据")?.remote)
+    .toMatchObject({ connectionId: id, cwd: home, projectPath: home + "/数据" })
+})
+
+test("从服务器菜单新建项目，断线后从文件夹重连并在原目录继续", async ({ dawn }, info) => {
+  const { page } = dawn
+  await add(page, "Compute-01")
+  const id = await add(page, "Heitudi")
+  await page.reload()
+  const server = page.locator('[data-connection-id="' + id + '"]')
+  await button(server, "管理服务器：Heitudi").click()
+  await item(page, "新建项目").click()
+  const create = page.getByRole("dialog", { name: "新建项目", exact: true })
+  await expect(button(create, "服务器项目")).toHaveAttribute("aria-pressed", "true")
+  await expect(create.getByLabel("服务器", { exact: true })).toHaveValue(id)
+  await create.getByLabel("项目名称", { exact: true }).fill("站点监测")
+  await create.getByLabel("项目说明（可选）", { exact: true }).fill("月度数据质控和年报")
+  await shot(page, info, "new-project", create)
+  await button(create, "创建项目").click()
+  const project = server.locator('[data-project-path="/home/dawn/站点监测"]')
+  await expect(project.locator(".sess-item")).toHaveCount(1)
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/站点监测")
+  await button(project, "项目操作：站点监测").click()
+  await item(page, "项目信息").click()
+  const card = page.getByRole("dialog", { name: "项目信息：站点监测" })
+  await expect(card).toContainText("月度数据质控和年报")
+  await shot(page, info, "project-info", card)
+  await page.keyboard.press("Escape")
+  await call(page, "disconnectRemote", { id })
+  await expect(server).not.toHaveAttribute("data-state", "ready")
+  await button(project, "项目操作：站点监测").click()
+  await item(page, "项目文件夹").click()
+  const layout = page.getByRole("dialog", { name: "项目文件夹", exact: true })
+  await expect(layout).toContainText("Heitudi · /home/dawn/站点监测")
+  await expect(server).toHaveAttribute("data-state", "ready")
+  await button(layout, "确认添加").click()
+  await expect(layout).toContainText("已补齐分析目录，原文件保持不变。")
+  await button(layout, "知道了").click()
+  expect(await call(page, "previewScienceLayout", { connectionId: id, path: home + "/站点监测" }))
+    .toMatchObject({ root: home + "/站点监测", missing: [], conflicts: [], instructions: "ready" })
+  await call(page, "disconnectRemote", { id })
+  await expect(server).not.toHaveAttribute("data-state", "ready")
+  await button(project, "在「站点监测」里开一段新对话").click()
+  await expect(project.locator(".sess-item")).toHaveCount(2)
+  await expect(server).toHaveAttribute("data-state", "ready")
+  expect((await sessions(page)).map(s => [s.remote?.connectionId, s.remote?.projectPath, s.remote?.cwd]))
+    .toEqual(Array(2).fill([id, home + "/站点监测", home + "/站点监测"]))
+})
+
+test("侧边会话改归属时解除配对，页签切到对应项目且工作目录不变", async ({ dawn }, info) => {
+  const { page } = dawn
+  const id = await add(page, "Compute-01")
+  await folder(page, id, "样地调查", ["样点数据核对", "绘制分布图"])
+  await folder(page, id, "气象数据", ["月降水统计"])
+  await folder(page, id, "", ["检查磁盘空间"])
+  await page.reload()
+  const server = page.locator('[data-connection-id="' + id + '"]')
+  const project = (name: string) => server.locator('[data-project-path="/home/dawn/' + name + '"]')
+  const expand = async (name: string) => {
+    const head = project(name).locator(".proj-head > .row")
+    await expect(head).toBeVisible()
+    if (await head.getAttribute("aria-expanded") !== "true") await head.click()
+  }
+  await expand("样地调查")
+  const row = (name: string, title: string) => project(name).locator(".sess-item").filter({ hasText: title })
+  await row("样地调查", "样点数据核对").locator(".row").click()
+  const tabs = page.getByRole("tablist", { name: "同一处的会话" })
+  await expect(tabs.getByRole("tab")).toHaveCount(2)
+  const target = row("样地调查", "绘制分布图")
+  await target.click({ button: "right" })
+  await item(page, "放进坞里").click()
+  await expect(page.locator(".side-chat-title")).toBeVisible()
+  await expect(page.locator(".side-chat-title")).toHaveText("绘制分布图")
+  await shot(page, info, "side-project-header", page.locator(".side-chat .conv-head"))
+  await target.click({ button: "right" })
+  await item(page, "归入项目文件夹…").click()
+  const dialog = page.getByRole("dialog", { name: "归入项目文件夹", exact: true })
+  await dialog.getByRole("combobox").selectOption(home + "/气象数据")
+  await button(dialog, "确认归类").click()
+  await expect(target).toHaveCount(0)
+  await expect(page.locator(".side-chat-head")).toHaveCount(0)
+  await expect(tabs.getByRole("tab")).toHaveCount(1)
+  await expand("气象数据")
+  await row("气象数据", "绘制分布图").locator(".row").click()
+  await expect(tabs.getByRole("tab")).toHaveCount(2)
+  await expect(tabs).toContainText("月降水统计")
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/样地调查")
+  await button(tabs, "在这里再开一段").click()
+  await expect(tabs.getByRole("tab")).toHaveCount(3)
+  await expect(page.locator(".conv-remote-cwd")).toHaveText("~/气象数据")
+})

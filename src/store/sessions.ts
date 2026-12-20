@@ -316,10 +316,10 @@ export class SessionStore {
          * 本地那些的 `connection_id` 是 NULL，`IS ?` 同样成立——**一条规则管两边**。
          */
         `SELECT id, sort_order FROM sessions
-          WHERE project_id IS ? AND connection_id IS ? AND pinned = ? AND archived_at IS NULL AND sort_order ${更大 ? ">" : "<"} ?
+          WHERE project_id IS ? AND connection_id IS ? AND remote_project_path IS ? AND pinned = ? AND archived_at IS NULL AND sort_order ${更大 ? ">" : "<"} ?
           ORDER BY sort_order ${更大 ? "ASC" : "DESC"} LIMIT 1`,
       )
-      .get(me.projectId ?? null, me.connectionId ?? null, me.pinned ? 1 : 0, me.sortOrder) as
+      .get(me.projectId ?? null, me.connectionId ?? null, me.remoteProjectPath ?? null, me.pinned ? 1 : 0, me.sortOrder) as
       | { id: string; sort_order: number }
       | undefined
     if (!row) return false

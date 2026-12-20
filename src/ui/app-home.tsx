@@ -13,10 +13,11 @@ import { $lang, t, tf } from './i18n/index.js'
 export interface AppHomeProps {
   client: Pick<WorkbenchClient, 'get'>
   projects: readonly ProjectSummary[]
-  connections?: readonly Pick<RemoteConnection, 'id' | 'username' | 'host' | 'port'>[] | undefined
+  connections?: readonly Pick<RemoteConnection, 'id' | 'username' | 'host' | 'port' | 'projects'>[] | undefined
   onProjectsLoaded?: ((projects: readonly ProjectSummary[]) => void) | undefined
   ready: boolean
   onOpenProject: (project: ProjectSummary) => void
+  onNewRemoteSession?: ((connectionId: string, path: string) => Promise<void>) | undefined
   onOpenSession: (session: SessionSummary) => Promise<void>
   onChooseProject: () => Promise<void>
   onNewChat: () => void
@@ -119,7 +120,7 @@ const contours = <svg className="app-home-contours" aria-hidden="true" viewBox="
 </svg>
 
 /** Backend summaries are not written into the active project's session store. */
-export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onChooseProject, onNewChat, workspaceMode = 'conversation', onEnterMode, onEnterWorkbench, onCreateProject, onEditProject, onToggleFavorite }: AppHomeProps) {
+export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onNewRemoteSession, onChooseProject, onNewChat, workspaceMode = 'conversation', onEnterMode, onEnterWorkbench, onCreateProject, onEditProject, onToggleFavorite }: AppHomeProps) {
   const locale = useStore($lang) === 'zh' ? 'zh-CN' : 'en-US'
   const relative = useMemo(() => new Intl.RelativeTimeFormat(locale), [locale])
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([])
@@ -179,7 +180,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
   }
   const formal = projects.filter(project => !project.temporary)
   const recent = allSessions
-  const remoteGroups = new Map<string, { session: SessionSummary; count: number }>()
+  const remoteGroups = new Map<string, { connectionId: string; root: string; session?: SessionSummary; count: number }>()
   // The first visible conversation per project is already the most recent one.
   const projectActivity = new Map<string, { iso: string; label: string }>()
   const today = new Date(now)
@@ -191,10 +192,23 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
       projectActivity.set(session.projectId, { iso, label })
     }
     if (!session.remote) continue
-    const key = JSON.stringify([session.projectId, session.remote.connectionId, session.remote.projectPath ?? session.remote.cwd])
+    const { connectionId, projectPath, cwd } = session.remote
+    const root = projectPath ?? cwd
+    const key = JSON.stringify([connectionId, root])
     const existing = remoteGroups.get(key)
-    if (existing) existing.count++
-    else remoteGroups.set(key, { session, count: 1 })
+    // A cd-only conversation stays in recent chats. It must not take over an
+    // explicitly selected project's card or inflate its conversation count.
+    if (existing?.session?.remote?.projectPath && !projectPath) continue
+    if (existing && !!existing.session?.remote?.projectPath === !!projectPath) existing.count++
+    else remoteGroups.set(key, { connectionId, root, session, count: 1 })
+  }
+  if (onNewRemoteSession) {
+    for (const connection of connections) for (const project of connection.projects ?? []) {
+      const key = JSON.stringify([connection.id, project.path])
+      if (!remoteGroups.get(key)?.session?.remote?.projectPath) {
+        remoteGroups.set(key, { connectionId: connection.id, root: project.path, count: 0 })
+      }
+    }
   }
   const projectById = useMemo(() => new Map(projects.map(project => [project.projectId, project])), [projects])
   const hues = useMemo(() => projectHues(projects), [projects])
@@ -242,18 +256,17 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
         })}</ButtonHints> : <p className="hint">{t("还没有项目，打开一个文件夹即可开始。")}</p>}
         {!loading && remoteGroups.size ? <div role="group" aria-label={t("远程工作区")} className="app-home-project-group app-home-remotes">
           <h3>{t("远程工作区")}</h3>
-          {[...remoteGroups].map(([key, { session, count }]) => {
-            const remote = session.remote!
-            const root = remote.projectPath ?? remote.cwd
-            const connection = connections.find(row => row.id === remote.connectionId)
+          {[...remoteGroups].map(([key, { connectionId, root, session, count }]) => {
+            const connection = connections.find(row => row.id === connectionId)
             const host = connection?.host.includes(':') && !connection.host.startsWith('[') ? `[${connection.host}]` : connection?.host
             const address = connection
               ? connection.port === 22 ? `${connection.username}@${host}:${root}` : `ssh://${connection.username}@${host}:${connection.port}${root}`
-              : `${tf("服务器配置不可用：{0}", remote.label)} · ${root}`
-            const owner = sessionProject(session)
-            const name = owner && !owner.temporary ? owner.name : root.split('/').filter(Boolean).at(-1) ?? '/'
-            return <Button key={key} variant="ghost" size="card" className="app-home-project app-home-remote-card" disabled={busy} onClick={() => void act(() => onOpenSession(session))}>
-              <span className="app-home-folder" data-hue={hues.get(session.projectId) ?? 色号(remote.connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} · {t("继续远程会话")}</span></span><返回图标 className="app-home-forward" />
+              : `${tf("服务器配置不可用：{0}", session?.remote?.label ?? connectionId)} · ${root}`
+            const owner = session && sessionProject(session)
+            const folder = !session || session.remote?.projectPath ? connection?.projects?.find(p => p.path === root) : undefined
+            const name = folder?.name ?? (owner && !owner.temporary ? owner.name : root.split('/').filter(Boolean).at(-1) ?? '/')
+            return <Button key={key} variant="ghost" size="card" className="app-home-project app-home-remote-card" disabled={busy} onClick={() => void act(() => session ? onOpenSession(session) : onNewRemoteSession!(connectionId, root))}>
+              <span className="app-home-folder" data-hue={(session && hues.get(session.projectId)) ?? 色号(connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} · {session ? t("继续远程会话") : t("开始对话")}</span></span><返回图标 className="app-home-forward" />
             </Button>
           })}
         </div> : null}

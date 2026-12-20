@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
-import { $sessions, $tempSessions, $tasks, setSessions, setTempSessions, setTasks, setSessionTitle } from "../../src/ui/state/catalog.js"
-import { loadTasks, loadSessions, loadTempSessions } from "../../src/ui/state/sync.js"
+import { $connections, $sessions, $tempSessions, $tasks, setSessions, setTempSessions, setTasks, setSessionTitle } from "../../src/ui/state/catalog.js"
+import { loadConnections, loadTasks, loadSessions, loadTempSessions } from "../../src/ui/state/sync.js"
 import type { SessionSummary, TaskSummary } from "../../src/protocol/index.js"
 
 const session = (id: string) => ({ sessionId: id, title: "旧标题", agentId: "native", kind: "native", state: "alive", projectId: "p", pinned: false, sortOrder: 0, createdAt: "2026-10-14T00:00:00Z" }) as SessionSummary
@@ -30,4 +30,25 @@ it("飞行中的旧名单不能盖掉新标题，下一次新快照仍可显示�
   expect($tasks.get()[0]!.title).toBe("新的概括标题")
   await loadSessions({ get: async () => [{ ...session("race-a"), title: "后来手动改名" }] } as never, "p")
   expect($sessions.get()[0]!.title).toBe("后来手动改名")
+})
+
+it("归类后延迟返回的旧名单不能还原旧项目，当前项目和临时列表显示相同的服务器目录", async () => {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  const remote = { connectionId: "a", label: "server", cwd: "/tmp" }
+  const loose = { ...session("same"), remote }
+  const old = { ...loose, remote: { ...remote, projectPath: "/work" } }
+  setSessions([old])
+  const slow = { get: async (op: string) => {
+    await gate
+    return op === "listConnections" ? [{ id: "a", projects: [{ path: "/work" }] }] : [old]
+  } } as never
+  const pending = [loadTempSessions(slow), loadConnections(slow)]
+  await loadTempSessions({ get: async () => [loose] } as never)
+  await loadConnections({ get: async () => [{ id: "a", projects: [] }] } as never)
+  finish()
+  await Promise.all(pending)
+  expect($connections.get()[0]?.projects).toEqual([])
+  expect($tempSessions.get()[0]?.remote).toEqual(remote)
+  expect($sessions.get()[0]?.remote).toEqual(remote)
 })

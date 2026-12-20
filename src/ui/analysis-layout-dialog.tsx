@@ -29,7 +29,7 @@ export function LayoutNotes({ plan, remote = false }: { plan?: Plan; remote?: bo
   </div>
 }
 
-export type LayoutTarget = { projectId: string } | { remoteSessionId: string; label: string }
+export type LayoutTarget = { projectId: string } | { remoteSessionId: string; label: string } | { connectionId: string; path: string; label: string }
 
 export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
   client: Pick<WorkbenchClient, "get">
@@ -38,7 +38,8 @@ export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
   onSaved: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const owner = "projectId" in target ? { projectId: target.projectId } : { remoteSessionId: target.remoteSessionId }
+  const owner = "projectId" in target ? { projectId: target.projectId } : "remoteSessionId" in target
+    ? { remoteSessionId: target.remoteSessionId } : { connectionId: target.connectionId, path: target.path }
   const [plan, setPlan] = useState<Plan>()
   const [error, setError] = useState<string>()
   const [attempt, retry] = useState(0)
@@ -66,7 +67,7 @@ export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
       setDone(true)
       onSaved()
     } catch (e) {
-      if ("remoteSessionId" in target) onSaved() // A disconnected transfer may leave some new directories.
+      if (!("projectId" in target)) onSaved() // A disconnected transfer may leave some new directories.
       setError(e instanceof Error ? e.message : String(e))
     }
     finally { setBusy(false) }
@@ -96,7 +97,7 @@ export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
         {plan.instructions === "custom" && !plan.conflicts.includes(plan.guide) &&
           <p className="hint">{tf("已保留 {0}，可自行复制需要的约定。", plan.guide)}</p>}
         {plan.enableReports && !ready && <p className="field-hint">{t("执行时记录分析步骤。点击「生成报告」后更新 README.md，并将分步报告和总报告保存到 results/reports/。")}</p>}
-        <LayoutNotes plan={plan} />
+        <LayoutNotes plan={plan} remote={!("projectId" in target)} />
         <p className="field-hint">{t("仅在项目根目录补齐缺失内容，不移动或覆盖已有文件。")}</p>
       </> : !error && <p role="status">{t("正在检查项目目录…")}</p>}
       {error && <p role="alert" className="field-error">{error}</p>}

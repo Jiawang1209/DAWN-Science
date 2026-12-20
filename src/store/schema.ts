@@ -13,7 +13,7 @@
  */
 import type Database from "better-sqlite3"
 
-export const SCHEMA_VERSION = 22
+export const SCHEMA_VERSION = 23
 
 function currentVersion(db: Database.Database): number {
   const has = db
@@ -820,6 +820,23 @@ function 迁移步骤(db: Database.Database): void {
   if (!hasColumn(db, 'sessions', 'remote_project_path')) {
     db.exec('ALTER TABLE sessions ADD COLUMN remote_project_path TEXT')
   }
+
+  // v23: keep explicitly selected folders even after the last conversation moves away.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS remote_projects (
+      connection_id TEXT NOT NULL REFERENCES remote_connections(id) ON DELETE CASCADE,
+      path TEXT NOT NULL,
+      name TEXT,
+      description TEXT,
+      PRIMARY KEY (connection_id, path)
+    );
+  `)
+  if (from < 23) db.exec(`
+    INSERT OR IGNORE INTO remote_projects (connection_id, path)
+      SELECT s.connection_id, s.remote_project_path FROM sessions s
+      JOIN remote_connections c ON c.id = s.connection_id
+      WHERE s.remote_project_path IS NOT NULL AND s.remote_project_path <> '/';
+  `)
 
   db.prepare(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)`).run(
     String(SCHEMA_VERSION),

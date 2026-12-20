@@ -2567,6 +2567,7 @@ export const OPERATIONS = {
     request: z.union([
       z.object({ projectId: z.string().min(1) }).strict(),
       z.object({ remoteSessionId: z.string().min(1) }).strict(),
+      z.object({ connectionId: z.string().min(1), path: remoteProjectPath }).strict(),
     ]),
     response: z.object({
       root: z.string(), enableReports: z.boolean().optional(), revision: z.string(), guide: z.string(), snippet: z.string(), readme: z.string(),
@@ -2579,6 +2580,7 @@ export const OPERATIONS = {
     request: z.union([
       z.object({ projectId: z.string().min(1), revision: z.string().optional() }).strict(),
       z.object({ remoteSessionId: z.string().min(1), revision: z.string().min(1) }).strict(),
+      z.object({ connectionId: z.string().min(1), path: remoteProjectPath, revision: z.string().min(1) }).strict(),
     ]),
     response: z.union([
       z

@@ -162,6 +162,29 @@ describe('App homepage', () => {
     fireEvent.click(button)
     await waitFor(() => expect(props.onOpenSession).toHaveBeenCalledWith(newest))
   })
+  it('prefers a registered project over a loose chat with the same cwd, including empty projects', async () => {
+    const remote = { connectionId: 'host', label: '服务器', cwd: '/work/data' }
+    const loose = session('loose', 'scratch', { remote, lastActiveAt: '2026-11-04T00:00:00Z' })
+    const filed = session('filed', 'scratch', { remote: { ...remote, cwd: '/tmp', projectPath: remote.cwd } })
+    const empty = session('another', 'scratch', { remote: { ...remote, cwd: '/work/empty' } })
+    const { props } = fixture([project('scratch', true)], { scratch: [loose, filed, empty] })
+    const onNew = vi.fn().mockResolvedValue(undefined)
+    render(<AppHome {...props} onNewRemoteSession={onNew} connections={[{
+      id: 'host', username: 'user', host: 'lab.example', port: 22,
+      projects: [{ path: '/work/data', name: '已归类' }, { path: '/work/empty', name: '新项目' }],
+    }]} />)
+    const group = within(await screen.findByRole('group', { name: '远程工作区' }))
+    expect(group.getAllByRole('button')).toHaveLength(2)
+    const button = group.getByRole('button', { name: /已归类/ })
+    expect(button.textContent).toContain('1 个会话')
+    fireEvent.click(button)
+    await waitFor(() => expect(props.onOpenSession).toHaveBeenCalledWith(filed))
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(group.getByRole('button', { name: /新项目/ }))
+    await waitFor(() => expect(onNew).toHaveBeenCalledWith('host', '/work/empty'))
+    expect(screen.getByRole('region', { name: '最近会话' }).textContent).toContain('Chat loose')
+  })
+
   it('keeps identical directory names on different servers separate', async () => {
     const a = session('a', 'scratch', { remote: { connectionId: 'one', label: 'Server one', cwd: '/data' } })
     const b = session('b', 'scratch', { remote: { connectionId: 'two', label: 'Server two', cwd: '/data' } })

@@ -84,6 +84,24 @@ export const fileBrowserOperations = {
     response: z.object({ path: z.string().min(1), version: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.int().min(0) }).strict(),
     mutating: true,
   },
+  assignRemoteProject: {
+    request: z.object({
+      connectionId: z.string().min(1), sessionId: z.string().min(1), path: remoteProjectPath.nullable(),
+      expectedProject: remoteProjectPath.nullable(),
+    }).strict(),
+    response: z.object({}).strict(), mutating: true,
+  },
+  updateRemoteProject: {
+    request: z.object({
+      connectionId: z.string().min(1), path: remoteProjectPath,
+      name: z.string().trim().min(1).max(120), description: z.string().trim().max(4000),
+    }).strict(),
+    response: z.object({}).strict(), mutating: true,
+  },
+  removeRemoteProject: {
+    request: z.object({ connectionId: z.string().min(1), path: remoteProjectPath }).strict(),
+    response: z.object({}).strict(), mutating: true,
+  },
   setRemoteProject: {
     request: z.object({
       sessionId: z.string().min(1),

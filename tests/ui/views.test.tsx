@@ -1059,3 +1059,33 @@ it("显式加入的多个空工作区可见，与有任务的同路径项目不�
   const { container } = render(<SessionSidebar {...base} workspaceFolders={["/one", "/two", "/w"]} tasks={[task({ workspace: "/w" })]} />)
   expect([...container.querySelectorAll(".proj-head .sess-title")].map(e => e.textContent)).toEqual(["w", "one", "two"])
 })
+
+it("按服务器项目显示名称搜索，会话的工作目录不参与归类，收起结果不改原来展开状态", () => {
+  const connectionId = "compute"
+  const remote = { connectionId, label: "计算节点", cwd: "/tmp" }
+  const rows = [
+    session({ sessionId: "a", title: "制作图表", remote: { ...remote, projectPath: "/data/plots" } }),
+    session({ sessionId: "b", title: "检查磁盘", remote: { ...remote, cwd: "/data/plots" } }),
+  ]
+  const renderSidebar = (value: string) => <SessionSidebar {...base}
+    connections={[{
+      id: connectionId, label: remote.label, host: "example.org", port: 22, username: "test", hasSecret: false,
+      sortOrder: 0, createdAt: "2026-10-11T00:00:00Z", state: { kind: "idle" },
+      projects: [{ path: "/data/plots", name: "样地调查" }],
+    }]}
+    tasks={rows.map(s => task({ taskId: s.sessionId, sessionId: s.sessionId, connectionId }))}
+    sessionOf={id => rows.find(s => s.sessionId === id)}
+    search={{ value, onChange: noop, onClose: noop, mode: "名字", onMode: noop }} />
+  const { container, rerender } = render(renderSidebar(""))
+  const header = () => container.querySelector(".server-project .proj-head > .row")!
+  fireEvent.click(header())
+  rerender(renderSidebar("样地"))
+  expect(container.querySelector(".server-project")?.textContent).toContain("制作图表")
+  expect(container.querySelector(".side-server")?.textContent).not.toContain("检查磁盘")
+  fireEvent.click(header())
+  expect(header().getAttribute("aria-expanded")).toBe("false")
+  rerender(renderSidebar(""))
+  expect(header().getAttribute("aria-expanded")).toBe("true")
+  expect(container.querySelector(".server-project")?.textContent).not.toContain("检查磁盘")
+  expect(container.querySelector(".side-server")?.textContent).toContain("检查磁盘")
+})

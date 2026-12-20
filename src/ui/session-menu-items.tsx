@@ -12,6 +12,7 @@ export interface SessionMenuActions {
   onMove?: ((direction: "up" | "down") => void) | undefined
   onArchive?: (() => void) | undefined
   onMarkUnread?: (() => void) | undefined
+  onFileProject?: (() => void) | undefined
   onExtra?: ((action: 会话额外动作) => void) | undefined
   onDelete?: (() => void) | undefined
 }
@@ -35,6 +36,7 @@ export function SessionMenuItems({ pinned, unread, actions, onRename, onClose, o
     {actions.onPin ? item(pinned ? t("取消置顶") : t("置顶"), actions.onPin) : null}
     {actions.onRename ? item(t("重命名"), onRename) : null}
     {actions.onMove ? <>{item(t("上移"), () => actions.onMove!("up"))}{item(t("下移"), () => actions.onMove!("down"))}</> : null}
+    {actions.onFileProject ? item(t("归入项目文件夹…"), actions.onFileProject) : null}
     {actions.onArchive ? item(t("收进归档"), actions.onArchive) : null}
     {actions.onMarkUnread && !unread ? item(t("标为未读"), actions.onMarkUnread) : null}
     {actions.onExtra ? <>

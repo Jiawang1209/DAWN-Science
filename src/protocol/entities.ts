@@ -374,6 +374,9 @@ export const RemoteConnectionSchema = z
     state: RemoteStateSchema,
     /** 登录时取得的家目录，仅在连接可用时提供，供创建会话前选目录。 */
     home: z.string().min(1).optional(),
+    projects: z.array(z.object({
+      path: z.string().min(1), name: z.string().optional(), description: z.string().optional(),
+    }).strict()).optional(),
   })
   .strict()
 export type RemoteConnection = z.infer<typeof RemoteConnectionSchema>

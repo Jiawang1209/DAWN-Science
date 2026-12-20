@@ -13,6 +13,10 @@ import { RemoteProjectDialog } from './remote-project-dialog.js'
 export interface ProjectDialogProps {
   client: Pick<WorkbenchClient, 'get' | 'pickDirectory'>
   project?: ProjectSummary | undefined
+  serverProject?: {
+    name: string; description?: string | undefined; workspace: string; label: string
+    save: (name: string, description: string) => Promise<void>
+  } | undefined
   defaultParent?: string | undefined
   creation?: {
     task: boolean
@@ -22,13 +26,14 @@ export interface ProjectDialogProps {
     unavailable?: string | undefined
     onAddServer: () => void
     onLocalTask: (workspace?: string) => Promise<void>
-    onRemote: (server: RemoteConnection, path: string | undefined, scienceLayout: boolean) => Promise<void>
+    onRemote: (server: RemoteConnection, path: string | undefined, scienceLayout: boolean, description: string) => Promise<void>
   } | undefined
   onSaved: (project: ProjectSummary) => void
   onClose: () => void
 }
 
-export function ProjectDialog({ client, project, defaultParent, creation, onSaved, onClose }: ProjectDialogProps) {
+export function ProjectDialog({ client, project: localProject, serverProject, defaultParent, creation, onSaved, onClose }: ProjectDialogProps) {
+  const project = serverProject ?? localProject
   const dialog = useRef<HTMLDialogElement>(null)
   const busyRef = useRef(false), live = useRef(true)
   const [name, setName] = useState(project?.name ?? '')
@@ -90,7 +95,9 @@ export function ProjectDialog({ client, project, defaultParent, creation, onSave
     if (!project && !remote && (!task || parent.trim()) && !/^(\/|[A-Za-z]:[\\/])/.test(parent.trim())) { setProblem(t("请选择保存位置或粘贴绝对路径。")); return }
     busyRef.current = true; setBusy(true); setProblem(undefined)
     try {
-      if (remote && creation) {
+      if (serverProject) {
+        await serverProject.save(trimmed, description.trim())
+      } else if (remote && creation) {
         if (!server || creation.unavailable) return
         let path = remotePath || undefined
         if (!task) {
@@ -100,7 +107,7 @@ export function ProjectDialog({ client, project, defaultParent, creation, onSave
           await client.get('createBrowserDirectory', {connectionId: server.id, path: root, name: trimmed})
           path = root.replace(/\/$/, '') + '/' + trimmed
         }
-        try { await creation.onRemote(server, path, !task && scienceLayout) }
+        try { await creation.onRemote(server, path, !task && scienceLayout, task ? '' : description.trim()) }
         catch (error) {
           if (!task && path) throw new Error(tf("已创建 {0}，但会话未能打开。请从「新建任务」选择该文件夹。{1}", path, error instanceof Error ? error.message : String(error)))
           throw error
@@ -108,8 +115,8 @@ export function ProjectDialog({ client, project, defaultParent, creation, onSave
       } else if (task && creation) {
         await creation.onLocalTask(parent.trim() || undefined)
       } else {
-        const saved = project
-          ? await client.get<ProjectSummary>('updateProject', { projectId: project.projectId, name: trimmed, description: description.trim() })
+        const saved = localProject
+          ? await client.get<ProjectSummary>('updateProject', { projectId: localProject.projectId, name: trimmed, description: description.trim() })
           : await client.get<ProjectSummary>('createProject', { name: trimmed, parentDirectory: parent.trim(), description: description.trim(), scienceLayout })
         if (live.current) onSaved(saved)
       }
@@ -142,6 +149,7 @@ export function ProjectDialog({ client, project, defaultParent, creation, onSave
           </div>
           {creation.unavailable && <p className="field-error" role="alert">{creation.unavailable}</p>}
         </Field>}
+        {serverProject && <div className="remote-project-server"><服务器描边图标 /><span>{serverProject.label}</span></div>}
         {!task && <Field id="project-name" label={t("项目名称")}>
           <input id="project-name" className="control" value={name} maxLength={120} autoComplete="off" placeholder={t("例如：植物基因组分析")} onChange={event => setName(event.target.value)} /></Field>}
         {project ? <div className="field"><span className="field-label">{t("项目目录")}</span><p className="project-target">{project.workspace}</p><p className="field-hint">{t("修改名称只改变显示名称，不会重命名文件夹。")}</p></div> : <Field id="project-parent" label={task ? t("项目文件夹（可选）") : t("保存位置")}>
@@ -157,7 +165,7 @@ export function ProjectDialog({ client, project, defaultParent, creation, onSave
           {task && !remote && <p className="field-hint">{t("不选文件夹时，开始普通对话。")}</p>}
           {target && !task ? <p className="project-target" aria-live="polite">{t("将创建")} <span>{target}</span></p> : null}
         </Field>}
-        {!task && !remote && <Field id="project-description" label={t("项目说明（可选）")} hint={t("方便自己识别项目，不会发送给 AI。") }>
+        {!task && <Field id="project-description" label={t("项目说明（可选）")} hint={t("方便自己识别项目，不会发送给 AI。") }>
           <textarea id="project-description" className="control" rows={2} maxLength={4000} value={description} placeholder={t("记录这个项目要做什么")} onChange={event => setDescription(event.target.value)} /></Field>}
         {!task && !project ? <div>
           <Button ref={scienceButton} variant="outline" size="sm" className="project-science-trigger"

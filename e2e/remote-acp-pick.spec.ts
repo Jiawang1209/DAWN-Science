@@ -119,7 +119,10 @@ test("**服务器上的新对话：模型选择器里有 claude-acp、没有 cod
   expect(sessions).toMatchObject([{remote: {cwd: "/home/dawn/数据", projectPath: "/home/dawn/数据"}}])
 
   // ④ **空会话被顶替，不是多出一条**：那台机器底下只有这一段
-  await expect(page.locator(".side-server").locator("li")).toHaveCount(1)
+  const server = page.locator(".side-server")
+  await expect(server.locator(".server-project")).toHaveCount(1)
+  await expect(server.locator(".sess-item")).toHaveCount(1)
+  await expect(server.locator('[data-project-path="/home/dawn/数据"] .sess-item')).toHaveCount(1)
 })
 
 test.describe("T3 之前接入的老条目", () => {

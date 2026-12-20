@@ -122,7 +122,21 @@ export const setSessions = (v: readonly SessionSummary[]) => setList($sessions, 
  * 临时会话跑进项目里，或者反过来。
  */
 export const $tempSessions = atom<readonly SessionSummary[]>([])
-export const setTempSessions = (v: readonly SessionSummary[]) => setList($tempSessions, v)
+export const setTempSessions = (v: readonly SessionSummary[]) => {
+  const changed = setList($tempSessions, v)
+  // A local project can also host temporary sessions. Keep its remote metadata
+  // in sync when filing changes only the server list, preserving local state.
+  const current = $sessions.get()
+  if (current.some(s => s.remote)) {
+    const remoteById = new Map(v.filter(s => s.remote).map(s => [s.sessionId, s.remote]))
+    const updated = current.map(s => {
+      const remote = remoteById.get(s.sessionId)
+      return remote && s.remote?.connectionId === remote.connectionId ? { ...s, remote } : s
+    })
+    setSessions(updated)
+  }
+  return changed
+}
 
 /** 订阅快照与状态推送是此刻的权威，不能继续拿旧名单禁用输入。 */
 const sessionStateVersions = new Map<string, number>()

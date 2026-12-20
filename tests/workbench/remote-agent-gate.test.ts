@@ -55,7 +55,7 @@ function 假客户端(): SshClientLike {
   return c
 }
 
-function 起一套(ssh = 假客户端) {
+function 起一套(ssh = 假客户端, beforeSessionWrite = (_id: string): (() => void) | undefined => undefined) {
   const db = new Database(":memory:")
   migrate(db)
   const sessionStore = new SessionStore(db)
@@ -71,19 +71,22 @@ function 起一套(ssh = 假客户端) {
   const projects = new ProjectManager({ projects: projectStore, sessions: sessionStore, runs, registry })
   const store = new ConnectionStore(db)
   const manager = new RemoteConnections({ createClient: ssh, secretFor: () => 假口令 })
+  const events = new SessionTranscripts({ terminalMaxChars: 10_000 })
+  let readMain: ((id: string) => string | undefined) | undefined
   const backend = createWorkbenchBackend({
     projects,
     projectStore,
     runs,
     sessions,
     registry,
-    events: new SessionTranscripts({ terminalMaxChars: 10_000 }),
+    events, beforeSessionWrite,
+    挂上读主对话: read => { readMain = read },
     credentials: memoryCredentials(),
     tasks: new TaskStore(db),
     scratchRoot: mkdtempSync(join(tmpdir(), "dawn-scratch-")),
     remote: { store, manager },
   })
-  return { server: new WorkbenchServer(backend), backend, sessions, projects, manager, runtime }
+  return { server: new WorkbenchServer(backend), backend, sessions, projects, manager, runtime, events, readMain: (id: string) => readMain?.(id) }
 }
 
 describe("远端建任务的准入", () => {
@@ -151,6 +154,79 @@ describe("远端建任务的准入", () => {
     const task = await backend.createTask(request) as ResponseOf<"createTask">
     expect(sessions.get(task.sessionId!)).toMatchObject({remoteCwd: request.remoteProjectPath, remoteProjectPath: request.remoteProjectPath})
     expect(start.mock.calls[0]![0].remote?.cwd.get()).toBe(request.remoteProjectPath)
+  })
+
+  it("会话重新归类后不能读取原项目主对话，也不能从另一台同路径服务器读取", async () => {
+    const { backend, events, readMain } = 起一套(造一台假服务器)
+    const add = async (label: string) =>
+      (await backend.saveConnection({ label, host: label + ".example", username: "dawn" }) as ResponseOf<"saveConnection">).id
+    const connectionId = await add("one"), path = "/home/dawn/数据"
+    const create = async (id: string) =>
+      (await backend.createTask({ connectionId: id, agentId: "ds-chat", remoteProjectPath: path }) as ResponseOf<"createTask">).sessionId!
+    const mainSessionId = await create(connectionId), sideSessionId = await create(connectionId)
+    const other = await create(await add("two"))
+    events.userTurn(mainSessionId, "属于原项目的内容")
+    await backend.setSideSession({ mainSessionId, sideSessionId })
+    expect(readMain(sideSessionId)).toContain("属于原项目的内容")
+    await backend.assignRemoteProject({ connectionId, sessionId: sideSessionId, path: null, expectedProject: path })
+    expect(readMain(sideSessionId)).toBeUndefined()
+    await backend.setSideSession({ mainSessionId, sideSessionId })
+    expect(readMain(sideSessionId)).toBeUndefined()
+    await backend.setSideSession({ mainSessionId, sideSessionId: other })
+    expect(readMain(other)).toBeUndefined()
+  })
+
+  it("准备发送时阻止归类和整组移除，失败后释放已取得的保护", async () => {
+    let pending: string | undefined
+    const locked = new Set<string>()
+    const { backend, server, sessions } = 起一套(造一台假服务器, id => {
+      if (id === pending) throw new Error("正在准备输入")
+      locked.add(id)
+      return () => { locked.delete(id) }
+    })
+    const { id: connectionId } = await backend.saveConnection({ label: "test", host: "fake.example", username: "dawn" }) as ResponseOf<"saveConnection">
+    const path = "/home/dawn/数据"
+    const create = async () => (await backend.createTask({ agentId: "ds-chat", connectionId, remoteProjectPath: path }) as ResponseOf<"createTask">).sessionId!
+    const first = await create(), second = await create()
+    pending = second
+    const move = { sessionId: second, connectionId, expectedProject: path, path: null }
+    expect(await server.handle("assignRemoteProject", move)).toMatchObject({ ok: false })
+    expect(await server.handle("removeRemoteProject", { connectionId, path })).toMatchObject({ ok: false })
+    expect(locked.size).toBe(0)
+    expect([first, second].map(id => sessions.get(id)?.remoteProjectPath)).toEqual([path, path])
+    pending = undefined
+    expect(await server.handle("assignRemoteProject", move)).toMatchObject({ ok: true })
+    expect(await server.handle("removeRemoteProject", { connectionId, path })).toMatchObject({ ok: true })
+    expect(locked.size).toBe(0)
+  })
+
+  it("按服务器独立登记项目，离线归类只改项目归属，移除保留会话、目录和另一台的同名项目", async () => {
+    const { server, backend, sessions } = 起一套(造一台假服务器)
+    const create = async (label: string) => {
+      const { id: connectionId } = await backend.saveConnection({ label, host: label + ".example", username: "dawn" }) as ResponseOf<"saveConnection">
+      const task = await backend.createTask({ connectionId, agentId: "ds-chat", remoteProjectPath: "/home/dawn/数据" }) as ResponseOf<"createTask">
+      return { connectionId, sessionId: task.sessionId! }
+    }
+    const a = await create("one"), b = await create("two")
+    const path = "/home/dawn/数据", target = { connectionId: a.connectionId, path }
+    const plain = await backend.createTask({ connectionId: a.connectionId, agentId: "ds-chat" }) as ResponseOf<"createTask">
+    const move = { ...target, sessionId: plain.sessionId!, expectedProject: null }
+    await backend.disconnectRemote({ id: a.connectionId })
+    expect(await server.handle("assignRemoteProject", { ...move, connectionId: b.connectionId })).toMatchObject({ ok: false })
+    expect(await server.handle("assignRemoteProject", move)).toMatchObject({ ok: true })
+    expect(await server.handle("assignRemoteProject", move)).toMatchObject({ ok: false })
+    expect(sessions.get(plain.sessionId!)).toMatchObject({ remoteProjectPath: path, remoteCwd: "/home/dawn" })
+    expect(await server.handle("updateRemoteProject", { ...target, name: "一号", description: "实验" })).toMatchObject({ ok: true })
+    const rows = await backend.listConnections({}) as ResponseOf<"listConnections">
+    expect(rows[0]?.projects).toEqual([{ path, name: "一号", description: "实验" }])
+    expect(rows[1]?.projects).toEqual([{ path }])
+    expect(await server.handle("removeRemoteProject", target)).toMatchObject({ ok: true })
+    expect(sessions.get(a.sessionId)?.remoteProjectPath).toBeUndefined()
+    expect(sessions.get(plain.sessionId!)?.remoteCwd).toBe("/home/dawn")
+    expect(sessions.get(b.sessionId)?.remoteProjectPath).toBe(path)
+    await backend.connectRemote({ id: a.connectionId })
+    expect(await server.handle("previewScienceLayout", target)).toMatchObject({ ok: false })
+    expect(await server.handle("previewScienceLayout", { connectionId: b.connectionId, path })).toMatchObject({ ok: true, data: { root: path } })
   })
 
   it("切换项目须校验连接、会话写权、忙碌状态和目录，目录变化时保留原项目", async () => {

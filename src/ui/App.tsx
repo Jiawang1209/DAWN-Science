@@ -9,7 +9,8 @@ import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
 import { AppHome, HomeButton } from './app-home.js'
 import { $appPage, showHome, showWorkbench, appPageRevision, invalidateAppNavigation } from './state/app-page.js'
-import { RemoteProjectDialog, type RemoteProjectTarget } from './remote-project-dialog.js'
+import type { ServerProject } from './server-navigation.js'
+import { FileRemoteSessionDialog, RemoteProjectDialog, type RemoteProjectTarget } from './remote-project-dialog.js'
 import { AnalysisLayoutDialog } from './analysis-layout-dialog.js'
 import { ProjectDialog } from './project-dialog.js'
 import { setTempSessions, setProjects } from './state/catalog.js'
@@ -833,7 +834,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
        * 而改它的可能是 `run_code`（在服务器上探到唯一一条就自己写进去）。
        * 界面这边没有别的办法知道，不重取就会一直显示「还没选」。
        */
-      onRemoteListChanged: () => void loadConnections(client),
+      onRemoteListChanged: () => {
+        void loadConnections(client)
+        void loadTempSessions(client)
+      },
       // 更新的进度（2026-09-06）：**推来的整份状态直接换掉手里那份**，界面不自己算
       onUpdatePush: (u) => 设更新回执(u),
       /**
@@ -1562,8 +1566,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   /** 选择位置不会创建任务。本地确认后先进入输入页，远端确认后打开对应服务器会话。 */
   const [homeWorkspaceIntent, setHomeWorkspaceIntent] = useState<{ path: string | undefined }>()
+  const [filingSession, setFilingSession] = useState<SessionSummary>()
+  const filingServer = connections.find(c => c.id === filingSession?.remote?.connectionId)
   const [homeProjectDialog, setHomeProjectDialog] = useState<{
     project?: ProjectSummary; revision: number; task?: boolean; initialServer?: string; addedServer?: string
+    editServer?: ServerProject & { connectionId: string; label: string }
   }>()
   const openTaskDialog = useCallback((initialServer?: string) => {
     setHomeProjectDialog(current => current ?? { task: true, revision: appPageRevision(), ...(initialServer ? { initialServer } : {}) })
@@ -2146,6 +2153,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     try {
       await client.get("connectRemote", { id })
       await loadConnections(client)
+      return true
     } catch (e) {
       /**
        * **连不上要说清是为什么。**
@@ -2155,6 +2163,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
        */
       setConnProblem(e instanceof Error ? e.message : String(e))
       await loadConnections(client)
+      return false
     } finally {
       setConnBusy(undefined)
     }
@@ -2341,6 +2350,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 菜单会说「没有可引用的文件」，好过拿另一台机器上的目录冒充。
    */
   const 坞里那段所在 = (侧边id ? [...sessions, ...tempSessions].find((x) => x.sessionId === 侧边id) : undefined)?.remote
+  // A previously docked conversation may have been filed under another project.
+  useEffect(() => {
+    if (坞里那段所在 && 坞的地方 && $侧边地方.get() === 坞的地方 && $侧边会话id.get() === 侧边id &&
+        侧边地方键({ remote: 坞里那段所在 }) !== 坞的地方) 从坞拿下()
+  }, [坞里那段所在, 坞的地方, 侧边id])
   const 坞的根 = 坞里那段所在?.cwd
   const 坞连接对得上 = !坞里那段所在 || 坞里那段所在.connectionId === 文件所在?.connectionId
   const 坞引用文件 = useMemo(
@@ -2644,13 +2658,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     inherit?: { agentId: string; contextFromSessionId: string },
   ): Promise<string | undefined> => {
     let id: string | undefined
-    if (地方.startsWith("r:")) {
-      const c = connections.find((x) => x.id === 地方.slice(2))
+    if (地方.startsWith("r:") || 地方.startsWith("rp:")) {
+      const remote = 地方.startsWith("rp:") ? tempSessions.find(s => 侧边地方键(s) === 地方)?.remote : undefined
+      const connectionId = 地方.startsWith("r:") ? 地方.slice(2) : remote?.connectionId
+      const c = connections.find(x => x.id === connectionId)
       if (!c) {
         说(t("这台服务器已经不在连接列表里了，坞里没法另开"))
         return undefined
       }
-      const location = !inherit && session?.remote?.connectionId === c.id ? remoteProjectOption(session.remote) : {}
+      const location = !inherit ? remoteProjectOption(remote) : {}
       id = await startRemoteSession({ id: c.id, label: c.label }, { 不切过去: true, ...location, ...inherit })
     } else if (地方 === 临时地方) {
       id = await 新建任务({ 不切过去: true, ...inherit })
@@ -4683,7 +4699,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     const originSession = $activeSessionId.get(), originTerminal = $dockSessionId.get()
     const terminal = quote.source.terminalId ? 终端们.find(row => row.sessionId === quote.source.terminalId) : undefined
     const terminalProject = terminal?.projectId ? projects.find(row => row.projectId === terminal.projectId) : undefined
-    const place = terminal?.remote ? `r:${terminal.remote.connectionId}` : terminalProject && !terminalProject.temporary ? `p:${terminalProject.projectId}` : $侧边地方.get() ?? 临时地方
+    const place = terminal?.remote ? 侧边地方键(terminal)! : terminalProject && !terminalProject.temporary ? `p:${terminalProject.projectId}` : $侧边地方.get() ?? 临时地方
     if ($侧边地方.get() !== place) 载入侧边(place)
     let id = $侧边会话id.get()
     if (!id) {
@@ -5619,7 +5635,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     // 侧栏「会话」那一组的也不画（与坞的 `t:` 同一个判据；宿主可能是占着临时根的普通项目，只看 `temporary` 会漏）
     if (!远端 && (!项目 || 项目.temporary || 在会话那一组(session, tasks))) return null
     // 远端会话住在 `tempSessions`（2026-08-23 审查抓的：只筛 `sessions` 时远端那一条分栏永远是空的）
-    const 同处 = (远端 ? tempSessions : sessions).filter((x) => 能进坞(x) && !x.archivedAt && (!closedSessionTabs.has(x.sessionId) || x.sessionId === session.sessionId) && (远端 ? x.remote?.connectionId === 远端 : !x.remote && x.projectId === session.projectId))
+    const 同处 = (远端 ? tempSessions : sessions).filter((x) => 能进坞(x) && !x.archivedAt && (!closedSessionTabs.has(x.sessionId) || x.sessionId === session.sessionId) && (远端
+      ? x.remote?.connectionId === 远端 && x.remote.projectPath === session.remote?.projectPath
+      : !x.remote && x.projectId === session.projectId))
     if (!同处.some(x => x.sessionId === session.sessionId)) 同处.push(session)
     return (
       <SessionTabs
@@ -5649,6 +5667,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onArchive: () => archiveSession(target),
             onMarkUnread: () => 标未读(id, true),
             onMove: direction => moveSession(target, direction),
+            onFileProject: task && target.remote && connections.some(c => c.id === target.remote?.connectionId) ? () => setFilingSession(target) : undefined,
             onExtra: task ? action => sessionExtra(target, task, action) : undefined,
             onDelete: () => askDeleteSession(target),
           }
@@ -5687,6 +5706,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           setDockOpen(true)
         }}
         onEnterWorkbench={() => { setBrowseAllProjects(true); showWorkbench() }}
+        onNewRemoteSession={async (connectionId, path) => {
+          const server = connections.find(c => c.id === connectionId)
+          if (!server) throw new Error(t("这台服务器已经不在连接列表里了"))
+          const revision = appPageRevision()
+          const id = await startRemoteSession(server, { 不切过去: true, remoteProjectPath: path })
+          if (!id) throw new Error(t("未能创建远端会话，请检查服务器设置后重试"))
+          if (appPageRevision() === revision) await enterHomeConversation(() => setActiveSessionId(id))
+        }}
         onCreateProject={() => setHomeProjectDialog({ revision: appPageRevision() })}
         onEditProject={project => setHomeProjectDialog({ project, revision: appPageRevision() })}
         onToggleFavorite={async project => {
@@ -5839,12 +5866,26 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       /> : null}
 
       {/* 不可逆操作的确认。**自己写的**——Electron 里 confirm() 直接抛错 */}
+      {filingSession && filingServer && <FileRemoteSessionDialog client={client} session={filingSession} server={filingServer}
+        onClose={() => setFilingSession(undefined)} onSaved={async () => {
+          await Promise.all([loadConnections(client), loadTempSessions(client)])
+          setFilingSession(undefined)
+        }} />}
       {projectPicker && <RemoteProjectDialog client={client} target={projectPicker}
         onClose={() => setProjectPicker(undefined)} onSaved={saveRemoteProject} />}
       {layoutTarget && <AnalysisLayoutDialog client={client} target={layoutTarget}
         onSaved={目录批次完成} onClose={() => setLayoutTarget(undefined)} />}
       {homeProjectDialog ? <ProjectDialog client={client} project={homeProjectDialog.project} defaultParent={默认工作区?.path}
-        creation={homeProjectDialog.project ? undefined : {
+        serverProject={homeProjectDialog.editServer && {
+          ...homeProjectDialog.editServer, workspace: homeProjectDialog.editServer.path,
+          save: async (name, description) => {
+            const { connectionId, path } = homeProjectDialog.editServer!
+            await client.get("updateRemoteProject", { connectionId, path, name, description })
+            await loadConnections(client)
+            setHomeProjectDialog(undefined)
+          },
+        }}
+        creation={homeProjectDialog.project || homeProjectDialog.editServer ? undefined : {
           task: !!homeProjectDialog.task,
           initialServer: homeProjectDialog.initialServer,
           addedServer: homeProjectDialog.addedServer,
@@ -5864,11 +5905,17 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               }
             })
           },
-          onRemote: async (server, path, scienceLayout) => {
+          onRemote: async (server, path, scienceLayout, description) => {
             const id = await startRemoteSession(server, { 不切过去: true, ...(path ? { remoteProjectPath: path } : {}) })
             if (!id) throw new Error(t("未能创建远端会话，请检查服务器设置后重试"))
             // Keep the dialog busy until the requested files are in place, even if navigation changed.
             const owner = { remoteSessionId: id }
+            if (description && path) {
+              try {
+                await client.get("updateRemoteProject", { connectionId: server.id, path, name: path.split("/").at(-1)!, description })
+                await loadConnections(client)
+              } catch (error) { fail(error) }
+            }
             let retryLayout = false
             if (scienceLayout) {
               try {
@@ -6041,6 +6088,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           agents={agentIds}
           agentLabel={agentLabel}
           onDeleteProject={askDeleteProject}
+          onEditProject={project => setHomeProjectDialog({ project, revision: appPageRevision() })}
           onProjectLayout={id => setLayoutTarget({ projectId: id })}
           activeProjectId={projectId}
           activeSessionId={sessionId}
@@ -6075,6 +6123,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           onPinSession={pinSession}
           onArchiveSession={archiveSession}
           onPutSessionInDock={放会话进坞}
+          onFileRemoteSession={setFilingSession}
           onSessionExtra={sessionExtra}
           onMarkUnread={(s) => 标未读(s.sessionId, true)}
           onArchiveMany={archiveMany}
@@ -6096,6 +6145,36 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onEdit: (c) => { setConnIntent("edit"); setConnProblem(undefined); setConnProblemId(undefined); setConnDraft({ id: c.id, label: c.label, group: c.group, host: c.host, port: c.port, username: c.username, privateKeyPath: c.privateKeyPath, hasSecret: c.hasSecret }) },
             onConnect: (id) => { void connectRemote(id) },
             onNewTask: c => openTaskDialog(c.id),
+            onNewProject: c => setHomeProjectDialog({ revision: appPageRevision(), initialServer: c.id }),
+            onProjectAction: (server, folder, action) => {
+              const { path, name, description } = folder
+              const owner = { connectionId: server.id, path }
+              if (action === "new") {
+                void startRemoteSession(server, { remoteProjectPath: path })
+              } else if (action === "layout") {
+                const revision = appPageRevision()
+                const open = () => setLayoutTarget({ ...owner, label: server.label })
+                if (server.state.kind === "ready") open()
+                else void connectRemote(server.id).then(ok => {
+                  if (ok && appPageRevision() === revision) open()
+                }).catch(fail)
+              } else if (action === "edit") {
+                setHomeProjectDialog({ revision: appPageRevision(), editServer: { ...owner, label: server.label, name, description } })
+              } else {
+                const count = tempSessions.filter(row => row.remote?.connectionId === server.id && row.remote.projectPath === path).length
+                setConfirming({
+                  title: tf("从工作台移除项目「{0}」？", name),
+                  detail: <>{server.label} · {tf("{0} 段对话", count)}<p>{t("项目下的会话将保留在该服务器下，工作目录不变。")}</p></>,
+                  safety: <><b>{t("服务器上的文件夹和文件不会被删除。")}</b><br />{path}</>,
+                  confirmLabel: t("移除项目"),
+                  onConfirm: () => {
+                    void client.get("removeRemoteProject", owner)
+                      .then(() => Promise.all([loadConnections(client), loadTempSessions(client)]))
+                      .catch(fail)
+                  },
+                })
+              }
+            },
             onDisconnect: (id) => {
               setConnProblem(undefined); setConnProblemId(id)
               void client.get("disconnectRemote", { id }).then(() => loadConnections(client))

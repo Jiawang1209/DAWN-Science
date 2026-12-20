@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import Database from "better-sqlite3"
 import { migrate, SCHEMA_VERSION } from "../../src/store/schema.js"
+import { ConnectionStore } from "../../src/store/connections.js"
 import { SessionStore } from "../../src/store/sessions.js"
 
 function makeDb(): Database.Database {
@@ -29,6 +30,27 @@ describe("migrate", () => {
     const saved = new SessionStore(db).get("legacy")
     expect(saved?.remoteCwd).toBe("/tmp")
     expect(saved?.remoteProjectPath).toBeUndefined()
+  })
+
+  it("从 v22 按服务器和已选目录恢复项目，去重且忽略普通工作目录", () => {
+    const db = makeDb()
+    const connections = new ConnectionStore(db)
+    const sessions = new SessionStore(db)
+    for (const id of ["alpha", "beta"]) {
+      connections.insert({ id, host: id, username: "dawn", label: id, port: 22, sortOrder: 0, createdAt: base.createdAt })
+      for (const suffix of ["a", "b", "loose"]) {
+        sessions.insert({
+          ...base, id: id + suffix, connectionId: id, sessionDir: "/w/" + id + suffix, remoteCwd: "/tmp",
+          ...(suffix === "loose" ? {} : { remoteProjectPath: "/work/data" }),
+        })
+      }
+    }
+    db.exec("DROP TABLE remote_projects; UPDATE schema_meta SET value = '22' WHERE key = 'version'")
+    migrate(db)
+    for (const id of ["alpha", "beta"]) {
+      expect(connections.projects(id).map(p => p.path)).toEqual(["/work/data"])
+    }
+    expect(sessions.get("alphaloose")?.remoteProjectPath).toBeUndefined()
   })
 
   it("记录 schema 版本", () => {
@@ -62,6 +84,21 @@ describe("SessionStore", () => {
   let store: SessionStore
   beforeEach(() => {
     store = makeStore()
+  })
+
+  it("远端会话移动只与同一个项目的邻居换位", () => {
+    for (const id of ["first", "other", "loose", "last"]) {
+      store.insert({
+        ...base, id, sessionDir: "/w/" + id, connectionId: "host", remoteCwd: "/tmp",
+        ...(id === "loose" ? {} : { remoteProjectPath: id === "other" ? "/beta/data" : "/alpha/data" }),
+      })
+    }
+    const rank = (id: string) => store.get(id)!.sortOrder
+    const before = ["first", "other", "loose", "last"].map(rank)
+    expect(store.move("first", "up")).toBe(true)
+    expect(["last", "other", "loose", "first"].map(rank)).toEqual(before)
+    expect(store.move("other", "down")).toBe(false)
+    expect(store.move("loose", "up")).toBe(false)
   })
 
   it("远端项目跨重载保留，后续 cd 只更新工作目录，同机的其他会话不受影响", () => {

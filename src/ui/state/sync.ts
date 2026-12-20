@@ -64,10 +64,28 @@ export function fail(e: unknown): void {
   note(e instanceof WorkbenchClientError ? e.message : String(e))
 }
 
+// Push notifications and the mutation's own refresh can overlap. Let a caller
+// use its result unless a newer snapshot has already been applied.
+function orderedSnapshots<T>(apply: (value: T) => void) {
+  let issued = 0, applied = 0
+  return (pending: Promise<T>, merge?: (snapshot: T) => T): Promise<void> => {
+    const id = ++issued
+    return pending.then(value => {
+      if (id < applied) return
+      applied = id
+      // Merge in the same callback as the write. A second promise hop lets
+      // tasks render a temporary row before their session summary arrives.
+      apply(merge ? merge(value) : value)
+    }).catch(error => { if (id >= applied) fail(error) })
+  }
+}
+const refreshTempSessions = orderedSnapshots<SessionSummary[]>(setTempSessions)
+const refreshConnections = orderedSnapshots<RemoteConnection[]>(setConnections)
+
 /** 临时会话：**跨项目的一问**，见 `listTemporarySessions` 的说明 */
 export const loadTempSessions = (c: WorkbenchClient): Promise<void> => {
   const merge = sessionTitleSnapshotMerger<SessionSummary>()
-  return c.get<SessionSummary[]>("listTemporarySessions").then(v => { setTempSessions(merge(v)) }).catch(fail)
+  return refreshTempSessions(c.get<SessionSummary[]>("listTemporarySessions"), merge)
 }
 
 /**
@@ -77,12 +95,7 @@ export const loadTempSessions = (c: WorkbenchClient): Promise<void> => {
  * 而后者会被读成「你还没加过服务器」。
  */
 export const loadConnections = (c: WorkbenchClient): Promise<void> =>
-  c
-    .get<RemoteConnection[]>("listConnections")
-    .then((v) => {
-      setConnections(v)
-    })
-    .catch(fail)
+  refreshConnections(c.get<RemoteConnection[]>("listConnections"))
 
 /**
  * 任务列表（T2）。**失败要出声**：取不回来的列表与空列表在界面上长得一样，

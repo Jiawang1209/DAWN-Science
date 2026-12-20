@@ -361,6 +361,7 @@ export function SessionRow({
   onArchive,
   onPutInDock,
   onExtra,
+  onFileProject,
   未读,
   onMarkUnread,
   onMove,
@@ -400,6 +401,7 @@ export function SessionRow({
   onArchive?: (() => void) | undefined
   onPutInDock?: (() => void) | undefined
   /** 菜单补的五项（2026-08-22，学自 dsh-codex-ui）：fork、在访达里打开、复制三样 */
+  onFileProject?: (() => void) | undefined
   onExtra?: ((action: 会话额外动作) => void) | undefined
   /** 未读点与「标为未读」（codex-polish ⑤） */
   未读?: boolean | undefined
@@ -694,7 +696,7 @@ export function SessionRow({
           </Button>
           {menu ? (
             <SessionMenu label={tf("会话操作：{0}", 名字)} position={位置} onClose={() => setMenu(false)} restoreFocus={() => 按钮.current?.focus()}>
-              <SessionMenuItems pinned={session.pinned} unread={未读} actions={{ onPin, onRename, onMove, onArchive, onMarkUnread, onExtra, onDelete }} onRename={() => setEditing(session.title ?? "")} onClose={() => setMenu(false)} onPutInDock={putInDock} />
+              <SessionMenuItems pinned={session.pinned} unread={未读} actions={{ onPin, onRename, onMove, onArchive, onMarkUnread, onFileProject, onExtra, onDelete }} onRename={() => setEditing(session.title ?? "")} onClose={() => setMenu(false)} onPutInDock={putInDock} />
             </SessionMenu>
           ) : null}
         </div>
@@ -1419,6 +1421,7 @@ export function SessionSidebar({
   onArchiveSession,
   onPutSessionInDock,
   onSessionExtra,
+  onFileRemoteSession,
   onMarkUnread,
   onArchiveMany,
   archivedCount,
@@ -1428,6 +1431,7 @@ export function SessionSidebar({
   onReorderSessions,
   onOpenSettings,
   onDeleteProject,
+  onEditProject,
   onProjectLayout,
   settingsActive,
   connections = [],
@@ -1493,6 +1497,7 @@ export function SessionSidebar({
   onPickProject: (id: string) => void
   onPickSession: (id: string) => void
   filesActive?: boolean
+  onEditProject?: ((project: ProjectSummary) => void) | undefined
   onProjectLayout?: ((projectId: string) => void) | undefined
   /** 删掉某个项目。**与项目概览里那个是同一个动作**，不是第二份实现 */
   onDeleteProject?: ((projectId: string) => void) | undefined
@@ -1513,6 +1518,7 @@ export function SessionSidebar({
   /** 归档一段（2026-08-22，学自 dsh-archive-manager）：藏，不删 */
   onArchiveSession?: ((session: SessionSummary) => void) | undefined
   onPutSessionInDock?: ((session: SessionSummary) => void) | undefined
+  onFileRemoteSession?: ((session: SessionSummary) => void) | undefined
   onSessionExtra?: ((session: SessionSummary, task: TaskSummary, action: 会话额外动作) => void) | undefined
   onMarkUnread?: ((session: SessionSummary) => void) | undefined
   /** 批量归档。与 `onDeleteMany` 同一套「做完再收摊」 */
@@ -1533,7 +1539,7 @@ export function SessionSidebar({
    * **不给就整区不出现**：一个点了没反应的区比没有更坏。
    */
   connections?: readonly RemoteConnection[] | undefined
-  serverActions?: Pick<ServerSidebarProps, "onAdd" | "onEdit" | "onConnect" | "onDisconnect" | "onNewTask" | "busyId" | "problem" | "problemId"> | undefined
+  serverActions?: Pick<ServerSidebarProps, "onAdd" | "onEdit" | "onConnect" | "onDisconnect" | "onNewTask" | "onNewProject" | "onProjectAction" | "busyId" | "problem" | "problemId"> | undefined
   /**
    * 任务（T2）。**它将取代上面那两列**（会话 / 项目）——
    * 但这一批先并排放着：那两个名字被几十条 e2e 当作选择器用，
@@ -1792,10 +1798,41 @@ export function SessionSidebar({
    */
   const 名字of = (t: TaskSummary) =>
     (t.sessionId ? sessionOf?.(t.sessionId)?.title : undefined) ?? t.title ?? ""
-  const 命中 = (t: TaskSummary) =>
-    词 === "" ||
-    名字of(t).toLowerCase().includes(词) ||
-    (t.workspace ?? "").toLowerCase().includes(词)
+  const remotePathOf = (task: TaskSummary) => {
+    if (!task.connectionId || !task.sessionId) return
+    const remote = sessionOf?.(task.sessionId)?.remote
+    return remote?.connectionId === task.connectionId ? remote.projectPath : undefined
+  }
+  // Unmanaged workspace folders keep their directory labels. For editable
+  // projects use the same name in the sidebar, the settings form and search.
+  const localNames = new Map(onEditProject ? projects.filter(p => !p.temporary).map(p => [p.workspace, p.name]) : [])
+  const matchesLocal = (path: string) =>
+    path.toLowerCase().includes(词) || localNames.get(path)?.toLowerCase().includes(词)
+  const matchesProject = (id: string, path: string) =>
+    path.toLowerCase().includes(词) || connections.find(c => c.id === id)?.projects?.some(p =>
+      p.path === path && p.name?.toLowerCase().includes(词))
+  const 命中 = (t: TaskSummary) => {
+    if (!词 || 名字of(t).toLowerCase().includes(词)) return true
+    if (!t.connectionId) return !!t.workspace && matchesLocal(t.workspace)
+    const path = remotePathOf(t)
+    return !!path && matchesProject(t.connectionId, path)
+  }
+
+  // Keep search-time disclosure local to this query and preserve the
+  // user's saved expansion state after clearing the search.
+  const [searchFolds, setSearchFolds] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => setSearchFolds(previous => previous.size ? new Set() : previous), [词])
+  const isOpen = (key: string, rows: TaskSummary[]) =>
+    词 ? !searchFolds.has(key) : 手动展开.get(key) ?? rows.some(t => t.taskId === activeTaskId)
+  const toggleFolder = (key: string, expanded: boolean) => {
+    if (!词) return 设展开(key, !expanded)
+    setSearchFolds(before => {
+      const after = new Set(before)
+      if (expanded) after.add(key)
+      else after.delete(key)
+      return after
+    })
+  }
 
   const 全部任务 = 按内容 ? [] : [...(tasks ?? [])].filter(命中).sort((a, b) => 名次(a) - 名次(b))
 
@@ -1874,7 +1911,7 @@ export function SessionSidebar({
   // Explicit workspace entry also exposes registered projects with no conversation yet.
   const browsableFolders = showAllProjects ? [...workspaceFolders, ...projects.map(project => project.workspace)] : workspaceFolders
   for (const path of browsableFolders) {
-    if (按内容 || (search?.value && !path.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()))) continue
+    if (按内容 || !matchesLocal(path)) continue
     if (!项目组.some(([p]) => p === path)) 项目组.push([path, []])
   }
   /** 项目那一列多选的全集：**是会话，不是项目**（2026-08-21 起能逐段勾） */
@@ -1996,6 +2033,41 @@ export function SessionSidebar({
     { 图: "时钟" as const, 文: 年月日时分(s.lastActiveAt ?? s.createdAt) },
   ]
 
+  // Both local and server folders expose the same controls. Filtering affects bulk
+  // selection only. The information card always describes the entire project.
+  const projectHeader = ({ name, path, description, connectionId, tasks: rows, selecting, expanded, onToggle, actions }: {
+    name: string
+    path: string
+    description?: string | undefined
+    connectionId?: string
+    tasks: TaskSummary[]
+    selecting: boolean
+    expanded: boolean
+    onToggle: () => void
+    actions: Omit<React.ComponentProps<typeof ProjectActions>, "name" | "onInfo">
+  }) => {
+    const all = !词 ? rows : (tasks ?? []).filter(task => connectionId
+      ? task.connectionId === connectionId && remotePathOf(task) === path
+      : !task.connectionId && task.workspace === path)
+    const checked = selecting && rows.length > 0 && rows.every(row => 已选!.has(row.taskId))
+    return <ProjectInfo name={name} workspace={path} description={description} tasks={all} sessionOf={sessionOf} onPick={onPickTask}>
+      {showInfo => <>
+        {selecting && <input type="checkbox" className="sess-check" disabled={!rows.length}
+          aria-label={tf("选择项目：{0}", name)} checked={checked}
+          ref={el => { if (el) el.indeterminate = !checked && rows.some(row => 已选!.has(row.taskId)) }}
+          onChange={() => 切一组(rows.map(row => row.taskId))} />}
+        <Row active={expanded} aria-expanded={expanded} onClick={onToggle}>
+          <span className="sess"><span className="name">
+            <三角图标 className={`twisty${expanded ? " open" : ""}`} />
+            <项目图标 />
+            <span className="sess-title" data-full={name}><span className="sess-title-run">{name}</span></span>
+          </span></span>
+        </Row>
+        <ProjectActions name={name} onInfo={() => { 设浮着的(undefined); showInfo() }} {...actions} />
+      </>}
+    </ProjectInfo>
+  }
+
   const 任务行 = (task: TaskSummary, 可勾: boolean) => {
     /**
      * **哪一列在多选，就只有那一列长勾选框**（2026-08-14 扩到三列）。
@@ -2068,6 +2140,8 @@ export function SessionSidebar({
         {...(onPinSession ? { onPin: () => onPinSession(s, !s.pinned) } : {})}
         {...(onArchiveSession ? { onArchive: () => onArchiveSession(s) } : {})}
         {...(onPutSessionInDock ? { onPutInDock: () => onPutSessionInDock(s) } : {})}
+        {...(s.remote && onFileRemoteSession && connections.some(c => c.id === s.remote?.connectionId) ?
+          { onFileProject: () => onFileRemoteSession(s) } : {})}
         {...(onSessionExtra ? { onExtra: (a: 会话额外动作) => onSessionExtra(s, task, a) } : {})}
         未读={未读的.has(s.sessionId)}
         {...(onMarkUnread ? { onMarkUnread: () => onMarkUnread(s) } : {})}
@@ -2111,7 +2185,7 @@ export function SessionSidebar({
     const fromTask = tasks?.find((x) => x.sessionId === from.sessionId)
     const toTask = tasks?.find((x) => x.sessionId === to.sessionId)
     if (!fromTask || !toTask) return
-    if (fromTask.connectionId !== toTask.connectionId) return
+    if (fromTask.connectionId !== toTask.connectionId || from.remote?.projectPath !== to.remote?.projectPath) return
     if (!fromTask.connectionId && fromTask.workspace !== toTask.workspace) return
 
     // reorderSessions 是按项目保存的；混入别的项目会让调用方取错归属。
@@ -2395,59 +2469,27 @@ export function SessionSidebar({
           <ul className="proj-list">
             {项目组.map(([路径, 里面的]) => {
               const projectId = 项目id(里面的) ?? projects.find(p => p.workspace === 路径)?.projectId
+              const project = projects.find(p => p.projectId === projectId && !p.temporary && p.workspace === 路径)
               // 人点过的按人的；没点过的：装着当前会话就自动展开（自动展开是默认值，不压过人的选择）
-              const 展开 = 手动展开.get(路径) ?? 里面的.some((t) => t.taskId === activeTaskId)
+              const 展开 = isOpen(路径, 里面的)
               return (
                 <li key={路径} className={`proj-item${展开 ? " current" : ""}`}>
-                  <ProjectInfo name={基名(路径)} workspace={路径}
-                    tasks={(tasks ?? []).filter(task => task.workspace === 路径 && !task.connectionId)}
-                    sessionOf={sessionOf} onPick={onPickTask}>
-                    {showInfo => <>
-                    {选项目中 ? (
-                      <input
-                        type="checkbox"
-                        className="sess-check"
-                        checked={里面的.length > 0 && 里面的.every((t) => 已选!.has(t.taskId))}
-                        // 刚选的空文件夹底下一段都没有：没东西可选
-                        disabled={里面的.length === 0}
-                        // **勾了一部分就半勾**：项目头那颗说的是「它名下的会话」，不是另一个东西
-                        ref={(el) => {
-                          if (el) el.indeterminate = 里面的.some((t) => 已选!.has(t.taskId)) && !里面的.every((t) => 已选!.has(t.taskId))
-                        }}
-                        onChange={() => 切一组(里面的.map((t) => t.taskId))}
-                        aria-label={tf("选择项目：{0}", 基名(路径))}
-                      />
-                    ) : null}
-                    <Row
-                      active={展开}
-                      /* 多选时点行仍是展开/收起，选整组只靠前面那颗勾选框——与机器那一行同一套（2026-08-23 作者定的） */
-                      onClick={() => {
-                        设展开(路径, !展开)
-                        const viewingProjectConversation = Boolean(activeSessionId) && (里面的.some(task => task.sessionId === activeSessionId)
-                          || projectSessions.some(session => session.sessionId === activeSessionId && session.projectId === projectId && !session.remote))
-                        if (showAllProjects && !选项目中 && projectId && (projectId !== activeProjectId || !viewingProjectConversation)) onPickProject(projectId)
-                      }}
-                    >
-                      <span className="sess">
-                        <span className="name">
-                          {/* 展开标记：**它同时是「这里面还有东西」的唯一提示** */}
-                          <三角图标 className={`twisty${展开 ? " open" : ""}`} />
-                          <项目图标 />
-                          <span className="sess-title" data-full={基名(路径)}>
-                            <span className="sess-title-run">{基名(路径)}</span>
-                          </span>
-                        </span>
-                      </span>
-                    </Row>
-                    <ProjectActions
-                      name={基名(路径)}
-                      onInfo={() => { 设浮着的(undefined); showInfo() }}
-                      onNew={onNewTaskIn ? () => { 设展开(路径, true); onNewTaskIn(路径) } : undefined}
-                      onLayout={onProjectLayout && projectId && projects.some(p => p.projectId === projectId && !p.temporary && p.workspace === 路径) ? () => onProjectLayout(projectId) : undefined}
-                      onDelete={onDeleteProject && projectId ? () => onDeleteProject(projectId) : undefined}
-                    />
-                    </>}
-                  </ProjectInfo>
+                  {projectHeader({
+                    name: localNames.get(路径) ?? 基名(路径), path: 路径, description: project?.description,
+                    tasks: 里面的, selecting: 选项目中, expanded: 展开,
+                    onToggle: () => {
+                      toggleFolder(路径, 展开)
+                      const viewingProjectConversation = Boolean(activeSessionId) && (里面的.some(task => task.sessionId === activeSessionId)
+                        || projectSessions.some(session => session.sessionId === activeSessionId && session.projectId === projectId && !session.remote))
+                      if (showAllProjects && !选项目中 && projectId && (projectId !== activeProjectId || !viewingProjectConversation)) onPickProject(projectId)
+                    },
+                    actions: {
+                      onNew: onNewTaskIn ? () => { 设展开(路径, true); onNewTaskIn(路径) } : undefined,
+                      onLayout: onProjectLayout && project ? () => onProjectLayout(project.projectId) : undefined,
+                      onEdit: onEditProject && project ? () => onEditProject(project) : undefined,
+                      onDelete: onDeleteProject && projectId ? () => onDeleteProject(projectId) : undefined,
+                    },
+                  })}
                   {展开 ? (
                     <ul className="proj-session-list">
                       {/* 归「项目」那一轮多选管（`任务行` 按列判），「会话」那一轮仍管不着它们 */}
@@ -2479,6 +2521,31 @@ export function SessionSidebar({
         groups={服务器目录}
         folded={收起了}
         onToggle={切收起}
+        projectPathOf={remotePathOf}
+        renderProject={(group, folder) => {
+          const { path, name, tasks: rows } = folder
+          if (按内容 || (词 && !rows.length && !matchesProject(group.id, path))) return null
+          const key = JSON.stringify([group.id, path])
+          const expanded = isOpen(key, rows)
+          const c = group.connection
+          const act = c && serverActions.onProjectAction
+            ? (action: "new" | "edit" | "layout" | "remove") => serverActions.onProjectAction!(c, folder, action)
+            : undefined
+          return <li key={key} className={`proj-item server-project${expanded ? " current" : ""}`} data-project-path={path}>
+            {projectHeader({
+              name, path, connectionId: group.id, description: folder.description, tasks: rows,
+              selecting: 选服务器中, expanded, onToggle: () => toggleFolder(key, expanded),
+              actions: {
+                newDisabled: serverActions.busyId === group.id || c?.state.kind === "connecting",
+                onNew: act && (() => { 设展开(key, true); act("new") }),
+                onLayout: act && (() => act("layout")),
+                onEdit: act && (() => act("edit")),
+                onDelete: act && (() => act("remove")),
+              },
+            })}
+            {expanded && <ul className="proj-session-list server-session-list">{rows.map(task => 任务行(task, true))}</ul>}
+          </li>
+        }}
         renderTask={(task) => 任务行(task, true)}
         renderSelection={({ id: connectionId, tasks: 些 }) => <>
                 {选服务器中 && 些.length > 0 ? (

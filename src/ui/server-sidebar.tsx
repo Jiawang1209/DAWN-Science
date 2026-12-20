@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { RemoteConnection, TaskSummary } from "../protocol/index.js"
-import type { ServerGroup } from "./server-navigation.js"
+import { groupServerProjects, type ServerProject, type ServerGroup, type ServerProjectGroup } from "./server-navigation.js"
 import { Button } from "./primitives.js"
 import { HoverCard, 浮层事件, type 悬停浮层 } from "./hover-card.js"
 import { 服务器图标, 服务器描边图标, 三角图标, 加号描边图标, 新建会话图标 } from "./icons.js"
@@ -19,6 +19,10 @@ export interface ServerSidebarProps {
   onConnect: (id: string) => void
   onDisconnect: (id: string) => void
   onNewTask: (connection: RemoteConnection) => void
+  onNewProject?: ((connection: RemoteConnection) => void) | undefined
+  onProjectAction?: ((connection: RemoteConnection, project: ServerProject, action: "new" | "layout" | "edit" | "remove") => void) | undefined
+  projectPathOf?: (task: TaskSummary) => string | undefined
+  renderProject?: (group: ServerGroup<TaskSummary>, project: ServerProjectGroup<TaskSummary>) => ReactNode
   renderTask: (task: TaskSummary) => ReactNode
   renderSelection: (group: ServerGroup<TaskSummary>) => ReactNode
   headerActions?: ReactNode
@@ -58,6 +62,7 @@ export function ServerSidebar(p: ServerSidebarProps) {
     {!folded && p.groups.length === 0 ? <p className="server-empty">{t("还没有服务器")}</p> : null}
     {folded ? null : p.groups.map(group => {
       const c = group.connection
+      const { projects, loose } = groupServerProjects(group, task => p.projectPathOf?.(task))
       const busy = p.busyId === group.id || c?.state.kind === "connecting"
       const ready = c?.state.kind === "ready"
       const state = !c ? t("连接已移除") : ready ? t("已连接") : c.state.kind === "connecting" ? t("连接中") : t("未连接")
@@ -98,12 +103,20 @@ export function ServerSidebar(p: ServerSidebarProps) {
               }
             }}>
               <Button variant="ghost" size="sm" role="menuitem" disabled={busy} onClick={() => { setMenuId(undefined); ready ? p.onDisconnect(c.id) : p.onConnect(c.id) }}>{ready ? t("断开") : t("连接")}</Button>
+              {p.onNewProject && <Button variant="ghost" size="sm" role="menuitem" disabled={busy} onClick={() => {
+                setMenuId(undefined)
+                if (p.folded(group.id)) p.onToggle(group.id)
+                p.onNewProject?.(c)
+              }}>{t("新建项目")}</Button>}
               <Button variant="ghost" size="sm" role="menuitem" disabled={busy} onClick={() => { setMenuId(undefined); p.onEdit(c) }}>{t("编辑")}</Button>
             </div> : null}
           </div> : null}
         </div>
         {p.folded(group.id) ? null : <>
-          <ul className="server-session-list">{group.tasks.map(p.renderTask)}</ul>
+          {projects.length > 0 && p.renderProject && <ul className="proj-list server-projects">
+            {projects.map(project => p.renderProject!(group, project))}
+          </ul>}
+          <ul className="server-session-list">{(p.renderProject ? loose : group.tasks).map(p.renderTask)}</ul>
         </>}
       </div>
     })}

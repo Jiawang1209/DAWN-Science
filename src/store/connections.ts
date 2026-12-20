@@ -101,6 +101,47 @@ export class ConnectionStore {
     return !!this.db.prepare("SELECT 1 FROM sessions WHERE connection_id = ? LIMIT 1").get(id)
   }
 
+  projects(id: string) {
+    const rows = this.db.prepare("SELECT path, name, description FROM remote_projects WHERE connection_id = ? ORDER BY rowid").all(id) as
+      { path: string; name: string | null; description: string | null }[]
+    return rows.map(({ path, name, description }) => ({ path, ...(name ? { name } : {}), ...(description ? { description } : {}) }))
+  }
+
+  rememberProject(id: string, path: string) {
+    this.db.prepare("INSERT OR IGNORE INTO remote_projects (connection_id, path) VALUES (?, ?)").run(id, path)
+  }
+
+  hasProject(id: string, path: string) {
+    return !!this.db.prepare("SELECT 1 FROM remote_projects WHERE connection_id = ? AND path = ?").get(id, path)
+  }
+
+  updateProject(id: string, path: string, name: string, description: string) {
+    this.db.prepare("UPDATE remote_projects SET name = ?, description = ? WHERE connection_id = ? AND path = ?")
+      .run(name, description || null, id, path)
+  }
+
+  // Filing a conversation never changes its working directory or touches server files.
+  assignProject(id: string, sessionId: string, path: string | null, expected: string | null) {
+    return this.db.transaction(() => {
+      const result = this.db.prepare(`UPDATE sessions SET remote_project_path = ?
+        WHERE connection_id = ? AND id = ? AND remote_project_path IS ?`).run(path, id, sessionId, expected)
+      if (path && result.changes) this.rememberProject(id, path)
+      return result.changes > 0
+    })()
+  }
+
+  projectSessions(id: string, path: string) {
+    return this.db.prepare("SELECT id FROM sessions WHERE connection_id = ? AND remote_project_path = ?")
+      .all(id, path) as { id: string }[]
+  }
+
+  removeProject(id: string, path: string) {
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE sessions SET remote_project_path = NULL WHERE connection_id = ? AND remote_project_path = ?").run(id, path)
+      this.db.prepare("DELETE FROM remote_projects WHERE connection_id = ? AND path = ?").run(id, path)
+    })()
+  }
+
   get(id: string): ConnectionRecord | undefined {
     const row = this.db.prepare(`SELECT * FROM remote_connections WHERE id = ?`).get(id) as
       | Row

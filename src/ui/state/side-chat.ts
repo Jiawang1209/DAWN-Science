@@ -1,6 +1,6 @@
 /**
  * 坞里那段对话（2026-09-24，侧边对话）。**渲染进程自有**：挂的是哪段按「地方」记住
- * （项目 = `p:<projectId>`，远端 = `r:<connectionId>`，本机临时会话 = `t:`），key 里写明作用域。
+ * （项目 = `p:<projectId>`，普通远端 = `r:<connectionId>`，远端项目 = `rp:[连接,路径]`，本机临时会话 = `t:`），key 里写明作用域。
  * 它的转录是第二个槽——后端权威，这里是缓存，与主槽同一条纪律。
  */
 import { atom } from "nanostores"
@@ -27,7 +27,7 @@ export const $侧边团队 = atom<TeamSnapshot | undefined>(undefined)
 export const $侧边地方 = atom<string | undefined>(undefined)
 
 /**
- * **作用域是「地方」**：一个项目（`p:<projectId>`）、一台远端连接（`r:<connectionId>`）、
+ * **作用域是「地方」**：一个项目（`p:<projectId>`）、远端项目（`rp:`）、普通远端会话（`r:<connectionId>`）、
  * 本机的临时会话那一组（`t:`，见 `临时地方`）各记一段——
  * 同一个地方挂的那段，换走再换回来还在；换到别处不会把这里的那段带过去。
  * 整张表（地方 → sessionId）存在**这一个键**里，不是一个地方一个键。
@@ -45,7 +45,7 @@ export const SIDE_SESSION_KEY = "dawn.project.side-session"
  *   宿主可以不止一个（还可能是占着临时根的普通项目）；按宿主记，同一组会话就被劈成几个地方；
  * - 另开一段时要走「不给路径的新建任务」（与侧栏那颗新建同一条路），不能拿宿主的目录当项目去建——
  *   那样建出来的就不是临时会话了。前缀一看就知道走哪条，不必再回头查项目单。
- * 远端的临时会话照旧按连接（`r:`）：远端的地方是那台机器。
+ * 未指定项目的远端对话按连接（`r:`）收纳，选过项目的还要区分完整目录（`rp:`）。
  */
 export const 临时地方 = "t:"
 
@@ -74,9 +74,10 @@ export function 在会话那一组(
  * 所以刚建的那段不会先算成 `p:<临时宿主>`。
  */
 export function 侧边地方键(
-  s: { sessionId?: string | undefined; projectId?: string | undefined; remote?: { connectionId: string } | undefined },
+  s: { sessionId?: string | undefined; projectId?: string | undefined; remote?: { connectionId: string; projectPath?: string | undefined } | undefined },
   tasks: readonly 任务样[] = [],
 ): string | undefined {
+  if (s.remote?.projectPath) return `rp:${JSON.stringify([s.remote.connectionId, s.remote.projectPath])}`
   if (s.remote) return `r:${s.remote.connectionId}`
   if (!s.projectId) return undefined
   return 在会话那一组(s, tasks) ? 临时地方 : `p:${s.projectId}`
@@ -89,9 +90,9 @@ export function 侧边地方键(
  * 项目会话（`temporaryHosts` 把它算进来），不筛的话能把一段 `p:` 的会话挂进 `t:`。
  */
 export function 同处的会话<
-  T extends { sessionId?: string | undefined; projectId?: string | undefined; remote?: { connectionId: string } | undefined },
+  T extends { sessionId?: string | undefined; projectId?: string | undefined; remote?: { connectionId: string; projectPath?: string | undefined } | undefined },
 >(地方: string, lists: { sessions: readonly T[]; tempSessions: readonly T[]; tasks: readonly 任务样[] }): T[] {
-  if (地方.startsWith("r:")) return lists.tempSessions.filter((x) => x.remote?.connectionId === 地方.slice(2))
+  if (地方.startsWith("r:") || 地方.startsWith("rp:")) return lists.tempSessions.filter(x => x.remote && 侧边地方键(x) === 地方)
   if (地方 === 临时地方) return lists.tempSessions.filter((x) => 在会话那一组(x, lists.tasks))
   return lists.sessions.filter((x) => !x.remote && x.projectId === 地方.slice(2) && !在会话那一组(x, lists.tasks))
 }

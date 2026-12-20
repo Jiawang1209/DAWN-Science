@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "./primitives.js"
-import { 分析目录图标, 新建会话图标, 更多图标, 设置图标 } from "./icons.js"
+import { 关闭图标, 分析目录图标, 加号描边图标, 概览图标, 更多图标, 设置图标 } from "./icons.js"
 import { t, tf } from "./i18n/index.js"
 
 /** 项目行直接新建会话；管理菜单沿用原删除确认流程。 */
-export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout, disabled = false }: {
+export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout, disabled = false, newDisabled = false }: {
   name: string
   disabled?: boolean
+  newDisabled?: boolean | undefined
   onLayout?: (() => void) | undefined
   onEdit?: (() => void) | undefined
   onInfo?: (() => void) | undefined
@@ -47,7 +48,7 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
   const hasMenu = onDelete || onInfo || onEdit || onLayout
   if (!onNew && !hasMenu) return null
   return <div className="row-actions project-actions">
-    {onNew ? <Button disabled={disabled} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><新建会话图标 /></Button> : null}
+    {onNew ? <Button disabled={disabled || newDisabled} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><加号描边图标 /></Button> : null}
     {hasMenu ? <Button ref={trigger} disabled={disabled} variant="ghost" size="row-action" className="row-more" aria-label={tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={e => {
         if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true) }
@@ -66,9 +67,9 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
         }
       }}>
       {onEdit ? <Button disabled={disabled} variant="ghost" size="sm" role="menuitem" aria-label={tf("项目设置：{0}", name)} onClick={() => { setOpen(false); trigger.current?.focus(); onEdit() }}><设置图标 />{t("项目设置")}</Button> : null}
-      {onInfo ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); onInfo() }}>{t("项目信息")}</Button> : null}
+      {onInfo ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); onInfo() }}><概览图标 />{t("项目信息")}</Button> : null}
       {onLayout ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); trigger.current?.focus(); onLayout() }}><分析目录图标 />{t("项目文件夹")}</Button> : null}
-      {onDelete ? <Button variant="ghost" size="sm" role="menuitem" className="menu-danger" aria-label={tf("删除项目：{0}", name)} onClick={() => { setOpen(false); onDelete() }}>{t("移除项目")}</Button> : null}
+      {onDelete ? <Button variant="ghost" size="sm" role="menuitem" className="menu-danger" aria-label={tf("删除项目：{0}", name)} onClick={() => { setOpen(false); onDelete() }}><关闭图标 />{t("移除项目")}</Button> : null}
     </div>, document.body) : null}
   </div>
 }

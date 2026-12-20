@@ -82,6 +82,8 @@ The homepage also offers **New chat · Open project · New project · Open workb
 
 **New task** in the sidebar and **New project** on the homepage both let you choose a local or server project. For a server task, select or create a folder before starting, or leave the folder blank to use your home directory. For a new server project, DAWN creates a named folder under the selected parent, which defaults to your home directory. Running `cd` changes the working directory while keeping the selected project root.
 
+Expand a server to see its project folders, even when disconnected. Click **+** next to a folder to start a conversation there. Conversations with no selected project stay directly under the server. Use the conversation menu to assign them to a project without changing their working directory. Removing a project from DAWN keeps its files and conversations.
+
 To change the host, port or account of a server with saved sessions, add a separate connection. For a server without sessions, disconnect before changing these fields.
 
 Inside the terminal, **Normal mode** accepts Shell commands; **DAWN mode** accepts natural-language requests through the configured AI model. You can also type `dawn` to enter the Agent and `/exit` to return to the Shell. *Return to conversation* opens the corresponding Agent conversation so you can continue in the graphical interface. See [terminal and CLI usage](docs/CLI.md).
@@ -403,6 +405,8 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 服务器上已有会话时，如需更换地址、端口或账号，请添加新的服务器连接。尚无会话时，先断开连接即可修改这些信息。名称和分组可直接修改。
 
 首页创建服务器项目时，填写项目名称并选择保存位置，默认保存在服务器家目录。可以勾选「数据分析项目」一起创建科研目录。创建后会打开服务器会话，首页「远程工作区」按服务器和项目文件夹归类，执行 `cd` 不会改动已设定的项目位置。
+
+展开侧栏里的服务器即可看到项目文件夹，断开连接后也能查看。点文件夹旁的 **＋** 就能在该目录新建会话。不同服务器的同名文件夹互相独立。未指定项目的会话直接列在服务器下，右键选择「归入项目文件夹…」可整理历史会话，原工作目录保持不变。移除项目会保留会话和服务器上的文件。
 
 远端工作时，先从 DAWN 的服务器入口打开远端会话，再打开它所属的终端，进入 DAWN 模式。命令和文件操作在对应服务器上执行，远端终端沿用原会话的上下文。在本地终端手动输入 `ssh` 登录，不会自动切换 AI 工具的执行目标。
 

@@ -636,7 +636,8 @@
 /** 8.80: conversation analysis steps, selection explanations and explicit report publishing. */
 /** 8.81: per-question countdown, manual takeover and attributed model defaults. */
 /** 8.82: connected server home directories, folder creation, remote project selection and layout setup. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.82"
+/** 8.83: persistent server project folders and offline conversation filing. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.83"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

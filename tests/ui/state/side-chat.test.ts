@@ -18,6 +18,19 @@ beforeEach(() => {
 })
 
 describe("侧边会话按地方记住", () => {
+  it("远端项目的侧边对话只取同一服务器、同一完整目录的会话", () => {
+    const one = { sessionId: "one", remote: { connectionId: "C", projectPath: "/data/x" } }
+    const tempSessions = [
+      one, { ...one, sessionId: "two" },
+      { sessionId: "other", remote: { connectionId: "C", projectPath: "/backup/x" } },
+      { sessionId: "second", remote: { connectionId: "D", projectPath: "/data/x" } },
+      { sessionId: "loose", remote: { connectionId: "C" } },
+    ]
+    const ids = (key: string) => 同处的会话(key, { sessions: [], tempSessions, tasks: [] }).map(s => s.sessionId)
+    expect(ids(侧边地方键(one)!)).toEqual(["one", "two"])
+    expect(ids("r:C")).toEqual(["loose"])
+  })
+
   it("挂上、换地方、回来还在", () => {
     挂进坞("p:1", "s1")
     expect($侧边会话id.get()).toBe("s1")

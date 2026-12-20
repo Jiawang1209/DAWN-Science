@@ -616,6 +616,12 @@ export class SessionManager {
    * 别的运行时压根不会问，所以这里静静地什么都不做是对的
    * （与「能力缺席」那条一致：**没有这个能力不是错误**）。
    */
+  stepQuestion(sessionId: SessionId, requestId: string, questionId: string, action: import("../protocol/questions.js").QuestionAction): void {
+    const runtime = this.bound.get(sessionId)
+    if (!runtime?.stepQuestion) throw new Error("该运行时不支持逐题作答")
+    runtime.stepQuestion(sessionId, requestId, questionId, action)
+  }
+
   answerQuestion(sessionId: SessionId, requestId: string, answer?: import("../protocol/questions.js").QuestionAnswer): void {
     const runtime = this.bound.get(sessionId)
     if (!runtime?.answerQuestion) throw new Error("该运行时不支持结构化提问")

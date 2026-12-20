@@ -175,7 +175,7 @@ export class SessionProgressBook {
   private planningTimer: ReturnType<typeof setTimeout> | undefined
   private opening: ChecklistOpening | undefined
   private oneSession = false
-  private clarification: 'pending' | 'answered' | 'unanswered' | undefined
+  private clarification: 'pending' | 'answered' | 'assumed' | 'unanswered' | undefined
   private deferred = new Set<string>()
   private planningRetries = 0
   private rejectedThisTurn = false
@@ -219,7 +219,7 @@ export class SessionProgressBook {
     if (this.opening !== 'plan' || this.failure || this.clarification === 'pending' || this.preparation || this.planningTimer || this.state.todos.length) return
     this.planningTimer = setTimeout(() => {
       this.planningTimer = undefined
-      this.preparation = this.clarification === 'answered' ? 'incorporating' : 'reviewing'
+      this.preparation = this.clarification === 'answered' || this.clarification === 'assumed' ? 'incorporating' : 'reviewing'
       this.publish(this.read())
     }, 600)
     this.planningTimer.unref()
@@ -270,7 +270,9 @@ export class SessionProgressBook {
   }
   get reminder() {
     if ((this.armed && !this.state.running) || this.opening === 'omit' || this.failure || this.report) return ''
-    const choice = this.clarification === 'answered'
+    const choice = this.clarification === 'assumed'
+      ? '结合本次回答直接用 todo_write 列清单。模型代答只是可调整的假设，不能当作用户决定、授权或事实。遵守用户的原始限制和真人回答，不重复提问。'
+      : this.clarification === 'answered'
       ? '结合本次回答与原要求，把已选对象、方法、口径或格式写进对应步骤。保留数量和单位，不重复提问。跳过不等于授权，不把假设当成已确认条件。'
       : '沿用用户已定的范围、数量和单位、限制及上下文。只列了流程，不代表结果已经明确。' +
         '先判断是否存在两种合理选择，会让交付内容、适用对象或验收标准明显不同。若有且未获授权自定，先单独调用 ask_user_question，等回答再列单。' +
@@ -344,7 +346,7 @@ export class SessionProgressBook {
     const carryOpening = this.direct || command.action === 'advance'
     const pendingPlan = carryOpening && this.opening === 'plan'
     const single = pendingPlan && this.oneSession
-    const answered = carryOpening && this.clarification === 'answered'
+    const answered = this.clarification === 'answered' || this.clarification === 'assumed' ? this.clarification : undefined
     const omit = carryOpening && this.opening === 'omit'
     if (command.action === 'start') {
       if (goal && goal.phase !== 'complete') throw new Error('已有目标，请编辑或清除后再创建')
@@ -416,7 +418,7 @@ export class SessionProgressBook {
         this.opening = checklistOpening(this.state.goal!.objective, true)
       }
       this.oneSession = this.opening === 'plan' && (single || requestsOneSession(this.state.goal!.objective))
-      if (answered && this.opening) this.clarification = 'answered'
+      if (carryOpening && this.opening) this.clarification = answered
     }
   }
   private resetRound() {
@@ -650,8 +652,8 @@ export class SessionProgressBook {
       return
     }
     // Use the validated card, never a model-authored promise or a truncated tool result.
-    this.clarification = record.answer?.answers.some(a => a.selected.length || a.custom)
-      ? 'answered' : 'unanswered'
+    this.clarification = record.modelAnswerIds?.length ? 'assumed'
+      : record.answer?.answers.some(a => a.selected.length || a.custom) ? 'answered' : 'unanswered'
     if (this.clarification === 'unanswered') this.fail('未收到关键问题的回答，请确认后继续。')
   }
   deferUntilPlanned(id: string) {

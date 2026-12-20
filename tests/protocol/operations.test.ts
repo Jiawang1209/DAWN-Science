@@ -63,6 +63,7 @@ describe("操作注册表", () => {
         "cancelAnalysisDelivery",
         "actOnAnalysisRoute",
         "answerPlan",
+        "stepQuestion",
         "answerQuestion",
         "setSideSession",
         "compactSession",

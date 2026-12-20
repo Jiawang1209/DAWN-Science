@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { SkillReadSchema, type SkillReadReceipt } from "../protocol/skill-reads.js"
-import { ASK_USER_QUESTION, QuestionsSchema, validateQuestionAnswer } from "../protocol/questions.js"
+import { ASK_USER_QUESTION, QuestionRecordSchema, QuestionsSchema, validateQuestionAnswer } from "../protocol/questions.js"
 import { displayTerminalRequest } from '../terminal/request.js'
 /**
  * pi 的会话记录 → 界面认识的历史条目（会话续接 2026-08-11；2026-09-27 从 `native.ts` 搬出来）。
@@ -169,7 +169,13 @@ export function 消息转历史(消息: readonly 历史消息[]): RestoredItem[]
     if (item.result) {
       try {
         const result = JSON.parse(item.result)
-        if (result.answers) question = { ...question, state: "answered", answer: validateQuestionAnswer(parsed.data, result) }
+        if (result.answers) {
+          const { modelAnswerIds, message, ...answer } = result
+          question = QuestionRecordSchema.parse({
+            ...question, state: "answered", answer: validateQuestionAnswer(parsed.data, modelAnswerIds ? answer : result),
+            ...(modelAnswerIds ? { modelAnswerIds } : {}),
+          })
+        }
         else if (result.state === "cancelled") question = { ...question, state: "cancelled" }
       } catch { /* Unreadable or interrupted results stay visibly interrupted. */ }
     }

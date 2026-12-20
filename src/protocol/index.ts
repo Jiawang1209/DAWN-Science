@@ -115,7 +115,7 @@ export { 出方案工具名, 看数据工具名, 必填小节, 缺的小节, 方
 export type { 方案, 对照结果 } from "./plan.js"
 
 export { ASK_USER_QUESTION, QuestionSchema, QuestionsSchema, QuestionAnswerSchema, QuestionRecordSchema, validateQuestionAnswer } from "./questions.js"
-export type { Question, QuestionAnswer, QuestionRecord } from "./questions.js"
+export type { Question, QuestionAction, QuestionAnswer, QuestionRecord } from "./questions.js"
 
 export {
   BotModelSchema, BotCreateSchema, BotUpdateSchema, BotProfileSchema,

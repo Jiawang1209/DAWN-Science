@@ -11,15 +11,43 @@ export const QuestionSchema = z.object({
 }).strict().refine((q) => new Set(q.options?.map((o) => o.label)).size === (q.options?.length ?? 0), "选项标签不能重复")
 export const QuestionsSchema = z.array(QuestionSchema).min(1).max(3)
   .refine((qs) => new Set(qs.map((q) => q.id)).size === qs.length, "问题 id 不能重复")
-export const QuestionAnswerSchema = z.object({
-  answers: z.array(z.object({ id: short, selected: z.array(short).max(8), custom: z.string().trim().min(1).max(12000).optional() }).strict()).min(1).max(3),
+const item = z.object({
+  id: short,
+  selected: z.array(short).max(8),
+  custom: z.string().trim().min(1).max(12000).optional(),
 }).strict()
+export const QuestionAnswerSchema = z.object({ answers: z.array(item).min(1).max(3) }).strict()
+export const QuestionStepAnswerSchema = z.object({ answer: item }).strict()
+export const QuestionActionSchema = z.union([
+  z.enum(["pause", "back", "forward"]),
+  QuestionStepAnswerSchema,
+])
+export type QuestionAction = z.infer<typeof QuestionActionSchema>
+export type QuestionItem = z.infer<typeof item>
 export const QuestionRecordSchema = z.object({
   requestId: z.string().min(1),
   questions: QuestionsSchema,
   state: z.enum(["pending", "answered", "cancelled", "interrupted"]),
   answer: QuestionAnswerSchema.optional(),
+  modelAnswerIds: z.array(short).min(1).max(3).optional(),
+  // Live only. The host owns this clock across views and renderer reloads.
+  step: z.object({
+    index: z.number().int().min(0).max(2),
+    timer: z.union([z.number().int().positive(), z.enum(["generating", "paused", "manual"])]),
+    answers: z.array(item).max(3),
+  }).strict().optional(),
 }).strict().superRefine((record, ctx) => {
+  const { step, modelAnswerIds: ids, questions } = record
+  if (step) {
+    try {
+      if (record.state !== "pending" || !questions[step.index] || new Set(step.answers.map(a => a.id)).size !== step.answers.length) throw Error()
+      for (const a of step.answers) validateQuestionAnswer(questions.filter(q => q.id === a.id), { answers: [a] })
+    } catch { ctx.addIssue({ code: "custom", message: "提问进度无效" }) }
+  }
+  const answers = step?.answers ?? record.answer?.answers
+  if (ids && (new Set(ids).size !== ids.length || ids.some(id => !answers?.some(a => a.id === id && (a.selected.length || a.custom))))) {
+    ctx.addIssue({ code: "custom", message: "代答必须对应有效答案" })
+  }
   if (record.state !== "answered") {
     if (record.answer) ctx.addIssue({ code: "custom", message: "未回答的提问不能带已提交答案" })
     return

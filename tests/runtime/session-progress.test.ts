@@ -878,3 +878,20 @@ describe('session goal admission', () => {
     expect(book.ready).toBeUndefined()
   })
 })
+
+it('模型代答只提供规划假设，不能冒充真人回答或越过清单阶段', () => {
+  const { book } = fixture()
+  book.control({ action: 'clear', revision: 1 })
+  book.beginOrdinary(true, '先核对文件，再按期统计并制图')
+  const question = { requestId: 'q1', questions: [{ id: 'period', question: '按什么分期？' }] }
+  book.question({ ...question, state: 'pending', step: { timer: 'generating', index: 0, answers: [] } })
+  expect(() => book.write([{content:'制图',status:'in_progress'}])).toThrow('未收到')
+  book.question({ ...question, state: 'answered', answer: { answers: [{ id: 'period', selected: [], custom: '按月' }] }, modelAnswerIds:['period'] })
+  expect(book.checklistOpening).toBe('plan')
+  expect(book.reminder).toContain('模型代答只是可调整的假设')
+  expect(book.reminder).toContain('todo_write')
+  book.write([{content:'按月统计',status:'in_progress'}])
+  expect(book.read().goal).toBeUndefined()
+  book.beginOrdinary(true,'先核对表格，再写报告')
+  expect(book.reminder).not.toContain('模型代答')
+})

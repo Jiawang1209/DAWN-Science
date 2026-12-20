@@ -119,6 +119,10 @@ Both ordinary requests and `/goal` can show a checklist above the composer. For 
 
 If a choice would materially change the outcome, the model can first ask up to three questions on the existing clarification card. You can select an option or enter your own answer. For a multi-step request, DAWN waits for your response before planning the work. If you cancel or skip every question in this opening step, the current turn stops and an active goal waits for you to resume it. A skipped answer grants no permission.
 
+During checklist planning in the desktop app, each question has its own 60-second countdown. Typing, selecting an option, or clicking the stopwatch pauses that question. Collapsing the card or switching conversations keeps the timer running. Pausing, editing or clearing an active goal stops automatic answers for its current set of questions.
+
+Each timeout can trigger one additional call to the current model. DAWN asks for a reversible default based on your request and earlier answers. Revising an answer discards later model defaults that used it and keeps your other answers. The transcript identifies model answers. They grant no permissions. If you ask DAWN to wait or a safe, valid answer is unavailable, DAWN waits for you. Planning continues once the entire set is resolved.
+
 For a multi-step request, a short status appears if planning takes more than 0.6 seconds. It disappears while you answer, then indicates when DAWN is using your answers. Only the model's completed checklist creates task rows. The model is asked to respect your stated quantities and units, clarify decisions that change the result, and handle reversible details directly.
 
 When the scope is unclear, DAWN lets the model investigate. If an ordinary task still has no checklist after two successful operations or the first file edit, whichever comes first, DAWN asks the model to reassess. Resuming a goal keeps its existing steps.
@@ -427,6 +431,10 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 如果几种合理选择会让交付结果明显不同，模型应先用提问卡片集中询问 1 到 3 个问题。例如，要统计「各期参与情况」，按月还是按场次分组、统计去重人数还是参与人次，都会影响结果。你可以点选或直接填写答案。已有答案、已委托模型决定或只涉及可调整的执行细节时，可以直接开始规划。
 
 具体问题和选项由模型生成。DAWN 会检查部分明确的单次活动限制，并退回以「向用户确认」等占位步骤开头的首份清单。提问期间会等待回答，提交后再按选择列出步骤。取消提问或跳过全部问题会停止本轮，持续目标会等待你确认后继续。跳过不代表同意任何选项。
+
+桌面端普通多步任务和 `/goal` 在列清单前提问时，每道题单独倒计时 60 秒。直接输入文字、选择选项或点秒表，都能暂停本题计时。模型正在生成答案时可点秒表中的停止图标接管。切换会话或收起卡片不会停止计时。暂停、修改或清除正在执行的目标会停止这组问题的自动代答。
+
+超时后，当前模型会结合原始要求和前面已答的内容为这一题选择默认方案，每道超时题可能多一次模型调用。回改前面的回答时，DAWN 会撤回依据旧答案生成的代答，保留你填写的其他答案。整组答完才会继续列清单，历史记录会标出「模型代答」。代答不授予权限。你明确要求等待、问题需要本人确认、模型无法给出有效回答或请求失败时，卡片会保留并等待手动回答。
 
 多步任务的规划请求等待超过 0.6 秒后，输入框上方会提示「正在梳理需求…」。提问卡出现时提示收起，提交答案后如果仍需等待，会显示「正在根据回答整理步骤…」。这些提示不占用清单条目。清单更新时若标题重复，DAWN 会保留原清单并提示模型修正。
 

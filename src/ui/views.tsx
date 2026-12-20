@@ -22,7 +22,7 @@ import type { AnalysisRoute } from "../protocol/analysis-route.js"
 import { $待回答的会话 } from "./state/catalog.js"
 import { QuestionCard, QuestionSummary, useQuestionTakeover } from "./question-card.js"
 import { clearQuestionDraft } from "./question-drafts.js"
-import type { QuestionAnswer } from "../protocol/index.js"
+import type { QuestionAction, QuestionAnswer } from "../protocol/index.js"
 /**
  * 会话侧栏、对话视图、终端 dock。
  *
@@ -3828,6 +3828,7 @@ export function ConversationView({
   待答权限,
   onAnswerPermission,
   onAnswerQuestion,
+  onStepQuestion,
   会话开关们,
   onSetConfigOption,
   onToggleDock,
@@ -3974,6 +3975,7 @@ export function ConversationView({
    */
   待答权限?: { requestId: string; title: string; options: readonly { optionId: string; name: string; kind: string }[] } | undefined
   /** 回答那次询问。`optionId` 缺省 = 取消（与「拒绝」不是一回事） */
+  onStepQuestion?: ((requestId: string, questionId: string, action: QuestionAction) => Promise<void>) | undefined
   onAnswerQuestion?: ((requestId: string, answer?: QuestionAnswer) => Promise<void>) | undefined
   onAnswerPermission?: ((requestId: string, optionId?: string) => void) | undefined
   /**
@@ -5517,7 +5519,9 @@ export function ConversationView({
         {onEditQueue ? (
           <待发条 items={待发} onEdit={onEditQueue} onToDock={onQueueToDock} onNewSession={onNewSession} onError={设发送出错} disabled={queueLocked} />
         ) : null}
-        {onAnswerQuestion ? pendingQuestions.map((record) => <QuestionCard key={record.requestId} sessionId={session.sessionId} record={record} onAnswer={(answer) => onAnswerQuestion(record.requestId, answer)} />) : null}
+        {onAnswerQuestion ? pendingQuestions.map((record) => <QuestionCard key={record.requestId} sessionId={session.sessionId} record={record}
+          onStep={onStepQuestion && ((id, action) => onStepQuestion(record.requestId, id, action))}
+          onAnswer={(answer) => onAnswerQuestion(record.requestId, answer)} />) : null}
         <div className="composer-card" hidden={questionTakeover}>
         <SelectionQuoteCards quotes={selectionQuotes} onRemove={id => removeSelectionQuote(session.sessionId, id)} />
         <ComposerEnvironment remote={session.remote}>

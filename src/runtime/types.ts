@@ -688,6 +688,7 @@ export interface AgentRuntime {
    * `optionId` 缺省 = 取消（协议里那个 `outcome: "cancelled"`）——
    * **它与「拒绝」不是一回事**：拒绝是一个决定，取消是「这一轮不做了」。
    */
+  stepQuestion?(sessionId: SessionId, requestId: string, questionId: string, action: import("../protocol/questions.js").QuestionAction): void
   answerQuestion?(sessionId: SessionId, requestId: string, answer?: import("../protocol/questions.js").QuestionAnswer): void
   answerPermission?(sessionId: SessionId, requestId: string, optionId?: string): void
   /**

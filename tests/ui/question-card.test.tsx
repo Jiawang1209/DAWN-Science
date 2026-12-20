@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { QuestionCard } from "../../src/ui/question-card.js"
 const record = { requestId: "c1", state: "pending" as const, questions: [
@@ -70,4 +70,52 @@ it("会话重挂载保留草稿，另一会话不继承；组词与修饰回车�
  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("自定义范围")
  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" })
  await waitFor(() => expect(answer).toHaveBeenCalledTimes(1))
+})
+
+it('回改已答题时即使暂停还在同步也保留新输入，回车提交修改后的答案', async () => {
+ const onStep = vi.fn().mockResolvedValue(undefined)
+ const step = { index: 0, timer: 'paused' as const, answers: [{id:'q1', selected:[],custom:'上半年'}] }
+ render(<QuestionCard sessionId="editing" record={{ ...record, step }} onAnswer={vi.fn()} onStep={onStep} />)
+ const input = screen.getByRole('textbox') as HTMLTextAreaElement
+ fireEvent.change(input, { target: { value: '下半年' } })
+ expect(input.value).toBe('下半年')
+ fireEvent.keyDown(input, { key:'Enter' })
+ await waitFor(() => expect(onStep).toHaveBeenCalledWith('q1',{answer:{id:'q1',selected:[],custom:'下半年'}}))
+})
+it('按当前题的截止时间读秒，输入或选项变更通知宿主暂停，代答中可手动接管', () => {
+ vi.useFakeTimers()
+ try {
+  const onStep = vi.fn().mockResolvedValue(undefined)
+  const timed = { ...record, step: { index: 0, timer: Date.now() + 60000, answers: [] } }
+  const props = {sessionId:'timed', onAnswer:vi.fn(), onStep}
+  const view = render(<QuestionCard {...props} record={timed} />)
+  expect(screen.getByRole('timer').textContent).toBe('60')
+  expect(screen.queryByText(/秒后模型代答/)).toBeNull()
+  expect(screen.getByRole('button',{name:'暂停计时'})).toBeTruthy()
+  act(() => vi.advanceTimersByTime(55000))
+  expect(screen.getByRole('timer').textContent).toBe('5')
+  expect(screen.getByRole('timer').querySelector('circle[pathLength]')?.getAttribute('stroke-dashoffset')).toBe('55')
+  fireEvent.click(screen.getByRole('radio', { name:/全部/ }))
+  expect(onStep).toHaveBeenCalledWith('q1','pause')
+  view.rerender(<QuestionCard {...props} record={{ ...record, step: { index:1, timer:Date.now()+60000, answers:[] } }} />)
+  expect(screen.getByRole('timer').textContent).toBe('60')
+  expect(screen.queryByText(/秒后模型代答/)).toBeNull()
+  fireEvent.compositionStart(screen.getByRole('textbox'))
+  expect(onStep).toHaveBeenCalledWith('q2','pause')
+  view.rerender(<QuestionCard {...props} record={{ ...record, step: { index:2, timer:'generating', answers:[] } }} />)
+  fireEvent.click(screen.getByRole('button',{name:'停止代答'}))
+  expect(onStep).toHaveBeenCalledWith('q3','pause')
+ } finally { vi.useRealTimers() }
+})
+
+it('文字作答无需先点按钮，开放题没有空选项组，输入暂停计时并按原文提交', async () => {
+ const onStep = vi.fn().mockResolvedValue(undefined)
+ const timed = { requestId:'one', state:'pending' as const, questions:[{id:'open',question:'目标读者是谁？'}], step: {index:0,timer:Date.now()+60000,answers:[]} }
+ render(<QuestionCard sessionId="no-options" record={timed} onStep={onStep} onAnswer={vi.fn()} />)
+ expect(screen.queryByRole('group')).toBeNull()
+ expect(screen.queryByText('我来回答')).toBeNull()
+ fireEvent.change(screen.getByRole('textbox'), {target:{value:'小学五年级的学生'}})
+ expect(onStep).toHaveBeenCalledWith('open','pause')
+ fireEvent.click(screen.getByRole('button',{name:'提交答案'}))
+ await waitFor(() => expect(onStep).toHaveBeenCalledWith('open',{answer:{id:'open',selected:[],custom:'小学五年级的学生'}}))
 })

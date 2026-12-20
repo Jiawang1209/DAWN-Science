@@ -634,7 +634,8 @@
 /** 8.78: reserved (unreleased report draft operation removed). */
 /** 8.79: optional session token ledger on getContextUsage. */
 /** 8.80: conversation analysis steps, selection explanations and explicit report publishing. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.80"
+/** 8.81: per-question countdown, manual takeover and attributed model defaults. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.81"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

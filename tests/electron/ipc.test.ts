@@ -81,6 +81,7 @@ function backend(): WorkbenchBackend {
     downloadUpdate: async () => 更新桩,
     cancelUpdate: async () => 更新桩,
     editQueue: async () => ({}),
+    stepQuestion: async () => ({}),
     answerQuestion: async () => ({}),
     listAnalysisDeliveries: async () => ({supported:false,records:[]}),
     createAnalysisDelivery: async () => {throw new Error('delivery unavailable')},

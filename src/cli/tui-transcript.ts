@@ -237,8 +237,9 @@ export class CliTranscript implements Component {
             }
             if (a) {
               const selected = a.selected.map(plain).join('、')
-              if (selected) lines.push(...wrap('✓ 已选：' + selected))
-              if (a.custom) lines.push(...wrap('你的回答：' + plain(a.custom)))
+              const byModel = record.modelAnswerIds?.includes(q.id)
+              if (selected) lines.push(...wrap((byModel ? '模型代答：' : '✓ 已选：') + selected))
+              if (a.custom) lines.push(...wrap((byModel ? '模型代答：' : '你的回答：') + plain(a.custom)))
               if (!selected && !a.custom) lines.push(...wrap(dim('已跳过')))
             } else if (pending) lines.push(...wrap(paint('33', q.multi_select ? '输入选项编号（逗号分隔）或自己的回答。' : '输入选项编号或自己的回答。')))
             lines.push('')

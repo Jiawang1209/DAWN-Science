@@ -48,6 +48,7 @@ import { routeDeliverableEvidence } from './analysis-route-files.js'
 import { Type } from "typebox"
 import { botInstructions, type BotRuntimeBridge } from "../bot/runtime.js"
 import { memberGeneration, 加成员, 加任务, 找成员, 取消任务, 发消息, botTeamOriginScope,写团队,读团队,团队目录,结束团队 } from "../team/state.js"
+import { planningAnswer } from "../questions/model-answer.js"
 import { QuestionRequests } from "../questions/requests.js"
 import { createAskUserQuestionTool } from "../tools/ask-user-question.js"
 import { type QuestionAnswer } from "../protocol/questions.js"
@@ -136,7 +137,7 @@ import { 子目录段 } from "../protocol/subagent-id.js"
 import { 挑工具后端 } from "../remote/tools.js"
 import { 本轮内核语言, 内核请求标记 } from "../kernel/shortcuts.js"
 import { createRunCodeTool, 内核指引 } from "../tools/run-code.js"
-import { 仅讨论, 执行指令, 讨论执行指引, 讨论拒绝理由 } from "../policy/execution-boundary.js"
+import { 指令文本, 仅讨论, 执行指令, 讨论执行指引, 讨论拒绝理由 } from "../policy/execution-boundary.js"
 import { 工具选择指引, 远端执行上下文, 内核调用拒绝理由 } from "../policy/tool-selection.js"
 import { officeTools, type Office开关 } from "../tools/office/index.js"
 import { browserTools, type Browser开关 } from "../tools/browser/index.js"
@@ -219,6 +220,7 @@ export type ToolGate = (
 ) => import("../policy/permissions.js").门的决定
 
 export interface NativeRuntimeOptions {
+  planningCountdown?: boolean
   pdfLibraryPath?: string
   /** Current app-scoped executable choices, applied per local bash/child launch. */
   localToolEnvironment?: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv
@@ -875,8 +877,10 @@ export class NativeRuntime implements AgentRuntime {
     } else if(send && this.goalBusy(id, command.action === 'advance')) {
       throw new UserFacingError('请等当前执行结束并退出先出方案后，再启动目标')
     }
+    const pauseDefaults = !send && book.goalTool === 'report_goal'
     book.control(command)
     if (!send) {
+      if (pauseDefaults) this.questionBooks.get(id)?.pauseCountdowns()
       // 在两轮间等待文件或计时期间暂停、清除目标，也要释放后面的待发消息。
       this.drainAfterTurn(id, session)
       return
@@ -1686,6 +1690,12 @@ export class NativeRuntime implements AgentRuntime {
     })
   }
 
+  stepQuestion(sessionId: SessionId, requestId: string, questionId: string, action: import("../protocol/questions.js").QuestionAction): void {
+    const book = this.questionBooks.get(sessionId)
+    if (!book) throw new Error("该会话没有可回答的提问")
+    book.step(sessionId, requestId, questionId, action)
+  }
+
   answerQuestion(sessionId: SessionId, requestId: string, answer?: QuestionAnswer): void {
     const book = this.questionBooks.get(sessionId)
     if (!book) throw new Error("该会话没有可回答的提问")
@@ -2327,7 +2337,14 @@ export class NativeRuntime implements AgentRuntime {
     const questions = new QuestionRequests(spec.sessionId, spec.sessionDir, (question) => this.emit({ kind: "question", sessionId: spec.sessionId, question }))
     this.questionBooks.set(spec.sessionId, questions)
     const questionTool = createAskUserQuestionTool((id, qs, signal) => {
-      this.progressBooks.get(spec.sessionId)?.validatePlanningQuestions(qs)
+      const book = this.progressBooks.get(spec.sessionId)
+      book?.validatePlanningQuestions(qs)
+      const current = this.sessions.get(spec.sessionId)
+      if (this.opts.planningCountdown && current && !terminalReply && !hasSeparatePlan() && book?.checklistOpening === 'plan') {
+        const request = book.goalTool === 'report_goal' ? book.read().goal?.objective : this.用户消息们(current).at(-1)?.文
+        const model = planningAnswer(指令文本(request ?? ''), input => this.问一句({ sessionId: spec.sessionId }, input))
+        return questions.ask(id, qs, signal, model)
+      }
       return questions.ask(id, qs, signal)
     })
     const 方案工具 = [

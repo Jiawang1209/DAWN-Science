@@ -8,3 +8,11 @@ it("历史条目不能把缺失或伪造答案标为已回答", () => {
  expect(TranscriptItemSchema.safeParse(base).success).toBe(false)
  expect(TranscriptItemSchema.safeParse({ ...base, answer: { answers: [{ id: "q", selected: ["伪造"] }] } }).success).toBe(false)
 })
+it('禁止把计时器挂在已结束的问题上，禁止伪造代答来源', () => {
+ const base = { type: "question", id: "question:c", requestId: "c", state: "pending", questions: [{ id: "q", question: "范围？" }] }
+ const step = { index: 0, timer: Date.now()+60000, answers:[] }
+ expect(TranscriptItemSchema.safeParse({...base,step}).success).toBe(true)
+ expect(TranscriptItemSchema.safeParse({...base,state:"cancelled",step}).success).toBe(false)
+ expect(TranscriptItemSchema.safeParse({...base,step:{...step,index:1}}).success).toBe(false)
+ expect(TranscriptItemSchema.safeParse({...base,step,modelAnswerIds:["q"]}).success).toBe(false)
+})

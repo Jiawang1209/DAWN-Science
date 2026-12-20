@@ -773,6 +773,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   const terminalControl = new TerminalControl()
   const remoteTerminals = new RemoteTerminalRuntime({ terminalControl, environment: async spec => { if (!cliHost) throw new Error("本次运行没有装配桌面 DAWN CLI，不能启动远端呈现"); return cliHost.environment(spec.sessionId) }, onExit: id => cliHost?.forgetTerminal(id) })
   const nativeRuntime = new NativeRuntime({
+    planningCountdown: true,
     pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
     localToolEnvironment,
     artifactCapture,

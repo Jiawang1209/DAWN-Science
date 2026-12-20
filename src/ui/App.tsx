@@ -4833,6 +4833,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         : {}),
       onAnswerPlan: (planId: string, action: "approve" | "discard" | "execute" | "stop" | "finish", text?: string) =>
         client.get<{ savedPath?: string; executionTeamId?:string }>("answerPlan", { sessionId: s.sessionId, planId, action, ...(text ? { text } : {}) }),
+      onStepQuestion: (requestId, questionId, action) => client.get("stepQuestion", { sessionId: s.sessionId, requestId, questionId, action }).then(() => undefined),
       onAnswerQuestion: (requestId, answer) => client.get("answerQuestion", { sessionId: s.sessionId, requestId, ...(answer ? { answer } : {}) }).then(() => undefined),
       onAnswerPermission: (requestId: string, optionId?: string) => {
         /**

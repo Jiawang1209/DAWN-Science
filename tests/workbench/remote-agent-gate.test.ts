@@ -240,6 +240,10 @@ describe("远端建任务的准入", () => {
     const busy = vi.fn(() => false)
     Object.assign(runtime, {remoteContextOf:()=>remote, canControlTerminal:()=>true, remoteProjectBusy:busy})
     expect(await server.handle("previewScienceLayout", {remoteSessionId:sessionId})).toMatchObject({ok:false})
+    const stale = { remoteSessionId: sessionId, revision: "previous" }
+    expect(await server.handle("initScienceLayout", stale)).toMatchObject({
+      ok: false, error: { details: { i18n: { msgid: "请先选择服务器上的项目工作目录" } } },
+    })
     sessions.leases.release(sessionId)
     expect(await server.handle("setRemoteProject", request)).toMatchObject({ok:false})
     sessions.leases.acquire(sessionId, "user")
@@ -252,6 +256,9 @@ describe("远端建任务的准入", () => {
     remote.cwd.set("/home/dawn")
     expect(projects.toSummary("p", sessions.get(sessionId)!).remote).toMatchObject({cwd:"/home/dawn",projectPath:request.path})
     expect(await server.handle("previewScienceLayout", {remoteSessionId:sessionId})).toMatchObject({ok:true,data:{root:request.path}})
+    expect(await server.handle("initScienceLayout", stale)).toMatchObject({
+      ok: false, error: { details: { i18n: { msgid: "项目内容已变化，请重新预览。" } } },
+    })
     expect(await server.handle("setRemoteProject", request)).toMatchObject({ok:false})
     const executor = manager.executorOf(id)!
     const list = executor.readdir.bind(executor)

@@ -2,6 +2,7 @@ import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, rea
 import { join } from "node:path"
 import { 报告目录, pi会读的指令文件, 我们写的指令文件, 科研目录, 图目录, 旧图目录, 项目约定, 项目说明模板 } from "../policy/science-layout.js"
 import { reportIndex, summaryPath, indexSchema } from "./analysis-reports.js"
+import { checkLayoutPreview } from "./layout-preview.js"
 
 function inspect(root: string, path: string) {
   return lstatSync(join(root, path), { throwIfNoEntry: false })
@@ -61,9 +62,8 @@ export function previewLayout(workspace: string) {
 /** All targets are derived again on the host. Only remove entries created by this attempt. */
 export function applyLayout(workspace: string, expected?: string, extra?: string) {
   const plan = previewLayout(workspace)
-  const { root, conflicts, missing, snippet, guide } = plan
-  if (conflicts.length) throw new Error("目录或文件冲突，未写入任何内容。请检查 " + conflicts.join("、"))
-  if (expected !== undefined && expected !== plan.revision) throw new Error("项目内容已变化，请重新预览。")
+  const { root, missing, snippet, guide } = plan
+  checkLayoutPreview(plan, expected ?? plan.revision)
   const created = missing.filter(path => path !== "README.md" && path !== guide)
   const undo: (() => void)[] = []
   const rollback = () => {

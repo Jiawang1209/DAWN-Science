@@ -76,6 +76,7 @@ import { isLocalToolShimPath } from '../env/local-tool-execution.js'
 import { createLocalDirectory, createRemoteDirectory, FolderCreationError } from "../files/create-directory.js"
 import { previewRemoteLayout, applyRemoteLayout } from "../project/remote-layout.js"
 import { previewLayout, applyLayout } from "../project/science-layout.js"
+import { LayoutPreviewError } from "../project/layout-preview.js"
 import { 审阅目录 } from "../policy/science-layout.js"
 import type { ShellEnvironment } from "../env/snapshot.js"
 import { AutoSessionTitles } from "../session/auto-title.js"
@@ -135,7 +136,7 @@ import { 表格摘要 } from "../project/table-review.js"
 import { discoverCliModels } from "../runtime/cli/models.js"
 import { familyOf } from "../runtime/family.js"
 import { UserFacingError } from "../errors.js"
-import { fault, fault原样, type WorkbenchBackend } from "./server.js"
+import { fault, fault原样, isFault, type WorkbenchBackend } from "./server.js"
 import { 取本机图片 } from "./本机图片.js"
 import type { SessionTranscripts } from "./events.js"
 import { 侧边对照, 主对话摘要 } from "./side-session.js"
@@ -4905,8 +4906,14 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         if ("projectId" in request) return applyLayout(requireProject(request.projectId).workspace, request.revision).result
         const { executor, cwd } = remoteLayoutTarget(request)
         return await applyRemoteLayout(executor, cwd, request.revision)
+      } catch (error) {
+        if (isFault(error)) throw error
+        if (error instanceof LayoutPreviewError) {
+          if (error.conflicts.length) throw fault("invalid_request", "路径冲突，未写入任何内容。请检查 {0}", error.conflicts.join("、"))
+          throw fault("invalid_request", "项目内容已变化，请重新预览。")
+        }
+        throw fault("invalid_request", "未能补齐分析目录。{0}", error instanceof Error ? error.message : String(error))
       }
-      catch (error) { throw fault("invalid_request", "未能补齐分析目录。{0}", error instanceof Error ? error.message : String(error)) }
     },
 
     getAtFileSettings: async ({ workspace }) => 读艾特设置(workspace),

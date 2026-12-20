@@ -363,6 +363,7 @@ export const EN: Readonly<Record<string, string>> = {
   "确认添加": "Confirm and add",
   "科研目录预览": "Research folder preview",
   "未能补齐分析目录。{0}": "Could not set up the analysis folders. {0}",
+  "项目内容已变化，请重新预览。": "The project has changed. Preview the folders again.",
   "请在本机科研项目中解读结果。": "Open a local research project to interpret results.",
   "请在本机科研项目中生成报告。": "Open a local research project to create a report.",
   "取消添加": "Remove selection",

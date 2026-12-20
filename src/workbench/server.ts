@@ -85,7 +85,7 @@ export function fault原样(code: ErrorCode, 原文: string, detail?: Record<str
   return Object.assign(new Error(原文), { workbenchCode: code }, detail ? { detail } : {})
 }
 
-function isFault(e: unknown): e is WorkbenchFault {
+export function isFault(e: unknown): e is WorkbenchFault {
   return e instanceof Error && typeof (e as WorkbenchFault).workbenchCode === "string"
 }
 

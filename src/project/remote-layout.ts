@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import type { RemoteExecutor } from '../remote/ssh.js'
 import { missingFile } from '../remote/transfer-io.js'
+import { checkLayoutPreview } from './layout-preview.js'
 import { 科研目录, 图目录, 旧图目录, 项目约定, 项目说明模板, pi会读的指令文件, 我们写的指令文件 } from '../policy/science-layout.js'
 
 async function inspect(remote: RemoteExecutor, path: string) {
@@ -56,8 +57,7 @@ export async function previewRemoteLayout(remote: RemoteExecutor, cwd: string) {
 
 export async function applyRemoteLayout(remote: RemoteExecutor, cwd: string, expected: string) {
   const plan = await previewRemoteLayout(remote, cwd)
-  if (plan.conflicts.length) throw new Error('路径冲突，未写入任何内容。请检查 ' + plan.conflicts.join('、'))
-  if (expected !== plan.revision) throw new Error('项目内容已变化，请重新预览。')
+  checkLayoutPreview(plan, expected)
   const { root, guide, snippet, missing } = plan
   const created = missing.filter(p => p !== 'README.md' && p !== guide)
   const check = async (path: string) => {

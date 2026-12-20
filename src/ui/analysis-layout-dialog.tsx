@@ -56,7 +56,7 @@ export function AnalysisLayoutDialog({ client, target, onClose, onSaved }: {
     setError(undefined)
     client.get<Plan>("previewScienceLayout", owner).then(p => {
       if (live) setPlan(p)
-    }).catch(e => { if (live) setError(String(e)) })
+    }).catch(e => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
   }, [client, target, attempt])
   const save = async () => {

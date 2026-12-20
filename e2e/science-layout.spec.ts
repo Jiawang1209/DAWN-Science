@@ -2,7 +2,7 @@ import { showProcessTools } from "./response-actions.js"
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
-import { test, expect, 在项目里开会话, 进坞 } from "./fixtures.js"
+import { test, expect, 在项目里开会话, 进坞, 进设置 } from "./fixtures.js"
 
 async function preview(page: Page) {
   await page.locator(".right-dock").getByRole("button", { name: "项目文件夹", exact: true }).click()
@@ -41,6 +41,31 @@ test("已有项目预览、取消、补齐后自动刷新，重复打开显示�
   await page.getByRole("menuitem", {name:"项目文件夹",exact:true}).click()
   await expect(dialog).toContainText("无需重复创建")
   await expect(dialog.getByText("确认添加")).toHaveCount(0)
+})
+
+test("英文界面在预览过期后完整提示原因，重新检查不覆盖新文件", async ({ dawn }) => {
+  const { page, workspace } = dawn
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  await 进设置(page, "外观")
+  await page.getByRole("radio", { name: "English" }).click()
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  await page.locator(".right-dock").getByRole("button", { name: "Project folder", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Project folder", exact: true })
+  const confirm = dialog.getByRole("button", { name: "Confirm and add" })
+  await expect(confirm).toBeEnabled()
+  const guide = join(workspace, "AGENTS.md")
+  writeFileSync(guide, "keep this", { flag: "wx" })
+  await confirm.click()
+  const alert = dialog.getByRole("alert")
+  await expect(alert).toBeVisible()
+  expect(await alert.innerText()).toMatch(/project.*changed.*preview/i)
+  expect(await alert.innerText()).not.toMatch(/[一-龥]/)
+  expect(existsSync(join(workspace, "data"))).toBe(false)
+  await dialog.getByRole("button", { name: "Check again" }).click()
+  await confirm.click()
+  await expect(dialog.getByRole("status")).toBeVisible()
+  expect(readFileSync(guide, "utf8")).toBe("keep this")
 })
 
 test("显示冲突并允许再次检查，已有自定义指令能查看和复制建议", async ({dawn},info) => {

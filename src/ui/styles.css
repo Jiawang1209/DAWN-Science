@@ -8920,11 +8920,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .side-server {
   --server-icon: var(--dawn-text-3);
   --server-label: var(--dawn-text-2);
+  --server-highlight: var(--dawn-row-active);
 }
 /* 无彩色主题下用在线指示灯的绿色，避免连接前后都是灰色。 */
+.sidebar .server-navigation { --server-online: var(--dawn-live); }
 .sidebar .server-navigation[data-neutral-accent] { --server-online: var(--dawn-success); }
 .sidebar .side-server[data-state="ready"] {
-  --server-icon: var(--server-online, var(--dawn-live));
+  --server-icon: var(--server-online);
   --server-label: color-mix(in srgb, var(--server-icon) 75%, var(--dawn-text-1));
   --server-highlight: color-mix(in srgb, var(--server-icon) var(--mix-accent-soft), transparent);
 }
@@ -8933,7 +8935,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .side-server .remote-label,
 .sidebar .side-server .proj-head > .row { color: var(--server-label); }
 .sidebar .side-server .proj-head:has(> .row.active) {
-  background: var(--server-highlight, var(--dawn-row-active));
+  background: var(--server-highlight);
 }
 /* remote-row 已缩进 28px；子任务只补剩余距离，与全局 33px 会话列表对齐。 */
 /* 父机器行已留右侧12px：内层会话补回宽度，时间/菜单才与项目和普通会话同列。 */

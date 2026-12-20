@@ -45,6 +45,13 @@ async function checkActions(area: Locator) {
 test("会话统计跟随输入框下方，主区和280px侧边对话分别累计", async ({ dawn }, testInfo) => {
   const { page } = dawn
   await 开一段临时会话(page)
+  const resizeErrors = await page.evaluateHandle(() => {
+    const errors: string[] = []
+    window.addEventListener("error", event => {
+      if (event.message.startsWith("ResizeObserver")) errors.push(event.message)
+    })
+    return errors
+  })
   const main = page.locator("main.main")
   await expect(main.locator(".session-usage")).toHaveCount(0)
   await expect(main.locator(".composer-controls > .ctx-meter")).toBeVisible()
@@ -78,6 +85,7 @@ test("会话统计跟随输入框下方，主区和280px侧边对话分别累计
   await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(main.locator(".session-usage")).toHaveCount(0)
   await expect(main.locator(".composer-session-usage")).not.toBeVisible()
+  expect(await resizeErrors.jsonValue()).toEqual([])
 })
 
 test("用户消息时间戳、复制、编辑和撤回同一行，短气泡不被操作行撑宽", async ({ dawn }, testInfo) => {

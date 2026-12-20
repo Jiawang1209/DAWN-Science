@@ -18,10 +18,20 @@ export function useComposerUsageSpace() {
       update()
     }
     measure()
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
+    // 统计换行会同时改变两个会话区的高度。下一帧再同步，避免在尺寸通知中
+    // 触发布局回写，导致浏览器跳过同一轮中对话区的 ResizeObserver 通知。
+    let frame: number | undefined
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
+      if (frame !== undefined) return
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        measure()
+      })
+    })
     observer?.observe(el)
     return () => {
       observer?.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
       heights.delete(el)
       update()
     }

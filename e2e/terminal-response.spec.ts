@@ -40,8 +40,8 @@ for (const home of [true, false]) test.describe(home ? '首页终端' : '会话�
     const cases = [
       ['你好', []],
       ['是的，所以我设置这个白名单限制，你觉得可以吗？', []],
-      ['请读取数据并完成回归分析', ['load_tools','read','run_code']],
-      ['请在终端查看当前目录', ['load_tools','read','terminal_execute','terminal_key','terminal_list','terminal_snapshot','terminal_wait']],
+      ['请读取数据并完成回归分析', ['load_tools','read','run_code','todo_write']],
+      ['请在终端查看当前目录', ['load_tools','read','terminal_execute','terminal_key','terminal_list','terminal_snapshot','terminal_wait','todo_write']],
       ['谢谢', []],
     ] as const
     for (const [i,[question,names]] of cases.entries()) {

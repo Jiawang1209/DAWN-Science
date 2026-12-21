@@ -10720,25 +10720,33 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 
 /* Selected excerpts are drafts until the user sends their question. */
 .selection-actions {
+  --selection-border: 1px solid color-mix(in srgb, var(--dawn-text-1) 25%, var(--dawn-surface-elevated));
   position: fixed;
   z-index: var(--z-modal-popover);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto auto;
   width: max-content;
   max-width: min(24rem, 100vw - 16px);
-  padding: var(--dawn-space-1);
-  gap: var(--dawn-space-1);
-  border: 1px solid var(--dawn-stroke-float);
-  border-radius: var(--dawn-radius-lg);
+  overflow: clip;
+  border: var(--selection-border);
+  border-radius: var(--dawn-radius-md);
   background: var(--dawn-surface-elevated);
-  box-shadow: var(--dawn-shadow-md-bordered);
+  box-shadow: var(--dawn-shadow-float);
 }
-.selection-actions > .btn { white-space: nowrap; }
+.selection-actions > .btn {
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  outline-offset: -2px;
+}
+.selection-actions > .btn + .btn { border-inline-start: var(--selection-border); }
 .selection-actions .icon { color: var(--dawn-text-2); }
 .selection-actions > .btn:hover:not(:disabled) .icon { color: var(--dawn-accent); }
 .selection-actions > .hint, .selection-error {
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
+  border-top: var(--selection-border);
   padding: var(--dawn-space-1) var(--dawn-space-2);
   font-size: var(--dawn-fs-meta);
   overflow-wrap: anywhere;

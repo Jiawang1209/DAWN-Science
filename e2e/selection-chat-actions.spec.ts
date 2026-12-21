@@ -6,6 +6,22 @@ import type {Page,Locator} from '@playwright/test'
 const shots='test-results/validation/artifacts/selection-chat-actions'
 async function shot(page:Page,name:string){mkdirSync(shots,{recursive:true});await page.screenshot({path:`${shots}/${name}.png`})}
 async function selectText(page:Page,element:Locator){await element.selectText();await element.dispatchEvent('mouseup');await expect(page.getByRole('toolbar',{name:'选中文字操作'})).toBeVisible()}
+async function checkSegments(toolbar: Locator) {
+  const edges = await toolbar.evaluate(el => {
+    const [left, right] = [...el.querySelectorAll('button')]
+    const frame = getComputedStyle(el)
+    const a = left!.getBoundingClientRect(), b = right!.getBoundingClientRect()
+    const first = getComputedStyle(left!), second = getComputedStyle(right!)
+    return {
+      frame: frame.borderWidth,
+      gap: b.left - a.right,
+      divider: parseFloat(first.borderRightWidth) + parseFloat(second.borderLeftWidth),
+      sameColor: second.borderLeftColor === frame.borderTopColor && frame.borderTopColor !== 'rgba(0, 0, 0, 0)',
+      fullHeight: b.height === el.clientHeight,
+    }
+  })
+  expect(edges).toEqual({ frame: '1px', gap: 0, divider: 1, sameColor: true, fullHeight: true })
+}
 async function selectTerminalRow(page:Page,pane:Locator,text:string){
   const row=pane.locator('.xterm-rows>div').filter({hasText:text}).first();await expect(row).toBeVisible();const box=(await row.boundingBox())!
   await page.mouse.move(box.x+1,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width-3,box.y+box.height/2,{steps:16});await page.mouse.up()
@@ -29,6 +45,7 @@ test('conversation selection adds removable context, preserves both drafts, navi
   const before=dawn.requests.length
   await selectText(page,reply);await shot(page,'01-chat-selection')
   const toolbar = page.getByRole('toolbar',{name:'选中文字操作'})
+  await checkSegments(toolbar)
   const placement = await toolbar.evaluate(el => {
     const bar = el.getBoundingClientRect()
     const range = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
@@ -54,7 +71,9 @@ test('conversation selection adds removable context, preserves both drafts, navi
   await expect(side.locator('.turn.user').last()).toContainText('保留侧边草稿');await expect(side.getByLabel('待发引用')).toHaveCount(0)
   await expect(input).toHaveValue('保留原有草稿')
   await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'展开',exact:true}).click();await page.getByRole('radio',{name:'暗色',exact:true}).click();await page.getByRole('button',{name:'返回',exact:true}).click()
-  await page.setViewportSize({width:980,height:780});await selectText(page,reply);await shot(page,'03-chat-dark-narrow');await page.keyboard.press('Escape');await expect(page.getByRole('toolbar',{name:'选中文字操作'})).toHaveCount(0)
+  await page.setViewportSize({width:980,height:780});await selectText(page,reply);await shot(page,'03-chat-dark-narrow')
+  await checkSegments(toolbar)
+  await page.keyboard.press('Escape');await expect(page.getByRole('toolbar',{name:'选中文字操作'})).toHaveCount(0)
 })
 for(const home of [false,true])test(`${home?'homepage':'dock'} terminal selection keeps the editor, stages quotes and opens a side question`,async({dawn})=>{
   const {page}=dawn

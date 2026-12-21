@@ -219,3 +219,65 @@ test('terminal-first add a new host, then disconnect without selecting the local
   expect(await call(page,'listTasks')).toEqual([])
  } finally {await ssh.close()}
 })
+
+test('SSH picker layout keeps server identity, state and keyboard actions distinct', async ({dawn}, info) => {
+  const {page} = dawn
+  await call(page, 'saveConnection', {label: '测试服务器', username: 'dawn-test', host: '127.0.0.1', port: 64670})
+  const dock = page.locator('.terminal-workspace')
+  const trigger = dock.getByRole('button', {name: '连接服务器', exact: true})
+  const menu = page.getByRole('menu', {name: '连接服务器', exact: true})
+  const server = menu.getByRole('menuitem', {name: /测试服务器/})
+  const add = menu.getByRole('menuitem', {name: '添加服务器'})
+  const local = menu.getByRole('menuitem', {name: '新建本地终端'})
+  const openPicker = async (theme: 'light' | 'dark') => {
+    await page.evaluate(theme => localStorage.setItem('dawn.global.theme', theme), theme)
+    await page.reload()
+    await page.getByRole('button', {name: '首页', exact: true}).click()
+    await page.getByRole('button', {name: '终端模式', exact: true}).click()
+    await expect(dock.locator('.xterm-rows')).toBeVisible()
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(menu).toBeVisible()
+  }
+  const capture = async (name: string) => {
+    const anchor = (await trigger.boundingBox())!
+    const box = (await menu.boundingBox())!
+    await page.screenshot({path: info.outputPath('picker-' + name + '.png'), animations: 'disabled',
+      clip: {x: Math.floor(box.x)-16, y: Math.floor(anchor.y)-6, width: Math.ceil(box.width)+32,
+        height: Math.ceil(box.y+box.height-anchor.y)+32}})
+  }
+  const colors = () => menu.getByRole('menuitem').evaluateAll(rows => rows.map(row => {
+    const style = getComputedStyle(row)
+    return { icon: getComputedStyle(row.querySelector('svg')!).color, border: style.borderColor, fill: style.backgroundColor }
+  }))
+  await openPicker('light')
+  await expect(server).toBeFocused()
+  await expect(server).toContainText('未连接')
+  await expect(server).toContainText('dawn-test@127.0.0.1:64670')
+  await capture('light')
+  const [highlight, normal, last] = await colors()
+  expect(normal).toEqual(last)
+  expect(normal!.border).not.toBe('rgba(0, 0, 0, 0)')
+  expect(highlight!.icon).not.toBe(normal!.icon)
+  await page.keyboard.press('ArrowDown')
+  await expect(add).toBeFocused()
+  await expect.poll(colors, {timeout: 2000}).toEqual([normal, highlight, normal])
+  await capture('add')
+  await local.hover()
+  await expect(local).toBeFocused({timeout: 2000})
+  await expect.poll(colors, {timeout: 2000}).toEqual([normal, normal, highlight])
+  await capture('local')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await page.mouse.move(5, 5)
+  await openPicker('dark')
+  await capture('dark')
+  await page.keyboard.press('Escape')
+
+  const longLabel = '生态数据中心 · 高性能计算集群分析节点 01'
+  await call(page, 'saveConnection', {label: longLabel, username:'research',host:'compute-01.internal.cluster.example.org'})
+  await openPicker('light')
+  await expect(menu.getByTitle(longLabel)).toBeVisible()
+  expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await capture('multiple')
+})

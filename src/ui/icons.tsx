@@ -767,6 +767,15 @@ export function 对话描边图标({ className }: 图标属性 = {}) {
   )
 }
 
+export function 终端描边图标() {
+  return (
+    <描边壳>
+      <rect x="1.4" y="2.5" width="13.2" height="11" rx="2" />
+      <path d="m4.3 6 2.2 2-2.2 2m4.4 0h2.8" />
+    </描边壳>
+  )
+}
+
 /** 服务器：描边的机箱（两层） */
 export function 服务器描边图标({ className }: 图标属性 = {}) {
   return (

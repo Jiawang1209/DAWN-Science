@@ -19,7 +19,7 @@ import type { SessionSummary } from "../protocol/index.js"
 import { t, tf } from "./i18n/index.js"
 import { SessionMenu } from './session-menu-items.js'
 import type { RemoteConnection } from '../protocol/index.js'
-import { 终端图标, 加号图标, 返回图标, 服务器图标 } from './icons.js'
+import { 终端图标, 加号图标, 返回图标, 服务器描边图标, 加号描边图标, 终端描边图标, 下拉图标 } from './icons.js'
 import { TerminalPermissionControl } from './terminal-permissions.js'
 type SSHMenu = {
   connections: readonly RemoteConnection[]
@@ -45,23 +45,42 @@ function TerminalServers({ servers }: { servers: SSHMenu }) {
     return () => { servers.picker.current = null }
   }, [servers.picker, open])
   const matches = servers.connections.filter(c => c.label === query || c.host === query || c.username + '@' + c.host === query)
+  const visible = matches.length ? matches : servers.connections
   const close = () => place(undefined)
   return <>
-    <Button ref={button} variant="ghost" size="sm" disabled={servers.busy}
+    <Button ref={button} className="terminal-ssh-trigger" variant="ghost" size="sm" disabled={servers.busy}
       aria-haspopup="menu" aria-expanded={!!position} aria-label={t("连接服务器")}
-      onClick={() => open('')}><服务器图标 />{servers.busy ? t("连接中") : "SSH"}</Button>
+      onClick={() => open('')}>
+      <服务器描边图标 />{servers.busy ? t("连接中") : "SSH"}<下拉图标 className="ssh-chevron" />
+    </Button>
     {position && <SessionMenu label={t("连接服务器")} position={position} onClose={close} restoreFocus={() => button.current?.focus()}>
-      <div className="terminal-servers">
+      <div className="terminal-servers" onPointerMove={event => {
+        // Keep the keyboard target on the row the pointer highlights.
+        const row = (event.target as Element).closest<HTMLButtonElement>('[role="menuitem"]')
+        if (row && !row.disabled && row !== document.activeElement) row.focus({preventScroll: true})
+      }}>
         {query && !matches.length && <p>{t("未找到同名服务器，请选择或添加。")}</p>}
-        {(matches.length ? matches : servers.connections).map(c => {
+        {visible.map(c => {
           const address = c.username + '@' + c.host + ':' + c.port
-          return <Button key={c.id} variant="ghost" size="sm" role="menuitem"
-            disabled={c.state.kind === 'connecting'} onClick={() => { close(); servers.open(c.id) }}>
-            <服务器图标 /><span>{c.label}<small title={address}>{address}</small></span>
+          const state = c.state.kind
+          const status = state === 'ready' ? t("已连接") : state === 'connecting' ? t("连接中")
+            : state === 'disconnected' ? t("连接中断") : t("未连接")
+          return <Button key={c.id} variant="ghost" size="list-item" role="menuitem"
+            disabled={state === 'connecting'} onClick={() => { close(); servers.open(c.id) }}>
+            <span className="ssh-item-icon"><服务器描边图标 /></span>
+            <span className="ssh-host-details">
+              <span className="ssh-host-name" title={c.label}>{c.label}</span>
+              <span className="ssh-state" data-state={state}>{status}</span>
+              <small title={address}>{address}</small>
+            </span>
           </Button>
         })}
-        <Button variant="ghost" size="sm" role="menuitem" onClick={() => { close(); servers.add() }}><加号图标 />{t("添加服务器")}</Button>
-        <Button variant="ghost" size="sm" role="menuitem" onClick={() => { close(); servers.local() }}><终端图标 />{t("新建本地终端")}</Button>
+        <Button variant="ghost" size="menu-row" role="menuitem" onClick={() => { close(); servers.add() }}>
+          <span className="ssh-item-icon"><加号描边图标 /></span>{t("添加服务器")}
+        </Button>
+        <Button variant="ghost" size="menu-row" role="menuitem" onClick={() => { close(); servers.local() }}>
+          <span className="ssh-item-icon"><终端描边图标 /></span>{t("新建本地终端")}
+        </Button>
       </div>
     </SessionMenu>}
   </>

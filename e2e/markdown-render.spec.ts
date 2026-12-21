@@ -12,7 +12,9 @@
  * 所以这份用例盯的第一件事是**换行还在不在**：那是一眼看不出、
  * 却让代码块彻底没法读的东西。
  */
-import { test, expect, 开一段临时会话 } from "./fixtures.js"
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { join } from "node:path"
+import { test, expect, 开一段临时会话, 进坞 } from "./fixtures.js"
 
 async function 富回复(page: import("@playwright/test").Page, prompt = "给我一段 markdown") {
   await 开一段临时会话(page)
@@ -89,31 +91,68 @@ test("长代码滚动时**语言标题与复制操作仍钉在视口上沿**", a
   await expect(actions.locator("button").first()).toBeVisible()
 })
 
-test("表格的动作也收拾过 —— **不是三个裸按钮竖着堆在表格上面**", async ({ dawn }) => {
-  const { page } = dawn
+test("表格工具栏单击复制 Excel 可用的行列，下载直接生成 CSV", async ({ dawn }, info) => {
+  const { page, app, dir } = dawn
   await 富回复(page)
+  const wrapper = page.locator('.md [data-streamdown="table-wrapper"]').first()
+  const tools = wrapper.locator(".markdown-table-tools")
+  await expect(tools.getByRole("button")).toHaveCount(3)
+  const tops = await tools.locator("button").evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top))
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2)
+  const download = tools.getByRole("button", { name: "导出 CSV" })
+  await download.hover()
+  await wrapper.screenshot({ path: info.outputPath("table-download.png"), scale: "css" })
+  const copy = tools.getByRole("button", { name: "复制表格" })
+  await page.context().grantPermissions(["clipboard-write"])
+  await copy.click()
+  await expect(copy.getByRole("status")).toHaveText("已复制")
+  const clipboard = await app.evaluate(({ clipboard }) => ({ text: clipboard.readText(), html: clipboard.readHTML() }))
+  expect(clipboard.text.replaceAll("\r\n", "\n")).toBe("字段\t类型\t缺失\nid\tint\t0\nname\tstr\t3")
+  expect(clipboard.html).toContain("<table")
+  expect(clipboard.html.match(/<td[ >]/g)).toHaveLength(9)
+  const path = join(dir, "table.csv")
+  await app.evaluate(({ BrowserWindow }, file) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => {
+      item.setSavePath(item.getFilename() === "table.csv" ? file : file + ".unexpected")
+    })
+  }, path)
+  await download.click()
+  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toBe("\uFEFF字段,类型,缺失\nid,int,0\nname,str,3")
+  await expect(tools.getByRole("button")).toHaveCount(3)
+})
 
-  const 按钮 = page.locator('.md [data-streamdown="table-wrapper"] button')
-  const n = await 按钮.count()
-  if (n < 2) return // 这个版本的 streamdown 没给表格配动作
-  /**
-   * **「横着排」的准确说法是：横向跨度远大于纵向跨度。**
-   *
-   * 起初写的是「纵坐标一致（差 < 2px）」——量出来差 9px，
-   * 因为几个图标的盒高本来就不同。那条断言在验一件比意图更严的事，
-   * 而它红了并不说明按钮堆成了一列。
-   *
-   * **`toPass` 是 2026-08-12 补的，治的是一次真实的偶发红。**
-   * streamdown 给这几个按钮挂了 `transition-all`——表格一出现它们还在动，
-   * 那一帧量到的纵向跨度是 34px（稳定之后是 2px）。
-   * 症状是「跑一次红、再跑十六次全绿」，而**那种红最会训练人去无视它**。
-   * 等它停下来再量，不是放宽标准：错的排布再等也不会自己横过来。
-   */
-  await expect(async () => {
-    const 首 = (await 按钮.first().boundingBox())!
-    const 末 = (await 按钮.last().boundingBox())!
-    expect(Math.abs(末.x - 首.x)).toBeGreaterThan(Math.abs(末.y - 首.y) * 2)
-  }).toPass({ timeout: 5_000 })
+test("文件坞表格在全屏中也能直接复制和下载，保留中文、标点和负数", async ({ dawn }, info) => {
+  const { page, app, workspace, dir } = dawn
+  writeFileSync(join(workspace, "数据.md"), '| 样本 | 浓度 |\n| --- | --- |\n| **甲,乙** | -1.2 |\n| "对照" | =1+2 |\n')
+  await 进坞(page, "文件")
+  await page.getByRole("button", { name: /^数据\.md/ }).click()
+  const wrapper = page.locator('.file-preview [data-streamdown="table-wrapper"]')
+  await page.evaluate(() => document.documentElement.classList.add("dawn-dark"))
+  const expand = wrapper.getByRole("button", { name: "全屏查看表格" })
+  await expand.hover()
+  await page.locator(".file-preview").screenshot({ path: info.outputPath("table-dark.png"), scale: "css" })
+  await expand.click()
+  const full = page.getByRole("dialog", { name: "全屏查看表格" })
+  await expect(full).toBeInViewport()
+  await expect(full.getByRole("cell", { name: "甲,乙" })).toBeVisible()
+  await page.context().grantPermissions(["clipboard-write"])
+  await full.getByRole("button", { name: "复制表格" }).click()
+  await expect(full.getByRole("status")).toHaveText("已复制")
+  const text = await app.evaluate(({ clipboard }) => clipboard.readText())
+  expect(text.replaceAll("\r\n", "\n")).toBe("样本\t浓度\n甲,乙\t-1.2\n\"对照\"\t'=1+2")
+  const path = join(dir, "full.csv")
+  await app.evaluate(({ BrowserWindow }, file) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => item.setSavePath(file))
+  }, path)
+  await full.getByRole("button", { name: "导出 CSV" }).click()
+  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toBe(
+    "\uFEFF样本,浓度\n\"甲,乙\",-1.2\n\"\"\"对照\"\"\",'=1+2",
+  )
+  await full.getByRole("button", { name: "退出全屏" }).click()
+  await expect(full).toHaveCount(0)
+  await expand.click()
+  await page.keyboard.press("Escape")
+  await expect(full).toHaveCount(0)
 })
 
 test("标题有层级 —— 二级和三级不该长得一样", async ({ dawn }) => {

@@ -2031,37 +2031,39 @@ textarea[data-moving-text] { cursor: move; }
   margin: -26px var(--dawn-space-1) 0 0;
 }
 
-/**
- * **表格的那组动作没有自己的属性**（复制／下载／全屏三个按钮上什么标记都没有），
- * 所以按容器 `table-wrapper` 定位。不收拾它们就是 2026-08-10 截图里那样：
- * 三个裸按钮竖着堆在表格上面。
- */
-.md [data-streamdown="table-wrapper"] > div:has(button) {
+/* 全屏表格与正文共用同一套工具栏。 */
+[data-streamdown="table-fullscreen"] {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: none;
+  margin: 0;
+  padding: var(--dawn-space-4);
+  background: var(--dawn-surface-panel);
+  color: var(--dawn-text-1);
+}
+[data-streamdown="table-fullscreen"] > [data-streamdown="table-wrapper"] {
   display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+[data-streamdown="table-fullscreen"] [data-streamdown="table-wrapper"] > div:has(> table) {
+  overflow: auto;
+}
+[data-streamdown="table-fullscreen"] table { width: 100%; border-collapse: collapse; }
+
+.markdown-table-tools {
+  display: flex;
+  flex: none;
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
   margin-bottom: var(--dawn-space-1);
 }
-
-.md [data-streamdown="table-wrapper"] button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dawn-radius-sm);
-  background: transparent;
-  color: var(--dawn-text-3);
-  cursor: pointer;
-}
-
-.md [data-streamdown="table-wrapper"] button:hover {
-  background: var(--dawn-control-hover);
-  color: var(--dawn-text-1);
-}
+.markdown-table-tools .btn { color: var(--dawn-text-3); }
+.markdown-table-tools .btn:is(:hover, :focus-visible) { color: var(--dawn-text-1); }
 
 /**
  * 同一套属性挂点，同一套样式——
@@ -2102,7 +2104,9 @@ textarea[data-moving-text] { cursor: move; }
   color: var(--dawn-accent);
 }
 
+.markdown-table-tools button[data-tooltip],
 .md [data-streamdown="code-block-actions"] button[data-tooltip] { position: relative; }
+.markdown-table-tools button[data-tooltip]:is(:hover, :focus-visible)::after,
 .md [data-streamdown="code-block-actions"] button[data-tooltip]:is(:hover, :focus-visible)::after {
   content: attr(data-tooltip);
   position: absolute;
@@ -2154,13 +2158,15 @@ textarea[data-moving-text] { cursor: move; }
   font-size: var(--dawn-code-size);
 }
 .md th,
-.md td {
+.md td,
+[data-streamdown="table-fullscreen"] :is(th, td) {
   padding: var(--dawn-space-1) var(--dawn-space-2);
   border: 1px solid var(--dawn-stroke-4);
   text-align: left;
 }
 /* 表头给一层极淡的底：**它是标签，不是数据** */
-.md th {
+.md th,
+[data-streamdown="table-fullscreen"] th {
   background: var(--dawn-fill-4);
   font-weight: var(--dawn-weight-semibold);
 }

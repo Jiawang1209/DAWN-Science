@@ -52,7 +52,7 @@ export const EN: Readonly<Record<string, string>> = {
   "已复制 {0}，请在目标目录粘贴": "Copied {0}. Paste in the destination folder",
   "复制 {0}": "Copy {0}",
   "移动 {0}": "Move {0}",
-  "拖到此处取消": "Drop to cancel",
+  "拖动到这里取消": "Drop to cancel",
   "松开取消": "Release to cancel",
   "已取消拖放": "Drop cancelled",
   "拖出窗口复制，保留原件": "Drag out to copy. The original stays here.",

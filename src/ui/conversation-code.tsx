@@ -13,42 +13,45 @@ import { ServiceMark } from "./service-mark.js"
 import { t, tf } from "./i18n/index.js"
 import { 代码文件图标, 分析报告图标 } from "./icons.js"
 
-export function PublishAnalysis({disabled, unavailable}:{disabled:boolean; unavailable?:string | undefined}) {
+export interface ReportOptions { disabled: boolean; unavailable?: string | undefined }
+
+// Keep the job state outside the transient menu so closing it cannot relaunch a pending report.
+export function useReportAction({ disabled, unavailable }: ReportOptions) {
   const links = useContext(CodeEditingContext)?.results
   const api = links?.conversation
   const jobs = useStore($readings)
-  const [pending,setPending] = useState(false)
-  const [error,setError] = useState("")
-  const label = t("生成报告")
-  if (!api || unavailable) {
-    const reason = unavailable ?? t("请在本机科研项目中生成报告。")
-    return <div className="files-publish">
-      <Button variant="ghost" size="icon" aria-disabled="true" aria-label={label} aria-description={reason}
-        data-tooltip={label + " · " + reason}><分析报告图标 /></Button>
-    </div>
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const reason = unavailable ?? (!api ? t("请在本机科研项目中生成报告。")
+    : pending ? t("正在生成报告…")
+    : api.steps.some(s => s.stale) ? t("请先更新受影响的分析步骤")
+    : api.steps.some(s => jobs[s.execution]?.pending) ? t("正在解读…")
+    : disabled ? t("请等待会话就绪") : undefined)
+  const description = reason ?? t("用当前模型综合分析摘要和结果表，更新报告与 README。内容未变时复用已有报告。")
+  const run = async () => {
+    if (reason || !api?.active() || !links) return
+    const drafts = Object.values(links.store.$documents.get()).filter(d => d.scope.key === links.scope.key)
+    if (drafts.some(d => d.running || d.saving || (d.path && d.text !== d.savedText &&
+      api.steps.some(s => matchesScript(d, s.script))))) {
+      setError(t("代码或输入已修改，结果待更新"))
+      return
+    }
+    setPending(true)
+    setError("")
+    try { await api.report() }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setPending(false) }
   }
-  const stale = api.steps.some(s=>s.stale)
-  const reading = api.steps.some(s=>jobs[s.execution]?.pending)
-  const description=stale ? t("请先更新受影响的分析步骤") : t("用当前模型综合分析摘要和结果表，更新报告与 README。内容未变时复用已有报告。")
-  const blocked = pending || disabled || stale || reading
-  const hint = pending ? t("正在生成报告…") : stale ? label + " · " + t("步骤待更新") :
-    reading ? label + " · " + t("正在解读…") : disabled ? label + " · " + t("请等待会话就绪") : label
+  return { reason, description, pending, error, run }
+}
+
+export function PublishAnalysis(props: ReportOptions) {
+  const { reason, description, pending, error, run } = useReportAction(props)
+  const label = t("生成报告")
   return <div className="files-publish">
-    <Button type="button" variant="ghost" size="icon" aria-busy={pending} aria-disabled={blocked}
-      aria-label={label} aria-description={description} data-tooltip={hint}
-      onClick={async()=>{
-        if (blocked || !api.active() || !links) return
-        const drafts=Object.values(links.store.$documents.get()).filter(d=>d.scope.key===links.scope.key)
-        if (drafts.some(d=>d.running || d.saving || (d.path && d.text!==d.savedText &&
-          api.steps.some(s=>matchesScript(d,s.script))))) {
-          setError(t("代码或输入已修改，结果待更新"))
-          return
-        }
-        setPending(true);setError("")
-        try { await api.report() }
-        catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-        finally { setPending(false) }
-      }}>{pending ? <span className="enhance-spin" aria-hidden="true" /> : <分析报告图标 />}</Button>
+    <Button type="button" variant="ghost" size="icon" aria-busy={pending} aria-disabled={!!reason}
+      aria-label={label} aria-description={description} data-tooltip={reason ? label + " · " + reason : label}
+      onClick={run}>{pending ? <span className="enhance-spin" aria-hidden="true" /> : <分析报告图标 />}</Button>
     {error && <span className="ce-error" role="alert">{error}</span>}
   </div>
 }

@@ -352,6 +352,7 @@ export function useDockActions({
   return {
     incoming,
     outgoing,
+    revealCurrent: !remote && current && parentFilePath(current) ? () => perform({ action: "reveal", source: current }) : undefined,
     pending: pending ? t("正在处理文件…") : undefined,
     handlers: {
       onPointerDown: pointerDown,

@@ -40,7 +40,6 @@ import type { TerminalAgentState } from '../protocol/terminal.js'
 import { DownloadConfirmationDetails, TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
 import { 本轮产物 } from "./generated-strip.js"
-import { PublishAnalysis } from "./conversation-code.js"
 import { FileTurnContext } from "./change-hover.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
 import {beginDelivery,deliverySelectionPaths} from './state/delivery.js'
@@ -4321,10 +4320,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     <CodeEditingContext.Provider value={codeEditing}>
       <FileTurnContext.Provider value={fileTurn}>
       <FilesView
-        publishAction={<PublishAnalysis key={remoteReportScope ? JSON.stringify([sessionId,remoteReportScope]) : sessionId ?? projectId}
-          unavailable={reportUnavailable}
-          disabled={busy || !sessionId || session?.state === "exited" ||
-            Boolean(sessionRecovery[sessionId]?.pending || sessionRecovery[sessionId]?.error)} />}
+        report={{
+          scope: remoteReportScope ? JSON.stringify([sessionId,remoteReportScope]) : sessionId ?? projectId,
+          unavailable: reportUnavailable,
+          disabled: busy || !sessionId || session?.state === "exited" ||
+            Boolean(sessionRecovery[sessionId]?.pending || sessionRecovery[sessionId]?.error),
+        }}
         previewingReport={Boolean(selectedBrowserPath &&
           (文件所在?.projectPath ? relativeFilePath(文件所在.projectPath, selectedBrowserPath) : browserWorkspaceRelative(selectedBrowserPath)) === "results/reports/分析总报告.md" &&
           fileContent?.kind === "text" && fileContent.text.includes("<!-- dawn:analysis:start -->"))}

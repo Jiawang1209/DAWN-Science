@@ -2677,22 +2677,40 @@ textarea[data-moving-text] { cursor: move; }
 }
 .files-where:has(.files-navigation-controls) { column-gap: var(--dawn-space-1); }
 .files-command-row { display: contents; }
-.files-command-row > .btn { flex: 0 0 auto; }
-/* While the workbench grid animates, the dock can briefly be narrower than
-   its minimum. Keep controls in one scrollable row, independent of the path. */
+.files-command-space, .files-command-group { display: contents; }
 .files-command-row:has(.files-navigation-controls) {
-  display: flex; flex: 0 0 100%; min-width: 0; align-items: center;
-  column-gap: inherit; overflow-x: auto;
+  display: flex; flex: 0 0 100%; min-width: 0; align-items: center; gap: var(--dawn-space-2);
 }
-.files-command-row:has(.files-navigation-controls) > * { flex-shrink: 0; }
-.files-command-row:has(.files-navigation-controls) .files-where-name { min-width: 2em; }
-.files-navigation-controls { display: flex; align-items: center; gap: var(--dawn-space-1); }
+.files-command-row:has(.files-navigation-controls) .files-where-name {
+  flex: 0 1 auto; max-width: min(28%, 10em);
+}
+.files-command-space:has(.files-navigation-controls) {
+  display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-end;
+}
+.files-command-group:has(.files-navigation-controls) {
+  display: flex; align-items: center; gap: 2px; flex: none;
+  padding: 3px; border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-md);
+}
+.files-navigation-controls, .files-tools { display: flex; align-items: center; gap: inherit; }
+.files-navigation-controls::after, .files-command-group:has(.files-navigation-controls) .files-tools::before {
+  content: ""; width: 1px; height: 18px; margin-inline: 3px; background: var(--dawn-stroke-3);
+}
+.files-command-group:has(.files-navigation-controls) .btn-icon {
+  width: 28px; height: 28px; color: var(--dawn-text-2);
+}
+.files-command-group:has(.files-navigation-controls) .btn-icon:is(:hover, [aria-expanded="true"], [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
+  background: var(--dawn-accent-soft); color: var(--dawn-accent);
+}
+.files-command-group .btn-icon[aria-disabled="true"] { opacity: .45; cursor: default; background: none; }
+.files-command-group .btn-icon:focus-visible { outline-offset: -2px; }
 .files-forward-icon { display: inline-flex; transform: rotate(180deg); }
 .files-browser-location { flex: 1 0 100%; min-width: 0; display: grid; gap: var(--dawn-space-2); white-space: normal; }
 .files-address-bar { display: flex; align-items: center; gap: var(--dawn-space-1); min-width: 0; color: var(--dawn-text-2); }
-.files-breadcrumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--dawn-space-1); }
-.files-breadcrumbs > svg, .files-address-bar > .files-set-project { flex: none; color: var(--dawn-accent); }
-.files-set-project { margin-inline-start: calc(-1 * var(--dawn-space-1)); }
+.files-breadcrumbs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--dawn-space-1); }
+.files-breadcrumbs > svg { flex: none; color: var(--dawn-accent); }
+.files-address-bar > .files-address-space { flex: 1 0 18px; align-self: stretch; cursor: text; }
+.files-address-bar > .files-address-space:hover:not(:disabled) { background: none; }
+.files-address-bar:has(.files-address-space:hover) { background: var(--dawn-row-hover); border-radius: var(--dawn-radius-sm); }
 .files-breadcrumbs > span { display: inline-flex; align-items: center; min-width: 0; }
 .files-breadcrumbs > span:not(:last-child) { max-width: 38%; }
 .files-breadcrumbs > span:last-child { flex-shrink: 0; max-width: 60%; }
@@ -2703,7 +2721,7 @@ textarea[data-moving-text] { cursor: move; }
 .files-path-separator { color: var(--dawn-text-3); padding: 0 var(--dawn-space-1); }
 .files-address-editor { display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--dawn-space-1); }
 .files-address-editor input { flex: 1; width: 0; min-width: 0; font-family: var(--dawn-font-mono); font-size: var(--dawn-fs-meta); }
-.files-address-bar > .btn { flex: none; }
+.files-address-bar > .btn:not(.files-address-space) { flex: none; }
 .files-project-shortcut { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--dawn-space-2); color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
 .files-project-shortcut > span { display: flex; align-items: center; gap: var(--dawn-space-1); min-width: 0; overflow-wrap: anywhere; }
 .files-project-shortcut > .btn { color: var(--dawn-accent); }
@@ -9823,10 +9841,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .transfer-location { color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); margin: var(--dawn-space-2) 0; }
 .transfer-location summary { cursor: pointer; }
 .transfer-batches progress { width: 100%; height: 5px; accent-color: var(--dawn-accent); }
-.file-upload-menu { background: var(--dawn-surface-elevated); position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-width: 11rem; padding: var(--dawn-space-1); }
-.file-upload-menu > .btn { justify-content: flex-start; }
-
-/* Upload intent stays within the existing confirmation surface. */
+.file-tool-menu {
+  background: var(--dawn-surface-elevated);
+  position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column;
+  min-width: 11rem; max-width: min(18rem, 100vw - 16px); max-height: calc(100vh - 16px);
+  padding: var(--dawn-space-1); overflow: auto;
+}
+.file-tool-menu .btn { justify-content: flex-start; text-align: start; gap: var(--dawn-space-2); }
+.file-tool-menu .btn[aria-disabled="true"] { color: var(--dawn-text-3); cursor: default; background: none; }
+.file-tool-menu svg { flex: none; }
+.file-tool-menu small { display: block; font-size: var(--dawn-fs-badge); color: var(--dawn-text-3); }
+.file-tool-menu [role="separator"] { height: 1px; background: var(--dawn-stroke-3); margin: var(--dawn-space-1); }
 .upload-intent { min-width: 0; }
 .upload-selection { display: flex; align-items: flex-start; gap: var(--dawn-space-2); margin: var(--dawn-space-3) 0; }
 .upload-selection > div { min-width: 0; }
@@ -11320,32 +11345,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .ce-deps { border-top: var(--dawn-hairline) solid var(--dawn-stroke-4); }
 .ce-deps > div,.ce-deps strong { flex-basis: 100%; overflow-wrap: anywhere; }
 .ce-deps strong { color: var(--dawn-warning); }
-/* Keep the file commands together when the server name is long. */
-.files-tools, .files-publish {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--dawn-space-1);
-  max-width: 100%;
-}
-.files-tools { margin-inline-start: auto; }
-.files-publish { min-width: 0; flex-wrap: wrap; }
-.files-tools .btn, .files-publish .btn { color: var(--dawn-accent); }
-.files-tools .btn[aria-disabled="true"] { color: var(--dawn-text-3); cursor: default; }
-.files-tools .btn:hover, .files-publish .btn:hover { background: var(--dawn-accent-soft); }
+.files-publish { display: flex; align-items: center; justify-content: flex-end; min-width: 0; flex-wrap: wrap; }
+.files-publish .btn { color: var(--dawn-accent); }
+.files-publish .btn:hover { background: var(--dawn-accent-soft); }
 .files-publish .btn[aria-disabled="true"] { opacity: .55; cursor: default; background: none; }
 .files-publish .ce-error { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
 .files-where:has(.files-navigation-controls) .files-search { order: 1; flex-basis: 100%; }
-@container files (max-width: 300px) {
+@container files (max-width: 320px) {
   .files-address-bar { gap: 0; }
-  .files-where:has(.files-navigation-controls) .files-command-row .files-where-name[data-hint-anchor] { min-width: 18px; }
-}
-@container files (max-width: 374px) {
-  .files-where:has(.files-navigation-controls) { column-gap: 0; padding-inline: var(--dawn-space-2); }
-  .files-navigation-controls, .files-tools { gap: 0; }
-}
-@container files (max-width: 326px) {
-  .files-where:has(.files-navigation-controls) .btn-icon { min-width: 22px; padding-inline: 2px; }
+  .files-where:has(.files-navigation-controls) { padding-inline: var(--dawn-space-2); }
+  .files-command-row:has(.files-navigation-controls) { gap: var(--dawn-space-1); }
 }
 @container file-list (max-width: 380px) {
   .file-when, .tree-row .file-size { display: none; }

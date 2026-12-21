@@ -2,9 +2,10 @@ import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
-import { NewFolder } from "./new-folder.js"
+import { FileToolbar } from "./file-toolbar.js"
+import { PublishAnalysis, type ReportOptions } from "./conversation-code.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
-import { FileNavigationBar, FileNavigationControls } from "./file-navigation-bar.js"
+import { FileNavigationBar } from "./file-navigation-bar.js"
 import { absoluteFilePath, parentFilePath } from "./file-navigation.js"
 import type { DirectoryNavigation } from "./state/file-navigation.js"
 /**
@@ -34,11 +35,9 @@ import { PdfCanvas } from "./pdf-canvas.js"
 import { PreviewCloseButton } from "./preview-close-button.js"
 import {
   三角图标,
-  刷新图标,
   搜索图标,
   文件夹图标,
   文件夹描边图标,
-  分析目录图标,
   面板宽度图标,
   下拉图标,
   文件图标,
@@ -804,7 +803,7 @@ export function FilesView({
   onChooseProject,
   workingDirectoryOnly = false,
   onInitLayout,
-  publishAction,
+  report,
   previewingReport,
   机器,
   初始根,
@@ -849,7 +848,7 @@ export function FilesView({
    * **入口放在文件这一屏**，因为它做的事就是在这棵树上建目录——
    * 放进设置里的话，人得先想到「这是个设置」才找得到它。
    */
-  publishAction?: React.ReactNode
+  report?: ReportOptions & { scope: string | undefined }
   previewingReport?: boolean
   onCreateFolder?: ((path: string, name: string) => Promise<void>) | undefined
   workingDirectoryOnly?: boolean
@@ -1243,7 +1242,6 @@ export function FilesView({
         <div className="files-command-row">
           <span className="files-where-name" data-hint-anchor={onUpload ? "" : undefined}
             tabIndex={onUpload ? 0 : undefined} data-tooltip={onUpload ? 机器 : undefined}>{机器 ?? t("本机")}</span>
-          {navigation ? <FileNavigationControls navigation={navigation} workingDirectoryOnly={workingDirectoryOnly} onHome={() => { 设搜着(false); 设查询("") }} /> : null}
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"
@@ -1271,59 +1269,52 @@ export function FilesView({
               }}
             />
           )}
-          {search ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={搜着 ? t("退出搜索") : t("搜文件名")}
-              data-tooltip={搜着 ? t("退出搜索") : t("搜文件名")}
-              aria-pressed={搜着}
-              onClick={() => {
-                设搜着((v) => !v)
-                设查询("")
-              }}
-            >
-              <搜索图标 />
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon"
-            data-tooltip={t("刷新")}
-            aria-label={t("刷新当前文件夹和文件内容")}
-            aria-busy={refreshing}
-            disabled={refreshing}
-            onClick={refresh}
-          >
-            <刷新图标 />
-          </Button>
-          {!navigation && 根 !== (初始根 ?? "") ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                设根(初始根 ?? "")
-                设跳到("")
-              }}
-            >
-              {t("回到根目录")}
-            </Button>
-          ) : null}
-          {!navigation && resizeAction}
-          {!readingExpanded && (onUpload || onCreateFolder || publishAction || onInitLayout) ? (
-            <div className="files-tools">
-              {onUpload && <FileUploadMenu onFile={() => onUpload(根)} onFolder={onUploadDirectory ? () => onUploadDirectory(根) : undefined} />}
-              {onCreateFolder && <NewFolder key={根} path={根} machine={机器 ?? t("本机")} create={onCreateFolder}
-                unavailable={!navigation?.directory || navigation.busy ? t("正在读目录") :
-                  canModifyPath && !canModifyPath(根) ? t("请在当前工作区内新建文件夹") : undefined} />}
-              {publishAction}
-              {(onInitLayout || publishAction) && <Button variant="ghost" size="icon" aria-label={t("项目文件夹")}
-                data-tooltip={onInitLayout ? t("项目文件夹") : t("请先设置项目文件夹")}
-                aria-disabled={!onInitLayout} aria-haspopup="dialog" onClick={onInitLayout}>
-                <分析目录图标 />
-              </Button>}
-            </div>
-          ) : null}
+          <FileToolbar
+            navigation={navigation} workingDirectoryOnly={workingDirectoryOnly}
+            onHome={() => { 设搜着(false); 设查询("") }}
+            refresh={refresh} refreshing={refreshing}
+            search={search ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={搜着 ? t("退出搜索") : t("搜文件名")}
+                data-tooltip={搜着 ? t("退出搜索") : t("搜文件名")}
+                aria-pressed={搜着}
+                onClick={() => {
+                  设搜着((v) => !v)
+                  设查询("")
+                }}
+              >
+                <搜索图标 />
+              </Button>
+            ) : null}
+            upload={onUpload && <FileUploadMenu onFile={() => onUpload(根)} onFolder={onUploadDirectory ? () => onUploadDirectory(根) : undefined} />}
+            folder={onCreateFolder ? {
+              path: 根, machine: 机器 ?? t("本机"), create: onCreateFolder,
+              unavailable: !navigation?.directory || navigation.busy ? t("正在读目录") :
+                canModifyPath && !canModifyPath(根) ? t("请在当前工作区内新建文件夹") : undefined,
+            } : undefined}
+            more={{
+              report, note: 设行注,
+              choose: onChooseProject ? () => onChooseProject(根 || navigation?.directory?.projectPath || 根目录路径) : undefined,
+              initialize: onInitLayout, reveal: dock?.revealCurrent,
+            }}
+            legacy={<>
+              {!navigation && 根 !== (初始根 ?? "") ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    设根(初始根 ?? "")
+                    设跳到("")
+                  }}
+                >
+                  {t("回到根目录")}
+                </Button>
+              ) : null}
+              {!navigation && resizeAction}
+            </>}
+          />
         </div>
         {navigation && searchField}
         {navigation ? <FileNavigationBar
@@ -1331,7 +1322,6 @@ export function FilesView({
           projectPath={navigation.directory?.projectPath ?? 根目录路径}
           navigate={navigation.navigate}
           workingDirectoryOnly={workingDirectoryOnly}
-          onChooseProject={onChooseProject}
           pasteAction={dock?.paste}
           resizeAction={resizeAction}
         /> : null}
@@ -1435,7 +1425,7 @@ export function FilesView({
       </div>
       {previewOpen ? <section className="file-preview">
         <FilePreview
-          reportAction={readingExpanded && previewingReport ? publishAction : null}
+          reportAction={readingExpanded && previewingReport && report ? <PublishAnalysis key={report.scope} {...report} /> : null}
           path={selected}
           content={content}
           readFile={readPreviewAsset}

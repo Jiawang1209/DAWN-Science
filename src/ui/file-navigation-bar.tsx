@@ -1,35 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { fileAncestors, relativeFilePath } from "./file-navigation.js"
 import { Button } from "./primitives.js"
-import { 复制图标, 勾图标, 铅笔图标, 返回图标, 上箭头图标, 文件夹描边图标, 设置项目文件夹图标 } from "./icons.js"
+import { 复制图标, 勾图标, 返回图标, 文件夹描边图标 } from "./icons.js"
 import { t, tf } from "./i18n/index.js"
 import { 在组词 } from "./ime.js"
-import type { DirectoryNavigation } from "./state/file-navigation.js"
 
-export function FileNavigationControls({ navigation, workingDirectoryOnly, onHome }: { navigation: DirectoryNavigation; workingDirectoryOnly?: boolean; onHome?: () => void }) {
-  const home = navigation.directory?.projectPath
-  const label = workingDirectoryOnly ? t("返回会话工作目录") : t("回到项目文件夹")
-  return <div className="files-navigation-controls">
-    <Button variant="ghost" size="icon" aria-label={t("后退")} data-tooltip={t("后退")} disabled={!navigation.canBack} onClick={() => void navigation.back()}><返回图标 /></Button>
-    <Button variant="ghost" size="icon" aria-label={t("前进")} data-tooltip={t("前进")} disabled={!navigation.canForward} onClick={() => void navigation.forward()}><span className="files-forward-icon"><返回图标 /></span></Button>
-    <Button variant="ghost" size="icon" aria-label={t("上一级")} data-tooltip={t("上一级")} disabled={!navigation.directory?.parentPath} onClick={() => { if (navigation.directory?.parentPath) void navigation.navigate(navigation.directory.parentPath) }}><上箭头图标 /></Button>
-    <Button variant="ghost" size="icon" aria-label={label} data-tooltip={label} data-dock-dir={home}
-      disabled={!home} onClick={() => { if (home) { onHome?.(); void navigation.navigate(home) } }}>
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-        <path d="m3 10 9-7 9 7v10H15v-7H9v7H3Z" />
-      </svg>
-    </Button>
-  </div>
-}
-
-export function FileNavigationBar({ path, projectPath, navigate, resizeAction, pasteAction, onChooseProject, workingDirectoryOnly }: {
+export function FileNavigationBar({ path, projectPath, navigate, resizeAction, pasteAction, workingDirectoryOnly }: {
   path: string
   projectPath: string
   navigate: (path: string) => unknown
   resizeAction?: ReactNode
   pasteAction?: ReactNode
   workingDirectoryOnly?: boolean
-  onChooseProject?: ((path: string) => void) | undefined
 }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(path)
   const [copied, setCopied] = useState(false), [copying, setCopying] = useState(false), [note, setNote] = useState("")
@@ -71,23 +53,21 @@ export function FileNavigationBar({ path, projectPath, navigate, resizeAction, p
         if (e.key === "Enter") { e.preventDefault(); go() }
         if (e.key === "Escape") { setDraft(path); setEditing(false) }
       }} /><Button variant="ghost" size="sm" aria-label={t("前往路径")} onClick={go}>↵</Button></div> : <>
-        {onChooseProject && <Button variant="ghost" size="icon" className="files-set-project"
-          aria-label={t("设置项目文件夹")} data-tooltip={t("设置项目文件夹")} aria-haspopup="dialog"
-          onClick={() => onChooseProject(path || projectPath)}><设置项目文件夹图标 /></Button>}
         <nav className="files-breadcrumbs" aria-label={t("当前位置")}>
-          {!onChooseProject && <文件夹描边图标 />}
+          <文件夹描边图标 />
           {crumbs.map((crumb, index) => <span key={crumb.path || "ellipsis"}>
             {index > 0 && crumbs[index - 1]?.path !== "/" ? <span className="files-path-separator" aria-hidden="true">/</span> : null}
             <Button variant="ghost" size="inline"
               data-dock-dir={crumb.path || undefined}
               data-tooltip={relative && index === 0 ? backLabel : crumb.path || path}
               aria-current={crumb.path === path ? "location" : undefined}
-              onClick={() => crumb.path ? navigate(crumb.path) : edit()}>
+              onClick={() => crumb.path && crumb.path !== path ? navigate(crumb.path) : edit()}>
               <span>{crumb.label}</span>
             </Button>
           </span>)}
         </nav>
-        <Button variant="ghost" size="icon" aria-label={t("输入目录路径")} data-tooltip={t("输入目录路径")} disabled={!path} onClick={edit}><铅笔图标 /></Button>
+        <Button variant="ghost" size="inline" className="files-address-space" aria-label={t("输入目录路径")}
+          data-tooltip={t("输入目录路径")} disabled={!path} onClick={edit} />
       </>}
       <Button variant="ghost" size="icon" aria-label={t("复制当前目录完整路径")}
         data-tooltip={copied ? t("已复制") : t("复制路径")}

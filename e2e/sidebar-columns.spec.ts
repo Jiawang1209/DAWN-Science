@@ -27,7 +27,15 @@ test("**收尾那一列与数字那一列，各自只有一条右缘**（含服�
   await page.locator(".session-list .sess-item").filter({ hasText: "散的" }).locator(".row-more").click()
   await page.getByRole("menuitem", { name: "收进归档" }).click()
   await expect(page.getByRole("button", { name: /^已归档 \d+$/ })).toBeVisible()
+  // 同时覆盖一位数与两位数，测量实际文字边缘，避免只对齐外框。
+  await page.evaluate(async () => {
+    const w = window as unknown as { dawn: { invoke: (op: string, req: unknown) => Promise<{ ok: boolean }> } }
+    for (let i = 0; i < 9; i++) {
+      if (!(await w.dawn.invoke("createTask", { agentId: "ds-chat" })).ok) throw new Error("创建测试会话失败")
+    }
+  })
   await 开一段临时会话(page, "会话分区对齐")
+  await expect(page.locator('[data-section="sessions"] .side-section-count')).toHaveText("10")
   // 让“会话”标题留在布局里，但收起新建的会话行，沿用之前几何测试的侧栏高度。
   await page.locator(".side-section-toggle").filter({ hasText: "会话" }).click()
 
@@ -40,6 +48,15 @@ test("**收尾那一列与数字那一列，各自只有一条右缘**（含服�
   // 2026-10-16：四组标题和归档计数共用左侧固定列，多选统一在末尾。
   await 同列(".side-section-title", "left", 4)
   await 同列(".side-section-count, .side-action-archive .side-count", "left", 5)
+  const counts = page.locator(".side-section-count, .side-action-archive .side-count")
+  const right = await counts.evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect().right
+  }))
+  await page.mouse.move(400, 100)
+  await page.locator(".sidebar").screenshot({ path: test.info().outputPath("counts.png"), scale: "css" })
+  expect(Math.max(...right) - Math.min(...right), JSON.stringify(right)).toBeLessThan(0.1)
   await 同列(".side-section .side-bulk, .side-section .server-bulk", "right", 3)
   await 同列(".sess-item .row-actions", "right", 2)
   await 同列(".sess-when", "right", 2)

@@ -33,7 +33,7 @@ import type { QuestionAction, QuestionAnswer } from "../protocol/index.js"
  * 当成了首页——但那是**偶尔查**的东西，不是**打开时要看**的东西。
  * 打开 app 时要做的事是跟 agent 说话。
  */
-import { Fragment, useImperativeHandle, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { type CSSProperties, Fragment, useImperativeHandle, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { dockTabOrder, useDockTabs } from "./dock-tabs.js"
 import rpIcon from "../../packaging/icon.svg"
@@ -2197,8 +2197,12 @@ export function SessionSidebar({
     onReorderSessions?.(next)
   }
 
+  const countDigits = String(Math.max(
+    项目组.length, serverActions ? 服务器目录.length : 0, 散的.length, 最近的.length,
+    onShowArchived ? archivedCount ?? 0 : 0,
+  )).length
   return (
-    <aside className="sidebar" lang={$lang.get()}>
+    <aside className="sidebar" lang={$lang.get()} style={{ "--sidebar-count-width": `${countDigits}ch` } as CSSProperties}>
       {/**
         * **悬停时那张全文卡**（2026-08-15 作者要的，形态取自 Codex）。
         *

@@ -51,6 +51,39 @@ async function configureInterpreter(page: Page, language: "R" | "Python", server
   return panel
 }
 
+test("离线重连发现目录丢失时不新建会话，重新定位从服务器家目录开始", async ({ dawn }) => {
+  const { page } = dawn
+  const connectionId = await add(page, "Compute-01")
+  await folder(page, connectionId, "数据", ["历史对话"], true)
+  const [original] = await sessions(page)
+  // The fake SSH filesystem infers its seeded directories from their files.
+  await call(page, "createBrowserDirectory", { connectionId, path: home, name: "新目录" })
+  for (const file of ["样本.csv", "大文件.bin"]) await call(page, "manageBrowserEntry", {
+    connectionId, remoteRoot: home,
+    command: { action: "move", source: home + "/数据/" + file, directory: home + "/新目录" },
+  })
+  await call(page, "disconnectRemote", { id: connectionId })
+  await page.reload()
+  const project = page.locator(".server-project")
+  await expect(project).toContainText("服务器离线")
+  const create = project.locator(".project-new")
+  await create.click()
+  await expect(project).toContainText("目录丢失")
+  await expect(create).toBeDisabled()
+  expect(await sessions(page)).toHaveLength(1)
+  await button(project, "项目操作：数据").click()
+  await item(page, "重新定位").click()
+  const picker = page.locator(".remote-project-dialog")
+  await expect(picker.getByLabel("服务器目录路径")).toHaveValue(home, { timeout: 5000 })
+  await picker.getByText("新目录", { exact: true }).click()
+  await button(picker, "重新定位").click()
+  await expect(picker).toHaveCount(0)
+  await expect(create).toBeEnabled()
+  expect(await sessions(page)).toMatchObject([{
+    sessionId: original!.sessionId, remote: { connectionId, projectPath: home + "/新目录" },
+  }])
+})
+
 test("新建服务器项目还没发消息时，状态栏就能配置该服务器的 Python", async ({ dawn }) => {
   const { page } = dawn
   const id = await add(page, "Compute-01")

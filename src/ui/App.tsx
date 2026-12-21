@@ -2164,6 +2164,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       await 取写权(t.sessionId)
       return t.sessionId
     } catch (e) {
+      // A reconnect can succeed even when the requested directory has disappeared.
+      // The connection event carries status only, so refresh the home path for relocation.
+      if (opts.remoteProjectPath) {
+        await loadConnections(client)
+        const issues = await folderState.check().catch(() => [])
+        if (issues.some(i => i.connectionId === c.id && i.path === opts.remoteProjectPath && i.reason === "missing")) {
+          note(t("项目文件夹不可用，当前只能查看历史。请重新定位或重新检测。"))
+          return undefined
+        }
+      }
       // 侧栏只表达连接状态；新建失败仍需给用户反馈，避免点击后无响应。
       setConnProblem(e instanceof Error ? e.message : String(e))
       note(opts.不切过去 || opts.contextThroughEntryId ? (e instanceof Error ? e.message : String(e)) : t("未能创建远端会话，请检查服务器设置后重试"))

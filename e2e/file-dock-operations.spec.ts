@@ -86,18 +86,51 @@ test("拖回原目录、拖到取消区或按 Esc 都不会生成副本", async 
   await page.mouse.up()
   await page.keyboard.up("Alt")
   await start()
+  const bounds = (await files.boundingBox())!
+  const zone = (await cancel.boundingBox())!
+  expect(zone.y).toBeGreaterThan(bounds.y + bounds.height * 0.7)
+  await expect(cancel).toContainText("拖动到这里取消")
+  await expect(files.getByRole("button", { name: "搜文件名" })).toBeVisible()
+  await files.screenshot({ path: info.outputPath("dragging.png"), scale: "css" })
   await cancel.hover()
-  await expect(ghost).toHaveText("松开取消")
+  await expect(cancel).toHaveAttribute("data-active", "")
+  await expect(ghost).toBeHidden()
+  await expect(files.locator("[data-dock-hover]")).toHaveCount(0)
   await files.screenshot({ path: info.outputPath("cancel-drop.png"), scale: "css" })
   await page.mouse.up()
   await expect(cancel).toBeHidden()
+  await page.evaluate(() => document.documentElement.classList.add("dawn-dark"))
   await start()
+  await cancel.hover()
+  await files.screenshot({ path: info.outputPath("cancel-dark.png"), scale: "css" })
+  await row("目标").hover()
+  await expect(ghost).toContainText("移动")
+  await expect(cancel).not.toHaveAttribute("data-active", "")
   await page.keyboard.press("Escape")
   await page.mouse.up()
   await expect(ghost).toBeHidden()
   await expect(cancel).toBeHidden()
   expect(readdirSync(workspace)).toEqual(before)
   expect(readdirSync(join(workspace, "目标"))).toEqual([])
+})
+
+test("长列表拖动时仍能在取消区上方滚动并放到末行", async ({ dawn }) => {
+  const { page, workspace } = dawn
+  for (let i = 100; i < 136; i++) mkdirSync(join(workspace, String(i)))
+  await 进坞(page, "文件")
+  const files = page.locator(".files-view")
+  const tree = files.locator(".file-tree")
+  const row = (name: string) => files.locator(`.tree-row[data-dock-path$="/${name}"]`)
+  await row("100").hover()
+  await page.mouse.down()
+  await row("101").hover()
+  const zone = (await files.locator(".dock-drag-cancel").boundingBox())!
+  await tree.evaluate(el => { el.scrollTop = el.scrollHeight })
+  const last = (await row("135").boundingBox())!
+  expect(last.y + last.height).toBeLessThanOrEqual(zone.y)
+  await row("135").hover()
+  await page.mouse.up()
+  await expect.poll(() => existsSync(join(workspace, "135", "100"))).toBe(true)
 })
 
 test("另存为、系统定位和向外拖拽只传递临时副本", async ({ dawn }) => {

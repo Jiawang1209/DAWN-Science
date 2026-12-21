@@ -1311,7 +1311,6 @@ export function FilesView({
               {!navigation && resizeAction}
             </>}
           />
-          {dock?.cancelZone}
         </div>
         {navigation && searchField}
         {navigation ? <FileNavigationBar

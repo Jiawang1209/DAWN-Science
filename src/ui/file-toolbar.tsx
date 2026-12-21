@@ -10,11 +10,13 @@ import { t, tf } from "./i18n/index.js"
 export function FileMachine({
   name,
   remote,
+  projectPath,
   server,
   note,
 }: {
   name: string
   remote: boolean
+  projectPath: string
   server: Pick<RemoteConnection, "username" | "host" | "port"> | undefined
   note: (message: string) => void
 }) {
@@ -23,15 +25,16 @@ export function FileMachine({
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
   if (!server) {
     const label = remote ? tf("服务器 {0}（地址不可用）", name) : name
+    const folder = !remote && projectPath ? `${t("项目文件夹")}\n${projectPath}` : undefined
     return (
       <span
         className="files-machine"
         role="img"
         aria-label={label}
+        aria-description={folder}
         data-hint-anchor=""
         tabIndex={0}
-        data-remote={remote}
-        data-tooltip={label}
+        data-tooltip={folder ? `${label} · ${folder}` : label}
       >
         {remote ? <服务器图标 /> : <电脑图标 />}
       </span>
@@ -60,7 +63,6 @@ export function FileMachine({
       className="files-machine"
       variant="ghost"
       size="icon"
-      data-remote="true"
       aria-label={tf("复制服务器地址（{0}）", name)}
       aria-description={endpoint}
       data-tooltip={hint}

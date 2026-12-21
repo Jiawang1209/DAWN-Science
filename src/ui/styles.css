@@ -2728,10 +2728,9 @@ textarea[data-moving-text] { cursor: move; }
 .tree-node:has(> .tree-browse-button) > .tree-row { padding-right: 64px; }
 .files-machine {
   display: inline-flex; flex: 0 0 28px; height: 28px; align-items: center; justify-content: center;
-  color: var(--dawn-local-machine);
+  color: var(--dawn-accent);
 }
 .files-machine svg { width: 18px; height: 18px; }
-.files-machine[data-remote="true"] { color: var(--dawn-accent); }
 .files-machine.btn:hover { background: var(--dawn-accent-soft); }
 .files-machine:focus-visible { outline: 2px solid var(--dawn-accent); outline-offset: -2px; }
 .folder-dialog { width: min(420px, calc(100vw - var(--dawn-space-6))); }

@@ -57,8 +57,10 @@ export function ButtonHintLayer({ root, className, active = true }: {
   })
   useLayoutEffect(() => {
     if (!owner || !active || !tip.current) return
-    const button = owner.getBoundingClientRect(), box = tip.current.getBoundingClientRect()
     const panel = className === 'files-view' ? root.current?.getBoundingClientRect() : undefined
+    // Measure after wrapping long project paths so the hint stays inside the file dock.
+    if (panel) tip.current.style.maxWidth = `${Math.floor(Math.min(panel.width, window.innerWidth)) - 16}px`
+    const button = owner.getBoundingClientRect(), box = tip.current.getBoundingClientRect()
     const fits = panel && panel.width >= box.width + 16
     const left = fits ? Math.max(8, panel.left + 8) : 8
     const right = fits ? Math.min(panel.right, window.innerWidth) : window.innerWidth

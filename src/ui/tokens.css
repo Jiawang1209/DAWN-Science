@@ -294,8 +294,6 @@
   --dawn-danger: #ba2623;
   --dawn-success: #00692a;
   --dawn-warning: #e25507;
-  --theme-local-machine: #2672bc;
-  --dawn-local-machine: var(--theme-local-machine);
 
   /* Stable Bot identities; names and roles remain the primary identification. */
   --theme-bot-identity-0: #28796e;
@@ -758,7 +756,6 @@
   --dawn-danger: #ff6764;
   --dawn-success: #40c977;
   --dawn-warning: #ffd240;
-  --theme-local-machine: #8abfff;
   --theme-bot-identity-0: #78c9bd;
   --theme-bot-identity-1: #8ab7ed;
   --theme-bot-identity-2: #baa0e8;

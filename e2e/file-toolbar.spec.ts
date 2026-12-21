@@ -1,5 +1,5 @@
 import { showProcessTools } from "./response-actions.js"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import type { Locator, Page, TestInfo } from "@playwright/test"
 import { test, expect, 进坞, 在项目里开会话 } from "./fixtures.js"
@@ -64,8 +64,12 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   await expect(button(files, "上传")).toHaveCount(0)
   const machine = files.getByRole("img", { name: "本机", exact: true })
   await machine.hover()
-  await expect(tip(page)).toHaveText("本机")
-  await capture(page, info, "local-machine", 112)
+  await expect(tip(page)).toHaveText(`本机 · 项目文件夹\n${realpathSync(workspace)}`)
+  const panel = (await files.boundingBox())!
+  const hint = (await tip(page).boundingBox())!
+  expect(hint.x).toBeGreaterThanOrEqual(panel.x)
+  expect(hint.x + hint.width).toBeLessThanOrEqual(panel.x + panel.width)
+  await capture(page, info, "local-machine", 165)
   await expect(button(files, "前进")).toBeVisible()
   await expect(button(files, "后退")).toBeVisible()
   await createFolder(page, files, "样本数据")

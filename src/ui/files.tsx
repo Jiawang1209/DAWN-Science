@@ -1235,7 +1235,7 @@ export function FilesView({
       <div className="files-where" hidden={readingExpanded}>
         <div className="files-command-row">
           <FileMachine key={server?.host} name={机器 ?? t("本机")} remote={!!onUpload || !!server}
-            server={server} note={设行注} />
+            projectPath={navigation?.directory?.projectPath ?? 根目录路径} server={server} note={设行注} />
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"

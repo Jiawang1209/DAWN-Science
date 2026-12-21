@@ -2689,6 +2689,7 @@ textarea[data-moving-text] { cursor: move; }
 .files-command-row { display: contents; }
 .files-command-space, .files-command-group { display: contents; }
 .files-command-row:has(.files-navigation-controls) {
+  position: relative; anchor-scope: --dock-navigation, --dock-toolbar;
   display: flex; flex: 0 0 100%; min-width: 0; align-items: center; gap: var(--dawn-space-2);
 }
 .files-command-space:has(.files-navigation-controls) {
@@ -7065,6 +7066,19 @@ textarea[data-moving-text] { cursor: move; }
 .tree-row-menu [role="separator"] { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); margin-block: var(--dawn-space-1); }
 .files-view [data-dock-hover] { outline: 2px solid var(--dawn-accent); outline-offset: -2px; }
 .file-tree .tree-row { user-select: none; }
+/* Keep the home drop target in place. Cover only the non-navigation commands. */
+.files-command-row:has(.dock-drag-cancel:not([hidden])) .files-command-group {
+  anchor-name: --dock-toolbar;
+  & > :not(.files-navigation-controls) { visibility: hidden; }
+  & .files-navigation-controls { anchor-name: --dock-navigation; }
+}
+.dock-drag-cancel:not([hidden]) {
+  position: absolute; inset: 0 anchor(--dock-toolbar right, 0px) 0 anchor(--dock-navigation right, 45%);
+  z-index: var(--z-sibling-lift); white-space: normal; text-align: center; line-height: 1.2;
+  display: grid; place-items: center; padding-inline: var(--dawn-space-2);
+  background: var(--dawn-surface-panel); color: var(--dawn-text-2);
+  border: 1px dashed var(--dawn-stroke-2); border-radius: var(--dawn-radius-md);
+}
 .dock-drag-ghost {
   position: fixed; pointer-events: none; z-index: var(--z-tooltip); max-width: 220px;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;

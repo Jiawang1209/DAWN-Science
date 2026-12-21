@@ -13,6 +13,7 @@ export interface DockDesktop {
   chooseSavePath(name: string, directory: boolean): Promise<string | undefined>
   reveal(path: string): void
   openFolder(path: string): Promise<string>
+  isDragExport?(path: string): boolean
   dragCopy(name: string, prepare: (path: string) => Promise<void>): Promise<void>
 }
 
@@ -163,6 +164,10 @@ export async function manageDockEntry(
   if (folder && inside(source, directory, !!remote)) throw new UserFacingError("不能将文件夹放入自身或其子目录")
   if (command.action === "rename" && !validProjectFolderName(command.name)) throw invalid()
   let target = api.join(directory, command.action === "rename" ? command.name : name)
+  // A native drag can return with the temporary export path instead of the original.
+  // An explicit clipboard copy, in contrast, may intentionally duplicate an entry.
+  if (action === "import" && (!relative(source, target) || desktop?.isDragExport?.(source)))
+    return { cancelled: true }
   if (action === "copy" || action === "import") {
     const ext = folder ? "" : api.extname(name)
     let n = 2

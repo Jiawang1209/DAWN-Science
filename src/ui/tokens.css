@@ -291,8 +291,7 @@
    * 纯黄 `#ffc300` 配白底只有 1.7:1，根本读不出来。
    * 如果这个令牌叫 `--dawn-yellow`，就没有地方安放这个事实。
    */
-  --dawn-danger: #ba2623;
-  --theme-folder-missing: #d14240;
+  --dawn-danger: #d14240;
   --dawn-success: #00692a;
   --dawn-warning: #e25507;
 
@@ -754,8 +753,7 @@
   /* 暗底上 15% 兑不出可见的一层，Codex 那边同样把它抬到 23% */
   --mix-diff: 23%;
 
-  --dawn-danger: #ff6764;
-  --theme-folder-missing: #ff8380;
+  --dawn-danger: #ff8380;
   --dawn-success: #40c977;
   --dawn-warning: #ffd240;
   --theme-bot-identity-0: #78c9bd;

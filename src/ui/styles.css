@@ -2062,8 +2062,7 @@ textarea[data-moving-text] { cursor: move; }
   gap: 2px;
   margin-bottom: var(--dawn-space-1);
 }
-.markdown-table-tools .btn { color: var(--dawn-text-3); }
-.markdown-table-tools .btn:is(:hover, :focus-visible) { color: var(--dawn-text-1); }
+
 
 /**
  * 同一套属性挂点，同一套样式——
@@ -2106,7 +2105,9 @@ textarea[data-moving-text] { cursor: move; }
 
 .markdown-table-tools button[data-tooltip],
 .md [data-streamdown="code-block-actions"] button[data-tooltip] { position: relative; }
-.markdown-table-tools button[data-tooltip]:is(:hover, :focus-visible)::after,
+/* 对话和文件预览由 ButtonHintLayer 统一提示，全屏对话框等独立视图才需要本地提示。 */
+.markdown-table-tools:not(:is(.conversation, .files-view) *) button[data-tooltip]:hover::after,
+.markdown-table-tools:not(:is(.conversation, .files-view) *):not(:has(button:hover)) button[data-tooltip]:focus-visible::after,
 .md [data-streamdown="code-block-actions"] button[data-tooltip]:is(:hover, :focus-visible)::after {
   content: attr(data-tooltip);
   position: absolute;
@@ -2693,22 +2694,22 @@ textarea[data-moving-text] { cursor: move; }
 .files-command-space:has(.files-navigation-controls) {
   display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-end;
 }
-.files-command-group:has(.files-navigation-controls) {
+.markdown-table-group, .files-command-group:has(.files-navigation-controls) {
   display: flex; align-items: center; gap: 2px; flex: none;
   padding: 3px; border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-md);
 }
 .files-navigation-controls, .files-tools { display: flex; align-items: center; gap: inherit; }
-.files-navigation-controls::after, .files-command-group:has(.files-navigation-controls) .files-tools::before {
+.markdown-table-divider, .files-navigation-controls::after, .files-command-group:has(.files-navigation-controls) .files-tools::before {
   content: ""; width: 1px; height: 18px; margin-inline: 3px; background: var(--dawn-stroke-3);
 }
-.files-command-group:has(.files-navigation-controls) .btn-icon {
+:is(.markdown-table-group, .files-command-group:has(.files-navigation-controls)) .btn-icon {
   width: 28px; height: 28px; color: var(--dawn-text-2);
 }
-.files-command-group:has(.files-navigation-controls) .btn-icon:is(:hover, [aria-expanded="true"], [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
+:is(.markdown-table-group, .files-command-group:has(.files-navigation-controls)) .btn-icon:is(:hover, [aria-expanded="true"], [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
   background: var(--dawn-accent-soft); color: var(--dawn-accent);
 }
 .files-command-group .btn-icon[aria-disabled="true"] { opacity: .45; cursor: default; background: none; }
-.files-command-group .btn-icon:focus-visible { outline-offset: -2px; }
+:is(.markdown-table-group, .files-command-group) .btn-icon:focus-visible { outline-offset: -2px; }
 .files-forward-icon { display: inline-flex; transform: rotate(180deg); }
 .files-browser-location { flex: 1 0 100%; min-width: 0; display: grid; gap: var(--dawn-space-2); white-space: normal; }
 .files-address-bar { display: flex; align-items: center; gap: var(--dawn-space-1); min-width: 0; color: var(--dawn-text-2); }

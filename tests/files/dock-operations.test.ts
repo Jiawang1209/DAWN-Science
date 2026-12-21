@@ -18,6 +18,13 @@ beforeEach(async () => {
 })
 afterEach(() => rm(base, { force: true, recursive: true }))
 
+it("dropping files or folders back into their own directory does not duplicate them", async () => {
+  for (const item of [source, directory]) {
+    expect(await manageDockEntry(root, { action: "import", source: item, directory: root })).toEqual({ cancelled: true })
+  }
+  expect((await readdir(root)).sort()).toEqual(["sample.csv", "分析结果"])
+})
+
 it("imports, duplicates and moves without replacing a collision", async () => {
   const incoming = join(base, "sample.csv")
   await writeFile(incoming, "outside")

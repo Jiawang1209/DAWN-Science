@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, nativeImage, shell } from "electron"
 import { rmSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdtemp, realpath, rm } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import type { DockDesktop } from "../files/dock-operations.js"
 import { 托盘图标 } from "./tray-icon.js"
 
@@ -27,10 +27,11 @@ export const dockDesktop: DockDesktop = {
     })
     return result.canceled ? undefined : result.filePath
   },
+  isDragExport: (path) => exportsInUse.has(dirname(path)),
   async dragCopy(name, prepare) {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     if (!win) throw new Error("没有可用窗口")
-    const dir = await mkdtemp(join(app.getPath("temp"), "dawn-export-"))
+    const dir = await mkdtemp(join(await realpath(app.getPath("temp")), "dawn-export-"))
     exportsInUse.add(dir)
     const cleanup = async () => {
       await rm(dir, { recursive: true, force: true })

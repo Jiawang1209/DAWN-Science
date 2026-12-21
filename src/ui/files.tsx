@@ -1056,7 +1056,7 @@ export function FilesView({
     return () => clearTimeout(id)
   }, [行注])
   const dock = useDockActions({
-    manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
+    scope: navigation?.identity ?? 根目录路径, manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
     machine: 机器 ?? t("本机"), upload: onDropUpload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
   })
   const 操作: 行操作 | undefined = useMemo(

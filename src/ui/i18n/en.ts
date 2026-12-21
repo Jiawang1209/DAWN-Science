@@ -42,6 +42,8 @@ export const EN: Readonly<Record<string, string>> = {
   "粘贴到此处": "Paste here",
   "返回会话工作目录": "Return to session working folder",
   "正在处理文件…": "Working on files…",
+  "已复制 {0}，请在文件坞粘贴": "Copied {0}. Paste it in the Files panel",
+  "这会删除文件坞中的源文件。": "This will delete the source file in the Files panel.",
   "图形": "Figures",
   "分析结果": "Analysis results",
   "用 AI 解读本步": "Interpret this step with AI",

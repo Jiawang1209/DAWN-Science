@@ -8,7 +8,7 @@ import {PreviewCloseButton} from './preview-close-button.js'
 import {t} from './i18n/index.js'
 
 /** Expansion keeps the same reader mounted and the conversation interactive. */
-export function PdfFilePreview({path,base64,range,onOpenExternally,onClosePreview,onDownload,onLocate,onDelete,navigation,进废纸篓}:{path:string;base64:string;range?:PdfRange|undefined;onOpenExternally?:((path:string)=>void)|undefined;onClosePreview?:(()=>void)|undefined;onDownload?:((path:string)=>void)|undefined;onLocate?:(()=>void)|undefined;onDelete?:((path:string)=>void)|undefined;navigation?:{onBack:()=>void;onLocate:()=>void}|undefined;进废纸篓?:boolean|undefined}){
+export function PdfFilePreview({path,base64,range,onOpenExternally,onClosePreview,onDownload,onLocate,onDelete,navigation,进废纸篓}:{path:string;base64:string;range?:PdfRange|undefined;onOpenExternally?:((path:string)=>void)|undefined;onClosePreview?:(()=>void)|undefined;onDownload?:((path:string)=>void)|undefined;onLocate?:(()=>void)|undefined;onDelete?:((path:string)=>void)|undefined;navigation?:import("./visual-file-preview.js").PreviewNavigation|undefined;进废纸篓?:boolean|undefined}){
  const host=useRef<HTMLDivElement>(null),[portal]=useState(()=>{const node=document.createElement('div');node.className='pdf-portal-root';return node})
  const expandButton=useRef<HTMLButtonElement>(null),wasExpanded=useRef(false)
  const [expanded,setExpanded]=useState(false),[width,setWidth]=useState(()=>Math.round(Math.max(320,window.innerWidth-300)*.5))
@@ -44,13 +44,13 @@ export function PdfFilePreview({path,base64,range,onOpenExternally,onClosePrevie
     {onOpenExternally?<Button variant="ghost" size="icon" aria-label={t("用系统程序打开")} onClick={()=>onOpenExternally(path)}><外部打开图标/></Button>:null}
     {onDownload?<Button variant="ghost" size="icon" aria-label={t("下载")} onClick={()=>onDownload(path)}><下载图标/></Button>:null}
     {onLocate?<Button variant="ghost" size="icon" aria-label={t("打开所在目录")} onClick={onLocate}><文件夹描边图标/></Button>:null}
-    {onDelete||navigation?<div className="visual-preview-more" ref={menuRoot} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setMenu(false)}}}>
+    {navigation?.fileMenu ?? (onDelete||navigation?<div className="visual-preview-more" ref={menuRoot} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setMenu(false)}}}>
      <Button variant="ghost" size="icon" aria-label={t("文件操作")} aria-haspopup="menu" aria-expanded={menu} onClick={()=>setMenu(value=>!value)}>⋯</Button>
      {menu?<div className="visual-preview-menu" role="menu">
       {navigation?<Button role="menuitem" variant="ghost" size="sm" onClick={()=>{setMenu(false);navigation.onLocate()}}>{t("在文件里定位")}</Button>:null}
       {onDelete?<Button role="menuitem" variant="ghost" size="sm" onClick={()=>{setMenu(false);onDelete(path)}}>{进废纸篓?t("移到废纸篓"):t("永久删除")}</Button>:null}
      </div>:null}
-    </div>:null}
+    </div>:null)}
     {onClosePreview?<PreviewCloseButton onClose={onClosePreview}/>:null}
    </div>
   </header>

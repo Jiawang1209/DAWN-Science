@@ -9,7 +9,7 @@ import { t, tf } from './i18n/index.js'
 import type { FileContent } from './files.js'
 
 type VisualContent = Extract<FileContent, { kind: 'image' | 'pdf' }>
-export type PreviewNavigation = { onAttach?: (() => void) | undefined; onBack: () => void; onLocate: () => void }
+export type PreviewNavigation = { fileMenu?: React.ReactNode; menuProps?: import("./figure-menu.js").FigureMenuProps | undefined; onAttach?: (() => void) | undefined; onBack: () => void; onLocate: () => void }
 export function VisualFilePreview({ path, content, onOpenExternally, onDownload, onDelete, 进废纸篓, navigation, fitContainer = false, onClosePreview, onLocate }: {
   onLocate?: (() => void) | undefined
   path: string; content: VisualContent; onOpenExternally?: ((path: string) => void) | undefined
@@ -50,24 +50,24 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
         <Button ref={trigger} variant="ghost" size="icon" aria-label={t("放大预览")} onClick={() => setExpanded(true)}><放大预览图标 /></Button>
         {onOpenExternally ? <Button variant="ghost" size="icon" aria-label={t("用系统程序打开")} onClick={() => onOpenExternally(path)}><外部打开图标 /></Button> : null}
         {onDownload ? <Button variant="ghost" size="icon" aria-label={t("下载")} onClick={() => onDownload(path)}><下载图标 /></Button> : null}
-        {navigation || onDelete ? <div className="visual-preview-more" ref={menuRoot}>
+        {navigation?.fileMenu ?? (navigation || onDelete ? <div className="visual-preview-more" ref={menuRoot}>
           <Button variant="ghost" size="icon" aria-label={t("文件操作")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(v => !v)}>⋯</Button>
           {menu ? <div className="visual-preview-menu" role="menu" onKeyDown={e => { if (e.key === 'Escape') { setMenu(false); menuRoot.current?.querySelector<HTMLButtonElement>('button')?.focus() }
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]; const n = items.indexOf(document.activeElement as HTMLButtonElement); items[(n + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus() } }}>
             {navigation ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setMenu(false); navigation.onLocate() }}>{t("在文件里定位")}</Button> : null}
             {onDelete ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setMenu(false); onDelete(path) }}>{进废纸篓 ? t("移到废纸篓") : t("永久删除")}</Button> : null}
           </div> : null}
-        </div> : null}
+        </div> : null)}
         {onClosePreview ? <PreviewCloseButton onClose={onClosePreview} /> : null}
       </div>
     </header>
     {figureMenu.menu}
-    <Button {...figureMenu.bind(navigation?.onAttach)} variant="ghost" size="inline" className="visual-preview-stage image-zoom" aria-label={tf("放大图片 {0}", name)}
+    <Button {...(navigation?.menuProps ?? figureMenu.bind(navigation?.onAttach))} variant="ghost" size="inline" className="visual-preview-stage image-zoom" aria-label={tf("放大图片 {0}", name)}
       onClick={() => setExpanded(true)}>{image}</Button>
     {expanded ? createPortal(<dialog ref={dialog} className="visual-preview-dialog" aria-label={name} onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === e.currentTarget) close() }}>
       <header><span>{name}</span><Button variant="ghost" size="icon" aria-label={t("关闭预览")} onClick={close}><关闭图标 /></Button></header>
       <div className="visual-preview-stage" tabIndex={navigation?.onAttach ? 0 : undefined}
-        {...figureMenu.bind(navigation?.onAttach && (() => { close(); navigation.onAttach?.() }))}>{image}</div>
+        {...(navigation?.menuProps ?? figureMenu.bind(navigation?.onAttach && (() => { close(); navigation.onAttach?.() })))}>{image}</div>
     </dialog>, document.body) : null}
   </div>
 }

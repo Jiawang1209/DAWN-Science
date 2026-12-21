@@ -1,3 +1,5 @@
+import { useResultLocations } from "./result-locations.js"
+import { $fileClipboard } from "./file-operation-items.js"
 import { ResultPreviews, thumbnailLoader } from "./result-previews.js"
 import { contextDraft } from "./science-context.js"
 import { useAppUpdates } from "./use-app-updates.js"
@@ -3737,7 +3739,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 给不了这个。数不完就如实说「至少这么多」。
    */
   const 删一个目录 = useCallback(
-    (path: string) => {
+    (path: string, done?: () => void) => {
       const 远端的 = 文件所在
       const 去哪 = 远端的
         ? { connectionId: 远端的.connectionId, path }
@@ -3771,6 +3773,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                     setFileContent(undefined)
                   }
                   设刷新令牌((n) => n + 1)
+                  done?.()
                 })
                 .catch(fail)
             },
@@ -3782,7 +3785,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   )
 
   const 删一个 = useCallback(
-    (path: string) => {
+    (path: string, done?: () => void, fromResult = false) => {
       const 远端的 = 文件所在
       const 干 = () => {
         const 去哪删 = 远端的
@@ -3805,12 +3808,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               setFileContent(undefined)
             }
             设刷新令牌((n) => n + 1)
+            done?.()
           })
           .catch(fail)
       }
       setConfirming({
         title: 远端的 ? t("永久删除这个文件？") : t("把这个文件移到废纸篓？"),
-        detail: tf("{0}：{1}", 远端的?.label ?? t("本机"), path),
+        detail: (fromResult ? t("这会删除文件坞中的源文件。") + "\n" : "") + tf("{0}：{1}", 远端的?.label ?? t("本机"), path),
         safety: 远端的
           ? tf("{0} 上没有废纸篓，删了找不回来。", 远端的.label)
           : t("可以从废纸篓找回来。"),
@@ -4177,8 +4181,24 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }
   const browserWorkspaceRelative = (path: string) => browserWorkspacePath(browserProjectPath, ownerWorkspacePath, currentWorkspace ?? "", path)
   const browserCanModify = (path: string) => !!文件所在 || (!!projectId && browserWorkspaceRelative(path) !== undefined)
-  const deleteBrowserFile = (path: string) => { if (文件所在) 删一个(path); else { const relative = browserWorkspaceRelative(path); if (relative) 删一个(relative) } }
-  const deleteBrowserDirectory = (path: string) => { if (文件所在) 删一个目录(path); else { const relative = browserWorkspaceRelative(path); if (relative) 删一个目录(relative) } }
+  const resultLocations = useResultLocations(JSON.stringify([sessionId, 文件面板身份]), browserProjectPath, artifacts)
+  const afterRemoval = (path:string, done?:()=>void) => {
+    resultLocations.record(path)
+    const copied = $fileClipboard.get()
+    if (copied?.scope === 文件面板身份 && relativeFilePath(path, copied.item.path) !== undefined) $fileClipboard.set(undefined)
+    if ($activeSessionId.get() === sessionId && 树记忆身份.current === 文件面板身份) {
+      done?.()
+      void 重拉产物()
+    }
+  }
+  const deleteBrowserFile = (path: string, done?:()=>void) => {
+    const target = 文件所在 ? path : browserWorkspaceRelative(path)
+    if (target) 删一个(target, () => afterRemoval(path,done), !!done)
+  }
+  const deleteBrowserDirectory = (path: string) => {
+    const target = 文件所在 ? path : browserWorkspaceRelative(path)
+    if (target) 删一个目录(target, () => afterRemoval(path))
+  }
 
   // Use the same resolved project root as the tree, including symlinked workspaces.
   const latestReplyId = useStore($latestReplyId)
@@ -4260,6 +4280,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       return suffix === undefined ? path : suffix ? absoluteFilePath(suffix, target) : target
     }
     updateScripts?.(relocate)
+    if (changingPath) {
+      resultLocations.record(command.source,target)
+      const copied = $fileClipboard.get()
+      if (copied?.scope === 文件面板身份 && inSource(copied.item.path) !== undefined) $fileClipboard.set(undefined)
+    }
     if (树记忆身份.current !== 文件面板身份) return result
     if (changingPath) {
       设树记忆(memory => ({ ...memory, expanded: memory.expanded.map(relocate) }))
@@ -4272,7 +4297,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     }
     if ("directory" in command && command.directory !== browserNavigation.directory?.path) 切展开(command.directory, true)
     目录批次完成()
-    if (sessionId && command.action !== "saveAs") void 重拉产物()
+    if (sessionId && sessionId === $activeSessionId.get() && command.action !== "saveAs") void 重拉产物()
     return result
   }
   const 造文件面板 = (铺开: boolean) => (
@@ -6998,9 +7023,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 client={client}
                 sessionId={sessionId}
                 scopeKey={botOwnerScope}
-                data={artifacts}
+                data={resultLocations.catalog}
+                fileActions={browserOwner && browserProjectPath ? {
+                  root: browserProjectPath, scope: 文件面板身份,
+                  machine: 文件所在?.label ?? t("本机"), remote: !!文件所在,
+                  manage: manageBrowserEntry, notify: note,
+                  insert: path => 插进输入框(行路径(path).插入),
+                  remove: 文件所在 || projectId ? deleteBrowserFile : undefined,
+                } : undefined}
                 checkTaskArtifact={artifact=>client.get("checkTaskArtifact",{sessionId,artifact})}
-                focus={产物焦点 && 产物焦点.sessionId === sessionId ? { path: 产物焦点.path, nonce: 产物焦点.nonce } : undefined}
+                focus={产物焦点 && 产物焦点.sessionId === sessionId ? { path: resultLocations.resolve(产物焦点.path), nonce: 产物焦点.nonce } : undefined}
                 readFile={读产物}
                 loadThumb={读产物缩略}
                 onOpenInFiles={path=>openFile(resultPath(path))}

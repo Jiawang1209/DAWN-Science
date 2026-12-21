@@ -65,6 +65,17 @@ export const verificationLabel = (s: DeliveryRecord["verification"]["state"]) =>
     partial: t("部分验证"),
     failed: t("运行验证失败"),
   })[s];
+// File drops over the results panel must not reach the document-wide chat attachment handler.
+const blockFileDrop = (e: React.DragEvent) => {
+  if (!e.dataTransfer.types.includes("Files")) return
+  e.preventDefault()
+  e.stopPropagation()
+  e.dataTransfer.dropEffect = "none"
+}
+const resultDragGuard = {
+  onDragOverCapture: blockFileDrop, onDropCapture: blockFileDrop,
+  onDragStartCapture: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation() },
+}
 export function AnalysisDeliveryPanel(p: Props) {
   const activityItems=useStore($resultActivity)
   const sessionProgress=useStore(主槽.$progress)
@@ -321,6 +332,7 @@ export function AnalysisDeliveryPanel(p: Props) {
     return (
       <section
         ref={root}
+        {...resultDragGuard}
         className="analysis-delivery delivery-preview"
         aria-label={t("交付文件预览")}
       >
@@ -344,6 +356,7 @@ export function AnalysisDeliveryPanel(p: Props) {
   return (
     <section
       ref={root}
+      {...resultDragGuard}
       className="analysis-delivery"
       aria-label={t("分析交付")}
     >

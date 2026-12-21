@@ -1,3 +1,5 @@
+import { useStore } from "@nanostores/react"
+import { $fileClipboard, FileOperationItems, type FileItem as Item } from "./file-operation-items.js"
 import {
   useEffect,
   useRef,
@@ -15,9 +17,9 @@ import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
 
 export type ManageEntry = (command: DockFileCommand) => Promise<{ path?: string; cancelled?: boolean }>
-type Item = { path: string; name: string; file: boolean }
 type Options = {
   manage: ManageEntry | undefined
+  scope: string
   project: string
   current: string
   upload: ((directory: string, files: readonly File[]) => void) | undefined
@@ -27,9 +29,20 @@ type Options = {
   expand: ((path: string, open: boolean) => void) | undefined
 }
 
-export function useDockActions({ manage, project, current, upload, machine, note, paths, expand }: Options) {
+export function useDockActions({
+  manage,
+  scope,
+  project,
+  current,
+  upload,
+  machine,
+  note,
+  paths,
+  expand,
+}: Options) {
   const remote = !!upload
-  const [clipboard, setClipboard] = useState<{ item: Item; cut: boolean }>()
+  const shared = useStore($fileClipboard)
+  const clipboard = shared?.scope === scope ? shared : undefined
   const [rename, setRename] = useState<Item>()
   const ghost = useRef<HTMLDivElement>(null)
   const [pending, setPending] = useState(false)
@@ -47,9 +60,9 @@ export function useDockActions({ manage, project, current, upload, machine, note
       const result = await manage(command)
       if (result.cancelled) return
       if (command.action === "move" || command.action === "rename") {
-        setClipboard((previous) =>
-          previous && relativeFilePath(command.source, previous.item.path) !== undefined ? undefined : previous,
-        )
+        const previous = $fileClipboard.get()
+        if (previous?.scope === scope && relativeFilePath(command.source, previous.item.path) !== undefined)
+          $fileClipboard.set(undefined)
       }
       if (result.path && command.action !== "import") {
         const name = result.path.split("/").at(-1)!
@@ -72,7 +85,7 @@ export function useDockActions({ manage, project, current, upload, machine, note
   }
   const perform = (command: DockFileCommand) => void run(command).catch(report)
   const copy = (item: Item, cut: boolean) => {
-    setClipboard({ item, cut })
+    $fileClipboard.set({ scope, item, cut })
     note(cut ? tf("已剪切 {0}，请在目标目录粘贴", item.name) : tf("已复制 {0}，请在目标目录粘贴", item.name))
   }
   const paste = (directory: string) => {
@@ -275,7 +288,7 @@ export function useDockActions({ manage, project, current, upload, machine, note
   }
   const keyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape" && clipboard) {
-      setClipboard(undefined)
+      $fileClipboard.set(undefined)
       return
     }
     const row = (e.target as Element).closest<HTMLElement>(".tree-row[data-dock-path]")
@@ -309,37 +322,17 @@ export function useDockActions({ manage, project, current, upload, machine, note
     },
     menu: (item: Item, close: () => void) => {
       const source = item.path
-      const action = (label: string, fn: () => void) => (
-        <Button
-          variant="ghost"
-          size="inline"
-          role="menuitem"
-          onClick={() => {
-            close()
-            fn()
-          }}
-        >
-          {label}
-        </Button>
-      )
       return (
-        <>
-          {action(t("复制"), () => copy(item, false))}
-          {movable(source) && action(t("剪切"), () => copy(item, true))}
-          {!item.file && clipboard && belongs(source) && action(t("粘贴"), () => paste(source))}
-          {movable(source) && action(t("重命名"), () => setRename(item))}
-          {(!remote || item.file) && action(t("另存为…"), () => perform({ action: "saveAs", source }))}
-          {!remote && (
-            <>
-              <div role="separator" />
-              {action(/mac/i.test(navigator.platform) ? t("在访达中显示") : t("在文件资源管理器中显示"), () =>
-                perform({ action: "reveal", source }),
-              )}
-              {action(t("打开所在文件夹"), () => perform({ action: "parent", source }))}
-            </>
-          )}
-          <div role="separator" />
-        </>
+        <FileOperationItems
+          item={item}
+          remote={remote}
+          close={close}
+          copy={() => copy(item, false)}
+          cut={movable(source) ? () => copy(item, true) : undefined}
+          paste={!item.file && clipboard && belongs(source) ? () => paste(source) : undefined}
+          rename={movable(source) ? () => setRename(item) : undefined}
+          perform={(action) => perform({ action, source })}
+        />
       )
     },
     paste:

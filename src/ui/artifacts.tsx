@@ -1,3 +1,4 @@
+import { useResultFileMenu, type ResultFileActions } from "./result-file-menu.js"
 import type { Cell } from "../protocol/notebook-cells.js"
 import { KernelPlotGallery } from "./kernel-plot-gallery.js"
 import { isKernelPlotOutput } from "./kernel-plot-model.js"
@@ -24,13 +25,14 @@ import { $lang, t, tf } from "./i18n/index.js"
 import { PreviewCloseButton } from "./preview-close-button.js"
 import { 刷新图标 } from "./icons.js"
 
-function ArtifactThumb({ a, dir, onOpen, loadThumb, refreshToken, current, menuProps }: {
+function ArtifactThumb({ a, dir, onOpen, loadThumb, refreshToken, current, menuProps, more }: {
   a: DisplayedArtifact
   dir: string
   onOpen: (path: string) => void
   loadThumb?: ((path: string) => Promise<string | undefined>) | undefined
   refreshToken: number
   current?: boolean
+  more?: ReactNode
   menuProps: FigureMenuProps
 }) {
   return (
@@ -42,6 +44,7 @@ function ArtifactThumb({ a, dir, onOpen, loadThumb, refreshToken, current, menuP
                     {('target' in a)?<span className="artifact-source">{t("任务验收")}</span>:null}
         {a.exists === false ? <span className="caveat">{t("已不存在")}</span> : null}
       </Button>
+      {more}
     </li>
   )
 }
@@ -61,8 +64,9 @@ export function ArtifactsPanel({
   renderPreviewActions,
   refreshToken = 0,
   hideRefreshAction = false,
-  onAttachFigure, onOpenScript, kernelCells,
+  onAttachFigure, onOpenScript, kernelCells, fileActions,
 }: {
+  fileActions?: ResultFileActions | undefined
   checkTaskArtifact?:CheckTaskArtifact|undefined
   data: ArtifactList | undefined
   activityItems?: Activity["items"]
@@ -142,7 +146,6 @@ export function ArtifactsPanel({
     </Button>
   </div> : null
   const refreshNotice = refreshError || (data?.error && lastData.current ? data.error : undefined)
-  const refreshStatus = <>{figureMenu.menu}{attachError && <p role="alert" className="caveat">{attachError}</p>}{refreshNotice ? <p className="caveat" role="alert">{refreshNotice}</p> : null}{catalog?.taskArtifactsIssue?<p className="hint" role="status" data-authored="1">{catalog.taskArtifactsIssue}</p>:null}</>
   const listRoot = useRef<HTMLDivElement>(null)
   const scrollPosition = useRef(0)
   const previewRoot = useRef<HTMLDivElement>(null)
@@ -221,6 +224,12 @@ export function ArtifactsPanel({
     // 重试次数只用来强制重跑这个 effect——同一个 看的 也要能再读一遍
   }, [看的, 重试次数, refreshVersion, Boolean(data?.offlineResults)])
 
+  const fileMenu = useResultFileMenu(disconnected ? undefined : fileActions, onOpenInFiles, onDownload, (path,next) => {
+    if (看的 !== path) return
+    if (next) 设看的(next)
+    else closePreview()
+  })
+  const refreshStatus = <>{figureMenu.menu}{fileMenu.overlays}{attachError && <p role="alert" className="caveat">{attachError}</p>}{refreshNotice ? <p className="caveat" role="alert">{refreshNotice}</p> : null}{catalog?.taskArtifactsIssue?<p className="hint" role="status" data-authored="1">{catalog.taskArtifactsIssue}</p>:null}</>
   const entries = useMemo(()=>artifactEntries(catalog),[catalog])
   const language = $lang.get()
   const progress = useMemo(()=>resultProgress(catalog?.analysisSteps ?? [], {
@@ -264,10 +273,10 @@ export function ArtifactsPanel({
 
   // The grid only has thumbnails. Read the selected original on demand using
   // the same session/connection and script provenance as the detail view.
-  const figureProps = (file: DisplayedArtifact) => {
-    if (!onAttachFigure || file.kind !== "image" || file.exists === false) return {}
+  const attachment = (file: DisplayedArtifact) => {
+    if (!onAttachFigure || file.kind !== "image" || file.exists === false) return undefined
     const { path } = file
-    return figureMenu.bind(async () => {
+    return async () => {
       setAttachError(undefined)
       try {
         const image = path === 看的 && 内容?.kind === "image" ? 内容 : await readFile(path)
@@ -276,8 +285,12 @@ export function ArtifactsPanel({
       } catch (error) {
         setAttachError(error instanceof Error ? error.message : t("读不到这个文件"))
       }
-    })
+    }
   }
+  const figureProps = (file: DisplayedArtifact) => file.exists === false ? {} :
+    fileMenu.available(file.path) ? fileMenu.bind(file.path,attachment(file)) : figureMenu.bind(attachment(file))
+  const more = (file: DisplayedArtifact, preview=false) => file.exists === false ? null :
+    fileMenu.more(file.path,attachment(file),preview)
   const images = entries.filter(f=>f.kind==="image")
   const groups = sections.filter(section=>section.images.length)
   const selectedStage = groups.some(section=>section.id===stage) ? stage : ""
@@ -302,6 +315,9 @@ export function ArtifactsPanel({
     const series = (section?.images ?? []).filter(f=>f.exists!==false)
     const index = series.findIndex(f=>f.path===看的)
     const visual = 内容?.kind === "pdf" || 内容?.kind === "image"
+    const currentFile = entries.find(file=>file.path===看的)
+    const previewMenu = currentFile && more(currentFile,true)
+    const previewProps = currentFile && previewMenu ? figureProps(currentFile) : undefined
     const pending = !内容
     const navigation = !visual ? <header className="artifacts-head" hidden={readingExpanded}>
       <Button variant="ghost" size="sm" onClick={closePreview}>
@@ -311,10 +327,15 @@ export function ArtifactsPanel({
       <Button variant="ghost" size="sm" onClick={() => onOpenInFiles(看的)}>
         {t("在文件里定位")}
       </Button>
+      {previewMenu}
       {pending ? <PreviewCloseButton onClose={closePreview} /> : null}
     </header> : null
     return (
       <div ref={previewRoot} className="artifacts-pane artifacts-preview" data-from-chat={fromChat || undefined}
+        onContextMenu={event=>{
+          if (!event.defaultPrevented && !window.getSelection()?.toString() && (event.target as Element).closest(".preview"))
+            previewProps?.onContextMenu?.(event)
+        }}
         onFocusCapture={e => { focusedClose.current = e.target.closest<HTMLElement>('.preview-close-button') }}
         onBlurCapture={e => { if (e.target.isConnected) focusedClose.current = null }}>
         {refreshAction}{refreshStatus}{offline}
@@ -329,7 +350,7 @@ export function ArtifactsPanel({
         {index < 0 && renderPreviewActions?.(看的)}
         {fromChat || index>=0 ? null : <ul className="artifacts-compact" aria-label={t("产物")} hidden={readingExpanded}>
           {entries.map(a => <li key={a.path} className={a.path === 看的 ? "current" : undefined}>
-            <Button variant="ghost" size="sm" aria-label={a.path} aria-pressed={a.path === 看的} disabled={a.exists === false} onClick={() => 设看的(a.path)}>
+            <Button variant="ghost" size="sm" {...figureProps(a)} aria-label={a.path} aria-pressed={a.path === 看的} disabled={a.exists === false} onClick={() => 设看的(a.path)}>
               <span className="artifact-row-icon"><类型图标 类={文件类按名字(a.path, "file")} /></span>
               <span className="name">{a.path.split("/").pop()}</span>
               <span className="kind-tag">{a.kind.toUpperCase()}</span>
@@ -337,6 +358,7 @@ export function ArtifactsPanel({
                     {('target' in a||catalog.taskArtifacts?.some(file=>file.path===a.path))?<span className="artifact-source">{t("任务验收")}</span>:null}
               {a.exists === false ? <span className="caveat">{t("已不存在")}</span> : null}
             </Button>
+            {more(a)}
           </li>)}
         </ul>}
         {navigation}
@@ -365,6 +387,7 @@ export function ArtifactsPanel({
             readingExpanded={readingExpanded}
             onToggleReading={() => setReadingPath(readingExpanded ? undefined : 看的)}
             {...(visual ? { navigation: {
+              fileMenu: previewMenu, menuProps: previewProps,
               onBack: closePreview, onLocate: () => onOpenInFiles(看的),
               onAttach: onAttachFigure && 内容?.kind==="image" ? () => onAttachFigure(看的,内容,source?.script) : undefined,
             } } : {})}
@@ -374,7 +397,7 @@ export function ArtifactsPanel({
         {内容?.kind==="image" && <>
           {index >= 0 && series.length>1 && <ul className="artifact-thumb-grid result-neighbours">
             {series.slice(Math.max(0,Math.min(index-1,series.length-4))).slice(0,4).map(a=>
-              <ArtifactThumb key={a.path} a={a} menuProps={figureProps(a)} current={a.path===看的} dir={a.path.slice(0,a.path.lastIndexOf("/")+1)} loadThumb={loadThumb} refreshToken={refreshVersion} onOpen={设看的}/>)}
+              <ArtifactThumb key={a.path} a={a} menuProps={figureProps(a)} more={more(a)} current={a.path===看的} dir={a.path.slice(0,a.path.lastIndexOf("/")+1)} loadThumb={loadThumb} refreshToken={refreshVersion} onOpen={设看的}/>)}
           </ul>}
           {source?.script && onOpenScript && <div className="result-nav">
             <Button variant="outline" size="sm" onClick={()=>onOpenScript(source.script!)}>{t("查看脚本")}</Button>
@@ -396,7 +419,7 @@ export function ArtifactsPanel({
 
   const thumbnails = (files: DisplayedArtifact[]) => files.length ? (
     <ul className="artifact-thumb-grid">
-      {files.map(a => <ArtifactThumb key={a.path} a={a} menuProps={figureProps(a)}
+      {files.map(a => <ArtifactThumb key={a.path} a={a} menuProps={figureProps(a)} more={more(a)}
         dir={a.path.slice(0,a.path.lastIndexOf("/")+1)} onOpen={openFile} loadThumb={loadThumb} refreshToken={refreshVersion} />)}
     </ul>
   ) : null
@@ -418,6 +441,7 @@ export function ArtifactsPanel({
             {a.exists===false && <span className="caveat">{t("已不存在")}</span>}
           </Button>
           <span className="artifact-actions">
+            {more(a)}
             {onDownload && <Button variant="ghost" size="inline" aria-label={tf("下载 {0}",a.path)}
               disabled={a.exists===false} onClick={()=>onDownload(a.path)}>⤓</Button>}
             <Button variant="ghost" size="inline" aria-label={tf("在文件里定位 {0}",a.path)}

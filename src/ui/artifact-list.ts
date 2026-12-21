@@ -18,5 +18,9 @@ export function artifactEntries(data: ArtifactList | undefined): DisplayedArtifa
     }
   }
   for (const path of data?.offlineResults ?? []) if (!entries.has(path)) entries.set(path,fileRef(path))
+  for (const path of data?.removedResults ?? []) {
+    const entry=entries.get(path)
+    if(entry)entries.set(path,{...entry,exists:false})
+  }
   return [...entries.values()]
 }

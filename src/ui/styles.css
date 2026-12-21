@@ -8109,7 +8109,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .artifact-actions { display: inline-flex; gap: 2px; }
 /* 图片产物格子化（2026-08-27）：缩略图 + 文件名，点开走同一条预览；已不在的是占位方块 + 划掉名字，绝不画断图 */
 .artifact-thumb-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--dawn-space-2); }
-.artifact-thumb { min-width: 0; }
+.artifact-thumb { min-width: 0; position: relative; }
+.analysis-delivery img { -webkit-user-drag: none; }
+.artifacts-pane .artifact-thumb:has(.result-file-more) .name { padding-inline-end: 24px; }
+.artifact-thumb > .result-file-more { position: absolute; inset-inline-end: 0; bottom: 0; }
+.artifacts-pane .result-file-more { color: var(--dawn-text-2); }
+.artifacts-compact .btn.result-file-more { width: auto; flex: none; padding-inline: var(--dawn-space-1); }
+.session-context-menu:has(.result-file-menu) { max-height: calc(100vh - 16px); overflow-y: auto; }
+.result-menu-items.result-file-menu { min-width: 170px; grid-template-columns: 1fr; }
+.result-file-menu .btn { min-height: 28px; }
+.result-file-menu [role="separator"] { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); margin-block: var(--dawn-space-1); }
 .artifact-source { color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
 .artifact-thumb-open { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 4px; padding: 4px; }
 .artifact-thumb-img { display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--dawn-stroke-3); border-radius: var(--dawn-radius-sm); background: var(--dawn-surface-panel); }

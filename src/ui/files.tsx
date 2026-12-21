@@ -999,6 +999,7 @@ export function FilesView({
   const rootExpanded = useMemo(() => navigation && 展开 ? new Set([...展开, 根]) : 展开, [navigation, 展开, 根])
   // 仅作位置说明：本地操作仍传相对路径，远端仍传原绝对路径。
   const 根目录路径 = 路径?.(初始根 ?? "").绝对 || 初始根 || ""
+  const projectPath = navigation?.directory?.projectPath ?? 根目录路径
   const 根目录名称 = 根目录路径.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || 根目录路径
   const 上级目录名 = 根目录路径.replace(/[\\/]+$/, "").split(/[\\/]/).slice(0, -1).filter(Boolean).at(-1)
   const 路径分隔符 = 根目录路径.includes("\\") ? "\\" : "/"
@@ -1055,7 +1056,7 @@ export function FilesView({
     return () => clearTimeout(id)
   }, [行注])
   const dock = useDockActions({
-    scope: navigation?.identity ?? 根目录路径, manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
+    scope: navigation?.identity ?? 根目录路径, manage: onManage, current: 根, project: projectPath,
     machine: 机器 ?? t("本机"), upload: onDropUpload, download: onDropDownload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
   })
   const 操作: 行操作 | undefined = useMemo(
@@ -1234,8 +1235,8 @@ export function FilesView({
       <ButtonHintLayer root={容器} className="files-view" />
       <div className="files-where" hidden={readingExpanded}>
         <div className="files-command-row">
-          <FileMachine key={server?.host} name={机器 ?? t("本机")} remote={!!onUpload || !!server}
-            projectPath={navigation?.directory?.projectPath ?? 根目录路径} server={server} note={设行注} />
+          <FileMachine key={server?.host ?? projectPath} name={机器 ?? t("本机")} remote={!!onUpload || !!server}
+            projectPath={projectPath} server={server} note={设行注} />
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"
@@ -1313,7 +1314,7 @@ export function FilesView({
         {navigation && searchField}
         {navigation ? <FileNavigationBar
           path={navigation.directory?.path ?? ""}
-          projectPath={navigation.directory?.projectPath ?? 根目录路径}
+          projectPath={projectPath}
           navigate={navigation.navigate}
           workingDirectoryOnly={workingDirectoryOnly}
           pasteAction={dock?.paste}

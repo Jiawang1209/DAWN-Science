@@ -55,6 +55,7 @@ it("远端根路径不拼接本机路径；项目栏切换路径后收起且不�
 
 it("没有真实根路径时不编造项目位置", () => {
   render(<FilesView {...props()} />)
+  expect(screen.queryByRole("button", { name: "复制本机项目文件夹路径" })).toBeNull()
   expect(screen.queryByRole("group", { name: "文件根目录" })).toBeNull()
   expect(screen.getByRole("button", { name: "／" })).toBeTruthy()
 })
@@ -166,8 +167,9 @@ it("服务器图标区分连接信息与复制内容，切换或缺失连接时�
     fireEvent.click(icon())
     expect(await screen.findByText(/复制不了.*denied/)).toBeTruthy()
     expect(writeText).toHaveBeenLastCalledWith("2001:db8::7")
-    view.rerender(<FilesView {...base} />)
+    view.rerender(<FilesView {...base} 初始根="/srv/research" />)
     expect(screen.queryByRole("button", { name: /复制服务器地址/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "复制本机项目文件夹路径" })).toBeNull()
     expect(screen.getByRole("img", { name: /研究服务器.*地址不可用/ })).toBeTruthy()
   } finally {
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard)

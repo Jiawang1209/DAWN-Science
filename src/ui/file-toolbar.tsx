@@ -23,33 +23,32 @@ export function FileMachine({
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
-  if (!server) {
+  const target = remote ? server?.host : projectPath
+  const icon = remote ? <服务器图标 /> : <电脑图标 />
+  if (!target) {
     const label = remote ? tf("服务器 {0}（地址不可用）", name) : name
-    const folder = !remote && projectPath ? `${t("项目文件夹")}\n${projectPath}` : undefined
     return (
       <span
         className="files-machine"
         role="img"
         aria-label={label}
-        aria-description={folder}
         data-hint-anchor=""
         tabIndex={0}
-        data-tooltip={folder ? `${label} · ${folder}` : label}
+        data-tooltip={label}
       >
-        {remote ? <服务器图标 /> : <电脑图标 />}
+        {icon}
       </span>
     )
   }
 
-  const { host, username, port } = server
-  const address = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host
-  const endpoint = `${username}@${address}:${port}`
-  const hint = [name !== endpoint && name, endpoint, copied ? t("已复制") : t("点击复制服务器地址")]
-    .filter(Boolean)
-    .join("\n")
+  const address = server && target.includes(":") && !target.startsWith("[") ? `[${target}]` : target
+  const detail = server ? `${server.username}@${address}:${server.port}` : projectPath
+  const title = remote ? name : `${name} · ${t("项目文件夹")}`
+  const action = remote ? t("点击复制服务器地址") : t("点击复制项目文件夹路径")
+  const hint = [title !== detail && title, detail, copied ? t("已复制") : action].filter(Boolean).join("\n")
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(host)
+      await navigator.clipboard.writeText(target)
       clearTimeout(timer.current)
       setCopied(true)
       timer.current = setTimeout(() => setCopied(false), 1800)
@@ -63,15 +62,13 @@ export function FileMachine({
       className="files-machine"
       variant="ghost"
       size="icon"
-      aria-label={tf("复制服务器地址（{0}）", name)}
-      aria-description={endpoint}
+      aria-label={remote ? tf("复制服务器地址（{0}）", name) : t("复制本机项目文件夹路径")}
+      aria-description={detail}
       data-tooltip={hint}
       onClick={copy}
     >
-      {copied ? <勾图标 /> : <服务器图标 />}
-      <span className="sr-only" role="status">
-        {copied ? t("已复制") : ""}
-      </span>
+      {copied ? <勾图标 /> : icon}
+      {copied && <span className="sr-only" role="status">{t("已复制")}</span>}
     </Button>
   )
 }

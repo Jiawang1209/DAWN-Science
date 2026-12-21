@@ -2540,6 +2540,8 @@ export const EN: Readonly<Record<string, string>> = {
   "请使用与代码语言一致的脚本扩展名": "Use a file extension matching the script language.",
   "复制服务器地址（{0}）": "Copy server address ({0})",
   "点击复制服务器地址": "Click to copy the server address",
+  "复制本机项目文件夹路径": "Copy local project folder path",
+  "点击复制项目文件夹路径": "Click to copy the project folder path",
   "服务器 {0}（地址不可用）": "Server {0} (address unavailable)",
   "更多文件操作": "More file actions",
   "初始化分析目录": "Initialize analysis folders",

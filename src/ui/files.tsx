@@ -26,7 +26,7 @@ import { CodeEditingContext } from './code-editing-context.js'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { 在组词 } from "./ime.js"
-import type { RemoteConnection, ResponseOf } from "../protocol/index.js"
+import type { ResponseOf } from "../protocol/index.js"
 import { Button, EmptyState, Loader, Row } from "./primitives.js"
 import { VisualFilePreview, type PreviewNavigation } from "./visual-file-preview.js"
 import { AgentMarkdown } from "./markdown.js"
@@ -806,7 +806,7 @@ export function FilesView({
   report,
   previewingReport,
   机器,
-  server,
+  serverHost,
   初始根,
   onDownload,
   onUploadDirectory,
@@ -855,8 +855,7 @@ export function FilesView({
   workingDirectoryOnly?: boolean
   onChooseProject?: ((path: string) => void) | undefined
   onInitLayout?: () => void
-  /** Display the server identity even while its saved connection is unavailable. */
-  server?: Pick<RemoteConnection, "host" | "port" | "username"> | undefined
+  serverHost?: string | undefined
   机器?: string
   /**
    * 树从哪儿开始（批 3，2026-08-17）。
@@ -1000,6 +999,8 @@ export function FilesView({
   // 仅作位置说明：本地操作仍传相对路径，远端仍传原绝对路径。
   const 根目录路径 = 路径?.(初始根 ?? "").绝对 || 初始根 || ""
   const projectPath = navigation?.directory?.projectPath ?? 根目录路径
+  const remoteMachine = !!onUpload || serverHost !== undefined
+  const machineAddress = remoteMachine ? serverHost : projectPath
   const 根目录名称 = 根目录路径.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || 根目录路径
   const 上级目录名 = 根目录路径.replace(/[\\/]+$/, "").split(/[\\/]/).slice(0, -1).filter(Boolean).at(-1)
   const 路径分隔符 = 根目录路径.includes("\\") ? "\\" : "/"
@@ -1235,8 +1236,8 @@ export function FilesView({
       <ButtonHintLayer root={容器} className="files-view" />
       <div className="files-where" hidden={readingExpanded}>
         <div className="files-command-row">
-          <FileMachine key={server?.host ?? projectPath} name={机器 ?? t("本机")} remote={!!onUpload || !!server}
-            projectPath={projectPath} server={server} note={设行注} />
+          <FileMachine key={machineAddress} name={机器 ?? t("本机")} remote={remoteMachine}
+            target={machineAddress} note={设行注} />
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"

@@ -147,21 +147,21 @@ it("keeps expanded descendants mounted when the current root refresh fails", asy
   expect(screen.getByRole("button", { name: /a\.txt/ })).toBe(leaf)
 })
 
-it("服务器图标区分连接信息与复制内容，切换或缺失连接时不沿用旧地址", async () => {
+it("服务器图标仅显示复制的地址，切换或缺失连接时不沿用旧地址", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
   try {
     const base = { ...props(), 机器: "研究服务器", onUpload: vi.fn() }
-    const connection = { username: "research", host: "192.0.2.8", port: 2200 }
-    const view = render(<FilesView {...base} server={connection} />)
+    const view = render(<FilesView {...base} serverHost="192.0.2.8" />)
     const icon = () => screen.getByRole("button", { name: "复制服务器地址（研究服务器）" })
-    expect(icon().getAttribute("data-tooltip")).toContain("research@192.0.2.8:2200")
+    expect(icon().getAttribute("data-tooltip")).toBe("192.0.2.8")
     fireEvent.click(icon())
     await screen.findByText("已复制")
     expect(writeText).toHaveBeenCalledWith("192.0.2.8")
-    view.rerender(<FilesView {...base} server={{ ...connection, host: "2001:db8::7" }} />)
-    expect(icon().getAttribute("data-tooltip")).toContain("research@[2001:db8::7]:2200")
+    expect(icon().getAttribute("data-tooltip")).toBe("192.0.2.8")
+    view.rerender(<FilesView {...base} serverHost="2001:db8::7" />)
+    expect(icon().getAttribute("data-tooltip")).toBe("2001:db8::7")
     expect(screen.queryByText("已复制")).toBeNull()
     writeText.mockRejectedValueOnce(new Error("denied"))
     fireEvent.click(icon())

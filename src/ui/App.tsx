@@ -4348,7 +4348,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             ? { onExpand: () => resizeWorkbench('dock', workbenchLayout.dockMax) }
             : {})}
         机器={currentServer?.label ?? 文件所在?.label ?? t("本机")}
-        server={currentServer}
+        serverHost={currentServer?.host}
         初始根={browserProjectPath}
         navigation={browserNavigation}
         canModifyPath={browserCanModify}

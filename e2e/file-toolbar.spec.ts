@@ -65,7 +65,7 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   const machine = button(files, "复制本机项目文件夹路径")
   const projectPath = realpathSync(workspace).split(sep).join("/")
   await machine.hover()
-  await expect(tip(page)).toHaveText(`本机 · 项目文件夹\n${projectPath}\n点击复制项目文件夹路径`)
+  await expect(tip(page)).toHaveText(projectPath)
   const panel = (await files.boundingBox())!
   const hint = (await tip(page).boundingBox())!
   expect(hint.x).toBeGreaterThanOrEqual(panel.x)
@@ -124,9 +124,7 @@ test.describe("服务器工具栏", () => {
     await expect(machine.locator("svg")).toBeVisible()
     await expect(machine).toHaveText("")
     await machine.hover()
-    await expect(tip(page)).toContainText(serverName)
-    await expect(tip(page)).toContainText(`dawn@${host}:22`)
-    await expect(tip(page)).toContainText("点击复制服务器地址")
+    await expect(tip(page)).toHaveText(host)
     await capture(page, info, "remote-name", 160)
     await page.context().grantPermissions(["clipboard-write"])
     await machine.click()

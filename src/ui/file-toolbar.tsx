@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
-import type { RemoteConnection } from "../protocol/index.js"
 import type { DirectoryNavigation } from "./state/file-navigation.js"
 import { FileMoreMenu } from "./file-more-menu.js"
 import { FolderDialog } from "./new-folder.js"
@@ -10,20 +9,17 @@ import { t, tf } from "./i18n/index.js"
 export function FileMachine({
   name,
   remote,
-  projectPath,
-  server,
+  target,
   note,
 }: {
   name: string
   remote: boolean
-  projectPath: string
-  server: Pick<RemoteConnection, "username" | "host" | "port"> | undefined
+  target: string | undefined
   note: (message: string) => void
 }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
-  const target = remote ? server?.host : projectPath
   const icon = remote ? <服务器图标 /> : <电脑图标 />
   if (!target) {
     const label = remote ? tf("服务器 {0}（地址不可用）", name) : name
@@ -41,11 +37,6 @@ export function FileMachine({
     )
   }
 
-  const address = server && target.includes(":") && !target.startsWith("[") ? `[${target}]` : target
-  const detail = server ? `${server.username}@${address}:${server.port}` : projectPath
-  const title = remote ? name : `${name} · ${t("项目文件夹")}`
-  const action = remote ? t("点击复制服务器地址") : t("点击复制项目文件夹路径")
-  const hint = [title !== detail && title, detail, copied ? t("已复制") : action].filter(Boolean).join("\n")
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(target)
@@ -63,8 +54,8 @@ export function FileMachine({
       variant="ghost"
       size="icon"
       aria-label={remote ? tf("复制服务器地址（{0}）", name) : t("复制本机项目文件夹路径")}
-      aria-description={detail}
-      data-tooltip={hint}
+      aria-description={target}
+      data-tooltip={target}
       onClick={copy}
     >
       {copied ? <勾图标 /> : icon}

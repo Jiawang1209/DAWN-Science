@@ -1,3 +1,4 @@
+import { ButtonHintLayer } from "./topbar.js"
 import { ResultFiles, defaultFileLayout, useResultMetadata } from "./result-files.js"
 import { useResultFileMenu, type ResultFileActions } from "./result-file-menu.js"
 import type { Cell } from "../protocol/notebook-cells.js"
@@ -458,6 +459,7 @@ export function ArtifactsPanel({
   const shared = {sections,galleryFor,kernelPlotCount,thumbnails,rows,onRevealRun}
   const header = <>
     {refreshAction}{refreshStatus}{offline}
+    <ButtonHintLayer root={listRoot} className="result-catalog" />
     <ResultViewButtons view={view} change={mode=>{
       setResultView(mode)
       onViewChange?.(mode)

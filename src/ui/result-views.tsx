@@ -10,30 +10,60 @@ import type { ResultLinks } from "./science-results.js"
 
 export type ResultView = "steps" | "types" | "report" | "icons" | "details"
 
+const viewIcons: Record<ResultView, ReactNode> = {
+  steps: (
+    <>
+      <circle cx="4" cy="4" r="1.6" />
+      <circle cx="4" cy="10" r="1.6" />
+      <circle cx="4" cy="16" r="1.6" />
+      <path d="M4 5.6v2.8m0 3.2v2.8M9 4h7M9 10h5M9 16h7" />
+    </>
+  ),
+  types: <path d="m10 2 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M2 14l8 4 8-4" />,
+  report: <path d="M12 2H5a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 5 18h10a1.5 1.5 0 0 0 1.5-1.5v-10L12 2Zm0 0v4.5h4.5M7 14v-2m3 2V9m3 5v-3" />,
+  icons: [3, 11.5].flatMap((x) =>
+    [3, 11.5].map((y) => <rect key={x + "," + y} x={x} y={y} width="5.5" height="5.5" rx="1.2" />),
+  ),
+  details: <path d="M3 5h1m4 0h9M3 10h1m4 0h9M3 15h1m4 0h9" />,
+}
+
 export function ResultViewButtons({ view, change }: { view: ResultView; change: (mode: ResultView) => void }) {
-  const modes = { steps: t("按分析步骤"), types: t("按文件类型"), report: t("分析报告") }
+  const labels = {
+    steps: t("按分析步骤"),
+    types: t("按文件类型"),
+    report: t("分析报告"),
+    icons: t("图标视图"),
+    details: t("详细列表"),
+  }
+  function button(mode: ResultView) {
+    return (
+      <Button
+        key={mode}
+        variant="ghost"
+        size="icon"
+        aria-pressed={mode === view}
+        aria-label={labels[mode]}
+        data-tooltip={labels[mode]}
+        onClick={() => change(mode)}
+      >
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor"
+          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {viewIcons[mode]}
+        </svg>
+      </Button>
+    )
+  }
   return (
     <nav className="result-views" aria-label={t("结果视图")}>
-      {(Object.keys(modes) as (keyof typeof modes)[]).map((mode) => (
-        <Button key={mode} variant="ghost" size="sm" aria-pressed={mode === view} onClick={() => change(mode)}>
-          {modes[mode]}
-        </Button>
-      ))}
-      <span className="result-layout-divider" aria-hidden="true" />
-      {(["icons", "details"] as const).map((mode) => {
-        const label = mode === "icons" ? t("图标视图") : t("详细列表")
-        return (
-          <Button key={mode} variant="ghost" size="icon" aria-pressed={mode === view}
-            aria-label={label} data-tooltip={label} onClick={() => change(mode)}>
-            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor"
-              strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-              {mode === "icons" ? [3, 11.5].flatMap(x => [3, 11.5].map(y =>
-                <rect key={x + "," + y} x={x} y={y} width="5.5" height="5.5" rx="1.2" />
-              )) : <path d="M3 5h1m4 0h9M3 10h1m4 0h9M3 15h1m4 0h9"/>}
-            </svg>
-          </Button>
-        )
-      })}
+      <span className="result-view-name" aria-hidden="true">{labels[view]}</span>
+      <div className="result-view-buttons">
+        {button("steps")}
+        {button("types")}
+        {button("report")}
+        <span className="result-layout-divider" aria-hidden="true" />
+        {button("icons")}
+        {button("details")}
+      </div>
     </nav>
   )
 }

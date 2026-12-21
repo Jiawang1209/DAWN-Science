@@ -387,6 +387,12 @@ test.describe('结果文件布局', () => {
     await 进坞(page, '分析结果')
     const panel = page.locator('.artifacts-pane')
     const rows = panel.locator('.result-files-open')
+    const views = panel.getByRole('navigation', { name: '结果视图' })
+    await expect(views.locator('button svg')).toHaveCount(5)
+    for (const name of ['按分析步骤', '按文件类型', '分析报告', '图标视图', '详细列表']) {
+      await views.getByRole('button', { name }).hover()
+      await expect(page.getByRole('tooltip').filter({ hasText: name })).toBeVisible({ timeout: 2500 })
+    }
     const icons = panel.getByRole('button', { name: '图标视图' })
     const details = panel.getByRole('button', { name: '详细列表' })
     await icons.click()
@@ -400,7 +406,9 @@ test.describe('结果文件布局', () => {
     await details.click()
     await expect(rows).toHaveCount(9)
     await expect(rows.first()).toContainText('2 字节', { timeout: 5000 })
+    await expect(views.locator('.result-view-name')).toHaveText('详细列表')
     await capture(page, info, 'details')
+    await views.screenshot({ path: info.outputPath('view-buttons.png'), scale: 'device' })
     await panel.getByRole('button', { name: '大小' }).click()
     await expect(rows.first()).toHaveAttribute('aria-label', /\.svg$/)
     await panel.getByRole('combobox', { name: '格式' }).selectOption('SVG')

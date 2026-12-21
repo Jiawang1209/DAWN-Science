@@ -14,7 +14,6 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import type { Locator } from "@playwright/test"
 import { test, expect, 开一段临时会话, 进坞 } from "./fixtures.js"
 
 async function 富回复(page: import("@playwright/test").Page, prompt = "给我一段 markdown") {
@@ -92,71 +91,67 @@ test("长代码滚动时**语言标题与复制操作仍钉在视口上沿**", a
   await expect(actions.locator("button").first()).toBeVisible()
 })
 
-async function checkFormats(wrapper: Locator, action: "copy" | "download") {
-  const tools = wrapper.locator(":scope > div").first()
-  const trigger = tools.locator("button:has(svg)")
-  await expect(trigger).toHaveCount(3)
-  // The transcript scrolls as streaming ends. Measure the table inside its wrapper.
-  const tableLayout = () => wrapper.evaluate(root => {
-    const box = root.getBoundingClientRect()
-    const table = root.querySelector("table")!.getBoundingClientRect()
-    return { top: table.top - box.top, left: table.left - box.left, width: table.width, height: table.height }
-  })
-  await tools.scrollIntoViewIfNeeded()
-  const before = await tableLayout()
-  await trigger.nth(action === "copy" ? 0 : 1).click()
-  const options = tools.locator("button:not(:has(svg))")
-  await expect(options).toHaveText(action === "copy" ? ["Markdown", "CSV", "TSV"] : ["CSV", "Markdown"])
-  const rows = await options.evaluateAll(items => items.map(item => {
-    const { top, bottom, left, right } = item.getBoundingClientRect()
-    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
-    return { top, bottom, fits: item.scrollWidth <= item.clientWidth, clickable: item.contains(hit) }
-  }))
-  for (const [i, row] of rows.entries()) {
-    expect(row.fits).toBe(true)
-    expect(row.clickable).toBe(true)
-    if (i > 0) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom)
-    await expect(options.nth(i)).toBeInViewport({ ratio: 1, timeout: 3000 })
-  }
-  const tops = await trigger.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top))
-  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2)
-  expect(await tableLayout()).toEqual(before)
-  return options
-}
-
-test("表格的复制和下载菜单分行显示，打开时工具栏和表格保持原位", async ({ dawn }, info) => {
+test("表格工具栏单击复制 Excel 可用的行列，下载直接生成 CSV", async ({ dawn }, info) => {
   const { page, app, dir } = dawn
   await 富回复(page)
   const wrapper = page.locator('.md [data-streamdown="table-wrapper"]').first()
-  const download = await checkFormats(wrapper, "download")
+  const tools = wrapper.locator(".markdown-table-tools")
+  await expect(tools.getByRole("button")).toHaveCount(3)
+  const tops = await tools.locator("button").evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top))
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2)
+  const download = tools.getByRole("button", { name: "导出 CSV" })
+  await download.hover()
   await wrapper.screenshot({ path: info.outputPath("table-download.png"), scale: "css" })
-  const path = join(dir, "export.md")
-  await app.evaluate(({ BrowserWindow }, file) => {
-    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => item.setSavePath(file))
-  }, path)
-  await download.filter({ hasText: "Markdown" }).click()
-  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toContain("|")
+  const copy = tools.getByRole("button", { name: "复制表格" })
   await page.context().grantPermissions(["clipboard-write"])
-  const copy = await checkFormats(wrapper, "copy")
-  await copy.filter({ hasText: "TSV" }).click()
-  await expect(copy).toHaveCount(0)
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain("\t")
+  await copy.click()
+  await expect(copy.getByRole("status")).toHaveText("已复制")
+  const clipboard = await app.evaluate(({ clipboard }) => ({ text: clipboard.readText(), html: clipboard.readHTML() }))
+  expect(clipboard.text.replaceAll("\r\n", "\n")).toBe("字段\t类型\t缺失\nid\tint\t0\nname\tstr\t3")
+  expect(clipboard.html).toContain("<table")
+  expect(clipboard.html.match(/<td[ >]/g)).toHaveLength(9)
+  const path = join(dir, "table.csv")
+  await app.evaluate(({ BrowserWindow }, file) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => {
+      item.setSavePath(item.getFilename() === "table.csv" ? file : file + ".unexpected")
+    })
+  }, path)
+  await download.click()
+  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toBe("\uFEFF字段,类型,缺失\nid,int,0\nname,str,3")
+  await expect(tools.getByRole("button")).toHaveCount(3)
 })
 
-test("窄文件坞与全屏表格均可选择导出格式", async ({ dawn }, info) => {
-  const { page, workspace } = dawn
-  writeFileSync(join(workspace, "数据.md"), "| 样本 | 浓度 |\n| --- | --- |\n| A | 1 |\n| B | 2 |\n")
+test("文件坞表格在全屏中也能直接复制和下载，保留中文、标点和负数", async ({ dawn }, info) => {
+  const { page, app, workspace, dir } = dawn
+  writeFileSync(join(workspace, "数据.md"), '| 样本 | 浓度 |\n| --- | --- |\n| **甲,乙** | -1.2 |\n| "对照" | =1+2 |\n')
   await 进坞(page, "文件")
   await page.getByRole("button", { name: /^数据\.md/ }).click()
   const wrapper = page.locator('.file-preview [data-streamdown="table-wrapper"]')
   await page.evaluate(() => document.documentElement.classList.add("dawn-dark"))
-  await checkFormats(wrapper, "copy")
-  await page.locator(".file-preview").screenshot({ path: info.outputPath("table-copy-dark.png"), scale: "css" })
-  await wrapper.locator("button:has(svg)").last().click()
-  const full = page.locator('[data-streamdown="table-fullscreen"]')
+  const expand = wrapper.getByRole("button", { name: "全屏查看表格" })
+  await expand.hover()
+  await page.locator(".file-preview").screenshot({ path: info.outputPath("table-dark.png"), scale: "css" })
+  await expand.click()
+  const full = page.getByRole("dialog", { name: "全屏查看表格" })
   await expect(full).toBeInViewport()
-  await checkFormats(full.locator('[data-streamdown="table-wrapper"]'), "download")
-  await full.locator("button:has(svg)").last().click()
+  await expect(full.getByRole("cell", { name: "甲,乙" })).toBeVisible()
+  await page.context().grantPermissions(["clipboard-write"])
+  await full.getByRole("button", { name: "复制表格" }).click()
+  await expect(full.getByRole("status")).toHaveText("已复制")
+  const text = await app.evaluate(({ clipboard }) => clipboard.readText())
+  expect(text.replaceAll("\r\n", "\n")).toBe("样本\t浓度\n甲,乙\t-1.2\n\"对照\"\t'=1+2")
+  const path = join(dir, "full.csv")
+  await app.evaluate(({ BrowserWindow }, file) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => item.setSavePath(file))
+  }, path)
+  await full.getByRole("button", { name: "导出 CSV" }).click()
+  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toBe(
+    "\uFEFF样本,浓度\n\"甲,乙\",-1.2\n\"\"\"对照\"\"\",'=1+2",
+  )
+  await full.getByRole("button", { name: "退出全屏" }).click()
+  await expect(full).toHaveCount(0)
+  await expand.click()
+  await page.keyboard.press("Escape")
   await expect(full).toHaveCount(0)
 })
 

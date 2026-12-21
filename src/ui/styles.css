@@ -2028,11 +2028,15 @@ textarea[data-moving-text] { cursor: move; }
   margin: -26px var(--dawn-space-1) 0 0;
 }
 
-/* Streamdown 的全屏表格挂在 body 下，与正文共用同一套工具栏。 */
+/* 全屏表格与正文共用同一套工具栏。 */
 [data-streamdown="table-fullscreen"] {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: none;
+  margin: 0;
   padding: var(--dawn-space-4);
   background: var(--dawn-surface-panel);
   color: var(--dawn-text-1);
@@ -2047,7 +2051,7 @@ textarea[data-moving-text] { cursor: move; }
 }
 [data-streamdown="table-fullscreen"] table { width: 100%; border-collapse: collapse; }
 
-[data-streamdown="table-wrapper"] > div:first-child:has(button) {
+.markdown-table-tools {
   display: flex;
   flex: none;
   align-items: center;
@@ -2055,49 +2059,8 @@ textarea[data-moving-text] { cursor: move; }
   gap: 2px;
   margin-bottom: var(--dawn-space-1);
 }
-
-/* 复制和下载按钮各有一层定位容器，全屏按钮是工具栏的直接子元素。 */
-[data-streamdown="table-wrapper"] > div:first-child > div:has(> button) {
-  display: flex;
-  position: relative;
-}
-[data-streamdown="table-wrapper"] > div:first-child button {
-  display: inline-flex;
-  align-items: center;
-  border: none;
-  border-radius: var(--dawn-radius-sm);
-  background: transparent;
-  cursor: pointer;
-}
-[data-streamdown="table-wrapper"] > div:first-child button:has(> svg) {
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  color: var(--dawn-text-3);
-}
-[data-streamdown="table-wrapper"] > div:first-child button + div {
-  position: absolute;
-  top: calc(100% + var(--dawn-space-1));
-  right: 0;
-  z-index: var(--z-inline-toast);
-  display: flex;
-  flex-direction: column;
-  width: max-content;
-  min-width: 120px;
-  padding: var(--dawn-space-1);
-}
-[data-streamdown="table-wrapper"] > div:first-child button + div > button {
-  min-height: 32px;
-  padding: var(--dawn-space-1) var(--dawn-space-2);
-  font-size: var(--dawn-fs-sub);
-  color: var(--dawn-text-1);
-  white-space: nowrap;
-}
-[data-streamdown="table-wrapper"] > div:first-child button:is(:hover, :focus-visible) {
-  background: var(--dawn-control-hover);
-  color: var(--dawn-text-1);
-}
+.markdown-table-tools .btn { color: var(--dawn-text-3); }
+.markdown-table-tools .btn:is(:hover, :focus-visible) { color: var(--dawn-text-1); }
 
 /**
  * 同一套属性挂点，同一套样式——
@@ -2138,7 +2101,9 @@ textarea[data-moving-text] { cursor: move; }
   color: var(--dawn-accent);
 }
 
+.markdown-table-tools button[data-tooltip],
 .md [data-streamdown="code-block-actions"] button[data-tooltip] { position: relative; }
+.markdown-table-tools button[data-tooltip]:is(:hover, :focus-visible)::after,
 .md [data-streamdown="code-block-actions"] button[data-tooltip]:is(:hover, :focus-visible)::after {
   content: attr(data-tooltip);
   position: absolute;
@@ -3764,7 +3729,6 @@ textarea[data-moving-text] { cursor: move; }
 .ws-pop,
 .sess-hover-card,
 .usage-tip,
-[data-streamdown="table-wrapper"] > div:first-child button + div,
 .turn-tick-summary {
   border-radius: var(--dawn-radius-md);
   corner-shape: var(--dawn-corner-shape);

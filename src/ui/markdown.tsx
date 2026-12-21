@@ -56,6 +56,7 @@ import { 像本机地址吗 } from "../policy/local-url.js"
 import { observeCodeBlockVisibility } from "./code-block-visibility.js"
 import { CODE_LANGUAGES } from "./code-languages.js"
 import { CodeEditingContext } from './code-editing-context.js'
+import { MarkdownTable } from "./markdown-table.js"
 import { Button } from './primitives.js'
 import { 差异图标 } from './icons.js'
 import { fileReferencePlugin, markdownFilePath, MarkdownFileImage, type MarkdownFileContext } from './markdown-files.js'
@@ -160,8 +161,7 @@ function ReportScript({path, open, children}: {path: string; open: (path: string
 /**
  * 把语义标签换回真的 HTML 标签。
  *
- * **只覆盖行内语义那几个**，代码块与表格留给 streamdown——
- * 它在那里做了 shiki 高亮与复制/下载控件，那是我们选它的理由。
+ * 表格沿用 Streamdown 解析的行和单元格，工具栏提供直接复制、下载和全屏。
  */
 /**
  * 组件表是**按调用点造的**（批 2，2026-08-18）。
@@ -208,6 +208,7 @@ function ChatImage({src,alt}:{src:string;alt:string}) {
 
 function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileContext): Components {
   const components: Components = {
+    table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
     strong: ({ children }) => <strong>{children}</strong>,
     em: ({ children }) => <em>{children}</em>,
     /**

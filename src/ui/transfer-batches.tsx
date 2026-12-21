@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { 上传图标, 下载图标, 下拉图标 } from "./icons.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
+import { formatDuration } from "./format.js"
 import type { TransferBatch, TransferEntry } from "../remote/transfer-types.js"
 interface Props { client: { get<T>(operation: string, request?: unknown): Promise<T> }; onCompleted: () => void }
 const active = (s: string) => s === "scanning" || s === "running"
@@ -21,6 +22,48 @@ function stateName(state: string) {
   }
 }
 function bytes(n: number) { return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB` }
+
+type Sample = { at: number; transferred: number }
+const rateWindowMs = 3000
+
+// Use the cumulative byte count across all workers, including files outside
+// the visible page. Only running batches retain samples between polls.
+function sampleTransfers(previous: Map<string, Sample[]>, batches: TransferBatch[], at: number) {
+  const next = new Map<string, Sample[]>()
+  for (const { id, state, transferred, total } of batches) {
+    if (state !== "running" || transferred >= total) continue
+    const history = previous.get(id)
+    const last = history?.at(-1)
+    const samples = history && last && transferred >= last.transferred
+      ? history.filter(point => at - point.at <= rateWindowMs)
+      : []
+    samples.push({ at, transferred })
+    next.set(id, samples)
+  }
+  return next
+}
+
+function TransferTiming({ batch, samples }: { batch: TransferBatch; samples: Sample[] | undefined }) {
+  if (!samples?.length) return null
+  const start = samples[0]!
+  const end = samples.at(-1)!
+  const elapsed = end.at - start.at
+  const delta = end.transferred - start.transferred
+  // Ignore near-simultaneous refreshes, and allow a short startup delay
+  // before calling a lack of progress zero throughput.
+  const rate = elapsed >= 300 && (delta > 0 || elapsed >= 2000) ? delta * 1000 / elapsed : undefined
+  const speed = rate === undefined ? "—" : rate > 0 && rate < 1 ? "<1 B/s" : `${bytes(Math.round(rate))}/s`
+  // The batch total includes unresolved files which won't transfer this run.
+  const { failed, conflict, skipped } = batch.counts
+  const remaining = rate && !failed && !conflict && !skipped
+    ? formatDuration(Math.ceil((batch.total - end.transferred) / rate) * 1000)
+    : "—"
+  return <div className="transfer-timing">
+    <span>{batch.direction === "upload" ? t("上传速度") : t("下载速度")} {speed}</span>
+    <span>{tf("预计剩余 {0}", remaining)}</span>
+  </div>
+}
+
 function progressOf(batch: TransferBatch): number | undefined {
   if (batch.state === "scanning") return undefined
   if (batch.total > 0) return Math.min(100, Math.floor(batch.transferred / batch.total * 100))
@@ -35,7 +78,9 @@ function BatchProgress({ batch, label }: { batch: TransferBatch; label: string }
 }
 export function TransferBatchesPanel({ client, onCompleted }: Props) {
   const [expanded, setExpanded] = useState(false)
-  const [batches, setBatches] = useState<TransferBatch[]>([])
+  const [{ batches, samples }, setSnapshot] = useState(() => ({
+    batches: [] as TransferBatch[], samples: new Map<string, Sample[]>(),
+  }))
   const [selected, setSelected] = useState<string>()
   const [page, setPage] = useState(0)
   const [filter, setFilter] = useState<"all" | "attention">("all")
@@ -58,7 +103,8 @@ export function TransferBatchesPanel({ client, onCompleted }: Props) {
           if ((!before || active(before)) && !active(batch.state)) changed = true
           previous.current.set(batch.id, batch.state)
         }
-        setBatches(result)
+        const at = performance.now()
+        setSnapshot(prev => ({ batches: result, samples: sampleTransfers(prev.samples, result, at) }))
         if (changed) onCompleted()
         if (selected) {
           const d = await client.get<NonNullable<typeof detail>>("getTransferBatch", { batchId: selected, offset: page * 50, limit: 50, filter })
@@ -93,6 +139,7 @@ export function TransferBatchesPanel({ client, onCompleted }: Props) {
       <span className={`transfer-summary-state${attention ? " has-errors" : ""}`} role="status">{live.length && latest ? latest.state === "scanning" ? t("正在扫描") : `${finished(latest)}/${latest.counts.files} · ${percent(latest)}` : attention ? tf("{0} 项待处理", attention) : latest ? `${finished(latest)}/${latest.counts.files} · ${percent(latest)}` : ""}</span>
     </div>
     {latest ? <BatchProgress batch={latest} label={t("总体传输进度")} /> : null}
+    {!expanded && latest ? <TransferTiming batch={latest} samples={samples.get(latest.id)} /> : null}
     {error ? <p role="alert" className="transfer-error">{error}</p> : null}
     {expanded ? <div className="transfer-scroll">
     {batches.slice(0, shown).map(batch => <article key={batch.id} className="transfer-job" data-batch-id={batch.id} data-direction={batch.direction}>
@@ -107,6 +154,7 @@ export function TransferBatchesPanel({ client, onCompleted }: Props) {
       <BatchProgress batch={batch} label={tf("任务进度：{0}", nameOf(batch))} />
       {batch.error ? <p className="transfer-error">{batch.error}</p> : null}
       <div className="transfer-actions">
+        <TransferTiming batch={batch} samples={samples.get(batch.id)} />
         {active(batch.state) ? <Button variant="text" size="inline" disabled={busy} onClick={() => void action("cancelTransferBatch", { batchId: batch.id })}>{t("取消")}</Button> : batch.counts.failed > 0 || batch.state === "interrupted" || batch.state === "cancelled" || (batch.state === "failed" && batch.error) ? <Button variant="text" size="inline" disabled={busy} onClick={() => void action("retryTransferBatch", { batchId: batch.id })}>{t("重传未完成项")}</Button> : null}
       </div>
       {selected === batch.id && detail?.batch.id === batch.id ? <div className="transfer-entries">

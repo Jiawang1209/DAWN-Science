@@ -61,7 +61,9 @@ test("权限失败清单与手动重试可见，取消保留已完成文件",asy
  writeFileSync(join(input,"slow.bin"),Buffer.alloc(4*1024*1024,3))
  await app.evaluate(()=>{process.env.DAWN_FAKE_SSH_TRANSFER_DELAY_MS="40"})
  await files.getByRole("button",{name:"上传",exact:true}).click();await page.getByRole("menuitem",{name:"上传文件夹",exact:true}).click();await page.getByRole("button",{name:"开始上传",exact:true}).click()
- const current=page.locator(".transfer-job").first();await current.getByRole("button",{name:"取消",exact:true}).click();await expect(current.locator(".transfer-state").first()).toHaveText("已取消")
+ const current=page.locator(".transfer-job").first()
+ await expect(current.locator(".transfer-timing")).toHaveText(/上传速度 [\d.]+ [KM]iB\/s.*预计剩余 \d+ 秒/)
+ await current.getByRole("button",{name:"取消",exact:true}).click();await expect(current.locator(".transfer-state").first()).toHaveText("已取消")
  await current.getByRole("button",{name:`查看传输：${name}`,exact:true}).click();await expect(current).toContainText("已取消")
  const d=await call(page,"getTransferBatch",{batchId:await current.getAttribute("data-batch-id")});expect(d.entries.some((e:any)=>e.state==="cancelled")).toBe(true)
  expect(d.entries.filter((e:any)=>e.kind==="file"&&e.state==="completed").every((e:any)=>e.transferred===e.size)).toBe(true)
@@ -76,7 +78,7 @@ test("服务器文件坞混合拖入文件与文件夹，拖出确认下载，�
   mkdirSync(downloadRoot)
   mkdirSync(join(folder, "空目录"), { recursive: true })
   mkdirSync(join(folder, "数据"))
-  const bytes = Buffer.from([0, 1, 42, 128, 255])
+  const bytes = Buffer.alloc(4096, Buffer.from([0, 1, 42, 128, 255]))
   writeFileSync(join(folder, "数据", "读数.bin"), bytes)
   writeFileSync(file, "sample,value\nA,5")
   await call(page, "setDownloadDir", { path: downloadRoot })
@@ -153,9 +155,15 @@ test("服务器文件坞混合拖入文件与文件夹，拖出确认下载，�
     await expect(dialog).toContainText("/home/dawn/" + name)
     await expect(dialog).toContainText(downloadRoot)
     const before = (await jobs()).length
+    if (title === "下载文件夹") await dawn.app.evaluate(() => { process.env.DAWN_FAKE_SSH_TRANSFER_DELAY_MS = "160" })
     await dialog.getByRole("button", { name: "开始传输" }).click()
     await expect.poll(async () => (await jobs()).length).toBe(before + 1)
+    if (title === "下载文件夹") {
+      await expect(panel.locator(".transfer-timing")).toHaveText(/下载速度 [\d.]+ (Ki)?B\/s.*预计剩余 \d+ 秒/)
+      await panel.screenshot({ path: info.outputPath("folder-download.png") })
+    }
     await expect.poll(async () => (await jobs())[0].state).toBe("completed")
+    await expect(panel.locator(".transfer-timing")).toHaveCount(0)
     await expect(row(name)).toBeVisible()
   }
   expect(readFileSync(join(downloadRoot, "样本信息.csv"), "utf8")).toBe("sample,value\nA,5")

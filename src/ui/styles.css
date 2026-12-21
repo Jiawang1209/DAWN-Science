@@ -9785,6 +9785,20 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .transfer-batches > .transfer-progress { flex-shrink: 0; }
 .transfer-summary-state { margin-left: auto; white-space: nowrap; font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
 .transfer-summary-state.has-errors { color: var(--dawn-danger); }
+.transfer-timing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--dawn-space-1) var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--dawn-text-2);
+}
+.transfer-timing > span { overflow-wrap: anywhere; }
+.transfer-batches > .transfer-timing { flex-shrink: 0; }
+.transfer-actions > .transfer-timing { flex: 1 1 150px; justify-content: flex-start; }
+.transfer-job > .transfer-actions:has(.transfer-timing) { margin-top: var(--dawn-space-1); }
 .transfer-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .transfer-job { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); padding: var(--dawn-space-2) 0; }
 .transfer-job-line { display: flex; min-width: 0; }

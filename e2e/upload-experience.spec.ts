@@ -75,6 +75,7 @@ test("多文件确认可取消，统一任务保留每个文件与源文件，�
  const totalProgress=page.getByRole("progressbar",{name:"总体传输进度",exact:true})
  await expect.poll(async()=>Number(await totalProgress.getAttribute("aria-valuenow"))).toBeGreaterThan(0)
  expect(Number(await totalProgress.getAttribute("aria-valuenow"))).toBeLessThan(100)
+ await expect(page.locator(".transfer-timing")).toHaveText(/上传速度 [\d.]+ [KM]iB\/s.*预计剩余 \d+ 秒/)
  await page.screenshot({path:info.outputPath("upload-in-progress.png")})
  await 进坞(page,"笔记本");await expect.poll(async()=>(await call(page,"listTransferBatches"))[0]?.state).toBe("completed");await 进坞(page,"文件")
  await page.locator(".file-tree").getByRole("button",{name:/^生态样本.txt/}).click();await expect(page.locator(".file-preview")).toContainText("科研数据")

@@ -1,3 +1,4 @@
+import { fileAction } from "./file-action.js"
 import { applyLayout } from "../src/project/science-layout.js"
 import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
@@ -281,8 +282,7 @@ for (const language of ["R", "python"] as const)
       const report = "results/reports/分析总报告.md"
       expect(existsSync(join(dawn.workspace, report))).toBe(false)
       await 进坞(dawn.page,"文件")
-      await dawn.page.locator(".right-dock .files-where").getByRole("button",{name:"更多文件操作",exact:true}).click()
-      await dawn.page.getByRole("menuitem",{name:"生成报告",exact:true}).click()
+      await (await fileAction(dawn.page.locator(".right-dock"), "生成报告")).click()
       await expect.poll(()=>existsSync(join(dawn.workspace, report))).toBe(true)
       const overview = read(report)
       expect(overview).toContain("3 步已运行")

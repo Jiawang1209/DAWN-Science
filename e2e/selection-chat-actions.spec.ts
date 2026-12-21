@@ -11,9 +11,14 @@ async function checkSegments(toolbar: Locator) {
     const [left, right] = [...el.querySelectorAll('button')]
     const frame = getComputedStyle(el)
     const probe = document.createElement('span')
-    probe.style.color = 'var(--dawn-accent)'
     document.body.append(probe)
+    const tint = (percent: number) => {
+      probe.style.color = `color-mix(in srgb, var(--dawn-accent) ${percent}%, var(--dawn-surface-elevated))`
+      return getComputedStyle(probe).color
+    }
+    probe.style.color = 'var(--dawn-accent)'
     const accent = getComputedStyle(probe).color
+    const border = tint(52), background = tint(6), hover = tint(17)
     probe.remove()
     const a = left!.getBoundingClientRect(), b = right!.getBoundingClientRect()
     const first = getComputedStyle(left!), second = getComputedStyle(right!)
@@ -21,12 +26,17 @@ async function checkSegments(toolbar: Locator) {
       frame: frame.borderWidth,
       gap: b.left - a.right,
       divider: parseFloat(first.borderRightWidth) + parseFloat(second.borderLeftWidth),
-      themed: second.borderLeftColor === accent && frame.borderTopColor === accent &&
+      themed: second.borderLeftColor === border && frame.borderTopColor === border && frame.backgroundColor === background &&
         [left!, right!].every(button => getComputedStyle(button.querySelector('.icon')!).color === accent),
       fullHeight: b.height === el.clientHeight,
+      hover,
     }
   })
-  expect(edges).toEqual({ frame: '1px', gap: 0, divider: 1, themed: true, fullHeight: true })
+  expect(edges).toMatchObject({ frame: '1px', gap: 0, divider: 1, themed: true, fullHeight: true })
+  const buttons = toolbar.getByRole('button')
+  await buttons.last().hover()
+  await expect(buttons.last()).toHaveCSS('background-color', edges.hover)
+  await expect(buttons.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 }
 async function selectTerminalRow(page:Page,pane:Locator,text:string){
   const row=pane.locator('.xterm-rows>div').filter({hasText:text}).first();await expect(row).toBeVisible();const box=(await row.boundingBox())!

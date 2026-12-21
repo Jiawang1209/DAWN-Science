@@ -1,6 +1,29 @@
 import { expect, it, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { ProjectActions } from "../../src/ui/project-actions.js"
+import { FolderIssues } from "../../src/ui/project-recovery.js"
+
+it("服务器离线可从新对话和项目文件夹重连，确认目录丢失后禁用这两个入口", () => {
+  const target = { path: "/data/project", connectionId: "server" }
+  const onNew = vi.fn(), onLayout = vi.fn()
+  const actions = (reason: "offline" | "missing") => (
+    <FolderIssues.Provider value={[{ ...target, reason }]}>
+      <ProjectActions name="土壤" {...target} onNew={onNew} onLayout={onLayout} onInfo={vi.fn()} />
+    </FolderIssues.Provider>
+  )
+  const { rerender } = render(actions("offline"))
+  const create = screen.getByRole("button", { name: "在「土壤」里开一段新对话" })
+  const more = screen.getByRole("button", { name: "项目操作：土壤" })
+  fireEvent.click(create)
+  expect(onNew).toHaveBeenCalledOnce()
+  fireEvent.click(more)
+  fireEvent.click(screen.getByRole("menuitem", { name: "项目文件夹" }))
+  expect(onLayout).toHaveBeenCalledOnce()
+  rerender(actions("missing"))
+  expect(create.hasAttribute("disabled")).toBe(true)
+  fireEvent.click(more)
+  expect(screen.queryByRole("menuitem", { name: "项目文件夹" })).toBeNull()
+})
 
 it("项目写字入口直接新建，菜单仅保留项目管理", () => {
   const onNew = vi.fn(), onDelete = vi.fn()

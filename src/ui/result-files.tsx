@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import type { DisplayedArtifact } from "./artifact-list.js"
 import type { FigureMenuProps } from "./figure-menu.js"
 import { 文件类按名字 } from "./file-kind.js"
-import { absoluteFilePath, parentFilePath } from "./file-navigation.js"
+import { absoluteFilePath, normalizeFilePath, parentFilePath } from "./file-navigation.js"
 import { bytes, 类型图标 } from "./files.js"
 import { 年月日时分 } from "./format.js"
 import { t, tf } from "./i18n/index.js"
@@ -49,7 +49,7 @@ export function useResultMetadata(
           if (!active) return
           const entries = new Map(listing.entries.map((entry) => [entry.name, entry]))
           for (const path of paths) {
-            const entry = entries.get(basename(path))
+            const entry = entries.get(basename(path, root))
             if (entry?.kind === "file") result.set(path, entry)
           }
         } catch {
@@ -67,7 +67,10 @@ export function useResultMetadata(
   return directory && root ? metadata : undefined
 }
 
-const basename = (path: string) => path.split(/[\\/]/).at(-1)!
+// A literal backslash can be part of a local macOS or remote POSIX file name.
+function basename(path: string, root: string | undefined) {
+  return (root ? absoluteFilePath(path, root) : normalizeFilePath(path)).split("/").at(-1)!
+}
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
 function DocumentIcon({ file, format }: { file: DisplayedArtifact; format: string }) {
   return (
@@ -83,6 +86,7 @@ function DocumentIcon({ file, format }: { file: DisplayedArtifact; format: strin
 
 export function ResultFiles({
   files,
+  root,
   view,
   layout,
   change,
@@ -94,6 +98,7 @@ export function ResultFiles({
   more,
 }: {
   files: DisplayedArtifact[]
+  root: string | undefined
   view: "icons" | "details"
   layout: Layout
   change: (layout: Layout) => void
@@ -109,7 +114,7 @@ export function ResultFiles({
   const names = new Set<string>()
   const duplicates = new Set<string>()
   const rows = files.map((file) => {
-    const name = basename(file.path)
+    const name = basename(file.path, root)
     if (names.has(name)) duplicates.add(name)
     names.add(name)
     const format = (name.match(/.+\.([^.]+)$/)?.[1] ?? file.kind).toUpperCase()

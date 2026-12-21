@@ -17,7 +17,7 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
-import { ResultPreviews, ResultThumbnail } from "./result-previews.js"
+import { ResultPreviews, ResultThumbnail, type ChatResultFile } from "./result-previews.js"
 import { fileRef, representativeFigures, type ResultFileRef } from "./result-model.js"
 import { useContext, useState } from "react"
 import type { TranscriptItem } from "../protocol/index.js"
@@ -129,12 +129,12 @@ function 分类摘要(artifacts: ResultFileRef[]) {
   return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
 }
 
-function GeneratedChip({ a, onOpen }: { a: ResultFileRef; onOpen: (path: string) => void }) {
+function GeneratedChip({ a, onOpen }: { a: ChatResultFile; onOpen: (path: string) => void }) {
   const name = a.path.split(/[\\/]/).pop() ?? a.path
   const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
   return (
     <ResultFile path={a.path} kind={a.kind} label={tf("打开产物 {0}", a.path)}
-      disabled={a.exists === false} onOpen={() => onOpen(a.path)}>
+      disabled={a.exists === false} onOpen={() => onOpen(a.recordedPath ?? a.path)}>
       {a.exists === false ? <span className="caveat">{t("已不存在")}</span>
         : format ? <span className="generated-format">{format}</span> : null}
     </ResultFile>
@@ -159,7 +159,8 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
       </p>
     )
   }
-  const { artifacts, unknownCount } = 产物
+  const { unknownCount } = 产物
+  const artifacts: ChatResultFile[] = previews?.display ? 产物.artifacts.map(previews.display) : 产物.artifacts
   const edits = review ? 产物.changes ?? [] : []
   const count = artifacts.length + edits.length
   if (!count) return null
@@ -168,7 +169,7 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
   const title = mixed ? tf("本轮 {0} 个文件", count)
     : edits.length ? (count === 1 ? t("已修改 1 个文件") : tf("已修改 {0} 个文件", count))
     : count === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", count)
-  const figures = previews ? representativeFigures([...artifacts, ...edits.filter(e=>e.stats.kind==="image").map(e=>fileRef(e.path))]) : []
+  const figures = previews ? representativeFigures<ChatResultFile>([...artifacts, ...edits.filter(e=>e.stats.kind==="image").map(e=>fileRef(e.path))]) : []
   const compact = figures.length>0 && edits.length===0
   const firstAvailable = artifacts.find(a => a.exists !== false)
   const summary = !edits.length && 分类摘要(artifacts)
@@ -188,10 +189,10 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
           </div> : null}
           {unknownCount > 0 ? <span className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</span> : null}
         </div>
-        {compact && previews && count>1 ? <Button variant="text" size="inline" onClick={previews.showAll}>{t("查看全部")}</Button> : firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.path)}>{t("查看产物")}</Button> : null}
+        {compact && previews && count>1 ? <Button variant="text" size="inline" onClick={previews.showAll}>{t("查看全部")}</Button> : firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.recordedPath ?? firstAvailable.path)}>{t("查看产物")}</Button> : null}
       </div>
       {previews && !previews.open && figures.length>0 && <div className="result-strip" data-count={figures.length}>
-        {figures.map(file=><Button key={file.path} variant="ghost" size="inline" aria-label={tf("预览图片 {0}",file.path)} onClick={()=>onOpen(file.path)}>
+        {figures.map(file=><Button key={file.path} variant="ghost" size="inline" aria-label={tf("预览图片 {0}",file.path)} onClick={()=>onOpen(file.recordedPath ?? file.path)}>
           <ResultThumbnail path={file.path} load={previews.load}/>
           <span className="name" title={file.path}>{file.path.split("/").pop()}</span>
         </Button>)}

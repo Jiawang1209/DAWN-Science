@@ -471,7 +471,7 @@ export function ArtifactsPanel({
   if (view==="icons" || view==="details") return (
     <div className="artifacts-pane result-catalog" ref={listRoot}>
       {header}
-      <ResultFiles files={entries} view={view} layout={layout} change={setLayout}
+      <ResultFiles files={entries} root={fileActions?.root} view={view} layout={layout} change={setLayout}
         metadata={metadata}
         loadThumb={disconnected ? undefined : loadThumb} refresh={refreshVersion}
         open={openFile} menuProps={figureProps} more={more} />

@@ -1,11 +1,16 @@
 import { createContext, useEffect, useRef, useState } from "react"
 import { t } from "./i18n/index.js"
+import type { ResultFileRef } from "./result-model.js"
 import type { FileContent } from "./files.js"
 
 export type LoadThumb = (path: string) => Promise<string | undefined>
-export const ResultPreviews = createContext<{ open: boolean; load: LoadThumb; showAll: () => void } | undefined>(
-  undefined,
-)
+export type ChatResultFile = ResultFileRef & { recordedPath?: string }
+export const ResultPreviews = createContext<{
+  open: boolean
+  load: LoadThumb
+  showAll: () => void
+  display?: (file: ResultFileRef) => ChatResultFile
+} | undefined>(undefined)
 
 // One queue per session/catalog revision. Share reads across the conversation and dock.
 // Keep bounded, downsampled previews only, never full-resolution originals in the cache.

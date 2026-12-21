@@ -377,3 +377,18 @@ it('resolves Windows result paths against the active project and refreshes large
   rerender(panel(1))
   expect(await screen.findByText('1.0 TB')).toBeTruthy()
 })
+
+it('reads metadata for literal POSIX backslashes without mixing up same-suffix files', async () => {
+  const root = '/srv/project'
+  const directory = vi.fn(async (path: string) => ({
+    path, parentPath: root, projectPath: root, ignored: 0, omitted: 0,
+    entries: ['final.csv', 'run\\final.csv'].map((name, i) => ({
+      name, kind: 'file' as const, size: 5 + i, modifiedAt: '2026-12-11T01:02:00Z',
+    })),
+  }))
+  const fileActions = {scope:'posix', machine:'server', remote:true, root, directory, insert:vi.fn(), notify:vi.fn(), manage:vi.fn()}
+  const list = { ...data, analysisSteps: [{ ...step, outputs: ['out/run\\final.csv'] }] }
+  render(<ArtifactsPanel {...props} data={list} initialView="details" fileActions={fileActions} />)
+  expect(await screen.findByText('6 字节')).toBeTruthy()
+  expect(screen.getByText('run\\final.csv')).toBeTruthy()
+})

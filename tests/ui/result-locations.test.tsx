@@ -92,3 +92,15 @@ it("limits commands to project files and offers download instead of local OS act
   fireEvent.click(screen.getByRole("menuitem", { name: "另存为…" }))
   expect(manage).toHaveBeenCalledWith({ action: "saveAs", source: "/project/out/t.csv" })
 })
+
+it("keeps moved server results linked through disconnect and reconnect", () => {
+  const data = result("remote-run")
+  const hook = renderHook(({ list }) => useResultLocations("remote-reconnect", "/project", list), {
+    initialProps: { list: data },
+  })
+  act(() => hook.result.current.record("/project/out/a.png", "/project/out/renamed.png"))
+  hook.rerender({ list: { artifacts: [], unknown: [], offlineResults: ["out/a.png"] } })
+  expect(hook.result.current.catalog?.offlineResults).toEqual(["out/renamed.png"])
+  hook.rerender({ list: result("remote-run") })
+  expect(hook.result.current.resolve("out/a.png")).toBe("out/renamed.png")
+})

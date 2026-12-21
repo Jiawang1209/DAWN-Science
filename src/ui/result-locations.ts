@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { absoluteFilePath, relativeFilePath, isAbsoluteFilePath } from "./file-navigation.js"
 import { artifactEntries } from "./artifact-list.js"
-import { fileRef } from "./result-model.js"
+import { fileRef, type ResultFileRef } from "./result-model.js"
 import type { ArtifactList } from "./state/catalog.js"
 
 // Only the displayed location changes. Never edit execution evidence or retained versions.
@@ -51,6 +51,8 @@ function origins(data: ArtifactList) {
 
 // A later execution may legitimately write a new file at the original location.
 function reconcile(data: ArtifactList, stored: Locations) {
+  // A disconnected server supplies cached paths without their execution IDs.
+  if (data.offlineResults) return stored
   const ids = origins(data)
   const current = new Map(stored)
   for (const file of artifactEntries(data)) {
@@ -60,13 +62,15 @@ function reconcile(data: ArtifactList, stored: Locations) {
   return current
 }
 
+function locatedFile<T extends { path: string }>(item: T, locations: Locations): T {
+  const entry = locations.get(item.path)
+  return entry ? { ...item, ...fileRef(entry.path), exists: !entry.removed } : item
+}
+
 function locatedResults(data: ArtifactList | undefined, locations: Locations) {
   if (!data || !locations.size) return data
   const path = (value: string) => locations.get(value)?.path ?? value
-  const file = <T extends { path: string }>(item: T): T => {
-    const entry = locations.get(item.path)
-    return entry ? { ...item, ...fileRef(entry.path), exists: !entry.removed } : item
-  }
+  const file = <T extends { path: string }>(item: T) => locatedFile(item, locations)
   const next: ArtifactList = { ...data, artifacts: data.artifacts.map(file) }
   if (data.observedArtifacts) next.observedArtifacts = data.observedArtifacts.map(file)
   if (data.routeArtifacts) next.routeArtifacts = data.routeArtifacts.map(file)
@@ -97,6 +101,12 @@ export function useResultLocations(scope: string, root: string, data: ArtifactLi
     }
   }, [data, key, locations, stored])
   const catalog = useMemo(() => locatedResults(data, locations), [data, locations])
+  // Chat still matches Markdown and opens the result by its recorded path.
+  // Only the visible file and thumbnail should follow the current location.
+  const display = useMemo(() => (item: ResultFileRef) => {
+    const file = locatedFile(item, locations)
+    return file === item ? item : { ...file, recordedPath: item.path }
+  }, [locations])
   const record = (from: string, to?: string) => {
     if (!data || !root) return
     const next = new Map(locations)
@@ -120,5 +130,5 @@ export function useResultLocations(scope: string, root: string, data: ArtifactLi
       setLast({ key, data, locations: next })
     }
   }
-  return { catalog, record, resolve: (path: string) => locations.get(path)?.path ?? path }
+  return { catalog, display, record, resolve: (path: string) => locations.get(path)?.path ?? path }
 }

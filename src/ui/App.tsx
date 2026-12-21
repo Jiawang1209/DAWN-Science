@@ -1474,10 +1474,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     }
     return client.get<FileContent>("readFile",{sessionId,path,resultThumbnail:true})
   }),[client,sessionId,connectionId,resultRoot,artifacts])
-  const resultPreviews = useMemo(()=>({
-    open:rightDockOpen && rightDockTenant==="artifacts" && !设置栏开着,
-    load:读产物缩略, showAll:()=>openArtifact(""),
-  }),[rightDockOpen,rightDockTenant,设置栏开着,读产物缩略,openArtifact])
 
   /**
    * 案例卡片的封面（7.34，2026-09-15）：主进程从本机地址取图 → data URL。
@@ -4182,6 +4178,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const browserWorkspaceRelative = (path: string) => browserWorkspacePath(browserProjectPath, ownerWorkspacePath, currentWorkspace ?? "", path)
   const browserCanModify = (path: string) => !!文件所在 || (!!projectId && browserWorkspaceRelative(path) !== undefined)
   const resultLocations = useResultLocations(JSON.stringify([sessionId, 文件面板身份]), browserProjectPath, artifacts)
+  const resultPreviews = useMemo(()=>({
+    open:rightDockOpen && rightDockTenant==="artifacts" && !设置栏开着,
+    load:读产物缩略, display:resultLocations.display, showAll:()=>openArtifact(""),
+  }),[rightDockOpen,rightDockTenant,设置栏开着,读产物缩略,openArtifact,resultLocations.display])
   const afterRemoval = (path:string, done?:()=>void) => {
     resultLocations.record(path)
     const copied = $fileClipboard.get()
@@ -4207,12 +4207,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     const result = 本轮产物($items.get(), latestReplyId, artifacts, session.kind)
     if (result.kind !== "some") return
     const files = new Map<string, import("../protocol/entities.js").TurnChange | "new">()
-    for (const file of result.artifacts) {
+    for (const entry of result.artifacts) {
+      const file = resultLocations.display(entry)
       if (file.exists !== false) files.set(absoluteFilePath(file.path, browserProjectPath), "new")
     }
     for (const change of result.changes ?? []) files.set(absoluteFilePath(change.path, browserProjectPath), change)
     return { files, review: turnReview }
-  }, [busy, 文件所在, latestReplyId, session, artifacts, browserProjectPath, turnReview])
+  }, [busy, 文件所在, latestReplyId, session, artifacts, browserProjectPath, turnReview, resultLocations.display])
 
   /**
    * 文件那一片**只有一份实现，两个摆法**（2026-08-19）。

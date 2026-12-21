@@ -292,6 +292,7 @@
    * 如果这个令牌叫 `--dawn-yellow`，就没有地方安放这个事实。
    */
   --dawn-danger: #ba2623;
+  --theme-folder-missing: #d14240;
   --dawn-success: #00692a;
   --dawn-warning: #e25507;
 
@@ -754,6 +755,7 @@
   --mix-diff: 23%;
 
   --dawn-danger: #ff6764;
+  --theme-folder-missing: #ff8380;
   --dawn-success: #40c977;
   --dawn-warning: #ffd240;
   --theme-bot-identity-0: #78c9bd;

@@ -11564,11 +11564,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 
 /* Project folder availability is separate from SSH connectivity. */
 .folder-issue { flex: none; font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); white-space: nowrap; color: var(--dawn-warning); }
-.folder-issue[data-reason="missing"] { color: var(--dawn-danger); }
 .folder-issue[data-reason="offline"] { color: var(--dawn-text-3); }
+.folder-issue[data-reason="missing"],
 .proj-item:has(.folder-issue[data-reason="missing"]) .sess-title,
 .app-home-details:has(.folder-issue[data-reason="missing"]) :is(strong, .app-home-session-count),
-.app-home-session strong[data-folder-issue="missing"] { color: var(--dawn-danger); }
+.app-home-session strong[data-folder-issue="missing"] { color: var(--theme-folder-missing); }
 .proj-item .name .folder-issue { margin-inline-start: 5px; }
 .folder-notice { margin: 12px auto; box-sizing: border-box; width: min(720px, calc(100% - 32px)); padding: 14px 16px;
   font-size: var(--dawn-fs-sub); border: 1px solid var(--dawn-stroke-2); border-radius: var(--dawn-radius-lg); }

@@ -29,7 +29,7 @@ export const EN: Readonly<Record<string, string>> = {
   "已复制 {0}，请在目标目录粘贴": "Copied {0}. Paste in the destination folder",
   "复制 {0}": "Copy {0}",
   "移动 {0}": "Move {0}",
-  "拖出窗口以复制 {0}": "Drag outside the window to copy {0}",
+  "拖出窗口复制，保留原件": "Drag out to copy. The original stays here.",
   "有 {0} 项未导入：{1}": "Could not import {0} items: {1}",
   "无法读取本机路径": "Cannot read the local path",
   "已导入 {0} 项，原件已保留": "Imported {0} items. Originals retained",

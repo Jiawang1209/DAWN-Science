@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom"
 import type { DockFileCommand } from "../protocol/file-browser.js"
 import { relativeFilePath, parentFilePath } from "./file-navigation.js"
-import { 云上传图标, 文件夹描边图标 } from "./icons.js"
+import { 云上传图标, 复制图标, 文件夹描边图标 } from "./icons.js"
 import { FolderDialog } from "./new-folder.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -45,6 +45,7 @@ export function useDockActions({
   const clipboard = shared?.scope === scope ? shared : undefined
   const [rename, setRename] = useState<Item>()
   const ghost = useRef<HTMLDivElement>(null)
+  const [outgoing, setOutgoing] = useState<string>()
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
   const hovered = useRef<HTMLElement | null>(null)
@@ -113,13 +114,14 @@ export function useDockActions({
   // only when leaving this window, so an internal move never exports a file.
   const pointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const row = (event.target as Element).closest<HTMLElement>(".tree-row[data-dock-path]")
-    if (!row || event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return
+    if (busy.current || !row || event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return
     const source = row.dataset.dockPath!
     if (source === project || source === current) return
     const container = event.currentTarget
     const { pointerId, clientX: x, clientY: y } = event
     const name = source.split("/").at(-1)!
     let dragging = false,
+      outside = false,
       timer: number | undefined
     const suppress = (e: MouseEvent) => {
       e.preventDefault()
@@ -139,6 +141,7 @@ export function useDockActions({
       }
       highlight(null)
       if (ghost.current) ghost.current.hidden = true
+      setOutgoing(undefined)
       stop.current = () => {}
     }
     const escape = (e: KeyboardEvent) => {
@@ -146,6 +149,10 @@ export function useDockActions({
         e.stopPropagation()
         finish()
       }
+    }
+    const outsideDock = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect()
+      return e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom
     }
     const targetAt = (e: PointerEvent) => {
       const el = document.elementFromPoint(e.clientX, e.clientY)
@@ -168,10 +175,19 @@ export function useDockActions({
         (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1)
       ) {
         finish()
-        perform({ action: "dragOut", source })
+        // Keep the frame through staging and the handoff to the native drag.
+        setOutgoing(name)
+        void run({ action: "dragOut", source })
+          .catch(report)
+          .finally(() => setOutgoing(undefined))
         return
       }
-      const dest = targetAt(e)
+      const leaving = !remote && outsideDock(e)
+      if (leaving !== outside) {
+        outside = leaving
+        setOutgoing(outside ? name : undefined)
+      }
+      const dest = outside ? null : targetAt(e)
       if (dest !== hovered.current) {
         window.clearTimeout(timer)
         highlight(dest)
@@ -188,9 +204,9 @@ export function useDockActions({
         ? copying(e)
           ? tf("复制 {0}", name)
           : tf("移动 {0}", name)
-        : remote
-          ? name
-          : tf("拖出窗口以复制 {0}", name)
+        : outside
+          ? tf("复制 {0}", name)
+          : name
       // Do not rerender the whole tree on every pointer move.
       if (ghost.current) {
         ghost.current.hidden = false
@@ -222,18 +238,23 @@ export function useDockActions({
   const clearDrop = () => setIncoming(undefined)
   useEffect(() => {
     clearDrop()
+    setOutgoing(undefined)
   }, [project, current])
   useEffect(() => {
     // Escape may arrive before React has painted the first dragover.
-    const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape") clearDrop()
+    const reset = () => {
+      clearDrop()
+      setOutgoing(undefined)
     }
-    window.addEventListener("dragend", clearDrop, true)
-    window.addEventListener("blur", clearDrop)
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === "Escape") reset()
+    }
+    window.addEventListener("dragend", reset, true)
+    window.addEventListener("blur", reset)
     window.addEventListener("keydown", cancel, true)
     return () => {
-      window.removeEventListener("dragend", clearDrop, true)
-      window.removeEventListener("blur", clearDrop)
+      window.removeEventListener("dragend", reset, true)
+      window.removeEventListener("blur", reset)
       window.removeEventListener("keydown", cancel, true)
     }
   }, [])
@@ -245,7 +266,7 @@ export function useDockActions({
     const entry = (e.target as Element).closest<HTMLElement>("[data-dock-dir]")
     const directory = entry?.dataset.dockDir ?? current
     // A server upload still goes through the existing confirmation dialog.
-    if (!directory || (!remote && !belongs(directory))) {
+    if (outgoing || !directory || (!remote && !belongs(directory))) {
       e.dataTransfer.dropEffect = "none"
       clearDrop()
       return
@@ -309,6 +330,7 @@ export function useDockActions({
   if (!manage) return undefined
   return {
     incoming,
+    outgoing,
     pending: pending ? t("正在处理文件…") : undefined,
     handlers: {
       onPointerDown: pointerDown,
@@ -348,16 +370,26 @@ export function useDockActions({
       ) : null,
     overlays: (
       <>
-        <div className="file-drop-layer" hidden={!incoming}>
-          <div ref={hint} className="file-drop-hint" role="status">
-            {remote ? <云上传图标 /> : <文件夹描边图标 />}
-            <div>
-              <strong>{remote ? t("松开后确认上传到") : t("松开复制到")}</strong>
-              <span>
-                {incoming ? relativeFilePath(project, incoming) || incoming.split("/").at(-1) || "/" : ""}
-              </span>
+        <div className="file-drop-layer" hidden={!incoming && !outgoing}>
+          {outgoing ? (
+            <div className="file-drop-hint file-export-hint" role="status">
+              <复制图标 />
+              <div>
+                <strong>{t("拖出窗口复制，保留原件")}</strong>
+                <span>{outgoing}</span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div ref={hint} className="file-drop-hint" role="status">
+              {remote ? <云上传图标 /> : <文件夹描边图标 />}
+              <div>
+                <strong>{remote ? t("松开后确认上传到") : t("松开复制到")}</strong>
+                <span>
+                  {incoming ? relativeFilePath(project, incoming) || incoming.split("/").at(-1) || "/" : ""}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
         {rename && (
           <FolderDialog

@@ -9850,7 +9850,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   filter: blur(1.5px); opacity: .48;
 }
 /* Other folders must stay legible while choosing a destination. */
-.files-view[data-file-drop] .tree-node:not(.drop-on) > .tree-row[data-dock-kind="dir"] {
+.files-view[data-file-drop="in"] .tree-node:not(.drop-on) > .tree-row[data-dock-kind="dir"] {
   filter: blur(.55px); opacity: .68;
 }
 .file-drop-hint {
@@ -9861,6 +9861,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   background: var(--dawn-surface-elevated); box-shadow: var(--dawn-shadow-float);
   color: var(--dawn-accent); font-size: var(--dawn-fs-sub);
 }
+.file-export-hint { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 .file-drop-hint > svg { width: 24px; height: 24px; flex: none; }
 .file-drop-hint > div { min-width: 0; display: grid; gap: var(--dawn-space-1); }
 .file-drop-hint strong { font-weight: var(--dawn-weight-semibold); }

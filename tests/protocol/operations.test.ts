@@ -79,7 +79,7 @@ describe("操作注册表", () => {
         "runInKernel",
         "interruptKernel",
         "fakeSshControl",
-        "openProject", "createProject", "updateProject",
+        "projectFolderIssues", "relocateProjectFolder", "projectHistoryFiles", "openProject", "createProject", "updateProject",
         "addAcpAgent",
         "removeAgent",
         "setAcpRemoteCapable",

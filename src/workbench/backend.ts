@@ -24,6 +24,7 @@ import { assertProjectInstallRoot } from "../skills/project-install-root.js"
 import { SkillDiscoveryService } from "../skills/discovery.js"
 import { installedFiles, readInstalledFile, manifestTags, normalizeSkillTags } from "../skills/installed.js"
 import { createArtifactOperations } from '../artifacts/operations.js'
+import { projectFolders, unavailable } from './project-folders.js'
 import type { ResponseOf } from '../protocol/index.js'
 import { TransferBatches } from "../remote/transfer-batches.js"
 import { missingFile } from "../remote/transfer-io.js"
@@ -529,6 +530,7 @@ const 诊断图PNG =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mO4Y6NBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKMMAExsYKfaAAAAAElFTkSuQmCC"
 
 export function createWorkbenchBackend(opts: WorkbenchBackendOptions): WorkbenchBackend {
+  const folders=projectFolders(opts)
   const debugCode=debugSessions()
   const suggestions = new Map<string,{sessionId:string;text:string;controller:AbortController}>()
   const terminalRequest = <T>(f: () => T): T => {
@@ -750,6 +752,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
           else if (e.kind === "permission_settled" || e.kind === "idle") (sessions.runtimeOf(binding.ownerSessionId) as NativeRuntime | undefined)?.botAttention?.(binding.ownerSessionId, sessionId)
         }
         if(e.kind==='idle') {
+          folders.remember(sessionId)
           const runtime=sessions.runtimeOf(sessionId)
           const revision=runtime?.goalReady?.(sessionId)
           if(runtime && revision!==undefined) queueMicrotask(async ()=>{
@@ -1098,6 +1101,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
   const 备导出 = (sessionId: Parameters<typeof sessions.get>[0], dir: string | undefined) => {
     const rec = sessions.get(sessionId)
     if (!rec) throw fault("not_found", "没有这个会话：{0}", sessionId)
+    if(!dir && rec.projectId&&!rec.connectionId&&!projectStore.get(rec.projectId)?.temporary)folders.assertLocal(rec.workspace)
     const items = events.peekItems(sessionId)
     if (items.length === 0) throw fault("invalid_request", "这段对话在本次运行里没有转录可导（重启之前的对话要先点开、让它重新加载）")
     const 目录 = 导出目录({
@@ -1615,6 +1619,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 但**每条各有一个自己的目录**——那是作者选的形态。
      */
     const workspace = workspaceOverride ?? project.workspace
+    if(!project.temporary&&!remoteSpec)folders.assertLocal(workspace)
     /**
      * **把「打算给用户看的失败」翻成 fault，其余照旧归一成 internal_error。**
      *
@@ -2594,6 +2599,34 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     openBotMember: async ({ownerSessionId, teamId, botId}) => botOperation(async () => {requireBots().scope(ownerSessionId);await openBotSession(ownerSessionId);const member = scopedBotMember(ownerSessionId, teamId, botId);if (!member.sessionId) throw new Error("成员会话尚未启动");const session = await openBotSession(member.sessionId);if (!session) throw new Error("成员会话不存在");return {session}}),
     openBotTask: async ({ownerSessionId, teamId, taskId}) => botOperation(async () => {requireBots().scope(ownerSessionId);await openBotSession(ownerSessionId);const {member} = botRuntime(ownerSessionId).botTask(ownerSessionId, teamId, taskId);scopedBotMember(ownerSessionId, teamId, member.botId!);if (!member.sessionId) throw new Error("成员会话尚未启动");const session = await openBotSession(member.sessionId);if (!session) throw new Error("成员会话不存在");return {session}}),
 
+    projectFolderIssues: folders.list,
+    projectHistoryFiles: async ({sessionId,path})=>{
+      if(!sessions.get(sessionId))throw fault("not_found","没有这段会话：{0}",sessionId)
+      return projectStore.recovery.files(sessionId,path)
+    },
+    relocateProjectFolder: async ({path,destination,connectionId})=>{
+      const result=await folders.relocate(path,destination,connectionId,async ids=>{
+        const releases:Array<()=>void>=[]
+        try {
+          for(const id of ids){
+            if([...真在跑.keys()].some(key=>key.startsWith(id+":")) || sessions.get(id)?.state==="starting")
+              throw fault("conflict", "请等待当前任务结束或暂停持续目标，再切换项目文件夹")
+            if(subscribing.has(id))throw fault("conflict","会话正在恢复，请稍后重试")
+            checkFiling(id)
+            const release=opts.beforeSessionWrite?.(id,"user")
+            if(release)releases.push(release)
+          }
+          for(const id of ids){
+            stopAnalysisDeliveries(id)
+            if(sessions.isLive(id))await sessions.stop(id)
+            events.forget(id)
+          }
+        }finally{for(const release of releases.reverse())release()}
+      })
+      if(connectionId)opts.remoteListChanged?.()
+      else void 调度器?.requestPump()
+      return result
+    },
     listProjects: async () => projects.list(),
 
     createProject: async input => {
@@ -2917,6 +2950,11 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
         try { analysis = analysisForSession(会话.workspace,会话.projectId,sessionId,opts.artifactStore,records) }
         catch { /* An unavailable report index must not hide the file list. */ }
       }
+      if(会话?.projectId&&!opts.readOnly&&projectStore.recovery&&(会话.remoteProjectPath||!projectStore.get(会话.projectId)?.temporary)){
+        const paths=[...artifacts.map(a=>a.path),...records?.map(r=>r.path)??[],...analysis?.analysisSteps.flatMap(s=>s.outputs)??[]]
+        if(paths.length&&!offlineResults)projectStore.recovery.rememberPaths(sessionId,paths)
+        if(offlineResults&&!offlineResults.length)offlineResults=projectStore.recovery.paths(sessionId)
+      }
       const 远端 = Boolean(会话?.connectionId)
       const changes = 会话 && !远端 ? sessions.runtimeOf(sessionId)?.turnChanges?.(sessionId) : undefined
       const route = 会话 ? sessions.getAnalysisRoute(sessionId).route : undefined
@@ -2972,6 +3010,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
          * 失败原因要显示，并允许可恢复的 API 会话在原处重试。
          */
         const 记录 = sessions.get(sessionId)
+        if (记录 && (folders.moving(记录.remoteProjectPath ?? 记录.workspace, 记录.connectionId) || await folders.issue(记录)))
+          return folders.history(记录)
         const restoringBots = !!记录 && !sessions.isLive(sessionId)
         // ACP has no host chat replay/resume port. A closed receipt-only view can still show durable host evidence.
         if (记录?.projectId && !sessions.isLive(sessionId) && registry.agents[记录.agentId]?.kind === "acp") {
@@ -3010,7 +3050,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
             const 历史 = await sessions.history(sessionId)
             // 子 agent 的 chip 组从盘上的 `meta.json` 补回（2026-09-27，spec §2.4）：pi 的会话文件里没有 chip。
             // 这个功能之前跑的那些盘上没有记录，照旧只有工具行——不编一组出来
-            if (历史.length > 0) events.restore(sessionId, 补子agent组(历史.map(还原成条目), 记录.sessionDir))
+            if (历史.length > 0) {
+              events.restore(sessionId, 补子agent组(历史.map(还原成条目), 记录.sessionDir))
+              folders.remember(sessionId)
+            }
           } catch (e) {
             /**
              * **不再静默吞掉**（规格 7.5，2026-08-19）。
@@ -3372,6 +3415,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
        * **那个文件夹的项目概览永远是空的**——三条 e2e 当场抓到
        * （成本栏停在「尚未记录」、变更 pane 里没有文件名）。
        */
+      if (contextFromSessionId) await folders.check(contextFromSessionId)
+      if (workspace) folders.assertLocal(workspace)
+      if(remoteProjectPath&&folders.moving(remoteProjectPath,connectionId))throw unavailable()
       const 归属 = workspace ? projects.open(workspace) : projects.ensureTemporary(scratchRoot)
       /**
        * **给了服务器就真的连上去起**（2026-08-14 修）。
@@ -3384,7 +3430,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const 远端参数 = connectionId
         ? await 造远端参数(connectionId, remoteProjectPath ?? sourceSession?.remoteCwd, remoteProjectPath ?? sourceSession?.remoteProjectPath)
         : undefined
-      if (connectionId && remoteProjectPath) await checkRemoteProject(connectionId, remoteProjectPath)
+      if (connectionId && remoteProjectPath) {
+        await checkRemoteProject(connectionId, remoteProjectPath)
+        if (folders.moving(remoteProjectPath,connectionId)) throw unavailable()
+      }
       /**
        * **没给工作目录的对话各自一个目录**（2026-08-23 审查抓的）：此前传 `undefined` 下去，`起一个会话` 退回临时项目的根——
        * 所有散的对话共用一个目录，文件互相可见、互相覆盖；而 `setTaskWorkspace(undefined)` 那条路早就是各自一个子目录。两条路现在一样。
@@ -3434,6 +3483,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       if (!t) throw fault("not_found", "没有这个任务：{0}", taskId)
 
       if (t.sessionId) {
+        await folders.check(t.sessionId)
+        if(workspace&&projectStore.findByWorkspace(workspace))folders.assertLocal(workspace)
         /**
          * **不给 = 退回普通对话**。那是一个明确的动作，不是「忘了填」——
          * 但同样要**真的搬回去**：只清字段的话，界面说「这是一段普通对话」
@@ -4553,6 +4604,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {supported:ctx.supported,...(ctx.reason?{reason:ctx.reason}:{}),records:ctx.service?.list()??[]}
     },
     createAnalysisDelivery: async ({sessionId,...request}) => {
+      await folders.check(sessionId)
       const ctx=deliveryContext(sessionId)
       if(!ctx.supported||!ctx.service)throw new UserFacingError(ctx.reason??'交付整理不可用')
       return ctx.service.create(request)
@@ -4600,6 +4652,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     answerPlan: async ({ sessionId, planId, action, text }) => {
+      await folders.check(sessionId)
       if (!sessions.get(sessionId)) throw fault("not_found", "没有这段会话：{0}", sessionId)
       if (!sessions.supportsPlan(sessionId)) throw fault("invalid_request", "这类会话没有先出方案——只有 native 会话有")
       try {
@@ -4635,6 +4688,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     rewindTurn: async ({ sessionId, turnId, mode }) => {
+      await folders.check(sessionId)
       const 位 = 定位这句(sessionId, turnId)
       const kernels = 活着的内核(sessionId)
       if (mode !== "conversation" && sessions.get(sessionId)?.connectionId) {
@@ -4744,6 +4798,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 三种拒法分开说：外部 agent 那类没有这件事（`invalid_request`）、这一轮还在跑（`conflict`，不替人先停掉）、写权不在手上（`conflict`）。
      */
     compactSession: async ({ sessionId, instructions }) => {
+      await folders.check(sessionId)
       if (!sessions.supportsCompact(sessionId)) {
         throw fault("invalid_request", "只有内置对话能压缩上下文——外部 agent 自己管它的上下文")
       }
@@ -4806,6 +4861,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
      * 账本记一条 user 的 Run、把「代码 + 输出摘要」攒进不在场缓冲——下一条你发给模型的话会带上它。
      */
     runInKernel: async ({ sessionId, language, code, inputPaths, expectedCellId, previewOnly, scriptVersion }) => {
+      await folders.check(sessionId)
       if (remoteScriptRuns.has(sessionId)) throw fault("conflict","请等待当前服务器脚本完成")
       const k = opts.kernels
       if (!k) throw fault("internal_error", "这台没有接对话内核")
@@ -5003,6 +5059,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return previewRemoteLayout(executor, cwd)
     },
     initScienceLayout: async request => {
+      if("projectId" in request)folders.assertLocal(requireProject(request.projectId).workspace)
+      else if("remoteSessionId" in request)await folders.check(request.remoteSessionId)
+      else await checkRemoteProject(request.connectionId,request.path)
       try {
         if ("projectId" in request) return applyLayout(requireProject(request.projectId).workspace, request.revision).result
         const { executor, cwd } = remoteLayoutTarget(request)
@@ -5571,6 +5630,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     manageBrowserEntry: async ({ projectId, sessionId, connectionId, remoteRoot, command }) => {
+      if(sessionId)await folders.check(sessionId)
+      if(projectId)folders.assertLocal(requireProject(projectId).workspace)
+      if(connectionId&&remoteRoot&&remote?.store.hasProject(connectionId,remoteRoot))await checkRemoteProject(connectionId,remoteRoot)
       const executor = connectionId ? 连着的(connectionId) : undefined
       const root = connectionId ? remoteRoot! : browserWorkspace({ projectId, sessionId })
       try { return await manageDockEntry(root, command, opts.dockDesktop, executor) }
@@ -5638,6 +5700,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {text:job.text}
     },
     interpretAnalysis: async ({sessionId,execution}) => {
+      await folders.check(sessionId)
       const rec = sessions.get(sessionId)
       const store = opts.artifactStore
       if (!rec?.projectId || rec.connectionId || registry.agents[rec.agentId]?.kind !== "native" ||
@@ -5683,6 +5746,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return job
     },
     generateAnalysisReport: async ({sessionId}) => {
+      await folders.check(sessionId)
       const rec = sessions.get(sessionId)
       if (rec?.connectionId && !opts.readOnly) {
         if (remoteScriptRuns.has(sessionId)) throw fault("conflict","脚本执行和分析记录完成后才能生成报告")
@@ -5748,6 +5812,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
 
     saveCodeDocument: async ({ projectId, sessionId, connectionId, path, text, expectedVersion, runSessionId }) => {
+      if(sessionId||runSessionId)await folders.check(sessionId??runSessionId!)
+      if(projectId)folders.assertLocal(requireProject(projectId).workspace)
       const workspace = connectionId ? undefined : browserWorkspace({ projectId, sessionId })
       const executor = connectionId ? 连着的(connectionId) : undefined
       // A home-directory session can still save via SFTP without an analysis project.
@@ -6503,8 +6569,21 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
   // preprocessing, until the native runtime owns the turn's busy state.
   const writeToSession = backend.writeToSession
   backend.writeToSession = async request => {
+    const pendingCheck = folders.check(request.sessionId)
+    if (pendingCheck) await pendingCheck
     const release = opts.beforeSessionWrite?.(request.sessionId, request.as)
     try { return await writeToSession(request) } finally { release?.() }
+  }
+  // Only file previews already requested by the user are cached. Never scan project inputs.
+  for(const name of ['readFile','readBrowserFile'] as const){
+    const read=backend[name]
+    backend[name]=async request=>{
+      const result=await read(request)
+      const id=request.sessionId??request.previewSessionId
+      if(id&&(!request.previewSessionId||request.connectionId&&sessions.get(id)?.connectionId===request.connectionId))
+        folders.rememberFile(id,request.path,result)
+      return result
+    }
   }
   return backend
 }

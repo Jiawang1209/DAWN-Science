@@ -19,7 +19,8 @@ export type RemoteProjectTarget = NonNullable<SessionSummary["remote"]> & {
 export function RemoteProjectDialog({ client, target, onClose, onSaved }: {
   client: Pick<WorkbenchClient, "get">
   target: RemoteProjectTarget | {
-    purpose: "project" | "parent"
+    purpose: "project" | "parent" | "relocate"
+    previous?: string
     connectionId: string
     label: string
     start: string
@@ -68,7 +69,7 @@ export function RemoteProjectDialog({ client, target, onClose, onSaved }: {
   }
   return createPortal(<dialog ref={dialog} className="project-dialog remote-project-dialog" aria-labelledby={id}
     onCancel={e => { e.preventDefault(); if (e.target === e.currentTarget && !saving) onClose() }}>
-    <header><h2 id={id}>{selection === "parent" ? t("选择保存位置") : selection ? t("选择项目文件夹") : t("设置项目文件夹")}</h2>
+    <header><h2 id={id}>{selection==="relocate"?t("重新定位项目文件夹"):selection === "parent" ? t("选择保存位置") : selection ? t("选择项目文件夹") : t("设置项目文件夹")}</h2>
       <Button variant="ghost" size="icon" aria-label={t("关闭弹窗")} disabled={saving} onClick={onClose}><关闭图标 /></Button>
     </header>
     <div className="project-dialog-scroll">
@@ -94,6 +95,7 @@ export function RemoteProjectDialog({ client, target, onClose, onSaved }: {
           </Button>)}
         {!busy && directory && !folders.length && <p className="hint">{t("这里没有子文件夹")}</p>}
       </div>
+      {"previous" in target && target.previous && <p className="field-hint">{tf("当前项目：{0}",target.previous)}<br/>{t("将重新关联此项目的全部会话和分析结果，磁盘上的文件保持原样。")}</p>}
       {active && <>
       {projectPath && <p className="project-target">{tf("当前项目：{0}", projectPath)}</p>}
       <p className="field-hint">{newSessionAgent
@@ -110,7 +112,7 @@ export function RemoteProjectDialog({ client, target, onClose, onSaved }: {
     <div className="project-dialog-actions">
       <Button variant="outline" size="sm" disabled={saving} onClick={onClose}>{t("取消")}</Button>
       <Button variant="primary" size="sm" disabled={!canSelect} onClick={() => void save()}>
-        {selection ? t("选择此文件夹") : newSessionAgent ? t("在这里新开会话") : preview ? t("设置并预览") : t("设为项目文件夹")}
+        {selection==="relocate"?t("重新定位"):selection ? t("选择此文件夹") : newSessionAgent ? t("在这里新开会话") : preview ? t("设置并预览") : t("设为项目文件夹")}
       </Button>
     </div>
   </dialog>, document.body)

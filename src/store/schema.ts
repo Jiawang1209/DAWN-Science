@@ -787,6 +787,11 @@ function 迁移步骤(db: Database.Database): void {
   `)
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS session_previews (
+      session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, path TEXT NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY(session_id,kind,path)
+    );
     CREATE TABLE IF NOT EXISTS artifact_files (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), workspace TEXT NOT NULL, path TEXT NOT NULL, UNIQUE(project_id,workspace,path));
     CREATE TABLE IF NOT EXISTS artifact_versions (id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES artifact_files(id), sha256 TEXT NOT NULL CHECK(length(sha256)=64), bytes INTEGER NOT NULL CHECK(bytes>=0), UNIQUE(file_id,sha256));
     CREATE TABLE IF NOT EXISTS artifact_observations (id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES artifact_files(id), version_id TEXT REFERENCES artifact_versions(id), project_id TEXT NOT NULL REFERENCES projects(id), workspace TEXT NOT NULL, path TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)));

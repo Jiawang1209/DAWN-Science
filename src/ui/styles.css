@@ -11561,3 +11561,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .result-step[data-state="running"] .result-step-label { color: var(--dawn-accent); }
 .result-error-detail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--dawn-fs-meta); margin: 0; color: var(--dawn-text-2); }
 .result-report h4 .result-state { margin-inline-start: var(--dawn-space-2); }
+
+/* Project folder availability is separate from SSH connectivity. */
+.folder-issue { flex: none; font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); white-space: nowrap; color: var(--dawn-warning); }
+.folder-issue[data-reason="missing"] { color: var(--dawn-danger); }
+.folder-issue[data-reason="offline"] { color: var(--dawn-text-3); }
+.proj-item .name:has(.folder-issue[data-reason="missing"]) .sess-title,
+.app-home-details:has(.folder-issue[data-reason="missing"]) strong { color: var(--dawn-danger); }
+.proj-item .name .folder-issue { margin-inline-start: 5px; }
+.folder-notice { margin: 12px auto; box-sizing: border-box; width: min(720px, calc(100% - 32px)); padding: 14px 16px;
+  font-size: var(--dawn-fs-sub); border: 1px solid var(--dawn-stroke-2); border-radius: var(--dawn-radius-lg); }
+.empty-conv > .folder-notice { margin-block: auto; }
+.folder-notice strong { margin-right: 10px; font-size: var(--dawn-fs-sub); }
+.folder-path { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 6px 0; }
+.folder-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+dialog.history-files { width: min(880px, 90vw); max-width: 90vw; }
+.history-files-body { display: grid; grid-template-columns: minmax(110px,30%) minmax(0,1fr); height: min(62vh,580px); gap: 12px; }
+.history-files-body > * { overflow: auto; }
+.history-files-body nav button { width: 100%; justify-content: start; overflow-wrap: anywhere; height: auto; text-align: left; }
+.history-files-body nav [aria-pressed="true"] { background: var(--dawn-accent-soft); }
+.history-files-body section { display: flex; flex-direction: column; }
+.history-files-body section > p { margin: auto; color: var(--dawn-text-3); }

@@ -1,6 +1,6 @@
 import {expect,it,vi}from"vitest"
 import Database from"better-sqlite3"
-import{mkdtempSync,rmSync}from"node:fs"
+import{mkdirSync,mkdtempSync,rmSync}from"node:fs"
 import{tmpdir}from"node:os"
 import{join}from"node:path"
 import{migrate}from"../../src/store/schema.js"
@@ -48,7 +48,7 @@ it("真实后端创建、续聊、跨项目隔离并将 Bot 历史留在坞",asy
   const listed=await backend.listSessions({pageSize:200,projectId:store.get(main.sessionId)!.projectId!}) as {sessionId:string}[];expect(listed.map(s=>s.sessionId)).not.toContain(a.session.sessionId)
   await sessions.stop(a.session.sessionId);await backend.openBotConversation({botId:bot.id,ownerSessionId:main.sessionId});expect(specs.at(-1)?.bot?.instructions).toContain("BOT_SENTINEL")
   await expect(backend.dispatchBotTask({requestId:"nested",ownerSessionId:a.session.sessionId,botId:bot.id,instruction:"nested"})).rejects.toThrow()
-  const otherDir=join(dir,"other");const main2=await backend.createTask({workspace:otherDir,agentId:"native"}) as typeof main
+  const otherDir=join(dir,"other");mkdirSync(otherDir);const main2=await backend.createTask({workspace:otherDir,agentId:"native"}) as typeof main
   const c=await backend.openBotConversation({botId:bot.id,ownerSessionId:main2.sessionId}) as typeof a;expect(c.session.sessionId).not.toBe(a.session.sessionId)
   const team=建团队({id:"startup-failure",name:"startup",goal:"goal",captainSessionId:main.sessionId})
   const member=加成员(team,{name:"stat",botId:bot.id,agent:"bot"}),task=加任务(team,{subject:"remote startup",assignee:"stat"})

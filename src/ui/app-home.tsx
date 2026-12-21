@@ -4,6 +4,7 @@ import type { ProjectSummary, SessionSummary, RemoteConnection } from '../protoc
 import type { WorkbenchClient } from './client.js'
 import { Button } from './primitives.js'
 import { 项目文件夹图标, 加号图标, 返回图标, 收藏图标, 对话描边图标, 服务器图标, 文件夹描边图标, 终端图标, 概览图标, 时钟描边图标, 上箭头图标 } from './icons.js'
+import { FolderBadge } from "./project-recovery.js"
 import { ProjectActions } from './project-actions.js'
 import { ButtonHints } from './topbar.js'
 import rpIcon from '../../packaging/icon.svg'
@@ -82,7 +83,7 @@ function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit 
       <span className="app-home-details">
         <strong>{name}</strong>
         <span className="app-home-project-meta">
-          <span>{sessionCount(totalSessionCount)}</span>
+          <span>{sessionCount(totalSessionCount)}</span><FolderBadge path={workspace}/>
           {last && <time dateTime={last.iso}>{last.label}</time>}
         </span>
         {description && <span className="app-home-description">{description}</span>}
@@ -91,7 +92,7 @@ function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit 
     {onFavorite && <Button variant="ghost" size="row-action" disabled={busy} aria-pressed={!!favorite}
       aria-label={favorite ? tf("取消收藏项目：{0}", name) : tf("收藏项目：{0}", name)}
       onClick={onFavorite}><收藏图标 /></Button>}
-    {onEdit && <ProjectActions name={name} disabled={busy} onEdit={onEdit} />}
+    {onEdit && <ProjectActions name={name} path={workspace} disabled={busy} onEdit={onEdit} />}
   </article>
 }
 
@@ -266,7 +267,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
             const folder = !session || session.remote?.projectPath ? connection?.projects?.find(p => p.path === root) : undefined
             const name = folder?.name ?? (owner && !owner.temporary ? owner.name : root.split('/').filter(Boolean).at(-1) ?? '/')
             return <Button key={key} variant="ghost" size="card" className="app-home-project app-home-remote-card" disabled={busy} onClick={() => void act(() => session ? onOpenSession(session) : onNewRemoteSession!(connectionId, root))}>
-              <span className="app-home-folder" data-hue={(session && hues.get(session.projectId)) ?? 色号(connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} · {session ? t("继续远程会话") : t("开始对话")}</span></span><返回图标 className="app-home-forward" />
+              <span className="app-home-folder" data-hue={(session && hues.get(session.projectId)) ?? 色号(connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} <FolderBadge path={root} connectionId={connectionId}/> · {session ? t("继续远程会话") : t("开始对话")}</span></span><返回图标 className="app-home-forward" />
             </Button>
           })}
         </div> : null}

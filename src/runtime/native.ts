@@ -2217,6 +2217,8 @@ export class NativeRuntime implements AgentRuntime {
      * 现在它被关在会话里。**要把 agentDir 提到项目级或全局之前，先想清楚这一条。**
      */
     const agentDir = join(spec.sessionDir, "pi")
+    // Model discovery may have yielded long enough for a project to be moved.
+    if (!existsSync(spec.workspace)) throw new UserFacingError("项目文件夹不可用，请重新定位后继续")
     mkdirSync(agentDir, { recursive: true })
 
     const modelRuntime = await this.runtime()

@@ -1,12 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { FolderIssues, RecoverFolder } from "./project-recovery.js"
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "./primitives.js"
 import { 关闭图标, 分析目录图标, 加号描边图标, 概览图标, 更多图标, 设置图标 } from "./icons.js"
 import { t, tf } from "./i18n/index.js"
 
 /** 项目行直接新建会话；管理菜单沿用原删除确认流程。 */
-export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout, disabled = false, newDisabled = false }: {
+export function ProjectActions({ name, path, connectionId, onNew, onDelete, onInfo, onEdit, onLayout, disabled = false, newDisabled = false }: {
   name: string
+  path?: string | undefined
+  connectionId?: string | undefined
   disabled?: boolean
   newDisabled?: boolean | undefined
   onLayout?: (() => void) | undefined
@@ -15,6 +18,8 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
   onNew?: (() => void) | undefined
   onDelete?: (() => void) | undefined
 }) {
+  const issue=useContext(FolderIssues).find(i=>i.path===path&&i.connectionId===connectionId)
+  const recover=useContext(RecoverFolder)
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const trigger = useRef<HTMLButtonElement>(null)
@@ -48,7 +53,7 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
   const hasMenu = onDelete || onInfo || onEdit || onLayout
   if (!onNew && !hasMenu) return null
   return <div className="row-actions project-actions">
-    {onNew ? <Button disabled={disabled || newDisabled} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><加号描边图标 /></Button> : null}
+    {onNew ? <Button disabled={disabled || newDisabled || Boolean(issue)} variant="ghost" size="inline" className="project-new" aria-label={tf("在「{0}」里开一段新对话", name)} onClick={() => { setOpen(false); onNew() }}><加号描边图标 /></Button> : null}
     {hasMenu ? <Button ref={trigger} disabled={disabled} variant="ghost" size="row-action" className="row-more" aria-label={tf("项目操作：{0}", name)} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={e => {
         if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true) }
@@ -66,9 +71,14 @@ export function ProjectActions({ name, onNew, onDelete, onInfo, onEdit, onLayout
           items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus()
         }
       }}>
+      {path && recover ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => {
+        setOpen(false)
+        trigger.current?.focus()
+        recover(issue ?? { path, connectionId })
+      }}>{issue?.reason === "offline" ? t("重新连接") : t("重新定位")}</Button> : null}
       {onEdit ? <Button disabled={disabled} variant="ghost" size="sm" role="menuitem" aria-label={tf("项目设置：{0}", name)} onClick={() => { setOpen(false); trigger.current?.focus(); onEdit() }}><设置图标 />{t("项目设置")}</Button> : null}
       {onInfo ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); onInfo() }}><概览图标 />{t("项目信息")}</Button> : null}
-      {onLayout ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); trigger.current?.focus(); onLayout() }}><分析目录图标 />{t("项目文件夹")}</Button> : null}
+      {onLayout && !issue ? <Button variant="ghost" size="sm" role="menuitem" onClick={() => { setOpen(false); trigger.current?.focus(); onLayout() }}><分析目录图标 />{t("项目文件夹")}</Button> : null}
       {onDelete ? <Button variant="ghost" size="sm" role="menuitem" className="menu-danger" aria-label={tf("删除项目：{0}", name)} onClick={() => { setOpen(false); onDelete() }}><关闭图标 />{t("移除项目")}</Button> : null}
     </div>, document.body) : null}
   </div>

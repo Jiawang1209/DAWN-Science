@@ -148,7 +148,7 @@ export const fileBrowserOperations = {
     mutating: false,
   },
   readBrowserFile: {
-    request: z.object({ ...owner, path: z.string().min(1) }).strict().refine(oneOwner, ownerMessage),
+    request: z.object({ ...owner, previewSessionId:z.string().min(1).optional(), path: z.string().min(1) }).strict().refine(oneOwner, ownerMessage),
     response: FileContentSchema,
     mutating: false,
   },

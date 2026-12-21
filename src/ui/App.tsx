@@ -14,6 +14,7 @@ import { LocalToolsPanel } from './local-tools.js'
 import { AppHome, HomeButton } from './app-home.js'
 import { $appPage, showHome, showWorkbench, appPageRevision, invalidateAppNavigation } from './state/app-page.js'
 import type { ServerProject } from './server-navigation.js'
+import { FolderIssues, FolderNotice, RecoverFolder, useFolderIssues, type FolderIssue, type FolderTarget } from './project-recovery.js'
 import { FileRemoteSessionDialog, RemoteProjectDialog, type RemoteProjectTarget } from './remote-project-dialog.js'
 import { AnalysisLayoutDialog } from './analysis-layout-dialog.js'
 import { ProjectDialog } from './project-dialog.js'
@@ -35,7 +36,7 @@ import type { EditorScope } from './state/code-editor.js'
 import {$collaborationReturn,takeCollaborationReturn,clearCollaborationReturn,pruneCollaborationReturn} from './state/collaboration-return.js'
 import {restoreCollaborationView} from './state/collaboration-view.js'
 import { recentWorkspacePaths, type WorkspaceMenuData } from "./workspace-menu.js"
-import { $workspaceFolders, addWorkspaceFolder, removeWorkspaceFolder } from "./state/sidebar.js"
+import { $workspaceFolders, addWorkspaceFolder, removeWorkspaceFolder, relocateWorkspaceFolder } from "./state/sidebar.js"
 import type { TerminalAgentState } from '../protocol/terminal.js'
 import { DownloadConfirmationDetails, TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
@@ -1401,7 +1402,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       setFileContent(undefined)
       // **跟着当前会话所在的机器**（批 3）：远端会话读那台服务器上的
       const 去哪读 = 文件所在
-        ? { connectionId: 文件所在.connectionId, path }
+        ? { connectionId: 文件所在.connectionId, previewSessionId:sessionId, path }
         : sessionId
           ? { sessionId, path }
         : projectId
@@ -1453,7 +1454,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const resultPath = useCallback((path:string) => resultRoot ? absoluteFilePath(path,resultRoot) : path,[resultRoot])
   const 读产物 = useCallback((path: string) => {
     const 去哪读 = 文件所在
-      ? { connectionId: 文件所在.connectionId, path:resultPath(path) }
+      ? { connectionId: 文件所在.connectionId, previewSessionId:sessionId, path:resultPath(path) }
       : sessionId
         ? { sessionId, path }
         : projectId
@@ -1582,6 +1583,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 正在编辑哪一台、哪一台正在连、上一次操作出了什么错。
    */
   const connections = useStore($connections)
+  const folderState=useFolderIssues(client,ready && (projects.length > 0 || connections.length > 0),JSON.stringify([
+    projects.map(p=>p.workspace),connections.map(c=>[c.id,c.state.kind,c.projects?.map(p=>p.path)]),sessionId,projectId,homeWorkspaceIntent?.path,
+  ]),fail)
+  const issueOf=(s:SessionSummary)=>s.remote
+    ?folderState.find(s.remote.projectPath,s.remote.connectionId)
+    :folderState.find(tasks.find(row=>row.sessionId===s.sessionId)?.workspace??projects.find(p=>p.projectId===s.projectId)?.workspace)
+  const currentIssue=session?issueOf(session):folderState.find(homeWorkspaceIntent?.path,remoteDraft?.connectionId)
+  const [relocating,setRelocating]=useState<FolderTarget>()
   const currentServer = connections.find(c => c.id === connectionId)
   const reportServerReady = currentServer?.state.kind === "ready"
   // A remote project may change or reconnect without changing the active session.
@@ -4120,11 +4129,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [client, browserOwner, remoteRoot])
   const readBrowserFile = useCallback(async (path: string) => {
     if (!browserOwner) throw new Error(t("还没有选中项目"))
-    return client.get<FileContent>("readBrowserFile", { ...browserOwner, path })
-  }, [client, browserOwner])
+    return client.get<FileContent>("readBrowserFile", { ...browserOwner, ...(browserOwner.connectionId?{previewSessionId:sessionId}:{}), path })
+  }, [client, browserOwner,sessionId])
   const browserNavigation = useDirectoryNavigation({
     identity: 文件面板身份,
-    enabled: ready && rightDockOpen && rightDockTenant === "files" && !!browserOwner,
+    enabled: ready && !currentIssue && rightDockOpen && rightDockTenant === "files" && !!browserOwner,
     initialPath: 树记忆.directory ?? 树根,
     homePath: 树根,
     readDirectory: loadBrowserDirectory,
@@ -4191,7 +4200,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     void client.get<{ problem?: string }>("openBrowserFile", { ...browserOwner, path }).then(result => { if (result.problem) fail(new Error(result.problem)) }).catch(fail)
   }
   const browserWorkspaceRelative = (path: string) => browserWorkspacePath(browserProjectPath, ownerWorkspacePath, currentWorkspace ?? "", path)
-  const browserCanModify = (path: string) => !!文件所在 || (!!projectId && browserWorkspaceRelative(path) !== undefined)
+  const browserCanModify = (path: string) => !currentIssue && (!!文件所在 || (!!projectId && browserWorkspaceRelative(path) !== undefined))
   const resultLocations = useResultLocations(JSON.stringify([sessionId, 文件面板身份]), browserProjectPath, artifacts)
   const resultPreviews = useMemo(()=>({
     open:rightDockOpen && rightDockTenant==="artifacts" && !设置栏开着,
@@ -4906,6 +4915,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   const branching = useRef(false)
   const openFromSession = async (s: SessionSummary, entryId?: string) => {
+    if(issueOf(s))throw new Error(t("项目文件夹不可用，当前只能查看历史。请重新定位或重新检测。"))
     if (branching.current) return
     branching.current = true
     try {
@@ -4927,13 +4937,70 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     }
   }
 
+  const relocateFolder=async(issue:FolderTarget,destination:string)=>{
+    const {path,connectionId}=issue
+    const updated=await client.get<{path:string}>("relocateProjectFolder",{path,connectionId,destination})
+    setRelocating(undefined)
+    if (!connectionId) {
+      relocateWorkspaceFolder(path, updated.path)
+      设刚选的工作区(previous=>previous===path?updated.path:previous)
+    }
+    // Manual relocation is also available when a different folder now occupies the old path.
+    for (const id of [sessionId, 侧边id]) {
+      const record = [...sessions, ...tempSessions].find(s => s.sessionId === id)
+      if (!record || !id) continue
+      const matches = connectionId
+        ? record.remote?.connectionId === connectionId && record.remote?.projectPath === path
+        : !record.remote && projects.some(p => p.projectId === record.projectId && p.workspace === path)
+      if (matches) previousIssues.current.add(id)
+    }
+    setHomeWorkspaceIntent(previous=>previous?.path===path&&previous.remote?.connectionId===connectionId
+      ?{path:updated.path,...(previous.remote?{remote:{...previous.remote,cwd:updated.path,projectPath:updated.path}}:{})}:previous)
+    await Promise.all([loadProjects(client),loadConnections(client),loadTasks(client),loadTempSessions(client)])
+    await folderState.check()
+  }
+  const recheckFolder=async(issue:FolderIssue)=>{
+    const found=(await folderState.check()).find(i=>i.path===issue.path&&i.connectionId===issue.connectionId)
+    if(found)throw new Error(t("项目文件夹仍不可用，请检查目录位置和访问权限。"))
+  }
+  const recoverFolder=async(issue:FolderTarget)=>{
+    if(issue.connectionId){
+      if(issue.reason==="offline"){
+        if(!await connectRemote(issue.connectionId))throw new Error(t("服务器连接失败，请检查连接设置。"))
+        await folderState.check()
+      }else setRelocating(issue)
+      return
+    }
+    const destination=await client.pickDirectory()
+    if(!destination)return
+    if(await 问一句({title:t("重新定位项目文件夹"),detail:<>{issue.path}<br/>→ {destination}<p>{t("将重新关联此项目的全部会话和分析结果，磁盘上的文件保持原样。")}</p></>,confirmLabel:t("重新定位")})==="confirm")
+      await relocateFolder(issue,destination)
+  }
+  const noticeFor=(issue:FolderIssue,id?:string)=><FolderNotice key={JSON.stringify([issue.connectionId,issue.path,id])}
+    client={client} issue={issue} sessionId={id} resolve={()=>recoverFolder(issue)} retry={()=>recheckFolder(issue)}/>
+  const previousIssues=useRef(new Set<string>())
+  useEffect(()=>{
+    const next=new Set<string>()
+    for(const id of new Set([sessionId,侧边id])){
+      if(!id)continue
+      const record=[...sessions,...tempSessions].find(s=>s.sessionId===id)
+      if(!record){if(previousIssues.current.has(id))next.add(id);continue}
+      if(issueOf(record))next.add(id)
+      else if(previousIssues.current.has(id)){
+        void 恢复会话(id).then(()=>{if(id===$activeSessionId.get())void loadArtifacts(client,id)}).catch(fail)
+      }
+    }
+    previousIssues.current=next
+  },[folderState.issues,sessionId,侧边id,sessions,tempSessions,tasks,projects])
   const 对话回调 = (s: SessionSummary, 槽: 转录槽, 现: 槽现值 = { 待答权限: 槽.$待答权限.get(), 会话开关们: 槽.$会话开关.get() }): 坞格对话回调 => {
     const { 待答权限, 会话开关们 } = 现
+    const issue=issueOf(s)
     const 这段任务 = tasks.find((x) => x.sessionId === s.sessionId)
     const services = servicesOf(s)
     const currentServiceLabel = currentServiceLabelOf(s)
     const switchProblem = 换模型问题[s.sessionId]
     return {
+      ...(issue?{folderNotice:noticeFor(issue,s.sessionId)}:{}),
       onSelectionSideAsk: askSelectionInSide,
       ...(s.kind === "native" && 槽 !== Bot槽 ? {
         onBranch: (entryId: string) => { void openFromSession(s, entryId).catch(fail) },
@@ -5133,7 +5200,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       },
       recovery: sessionRecovery[s.sessionId],
       onResume: s.kind === "native" ? () => { void 恢复会话(s.sessionId).catch(fail) } : undefined,
-      disabled: s.state === "exited" || Boolean(sessionRecovery[s.sessionId]?.pending || sessionRecovery[s.sessionId]?.error),
+      disabled: !!issue || s.state === "exited" || Boolean(sessionRecovery[s.sessionId]?.pending || sessionRecovery[s.sessionId]?.error),
       /**
        * **哪些会话停得下来**（A3，2026-08-16 加了 acp）。
        *
@@ -5814,7 +5881,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           const target = 同处.find(x => x.sessionId === id)
           if (target) 放会话进坞(target)
         }}
-        onNew={
+        onNew={currentIssue ? undefined :
           远端
             ? () => {
                 const c = connections.find((x) => x.id === 远端)
@@ -5827,7 +5894,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       />
     )
   })() : null
-  return (<PdfReadingProvider client={client} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
+  const relocationServer=connections.find(c=>c.id===relocating?.connectionId)
+  return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider client={client} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
     {appPage === 'home'  ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
         workspaceMode={dockOpen ? 'terminal' : 'conversation'}
@@ -6527,7 +6595,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 followEditorRun={followEditorRun}
                 scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" editing={editing} onOpen={showCodeEditor} /> : undefined}
 
-                onNewSession={() => openFromSession(session)}
+                onNewSession={currentIssue?undefined:()=>openFromSession(session)}
                 progressDock={session.kind==="native" ? <SessionProgressDock key={session.sessionId} owner={session.sessionId}
                   onChange={async change=>{await client.get('controlGoal',{sessionId:session.sessionId,change})}}
                   onTeam={()=>{看团队(session.sessionId);坞上位();setRightDockTenant("team");setRightDockOpen(true)}} /> : null}
@@ -6576,7 +6644,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               </CodeEditingContext.Provider>
             </>
           ) : (
-            <EmptyConversation
+            currentIssue?<div className="conversation empty-conv">{noticeFor(currentIssue)}</div>:<EmptyConversation
               workspaceIntent={homeWorkspaceIntent}
               agents={remoteDraft ? 远端能用的agentIds : agentIds}
               agentLabel={agentLabel}
@@ -7330,5 +7398,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               }}
             />
     ) : null}
-  </></PdfReadingProvider>)
+    {relocating&&relocationServer&&<RemoteProjectDialog client={client}
+      target={{purpose:"relocate",label:relocationServer.label,connectionId:relocationServer.id,start:relocationServer.home??"/",previous:relocating.path}}
+      onClose={()=>setRelocating(undefined)} onSaved={async path=>relocateFolder(relocating,path)}/>}
+  </></PdfReadingProvider></RecoverFolder.Provider></FolderIssues.Provider>)
 }

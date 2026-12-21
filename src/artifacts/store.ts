@@ -21,7 +21,10 @@ export class ArtifactStore {
     const path = ArtifactPath.parse(input.path),
       workspace = resolve(scope.workspace)
     return this.db.transaction(() => {
-      const key = createHash("sha256")
+      // Relocation changes the scope path while preserving existing version references.
+      const existing = this.db.prepare("SELECT id FROM artifact_files WHERE project_id=? AND workspace=? AND path=?")
+        .get(scope.projectId, workspace, path) as {id:string} | undefined
+      const key = existing?.id ?? createHash("sha256")
         .update(JSON.stringify([scope.projectId, workspace, path]))
         .digest("hex")
       this.db

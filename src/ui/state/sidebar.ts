@@ -218,6 +218,11 @@ export function addWorkspaceFolder(path: string): void {
   saveWorkspaceFolders([...$workspaceFolders.get(), path])
 }
 
+export function relocateWorkspaceFolder(from: string, to: string): void {
+  const folders = $workspaceFolders.get()
+  if (folders.includes(from)) saveWorkspaceFolders([...new Set(folders.map(path => path === from ? to : path))])
+}
+
 export function removeWorkspaceFolder(path: string): void {
   saveWorkspaceFolders($workspaceFolders.get().filter(p => p !== path))
 }

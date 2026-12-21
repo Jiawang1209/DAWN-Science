@@ -40,6 +40,7 @@ import rpIcon from "../../packaging/icon.svg"
 import { buildServerGroups } from "./server-navigation.js"
 import { ServerSidebar, type ServerSidebarProps } from "./server-sidebar.js"
 import { ProjectInfo } from "./project-info.js"
+import { FolderBadge } from "./project-recovery.js"
 import { ProjectActions } from "./project-actions.js"
 import type { RemoteConnection } from "../protocol/index.js"
 import type { View } from "./state/view.js"
@@ -2061,9 +2062,10 @@ export function SessionSidebar({
             <三角图标 className={`twisty${expanded ? " open" : ""}`} />
             <项目图标 />
             <span className="sess-title" data-full={name}><span className="sess-title-run">{name}</span></span>
+            <FolderBadge path={path} connectionId={connectionId}/>
           </span></span>
         </Row>
-        <ProjectActions name={name} onInfo={() => { 设浮着的(undefined); showInfo() }} {...actions} />
+        <ProjectActions name={name} path={path} connectionId={connectionId} onInfo={() => { 设浮着的(undefined); showInfo() }} {...actions} />
       </>}
     </ProjectInfo>
   }
@@ -3920,6 +3922,7 @@ export function ConversationView({
   onAbort: onAbortAction,
   stoppedInputId,
   externalInputRunning,
+  folderNotice,
   onResume,
   recovery,
   onEditQueue,
@@ -4120,6 +4123,7 @@ export function ConversationView({
   onEcho?: ((text: string, images?: readonly string[]) => () => void) | undefined
   /** 中止当前回合。native 会话才有 */
   onAbort?: (() => void) | undefined
+  folderNotice?: React.ReactNode
   onResume?: (() => void) | undefined
   recovery?: import("./state/session-recovery.js").SessionRecovery | undefined
   /** 待发单上那两颗：取回 / 调整方向（2026-09-25）。只有 native 有待发单 */
@@ -5109,7 +5113,7 @@ export function ConversationView({
          * **只在不正常时才说状态**：活着是常态，把常态写在屏幕上等于噪声；
          * 而「已结束」是必须说的（规格 7.5：失败与终止不许静默）。
          */}
-        {session.state === "alive" ? null : (
+        {session.state === "alive" || folderNotice ? null : (
           <span className={`state ${session.state}`}>
             {session.state === "exited" ? "已结束" : session.state}
           </span>
@@ -5338,7 +5342,7 @@ export function ConversationView({
         <回到底部 />
       </StickToBottom>
 
-      <form
+      {folderNotice ?? <form
         className={`composer${拖着 ? " dropping" : ""}`}
         /**
          * **拖一张图进来，和粘贴、和 `＋` 是同一件事**（2026-08-13，作者要的）。
@@ -6215,7 +6219,7 @@ export function ConversationView({
           </div>
         </div>
         <ComposerSessionUsage items={items} />
-      </form>
+      </form>}
     </div>
   )
 }

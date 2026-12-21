@@ -4,6 +4,7 @@
  * **项目是用户切换的单位**（规格阶段 ① 定位修正框）：一个文件夹 = 一个项目，
  * 会话与 Run 都挂在项目下。
  */
+import { ProjectRecoveryStore } from "./project-recovery.js"
 import type Database from "better-sqlite3"
 import type { ProjectSummary } from "../protocol/index.js"
 
@@ -45,7 +46,8 @@ const toRecord = (r: Row): ProjectRecord => ({
 })
 
 export class ProjectStore {
-  constructor(private readonly db: Database.Database) {}
+  readonly recovery: ProjectRecoveryStore
+  constructor(private readonly db: Database.Database) { this.recovery = new ProjectRecoveryStore(db) }
 
   insert(rec: ProjectRecord): void {
     this.db

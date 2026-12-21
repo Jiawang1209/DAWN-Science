@@ -348,6 +348,27 @@ export const OPERATIONS = {
     response: WorkbenchCapabilitiesSchema,
     mutating: false,
   },
+  projectFolderIssues: {
+    request: z.object({}).strict(),
+    response: z.array(z.object({
+      path: z.string(), connectionId: z.string().optional(),
+      reason: z.enum(["missing","inaccessible","offline","history"]),
+    }).strict()),
+    mutating: false,
+  },
+  relocateProjectFolder: {
+    request: z.object({
+      path: z.string().min(1), destination: z.string().min(1),
+      connectionId: z.string().min(1).optional(),
+    }).strict(),
+    response: z.object({path:z.string()}).strict(),
+    mutating: true,
+  },
+  projectHistoryFiles: {
+    request: z.object({ sessionId: z.string().min(1), path: z.string().optional() }).strict(),
+    response: z.object({ paths: z.array(z.string()), preview: FileContentSchema.optional() }).strict(),
+    mutating: false,
+  },
   listProjects: {
     request: Paged,
     response: z.array(ProjectSummarySchema),
@@ -3082,6 +3103,7 @@ export const OPERATIONS = {
       .object({
         /** Thumbnail reads must use the session root, including server projects. */
         resultThumbnail: z.boolean().optional(),
+        previewSessionId: z.string().min(1).optional(),
         projectId: z.string().min(1).optional(),
         /** 远端：这台服务器（7.5 起）。**给了它，`path` 是绝对路径** */
         connectionId: z.string().min(1).optional(),

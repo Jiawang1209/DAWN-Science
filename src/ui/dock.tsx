@@ -140,6 +140,7 @@ export function TerminalDock({
   const exited = currentTerminal?.state === 'exited'
   const remote = (agentState && agentState.terminalId === currentId ? agentState.state.remote : undefined) ?? currentTerminal?.remote
   const location = remote ? `${remote.label}:${remote.cwd}` : workspace
+  const shortPath = remote?.cwd.replace(/\/+$/, '').replace(/^\/.+\//, '…/') || '/'
 
   return (
     <section className={`dock${fullPage ? " terminal-workspace" : ""}`} aria-label={t("终端")}>
@@ -155,6 +156,7 @@ export function TerminalDock({
               onClick={() => onPick(台.sessionId)}
             >
               {/* 终端没有标题可言，**给它一个稳定的序号**比显示一串 id 强 */}
+              {fullPage && 台.remote && <服务器描边图标 className="terminal-server-icon" />}
               {台.remote ? <span className="terminal-server-label" title={台.remote.label}>{台.remote.label}</span> : tf("终端 {0}", i + 1)}
               {台.state === "exited" ? <span className="hint"> {t("已结束")}</span> : null}
             </Button>
@@ -173,7 +175,11 @@ export function TerminalDock({
         {servers && canOpen && <TerminalServers servers={servers} />}
         <span className="spacer" />
         {/* **路径要摆出来**：终端开在哪个目录，是它唯一会让人猜错的事 */}
-        {location ? <span className="dock-cwd" title={location}>{fullPage && !remote ? location.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || location : location}</span> : null}
+        {location && <span className="dock-cwd" title={location}>
+          {!fullPage ? location : remote
+            ? <><span className="dock-host">{remote.label}</span>:{shortPath}</>
+            : location.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || location}
+        </span>}
         {currentId ? <TerminalConversationActions key={`terminal-actions:${currentId}`} client={client} terminalId={currentId}
           sessionId={agentState?.terminalId === currentId ? agentState.state.sessionId : undefined} onFind={() => requestSearch('content')} /> : null}
         {client && !exited && currentId && agentState?.terminalId === currentId && agentState.state.mode === 'dawn' && agentState.state.sessionId

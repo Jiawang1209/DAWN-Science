@@ -37,7 +37,7 @@ import {restoreCollaborationView} from './state/collaboration-view.js'
 import { recentWorkspacePaths, type WorkspaceMenuData } from "./workspace-menu.js"
 import { $workspaceFolders, addWorkspaceFolder, removeWorkspaceFolder } from "./state/sidebar.js"
 import type { TerminalAgentState } from '../protocol/terminal.js'
-import { TransferConfirmationDetails } from "./transfer-confirmation.js"
+import { DownloadConfirmationDetails, TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
 import { 本轮产物 } from "./generated-strip.js"
 import { PublishAnalysis } from "./conversation-code.js"
@@ -3650,42 +3650,58 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       设刷新令牌(n => n + 1)
   }, [busy, artifacts, rightDockOpen, rightDockTenant, 文件所在])
   const 目录批次完成 = useCallback(() => 设刷新令牌(n => n + 1), [])
-  const 确认上传 = useCallback((owner: NonNullable<typeof 文件所在>, target: string, sources: string[], folder = false) => {
+  const 确认上传 = useCallback((owner: NonNullable<typeof 文件所在>, target: string, files: string[], folders: string[] = []) => {
+    const sources = [...files, ...folders]
+    if (!sources.length) return
     setConfirming({
       title: t("上传到服务器"),
-      detail: <TransferConfirmationDetails sources={sources} server={owner.label} target={target} folder={folder} />,
+      detail: <TransferConfirmationDetails sources={sources} server={owner.label} target={target} folderCount={folders.length} />,
       confirmLabel: t("开始上传"), confirmVariant: "primary",
-      onConfirm: () => { void client.get(folder ? "startDirectoryTransfer" : "startFileUploadBatch", folder
-        ? { connectionId: owner.connectionId, direction: "upload", source: sources[0], targetParent: target }
-        : { connectionId: owner.connectionId, sources, targetParent: target }).then(目录批次完成).catch(fail) },
+      onConfirm: () => {
+        const common = { connectionId: owner.connectionId, targetParent: target }
+        if (files.length) void client.get("startFileUploadBatch", { ...common, sources: files }).then(目录批次完成).catch(fail)
+        for (const source of folders) {
+          void client.get("startDirectoryTransfer", { ...common, direction: "upload", source }).then(目录批次完成).catch(fail)
+        }
+      },
     })
-  }, [client, 目录批次完成])
-  const 传这些 = useCallback((dir: string, paths: readonly string[]) => {
-    if (文件所在 && paths.length) 确认上传({ ...文件所在 }, dir || 文件所在.cwd, [...paths])
-  }, [文件所在, 确认上传])
+  }, [client, 目录批次完成, fail])
   const 上传 = useCallback(async (dir: string) => {
     if (!文件所在) return
     const owner = { ...文件所在 }
     try { const sources = await 挑文件("any"); if (sources.length) 确认上传(owner, dir || owner.cwd, sources) }
     catch (error) { fail(error) }
   }, [文件所在, 确认上传])
-  const 目录传输 = useCallback(async (direction: "upload" | "download", path: string) => {
+  const 上传文件夹 = useCallback(async (path: string) => {
     if (!文件所在) return
     const owner = { ...文件所在 }
     try {
-      const source = direction === "upload" ? await client.pickDirectory() : path
-      if (!source) return
-      const destination = direction === "upload" ? path || owner.cwd : (await client.get<{ path: string }>("getDownloadDir", {})).path
-      if (direction === "upload") { 确认上传(owner, destination, [source], true); return }
-      setConfirming({
-        title: t("下载文件夹"),
-        detail: `${owner.label}\n${source} → ${destination}\n${t("保留目录层级，同名文件等待处理；不会同步删除文件。")}`,
-        confirmLabel: t("开始传输"),
-        onConfirm: () => { void client.get("startDirectoryTransfer", { connectionId: owner.connectionId, direction, source, targetParent: destination }).then(目录批次完成).catch(fail) },
-      })
+      const source = await client.pickDirectory()
+      if (source) 确认上传(owner, path || owner.cwd, [], [source])
     } catch (error) { fail(error) }
-  }, [client, 文件所在, 目录批次完成, 确认上传])
-
+  }, [client, 文件所在, 确认上传, fail])
+  const 确认下载 = useCallback(async (source: string, folder: boolean) => {
+    if (!文件所在) return
+    const { connectionId, label } = 文件所在
+    const show = (destination: string) => {
+      setConfirming({
+        title: folder ? t("下载文件夹") : t("下载文件"),
+        detail: <DownloadConfirmationDetails server={label} source={source} target={destination} />,
+        safety: folder ? t("保留目录层级，服务器上的文件夹和文件不会被删除。") : t("服务器上的文件会保留，同名文件由你决定如何处理。"),
+        confirmLabel: t("开始传输"), confirmVariant: "primary",
+        altLabel: t("选择其他目录…"),
+        onAlt: () => { void client.pickDirectory(destination).then(path => show(path || destination)).catch(fail) },
+        onConfirm: () => {
+          const request = folder
+            ? client.get("startDirectoryTransfer", { connectionId, direction: "download", source, targetParent: destination })
+            : client.get("startFileDownloadBatch", { connectionId, path: source, targetParent: destination })
+          void request.then(目录批次完成).catch(fail)
+        },
+      })
+    }
+    try { show((await client.get<{ path: string }>("getDownloadDir", {})).path) }
+    catch (error) { fail(error) }
+  }, [client, 文件所在, 目录批次完成, fail])
 
   /**
    * **切回这个窗口就重读一遍文件树**（2026-08-19，作者报的）。
@@ -4339,8 +4355,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           ? {
               onDownload: 下载,
               onUpload: 上传,
-              onUploadDirectory: (path: string) => void 目录传输("upload", path),
-              onDownloadDirectory: (path: string) => void 目录传输("download", path),
+              onUploadDirectory: 上传文件夹,
+              onDownloadDirectory: (path: string) => void 确认下载(path, true),
+              onDropDownload: 确认下载,
               /**
                * 拖进来（2026-08-18）。**拖到哪一行就传到哪个目录。**
                *
@@ -4349,12 +4366,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                * 而上传走的是 `localPath`——不说的话就是
                * 「看起来拖进去了，其实什么都没发生」。
                */
-              onDropUpload: (dir: string, files: readonly File[]) => {
-                const { 有, 没有 } = 拖进来的本机路径(files)
+              onDropUpload: (dir: string, files: readonly File[], folders: readonly File[]) => {
+                const regular = 拖进来的本机路径(files)
+                const directories = 拖进来的本机路径(folders)
+                const 没有 = regular.没有 + directories.没有
                 if (没有 > 0) {
                   fail(new Error(tf("有 {0} 个拖进来的东西拿不到本机路径，没有传", 没有)))
                 }
-                if (有.length > 0) void 传这些(dir, 有)
+                确认上传(文件所在, dir || 文件所在.cwd, regular.有, directories.有)
               },
             }
           : {})}

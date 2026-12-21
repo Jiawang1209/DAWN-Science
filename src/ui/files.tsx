@@ -137,6 +137,7 @@ export function 拖进来的本机路径(files: readonly File[]): { 有: string[
 export interface 行操作 {
   dock?: ReturnType<typeof useDockActions>
   canModify?: ((path: string) => boolean) | undefined
+  onDownloadFile?: ((path: string) => void) | undefined
   onDownloadDir?: ((path: string) => void) | undefined
   /** 项目外没有可复制的相对路径。插入文本可以独立于项目路径，跟随会话的当前目录。 */
   路径: (path: string) => { 相对: string | undefined; 绝对: string; 插入?: string }
@@ -203,6 +204,7 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
             {t("插进输入框")}
           </Button>
         ) : null}
+        {kind === "file" && 操作.onDownloadFile ? <Button variant="ghost" size="inline" role="menuitem" onClick={() => { onClose(); 操作.onDownloadFile!(path) }}>{t("下载")}</Button> : null}
         {kind === "dir" && 操作.onDownloadDir ? <Button variant="ghost" size="inline" role="menuitem" onClick={() => { onClose(); 操作.onDownloadDir!(path) }}>{t("下载文件夹")}</Button> : null}
         {操作.onDelete && 相对 !== "" && 操作.canModify?.(path) !== false ? (
           <Button variant="text" size="inline" role="menuitem" className="menu-danger" onClick={() => { onClose(); 操作.onDelete!(path, kind) }}>
@@ -814,6 +816,7 @@ export function FilesView({
   onDelete,
   onDeleteDir,
   onDropUpload,
+  onDropDownload,
   进废纸篓,
   刷新令牌 = 0,
   铺开,
@@ -901,7 +904,8 @@ export function FilesView({
    * 后者要人自己记住当前是哪儿，而**拖拽这个动作本身就在指位置**。
    * 代价是每一行都要有放置高亮，不然人不知道会落在哪儿。
    */
-  onDropUpload?: (dir: string, files: readonly File[]) => void
+  onDropUpload?: (dir: string, files: readonly File[], folders: readonly File[]) => void
+  onDropDownload?: (path: string, folder: boolean) => void
   进废纸篓?: boolean
   /**
    * **横着分两栏的那一种摆法**（2026-08-19）。
@@ -1059,7 +1063,7 @@ export function FilesView({
   }, [行注])
   const dock = useDockActions({
     scope: navigation?.identity ?? 根目录路径, manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
-    machine: 机器 ?? t("本机"), upload: onDropUpload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
+    machine: 机器 ?? t("本机"), upload: onDropUpload, download: onDropDownload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
   })
   const 操作: 行操作 | undefined = useMemo(
     () =>
@@ -1069,11 +1073,11 @@ export function FilesView({
             onInsert,
             onDelete: onDelete || onDeleteDir ? (p, kind) => (kind === "dir" ? onDeleteDir?.(p) : onDelete?.(p)) : undefined,
             onNote: 设行注,
-            onDownloadDir: onDownloadDirectory,
+            onDownloadFile: onDownload, onDownloadDir: onDownloadDirectory,
             canModify: canModifyPath, dock,
           }
         : undefined,
-    [路径, onInsert, onDelete, onDeleteDir, onDownloadDirectory, canModifyPath, dock],
+    [路径, onInsert, onDelete, onDeleteDir, onDownload, onDownloadDirectory, canModifyPath, dock],
   )
   // 打字停 250ms 再搜；结果回来时查询已经变了就丢掉——晚到的旧结果不许盖新的
   useEffect(() => {

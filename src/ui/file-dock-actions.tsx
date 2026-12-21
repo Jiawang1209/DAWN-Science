@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom"
 import type { DockFileCommand } from "../protocol/file-browser.js"
 import { relativeFilePath, parentFilePath } from "./file-navigation.js"
-import { 云上传图标, 复制图标, 文件夹描边图标 } from "./icons.js"
+import { 云上传图标, 下载图标, 复制图标, 文件夹描边图标 } from "./icons.js"
 import { FolderDialog } from "./new-folder.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -22,7 +22,8 @@ type Options = {
   scope: string
   project: string
   current: string
-  upload: ((directory: string, files: readonly File[]) => void) | undefined
+  upload: ((directory: string, files: readonly File[], folders: readonly File[]) => void) | undefined
+  download: ((path: string, folder: boolean) => void) | undefined
   machine: string
   note: (text: string) => void
   paths: (files: File[]) => { 有: string[]; 没有: number }
@@ -35,6 +36,7 @@ export function useDockActions({
   project,
   current,
   upload,
+  download,
   machine,
   note,
   paths,
@@ -182,7 +184,7 @@ export function useDockActions({
           .finally(() => setOutgoing(undefined))
         return
       }
-      const leaving = !remote && outsideDock(e)
+      const leaving = (!remote || !!download) && outsideDock(e)
       if (leaving !== outside) {
         outside = leaving
         setOutgoing(outside ? name : undefined)
@@ -205,7 +207,9 @@ export function useDockActions({
           ? tf("复制 {0}", name)
           : tf("移动 {0}", name)
         : outside
-          ? tf("复制 {0}", name)
+          ? remote
+            ? tf("下载 {0}", name)
+            : tf("复制 {0}", name)
           : name
       // Do not rerender the whole tree on every pointer move.
       if (ghost.current) {
@@ -217,6 +221,13 @@ export function useDockActions({
     }
     const up = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return
+      // A remote path cannot be given to the OS as a local drag. Ask for
+      // the download destination only on release, never while hovering.
+      if (dragging && remote && download && outsideDock(e)) {
+        finish()
+        download(source, row.dataset.dockKind === "dir")
+        return
+      }
       const directory = dragging && targetAt(e)?.dataset.dockDir
       finish()
       if (directory && (copying(e) || directory !== parentFilePath(source)))
@@ -285,7 +296,17 @@ export function useDockActions({
     }
     clearDrop()
     if (upload) {
-      upload(directory, Array.from(e.dataTransfer.files))
+      // FileList alone cannot distinguish a folder from a zero-byte file.
+      // Read the drop entries synchronously, before the drag store expires.
+      const items = Array.from(e.dataTransfer.items).filter((item) => item.kind === "file")
+      const files: File[] = [],
+        folders: File[] = []
+      Array.from(e.dataTransfer.files).forEach((file, index) => {
+        const folder = items[index]?.webkitGetAsEntry?.()?.isDirectory
+        if (folder) folders.push(file)
+        else files.push(file)
+      })
+      upload(directory, files, folders)
       return
     }
     const { 有, 没有 } = paths(Array.from(e.dataTransfer.files))
@@ -372,15 +393,15 @@ export function useDockActions({
       <>
         <div className="file-drop-layer" hidden={!incoming && !outgoing}>
           {outgoing ? (
-            <div className="file-drop-hint file-export-hint" role="status">
-              <复制图标 />
+            <div key="export" className="file-drop-hint file-export-hint" role="status">
+              {remote ? <下载图标 /> : <复制图标 />}
               <div>
-                <strong>{t("拖出窗口复制，保留原件")}</strong>
+                <strong>{remote ? t("松开后确认下载到本机") : t("拖出窗口复制，保留原件")}</strong>
                 <span>{outgoing}</span>
               </div>
             </div>
           ) : (
-            <div ref={hint} className="file-drop-hint" role="status">
+            <div key="import" ref={hint} className="file-drop-hint" role="status">
               {remote ? <云上传图标 /> : <文件夹描边图标 />}
               <div>
                 <strong>{remote ? t("松开后确认上传到") : t("松开复制到")}</strong>

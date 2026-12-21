@@ -66,3 +66,99 @@ test("权限失败清单与手动重试可见，取消保留已完成文件",asy
  const d=await call(page,"getTransferBatch",{batchId:await current.getAttribute("data-batch-id")});expect(d.entries.some((e:any)=>e.state==="cancelled")).toBe(true)
  expect(d.entries.filter((e:any)=>e.kind==="file"&&e.state==="completed").every((e:any)=>e.transferred===e.size)).toBe(true)
 })
+
+test("服务器文件坞混合拖入文件与文件夹，拖出确认下载，取消不创建任务", async ({ dawn }, info) => {
+  const { page, dir } = dawn
+  await remote(page)
+  const downloadRoot = join(dir, "本机下载")
+  const folder = join(dir, "测序结果")
+  const file = join(dir, "样本信息.csv")
+  mkdirSync(downloadRoot)
+  mkdirSync(join(folder, "空目录"), { recursive: true })
+  mkdirSync(join(folder, "数据"))
+  const bytes = Buffer.from([0, 1, 42, 128, 255])
+  writeFileSync(join(folder, "数据", "读数.bin"), bytes)
+  writeFileSync(file, "sample,value\nA,5")
+  await call(page, "setDownloadDir", { path: downloadRoot })
+  const panel = page.locator(".files-view")
+  const row = (name: string) => panel.locator(`.tree-row[data-dock-path$="/${name}"]`)
+  const root = row("dawn")
+  await expect(root).toBeVisible({ timeout: 5000 })
+  const box = (await root.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const drop = async () => {
+    for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+      await cdp.send("Input.dispatchDragEvent", {
+        type,
+        x: Math.round(box.x + 60),
+        y: Math.round(box.y + box.height / 2),
+        data: { items: [], files: [folder, file], dragOperationsMask: 1 },
+      })
+    }
+  }
+  const jobs = () => call(page, "listTransferBatches")
+  const confirm = page.getByRole("dialog", { name: "上传到服务器" })
+  await drop()
+  await expect(confirm).toContainText("1 个文件，1 个文件夹", { timeout: 5000 })
+  await expect(confirm).toContainText("/home/dawn")
+  await confirm.getByRole("button", { name: "取消" }).click()
+  expect(await jobs()).toHaveLength(0)
+  await drop()
+  await confirm.getByRole("button", { name: "开始上传" }).click()
+  await expect
+    .poll(async () => (await jobs()).map((job: { state: string }) => job.state))
+    .toEqual(["completed", "completed"])
+  expect(readFileSync(file, "utf8")).toBe("sample,value\nA,5")
+  expect(readFileSync(join(folder, "数据", "读数.bin"))).toEqual(bytes)
+  await expect(row("测序结果")).toBeVisible()
+  await expect(row("样本信息.csv")).toBeVisible()
+  await row("样本信息.csv").click({ button: "right" })
+  await expect(page.getByRole("menuitem", { name: "下载", exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  const leave = async (name: string) => {
+    await row(name).hover()
+    await page.mouse.down()
+    await page.mouse.move(box.x - 160, box.y + 90, { steps: 6 })
+    await expect(panel.locator(".file-drop-hint")).toContainText("松开后确认下载到本机")
+    await expect(panel.locator(".file-drop-hint")).toContainText(name)
+    await expect(row("测序结果")).toHaveCSS("filter", /blur/)
+  }
+  await leave("样本信息.csv")
+  await page.keyboard.press("Escape")
+  await page.mouse.up()
+  await expect(panel.locator(".file-drop-layer")).toBeHidden()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await leave("测序结果")
+  // A preceding upload positioned its hint near the cursor. That position must
+  // not leak into the centered download hint when the same panel is reused.
+  const bounds = (await panel.boundingBox())!
+  const hint = (await panel.locator(".file-export-hint").boundingBox())!
+  expect(Math.abs(hint.x + hint.width / 2 - bounds.x - bounds.width / 2)).toBeLessThan(2)
+  await page.screenshot({ path: info.outputPath("drag-download.png"), scale: "css" })
+  await page.mouse.up()
+  const download = page.getByRole("dialog", { name: "下载文件夹" })
+  await expect(download).toContainText(downloadRoot)
+  await page.screenshot({ path: info.outputPath("confirm-download.png"), scale: "css" })
+  await download.getByRole("button", { name: "选择其他目录…" }).click()
+  await expect(download).toContainText(input)
+  await download.getByRole("button", { name: "取消" }).click()
+  expect(await jobs()).toHaveLength(2)
+  for (const [name, title] of [
+    ["样本信息.csv", "下载文件"],
+    ["测序结果", "下载文件夹"],
+  ] as const) {
+    await leave(name)
+    await page.mouse.up()
+    const dialog = page.getByRole("dialog", { name: title, exact: true })
+    await expect(dialog).toContainText("/home/dawn/" + name)
+    await expect(dialog).toContainText(downloadRoot)
+    const before = (await jobs()).length
+    await dialog.getByRole("button", { name: "开始传输" }).click()
+    await expect.poll(async () => (await jobs()).length).toBe(before + 1)
+    await expect.poll(async () => (await jobs())[0].state).toBe("completed")
+    await expect(row(name)).toBeVisible()
+  }
+  expect(readFileSync(join(downloadRoot, "样本信息.csv"), "utf8")).toBe("sample,value\nA,5")
+  expect(readFileSync(join(downloadRoot, "测序结果", "数据", "读数.bin"))).toEqual(bytes)
+  expect(existsSync(join(downloadRoot, "测序结果", "空目录"))).toBe(true)
+})

@@ -1540,7 +1540,7 @@ export function SessionSidebar({
    * **不给就整区不出现**：一个点了没反应的区比没有更坏。
    */
   connections?: readonly RemoteConnection[] | undefined
-  serverActions?: Pick<ServerSidebarProps, "onAdd" | "onEdit" | "onConnect" | "onDisconnect" | "onNewTask" | "onNewProject" | "onProjectAction" | "busyId" | "problem" | "problemId"> | undefined
+  serverActions?: Pick<ServerSidebarProps, "onTerminal" | "onAdd" | "onEdit" | "onConnect" | "onDisconnect" | "onNewTask" | "onNewProject" | "onProjectAction" | "busyId" | "problem" | "problemId"> | undefined
   /**
    * 任务（T2）。**它将取代上面那两列**（会话 / 项目）——
    * 但这一批先并排放着：那两个名字被几十条 e2e 当作选择器用，

@@ -841,7 +841,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
        * 而改它的可能是 `run_code`（在服务器上探到唯一一条就自己写进去）。
        * 界面这边没有别的办法知道，不重取就会一直显示「还没选」。
        */
+      onTerminalSSH: (terminalId, name) => {
+        if ($dockOpen.get() && $dockSessionId.get() === terminalId) sshPicker.current?.(name)
+      },
       onRemoteListChanged: () => {
+        void loadTasks(client)
         void loadConnections(client)
         void loadTempSessions(client)
       },
@@ -1989,7 +1993,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   const savingConnection = useRef(false)
   const creatingRemoteTasks = useRef(new Set<string>())
+  const terminalServerIntent = useRef<number | undefined>(undefined)
   const addServer = () => {
+    terminalServerIntent.current = undefined
     setConnIntent("add")
     setConnProblem(undefined)
     setConnProblemId(undefined)
@@ -2028,6 +2034,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           setConnBusy(undefined)
         }
         await loadConnections(client)
+        if (terminalServerIntent.current === terminalIntent.current && $dockOpen.get()) {
+          terminalServerIntent.current = undefined
+          开一个终端({connectionId: saved.id})
+        }
         if (homeProjectDialog) setHomeProjectDialog(current => current === homeProjectDialog ? { ...current, addedServer: saved.id } : current)
       }
       setConnDraft(undefined)
@@ -3267,7 +3277,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const [linkedTerminals, setLinkedTerminals] = useState<readonly SessionSummary[]>([])
   const [returningTerminalId, setReturningTerminalId] = useState<string>()
   /** dock 此刻归谁：当前对话；欢迎页按项目区分，未选项目时用「无会话」 */
-  const 终端主人 = sessionId ?? (projectId ? `project:${projectId}` : 无会话)
+  const 终端主人 = sessionId ?? (projectId ? `project:${projectId}` : remoteDraft
+    ? JSON.stringify(['remote', remoteDraft.connectionId, remoteDraft.projectPath ?? remoteDraft.cwd]) : 无会话)
   const terminalIntent = useRef(0)
   useEffect(() => {
     terminalIntent.current++
@@ -3292,11 +3303,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           x.kind === "pty" &&
           !关掉的终端.has(x.sessionId) &&
           (x.sessionId === sessionId || 终端归属.get(x.sessionId) === 终端主人 || terminalAgentSessions.get(x.sessionId) === 终端主人
-            || !终端归属.has(x.sessionId) && !sessionId && (!projectId || x.projectId === projectId)
+            || !remoteDraft && !终端归属.has(x.sessionId) && !sessionId && (!projectId || x.projectId === projectId)
             // Preserve project terminals created by older builds under the shared welcome-page key.
-            || !sessionId && 终端归属.get(x.sessionId) === 无会话 && x.projectId === projectId),
+            || !remoteDraft && !sessionId && 终端归属.get(x.sessionId) === 无会话 && x.projectId === projectId),
       ),
-    [sessions, tempSessions, linkedTerminals, 关掉的终端, 终端归属, 终端主人, terminalAgentSessions, sessionId, projectId],
+    [sessions, tempSessions, linkedTerminals, 关掉的终端, 终端归属, 终端主人, terminalAgentSessions, sessionId, projectId, remoteDraft],
   )
   const currentTerminalId = 终端们.some(x => x.sessionId === dockSessionId) ? dockSessionId : undefined
   /** 起终端用哪个 agent。**配置里没有 pty agent 就开不了**，如实说 */
@@ -3319,8 +3330,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * （`spec.workspace`）。所以「终端开在项目文件夹里」不是这里另做的一件事，
    * 是同一个事实的自然结果——也因此没有第二处可能和它不一致。
    */
-  const 开一个终端 = useCallback(() => {
-    if (!ptyAgentId || remoteDraft) return
+  const sshPicker = useRef<((name: string) => void) | null>(null)
+  const [sshOpening, setSSHOpening] = useState(false)
+  const 开一个终端 = useCallback((target?: {connectionId: string; projectPath?: string | undefined} | 'local') => {
+    if (!ptyAgentId) return
+    const remote = target === 'local' ? undefined : target ?? remoteDraft
+    if (remote) setSSHOpening(true)
     /**
      * **只在那个项目确实还在时才提它**（2026-08-11）。
      *
@@ -3337,13 +3352,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     client
       .get<SessionSummary>("createTerminalSession", {
         agentId: ptyAgentId,
-        ...(session?.kind === 'native' && sessionId ? { ownerSessionId: sessionId } : {}),
-        /**
-         * **没有项目就不给**——那时服务端把终端开在家目录
-         * （作者：*「如果没有选择的话，那么终端就在家目录下」*）。
-         * 路径由服务端定：让界面拼路径等于把「shell 从哪儿开」交给渲染进程。
-         */
-        ...(session?.kind === 'native' && sessionId ? {} : 项目还在 ? { projectId: pid! } : {}),
+        ...(remote ? {
+          connectionId: remote.connectionId,
+          ...(remote.projectPath ? {remoteProjectPath: remote.projectPath} : {}),
+        } : target !== 'local' && session?.kind === 'native' && sessionId
+          ? { ownerSessionId: sessionId }
+          : 项目还在 ? { projectId: pid! } : {}),
       })
       .then((r) => {
         // **记下它是从哪段对话开的**：dock 按对话分，不记就哪儿都不归
@@ -3364,6 +3378,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         return 取写权(r.sessionId)
       })
       .catch(error => { if (current()) fail(error) })
+      .finally(() => {
+        if (remote) {
+          setSSHOpening(false)
+          void loadConnections(client).catch(fail)
+        }
+      })
   }, [client, ptyAgentId, remoteDraft, 终端主人, session?.kind, sessionId, projectId, 选中终端])
 
   /**
@@ -3391,11 +3411,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   useEffect(() => {
     if (!dockOpen) {
       掀开过的主人.current = undefined
-      return
-    }
-    if (remoteDraft) {
-      setDockOpen(false)
-      note(t("请先发送消息，再打开服务器终端。"))
       return
     }
     if (掀开过的主人.current === 终端主人) return
@@ -3431,7 +3446,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         const owner = $终端归属.get().get(x.sessionId)
         return x.kind === 'pty' && !关掉的终端.has(x.sessionId) && (owner === 终端主人
           || $terminalAgentSessions.get().get(x.sessionId) === 终端主人
-          || !sessionId && (owner === 无会话 || !owner) && (!projectId || x.projectId === projectId))
+          || !remoteDraft && !sessionId && (owner === 无会话 || !owner) && (!projectId || x.projectId === projectId))
       })
       setLinkedTerminals(owned)
       const live = owned.find(x => x.state !== 'exited')
@@ -6347,6 +6362,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onAdd: addServer,
             onEdit: (c) => { setConnIntent("edit"); setConnProblem(undefined); setConnProblemId(undefined); setConnDraft({ id: c.id, label: c.label, group: c.group, host: c.host, port: c.port, username: c.username, privateKeyPath: c.privateKeyPath, hasSecret: c.hasSecret }) },
             onConnect: (id) => { void connectRemote(id) },
+            onTerminal: dockOpen && ptyAgentId ? id => { if (!sshOpening) 开一个终端({connectionId: id}) } : undefined,
             onNewTask: c => openTaskDialog(c.id),
             onNewProject: c => setHomeProjectDialog({ revision: appPageRevision(), initialServer: c.id }),
             onProjectAction: (server, folder, action) => {
@@ -6785,7 +6801,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               workspace={currentWorkspace ?? t("家目录")}
               canOpen={Boolean(ptyAgentId)}
               onPick={id => { terminalIntent.current++; setReturningTerminalId(undefined); 选中终端(id) }}
-              onNew={开一个终端}
+              servers={{
+                connections, busy: sshOpening, picker: sshPicker,
+                open: connectionId => 开一个终端({connectionId}),
+                local: () => 开一个终端('local'),
+                add: () => { addServer(); terminalServerIntent.current = terminalIntent.current },
+              }}
+              onNew={() => 开一个终端()}
               onClose={(id) => {
                 /**
                  * **先从界面上摘掉，再去停**（2026-08-16）。

@@ -61,9 +61,10 @@ export class RemoteTerminalRuntime implements AgentRuntime {
     return Boolean(e?.alive && e.ready && !e.task && !this.opts.terminalControl.hasPendingInput(id))
   }
 
-  bindOwner(id: string, owner: string): void {
+  bindOwner(id: string, owner: string, ownerCwd?: RemoteCwd): void {
     const e = this.entry(id)
     if (e.owner && e.owner !== owner) throw new Error('远端终端已归属另一段对话')
+    if (ownerCwd) e.sourceCwd = ownerCwd
     e.owner = owner
     if (!this.selected.has(owner)) this.select(id)
   }
@@ -195,7 +196,7 @@ export class RemoteTerminalRuntime implements AgentRuntime {
       if (ready) {
         e.cwd = ready[2]!; e.ready = true; e.draft = false
         if (e.portCwd) e.portCwd.cwd = e.cwd
-        if (e.owner && this.selected.get(e.owner) === e.spec.sessionId) e.sourceCwd.set(e.cwd)
+        if (!e.owner || this.selected.get(e.owner) === e.spec.sessionId) e.sourceCwd.set(e.cwd)
         e.startup?.resolve()
         const task = e.task
         // Blank prompts queued by an interrupt may precede the next task's begin.

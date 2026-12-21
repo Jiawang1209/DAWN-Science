@@ -1,5 +1,10 @@
 import { z } from 'zod'
 
+export const TerminalSSHPush = z.object({
+  workbenchProtocolVersion: z.string().regex(/^\d+\.\d+$/),
+  terminalSSH: z.object({ terminalId: z.string().min(1), name: z.string().max(256) }).strict(),
+}).strict()
+
 export const TerminalModeSchema = z.enum(['shell', 'python', 'R'])
 export type TerminalMode = z.infer<typeof TerminalModeSchema>
 export const TerminalTaskSchema = z.object({

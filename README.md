@@ -88,7 +88,9 @@ To change the host, port or account of a server with saved sessions, add a separ
 
 Inside the terminal, **Normal mode** accepts Shell commands; **DAWN mode** accepts natural-language requests through the configured AI model. You can also type `dawn` to enter the Agent and `/exit` to return to the Shell. *Return to conversation* opens the corresponding Agent conversation so you can continue in the graphical interface. See [terminal and CLI usage](docs/CLI.md).
 
-For remote work, first open a remote conversation through DAWN's server navigation, then open its terminal and enter DAWN mode. Commands and file operations use that server; the remote terminal shares the original conversation's context. Typing `ssh` in a local terminal does not automatically change the AI tools' execution target.
+**Start with a server shell.** In Terminal mode, choose **SSH** in the toolbar or run `dawn ssh [server name]` in the local shell. Select a saved server or add one. DAWN opens a new SSH tab without creating an AI task. Change directories there, then click **DAWN mode** or type `dawn` at the idle prompt to start a conversation on that server. Use `/exit` to return to the same shell. In DAWN mode, `/servers` and `/ssh [server name]` open the server picker.
+
+Opening a terminal from an existing remote API conversation still shares that conversation. Typing plain `ssh` in a local shell does not change where DAWN tools run.
 
 ---
 
@@ -412,7 +414,9 @@ Third-party dependencies (`pi` etc.) are MIT / Apache-2.0, compatible with AGPL.
 
 展开侧栏里的服务器即可看到项目文件夹，断开连接后也能查看。点文件夹旁的 **＋** 就能在该目录新建会话。不同服务器的同名文件夹互相独立。未指定项目的会话直接列在服务器下，右键选择「归入项目文件夹…」可整理历史会话，原工作目录保持不变。移除项目会保留会话和服务器上的文件。
 
-远端工作时，先从 DAWN 的服务器入口打开远端会话，再打开它所属的终端，进入 DAWN 模式。命令和文件操作在对应服务器上执行，远端终端沿用原会话的上下文。在本地终端手动输入 `ssh` 登录，不会自动切换 AI 工具的执行目标。
+**直接连接服务器**。进入终端模式，点工具栏的 **SSH**，或在本地 Shell 输入 `dawn ssh [服务器名]`。选中已有服务器，或添加服务器并保存连接。新标签先打开远端 Shell，此时不创建 AI 任务。可以先 `cd` 到数据目录，在空闲提示符下点击 **DAWN 模式** 或输入 `dawn`，再用自然语言操作服务器。输入 `/exit` 回到原 Shell。DAWN 模式中可用 `/servers`、`/ssh [服务器名]` 打开服务器菜单。
+
+从已有的远端 API 会话打开终端，仍然沿用原会话的上下文。在本地终端手动输入普通 `ssh` 登录，不会自动切换 AI 工具的执行目标。
 
 ---
 

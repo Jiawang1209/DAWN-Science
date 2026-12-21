@@ -178,6 +178,7 @@ export class TerminalControl {
     await this.detectMode(id)
     const screen = await e.screen.snapshot()
     const program = shellName(e.port.process?.() || e.port.command)
+    if (program === 'ssh') throw Object.assign(new Error('手动 SSH 无法直接接管，请在新标签中连接'), {name: 'ManualSSHError'})
     if (!e.alive || e.inputLength || e.inputUncertain || e.pasting || !isShell(program) || e.operation || e.task?.state === 'running' || !readyPrompt('shell', screen.cursorPrefix, screen.alternate)) {
       throw new Error('请先回到空闲 Shell 提示符，并按 Ctrl-C 取消未提交的输入，再进入 DAWN 模式')
     }

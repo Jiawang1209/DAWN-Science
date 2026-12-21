@@ -1736,6 +1736,11 @@ textarea[data-moving-text] { cursor: move; }
 .dock-title { display: inline-flex; align-items: center; gap: 8px; }
 .dock-terminal-tabs { display: flex; align-items: center; min-width: 0; overflow-x: auto; }
 .dock-terminal-tabs .dock-tab { flex: 0 0 auto; }
+.terminal-server-label, .terminal-servers span, .terminal-servers small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-server-label { max-width: 13ch; }
+.terminal-servers { width: min(17rem, calc(100vw - 32px)); }
+.terminal-servers .btn { height: auto; min-height: 32px; padding: 7px 10px; text-align: left; }
+.terminal-servers small { display: block; color: var(--dawn-text-3); font-size: var(--dawn-fs-badge); }
 .dock-tabs > .spacer { flex: 1; min-width: 0; }
 .main.terminal-active > :not(.dock) { display: none; }
 .terminal-workspace { flex: 1; max-height: none; border-top: 0; overflow: hidden; border-radius: var(--dawn-radius-lg); }

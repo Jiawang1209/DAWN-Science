@@ -263,6 +263,7 @@ export interface Workbench {
    * 会自己写进去；不推的话屏上一直显示「还没选」而内核已经在用了。
    */
   onRemoteListChanged(cb: () => void): () => void
+  onTerminalSSH(cb: (terminalId: string, name: string) => void): () => void
   /**
    * 更新状态变了（2026-09-06）：**推的是整份状态**，界面照它画。
    * 下载进度靠它，不靠界面轮询——轮询会在两次之间显示一个停住的进度条。
@@ -814,7 +815,17 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   let cliHost: DesktopCliHost | undefined
   const cliEnvironment = async (spec: import("../runtime/types.js").SessionSpec) => cliHost ? cliHost.environment(spec.sessionId) : {}
   const terminalControl = new TerminalControl()
-  const remoteTerminals = new RemoteTerminalRuntime({ terminalControl, environment: async spec => { if (!cliHost) throw new Error("本次运行没有装配桌面 DAWN CLI，不能启动远端呈现"); return cliHost.environment(spec.sessionId) }, onExit: id => cliHost?.forgetTerminal(id) })
+  const remoteTerminals = new RemoteTerminalRuntime({
+    terminalControl,
+    environment: async spec => {
+      if (!cliHost) throw new Error("本次运行没有装配桌面 DAWN CLI，不能启动远端呈现")
+      const env = await cliHost.environment(spec.sessionId)
+      // Both the Shell's dawn function and the mode button reach this serialized launch.
+      if (!remoteTerminals.ownerOf(spec.sessionId)) await attachRemoteAgent(spec.sessionId)
+      return env
+    },
+    onExit: id => cliHost?.forgetTerminal(id),
+  })
   const nativeRuntime = new NativeRuntime({
     planningCountdown: true,
     pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
@@ -1349,6 +1360,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
    * **两条分开**：一条说「连着没有」，一条说「库里那行变了」，界面对它们的反应不一样
    * （前者只换一台的状态，后者要重拉名单）。
    */
+  let showSSH: ((terminalId: string, name: string) => void) | undefined
   let 远端名单变了: (() => void) | undefined
   /**
    * 更新状态推给界面的出口（2026-09-06）。与 `远端状态变了` 同一个模式：
@@ -1451,6 +1463,42 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
 
   const preparingRemoteTurns = new Map<string, number>()
   const remoteOwnerBusy = (owner: string) => Boolean(preparingRemoteTurns.get(owner)) || nativeRuntime.terminalBusy(owner)
+  function remoteTerminalContext(owner: string) {
+    if (remoteOwnerBusy(owner)) throw new Error("当前会话仍在执行，请等待完成后打开终端")
+    const remote = nativeRuntime.remoteContextOf(owner)
+    const record = sessionStore.get(owner)
+    if (!remote || !record?.connectionId) throw new Error('当前服务器会话不可用')
+    remote.executor.execInTerminal = (command, options) => remoteTerminals.executeForOwner(owner, command, options)
+    return { ...remote, connectionId: record.connectionId }
+  }
+
+  async function attachRemoteAgent(id: string): Promise<void> {
+    const terminal = sessionStore.get(id)
+    const connectionId = terminal?.connectionId
+    if (!connectionId || remoteTerminals.connectionId(id) !== connectionId || !remoteTerminals.isReady(id))
+      throw new Error('远端终端已经结束或断开')
+    const providers = await backend.getProviders({}) as ResponseOf<'getProviders'>
+    const selected = providers.agents.find(a => a.kind === 'native')
+    if (!selected) throw new Error('请先在 DAWN 中选择已配置的 API 模型')
+    if (!remoteTerminals.isReady(id)) throw new Error('远端终端已经结束或断开')
+    const task = await backend.createTask({
+      agentId: selected.agentId, connectionId,
+      ...(terminal.remoteProjectPath ? { remoteProjectPath: terminal.remoteProjectPath } : {}),
+    }, remoteTerminals.currentDirectory(id)) as ResponseOf<'createTask'>
+    try {
+      const owner = task.sessionId
+      if (!owner || !remoteTerminals.isReady(id)) throw new Error('远端终端已经结束或断开')
+      const remote = remoteTerminalContext(owner)
+      if (remote.connectionId !== connectionId) throw new Error('终端与当前对话不属于同一个服务器会话')
+      remoteTerminals.bindOwner(id, owner, remote.cwd)
+      terminalControl.bind(owner, id)
+      远端名单变了?.()
+    } catch (error) {
+      await backend.deleteTask({taskId: task.taskId})
+      throw error
+    }
+  }
+
   const backend = createWorkbenchBackend({
     readOnly: opts.readOnly,
     beforeSessionWrite: (id, as) => {
@@ -1468,14 +1516,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       update: async request => { if (!cliHost) throw new Error('本次运行没有装配 DAWN CLI'); return cliHost.updateAttachments(request) },
       image: (id, imageId) => { if (!cliHost) throw new Error('本次运行没有装配 DAWN CLI'); return cliHost.image(id, imageId) },
     },
-    remoteTerminalContext: owner => {
-      if (remoteOwnerBusy(owner)) throw new Error("当前会话仍在执行，请等待完成后打开终端")
-      const remote = nativeRuntime.remoteContextOf(owner)
-      const record = sessionStore.get(owner)
-      if (!remote || !record?.connectionId) throw new Error('当前服务器会话不可用')
-      remote.executor.execInTerminal = (command, options) => remoteTerminals.executeForOwner(owner, command, options)
-      return { ...remote, connectionId: record.connectionId }
-    },
+    remoteTerminalContext,
     terminalInput: id => {
       const owner = remoteTerminals.ownerOf(id)
       const presenting = remoteTerminals.isPresenting(id)
@@ -1488,6 +1529,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       history: async id => {
         const owner = remoteTerminals.ownerOf(id)
         if (owner) return (await backend.listSessions({ projectId: sessionStore.get(owner)!.projectId!, pageSize: 200 }) as ResponseOf<'listSessions'>).filter(s => s.sessionId === owner)
+        if (remoteTerminals.has(id)) return []
         return cliHost?.history(await terminalControl.currentDirectory(id)) ?? []
       },
       state: id => {
@@ -1497,10 +1539,22 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
         const sessionId = owner ?? state.sessionId
         const session = sessionId ? sessionStore.get(sessionId) : undefined
         const selection = sessionId ? nativeRuntime.currentModel(sessionId) : undefined
-        const remote = owner ? nativeRuntime.remoteContextOf(owner) : undefined
+        const connectionId = remoteTerminals.connectionId(id)
+        const remote = connectionId ? {connectionId, label: connectionStore.get(connectionId)?.label} : undefined
         return { ...state, ...(sessionId ? { sessionId } : {}), ...(session ? { projectId: session.projectId } : {}), ...(selection ? { selection } : {}), ...(remote?.connectionId ? { remote: { connectionId: remote.connectionId, label: remote.label ?? remote.connectionId, cwd: remoteTerminals.currentDirectory(id) } } : {}) }
       },
-      setMode: async (id, mode, resumeSessionId) => { if (!terminalControl.state(id).alive) throw new Error("终端已经结束，请新开终端"); const owner = remoteTerminals.ownerOf(id); if (owner && mode === "dawn") { if (remoteOwnerBusy(owner)) throw new Error("当前会话仍在执行，请等待完成后进入 DAWN 模式"); remoteTerminals.select(id); if (!remoteTerminals.isReady(id)) throw new Error("请先回到空闲 Shell 提示符，并清除未提交输入"); } if (!cliHost) throw new Error("本次运行没有装配 DAWN CLI"); return cliHost.setMode(id, mode, resumeSessionId) },
+      setMode: async (id, mode, resumeSessionId) => {
+        if (!terminalControl.state(id).alive) throw new Error("终端已经结束，请新开终端")
+        if (remoteTerminals.has(id) && mode === "dawn") {
+          const owner = remoteTerminals.ownerOf(id)
+          if (resumeSessionId && resumeSessionId !== owner) throw new Error("远端终端必须使用原服务器会话和模型")
+          if (owner && remoteOwnerBusy(owner)) throw new Error("当前会话仍在执行，请等待完成后进入 DAWN 模式")
+          if (!remoteTerminals.isReady(id)) throw new Error("请先回到空闲 Shell 提示符，并清除未提交输入")
+          remoteTerminals.select(id)
+        }
+        if (!cliHost) throw new Error("本次运行没有装配 DAWN CLI")
+        return cliHost.setMode(id, mode, resumeSessionId)
+      },
     },
     terminals: terminalControl,
     terminalOwnerAllowed: id => nativeRuntime.canControlTerminal(id),
@@ -1932,9 +1986,15 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     }
     cliHost = new DesktopCliHost({ ...opts.desktopCli,
       history: cliHistory,
+      showSSH: (id, name) => {
+        if (!showSSH || !terminalControl.has(id)) throw new Error('请在 DAWN 内置终端中选择服务器')
+        showSSH(id, name)
+      },
       launch: (id, resumeSessionId) => remoteTerminals.has(id) ? remoteTerminals.launchCli(id) : terminalControl.launchCli(id, resumeSessionId),
       open: async (terminalId, workspace, agentId, resumeSessionId) => {
         const sharedOwner = terminalId ? remoteTerminals.ownerOf(terminalId) : undefined
+        if (terminalId && (remoteTerminals.has(terminalId) || sessionStore.get(terminalId)?.connectionId)
+          && (!sharedOwner || !remoteTerminals.isPresenting(terminalId))) throw new Error('远端终端尚未绑定或已断开')
         const shared = Boolean(sharedOwner)
         workspace = sharedOwner ? remoteTerminals.currentDirectory(terminalId!) : desktopWorkspace(workspace, projectStore.list())
         let sessionId: string
@@ -2015,6 +2075,10 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       return () => {
         远端状态变了 = undefined
       }
+    },
+    onTerminalSSH(cb) {
+      showSSH = cb
+      return () => { showSSH = undefined }
     },
     onRemoteListChanged(cb) {
       远端名单变了 = cb

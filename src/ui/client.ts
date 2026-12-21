@@ -1,3 +1,4 @@
+import { TerminalSSHPush } from '../protocol/terminal.js'
 /**
  * 渲染进程的取数客户端。
  *
@@ -128,6 +129,7 @@ export interface UpdateSubscription {
    * 界面这边没有任何别的办法知道。
    */
   onRemoteListChanged?: () => void
+  onTerminalSSH?: (terminalId: string, name: string) => void
   /**
    * 更新的进度（2026-09-06）：**同一条通道的第四种载荷，推的是整份状态**。
    *
@@ -239,7 +241,7 @@ export function createClient(
      *   - 畸形 / 版本不符 ⇒ 丢弃并出声
      *   - 处理者抛错 ⇒ 出声并继续（一个渲染错误不该让整条流断掉）
      */
-    subscribeUpdates({ onUpdate, onResync, onProblem, onRemote, onRemoteListChanged, onUpdatePush, onOpenSession }: UpdateSubscription): () => void {
+    subscribeUpdates({ onUpdate, onResync, onProblem, onRemote, onRemoteListChanged, onTerminalSSH, onUpdatePush, onOpenSession }: UpdateSubscription): () => void {
       const problem = (m: string) => onProblem?.(m)
       const src = eventSource ?? window.dawn?.onEvent
       if (!src) {
@@ -256,6 +258,12 @@ export function createClient(
          * 不先分派的话，每一条远端状态都会被下面那句判成「不合协议」并出声——
          * 一条正常的推送变成一次报警，报警多了就没人看了。
          */
+        if (raw && typeof raw === 'object' && 'terminalSSH' in raw) {
+          const request = TerminalSSHPush.safeParse(raw)
+          if (request.success) onTerminalSSH?.(request.data.terminalSSH.terminalId, request.data.terminalSSH.name)
+          else problem('无效的服务器选择请求')
+          return
+        }
         const remote = RemoteUpdateSchema.safeParse(raw)
         if (remote.success) {
           onRemote?.(remote.data)

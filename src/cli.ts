@@ -8,6 +8,7 @@
  *
  * 环境变量：DAWN_CONFIG（默认 providers.yaml）、DAWN_DB（默认 .dawn.db）
  */
+import { showServerPicker } from "./cli/desktop-client.js"
 import { runCliAgent } from "./cli/agent.js"
 import { CLI_HELP } from "./cli/presentation.js"
 import Database from "better-sqlite3"
@@ -245,6 +246,10 @@ async function agent(agentId?: string, resume?: string | true): Promise<never> {
 }
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv
+  if (cmd === 'ssh') {
+    console.log(await showServerPicker(rest.join(' ').trim()))
+    return
+  }
   if (cmd === '--resume') {
     if (rest.length > 1 || rest[0]?.startsWith('-')) throw new Error('用法：dawn --resume [完整会话ID]')
     return agent(undefined, rest[0] || true)

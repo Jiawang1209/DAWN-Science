@@ -21,6 +21,7 @@ export interface DesktopCliOptions {
   entry: string; executable: string; descriptor: string
   launch: (terminalId: string, resumeSessionId?: string) => Promise<void>
   open: (terminalId: string | undefined, workspace: string, agentId?: string, resumeSessionId?: string) => Promise<DesktopScope>
+  showSSH?: (terminalId: string, name: string) => void
   history?: (workspace: string) => Promise<CliHistoryEntry[]>
 }
 const allowed = new Set(['writeToSession', 'answerPermission', 'answerQuestion', 'abortSession', 'acquireLease'])
@@ -157,6 +158,14 @@ export class DesktopCliHost {
         const expected = Buffer.from(this.descriptor!.token)
         if (frame.version !== 1 || token.length !== expected.length || !timingSafeEqual(token, expected)) throw new Error('DAWN 本机连接认证失败')
         if (typeof frame.workspace !== 'string' || !frame.workspace || frame.terminalId !== undefined && typeof frame.terminalId !== 'string' || frame.agentId !== undefined && typeof frame.agentId !== 'string') throw new Error('无效的 CLI 连接请求')
+        // A CLI may ask for the picker. Selecting the actual server stays in the desktop UI.
+        if (frame.ssh !== undefined) {
+          clearTimeout(authTimer)
+          if (!this.opts.showSSH || !frame.terminalId || typeof frame.ssh !== 'string' || frame.ssh.length > 256 || /[\x00-\x1f\x7f]/.test(frame.ssh))
+            throw new Error('请在 DAWN 内置终端中选择服务器')
+          this.opts.showSSH(frame.terminalId, frame.ssh)
+          send(socket, { picker: true }); socket.end(); return
+        }
         if (frame.history === true) {
           clearTimeout(authTimer)
           const entries = await this.history(frame.workspace)

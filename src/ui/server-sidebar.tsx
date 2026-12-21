@@ -5,7 +5,7 @@ import { $accent, hex转hsv } from "./state/accent.js"
 import { groupServerProjects, type ServerProject, type ServerGroup, type ServerProjectGroup } from "./server-navigation.js"
 import { Button } from "./primitives.js"
 import { HoverCard, 浮层事件, type 悬停浮层 } from "./hover-card.js"
-import { 服务器图标, 服务器描边图标, 三角图标, 加号描边图标, 新建会话图标 } from "./icons.js"
+import { 终端图标, 服务器图标, 服务器描边图标, 三角图标, 加号描边图标, 新建会话图标 } from "./icons.js"
 import { 多久之前, 年月日时分 } from "./format.js"
 import { t, tf } from "./i18n/index.js"
 
@@ -19,6 +19,7 @@ export interface ServerSidebarProps {
   onAdd: () => void
   onEdit: (connection: RemoteConnection) => void
   onConnect: (id: string) => void
+  onTerminal?: ((id: string) => void) | undefined
   onDisconnect: (id: string) => void
   onNewTask: (connection: RemoteConnection) => void
   onNewProject?: ((connection: RemoteConnection) => void) | undefined
@@ -89,6 +90,8 @@ export function ServerSidebar(p: ServerSidebarProps) {
               </span></>}
             </Button>
           {p.renderSelection(group)}
+          {c && p.onTerminal && <Button variant="ghost" size="inline" className="server-new" aria-label={t("打开服务器终端")}
+            disabled={busy} onClick={() => p.onTerminal?.(c.id)}><终端图标 /></Button>}
           {c ? <Button variant="ghost" size="inline" className="server-new" aria-label={t("新建远端任务")} disabled={busy} onClick={() => {
             if (p.folded(group.id)) p.onToggle(group.id)
             p.onNewTask(c)

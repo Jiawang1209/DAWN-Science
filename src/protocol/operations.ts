@@ -700,8 +700,12 @@ export const OPERATIONS = {
         /** 在哪个项目里开。**不给 = 没有打开项目**，那时开在家目录 */
         projectId: z.string().min(1).optional(),
         ownerSessionId: z.string().min(1).optional(),
+        /** A standalone SSH tab. Never combine a new target with an existing owner. */
+        connectionId: z.string().min(1).optional(),
+        remoteProjectPath: remoteProjectPath.optional(),
       })
-      .strict(),
+      .strict()
+      .refine(x => x.connectionId ? !x.ownerSessionId && !x.projectId : !x.remoteProjectPath),
     response: SessionSummarySchema,
     mutating: true,
   },

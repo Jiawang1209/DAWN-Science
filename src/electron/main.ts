@@ -561,6 +561,11 @@ function 接上事件流(win: BrowserWindow): void {
     })
   })
 
+  const offTerminalSSH = workbench.onTerminalSSH((terminalId, name) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC_EVENT_CHANNEL, {
+      workbenchProtocolVersion: WORKBENCH_PROTOCOL_VERSION, terminalSSH: {terminalId, name},
+    })
+  })
   const offRemoteList = workbench.onRemoteListChanged(() => {
     if (win.isDestroyed()) return
     win.webContents.send(IPC_EVENT_CHANNEL, {
@@ -573,6 +578,7 @@ function 接上事件流(win: BrowserWindow): void {
     offRunOverview()
     offRemote()
     offRemoteList()
+    offTerminalSSH()
     offUpdate()
   })
 }

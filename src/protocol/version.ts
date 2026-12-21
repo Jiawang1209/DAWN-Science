@@ -641,7 +641,8 @@
 /** 8.85: optional saved remote Python execution, scoped save for rerun and cell progress. */
 /** 8.86: user-initiated file dock operations. */
 /** 8.87: project folder status, offline previews and relocation. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.87"
+/** 8.88: Open a managed SSH terminal before starting an Agent conversation. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.88"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

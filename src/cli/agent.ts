@@ -4,6 +4,7 @@ import { CliTui } from './tui.js'
 import type { AgentEvent } from '../runtime/types.js'
 import type { DesktopCliEvent } from './desktop-wire.js'
 import type { QuestionRecord, QuestionAnswer } from '../protocol/questions.js'
+import { showServerPicker } from './desktop-client.js'
 import { openCliContext } from './context.js'
 import { CLI_HELP, plain, toolDetail } from './presentation.js'
 import { ResumeCancelled } from './history-picker.js'
@@ -285,6 +286,15 @@ export async function runCliAgent(agentId?: string, resume?: string | true): Pro
       return
     }
     if (busy || planWriting) { say('当前回合仍在运行；Ctrl-C 停止，或 /exit 返回 Shell。'); return }
+    const ssh = /^\/ssh(?:[ \t]+([^\r\n]+))?$/.exec(line)
+    // Only a direct connection request opens the picker. Never forward it as a shell command.
+    const connect = process.env.DAWN_TERMINAL_ID && /^(?:请)?(?:帮我)?连接(?:到)?\s*([^，。！？；,;!?\r\n]{0,80}服务器)[。！]?$/.exec(line)
+    if (ssh || line === '/servers' || connect) {
+      const name = (ssh?.[1] ?? (connect ? connect[1] : '') ?? '').trim()
+      say(await showServerPicker(name === '服务器' ? '' : name))
+      prompt()
+      return
+    }
     suggestions?.reset()
     busy = true; prompt()
     try { await call('writeToSession', { sessionId, data: line, as: 'user' }) }
@@ -309,7 +319,10 @@ export async function runCliAgent(agentId?: string, resume?: string | true): Pro
   input.on('end', onEnd); process.on('SIGTERM', onTerminate); process.on('SIGINT', onInterrupt)
   try {
     await Promise.all([refreshUsage(), refreshPermissions(), refreshPlan()])
-    if (view) { view.start(); if (restored) view.restore(restored) }
+    if (view) {
+      view.start()
+      if (restored && (!shared || restored.items.length || restored.truncated)) view.restore(restored)
+    }
     else {
       say('\nDAWN Science\n')
       status(); say('/exit 返回 Shell · /help 帮助 · Ctrl-C 停止\n')

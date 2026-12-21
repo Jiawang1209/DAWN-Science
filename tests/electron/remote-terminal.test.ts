@@ -8,7 +8,7 @@ import { startLoopbackSsh } from '../helpers/loopback-ssh.js'
 
 const cleanups:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const f of cleanups.splice(0)) await f()})
-async function setup(){
+async function setupServer(){
  const ssh=await startLoopbackSsh(),dir=mkdtempSync(join(tmpdir(),'dawn-shared-remote-'))
  const configPath=join(dir,'providers.yaml')
  writeFileSync(configPath,'agents:\n  chat:\n    kind: native\n    provider: deepseek\n    model: deepseek-flash\n    capabilities: [chat, exec]\n  shell:\n    kind: pty\n    command: /bin/bash\n    args: ["--noprofile", "--norc", "-i"]\n    capabilities: [exec]\n')
@@ -16,6 +16,10 @@ async function setup(){
  cleanups.push(async()=>{await wb.closeAsync(3000);await ssh.close();rmSync(dir,{recursive:true,force:true})})
  const call=async(op:any,input:any)=>{const r=await wb.server.handle(op,input);expect(r.ok,JSON.stringify(r)).toBe(true);return(r as any).data}
  const conn=await call('saveConnection',{label:'isolated-server',host:ssh.host,port:ssh.port,username:ssh.username,secret:ssh.password})
+ return {wb,ssh,dir,conn,call}
+}
+async function setup(){
+ const {wb,ssh,dir,conn,call}=await setupServer()
  const task=await call('createTask',{agentId:'chat',connectionId:conn.id})
  const terminal=await call('createTerminalSession',{agentId:'shell',ownerSessionId:task.sessionId})
  return{wb,ssh,dir,task,terminal,conn,call}
@@ -119,5 +123,31 @@ describe('remote terminal owner wiring',()=>{
   await x.call('stopSession',{sessionId:x.terminal.sessionId})
   expect(x.wb.sessions.isLive(x.task.sessionId)).toBe(true)
   expect((await x.call('subscribeSession',{sessionId:x.task.sessionId})).state).not.toBe('exited')
+ })
+})
+
+describe('terminal-first SSH',()=>{
+ it('opens a server shell without a task and keeps local history out of the unbound terminal',async()=>{
+  const {call,conn,ssh,wb}=await setupServer()
+  const terminal=await call('createTerminalSession',{agentId:'shell',connectionId:conn.id})
+  const terminalId=terminal.sessionId
+  expect(terminal.remote).toMatchObject({connectionId:conn.id,cwd:ssh.workspace})
+  expect(await call('getTerminalAgentMode',{terminalId})).toEqual({mode:'normal',remote:expect.objectContaining({connectionId:conn.id,label:conn.label,cwd:ssh.workspace})})
+  expect(await call('listTasks',{})).toEqual([])
+  expect(await call('listTerminalAgentHistory',{terminalId})).toEqual([])
+  await call('acquireLease',{sessionId:terminalId,holder:'user'})
+  await call('writeToSession',{sessionId:terminalId,as:'user',data:"mkdir first; cd first\r"})
+  await vi.waitFor(async()=>expect((await call('getTerminalAgentMode',{terminalId})).remote.cwd).toBe(join(ssh.workspace,'first')))
+  expect((await wb.server.handle('setTerminalAgentMode',{terminalId,mode:'dawn',resumeSessionId:'local'})).ok).toBe(false)
+  expect(await call('listTasks',{})).toEqual([])
+  await call('disconnectRemote',{id:conn.id})
+  expect((await wb.server.handle('setTerminalAgentMode',{terminalId,mode:'dawn'})).ok).toBe(false)
+ })
+ it('rejects ambiguous owners, non-PTY agents and unknown servers without local fallback',async()=>{
+  const {wb,conn,call}=await setupServer()
+  for(const req of [{ownerSessionId:'other'},{projectId:'local'},{agentId:'chat'},{connectionId:'missing'}]){
+   expect((await wb.server.handle('createTerminalSession',{agentId:'shell',connectionId:conn.id,...req})).ok).toBe(false)
+  }
+  expect(await call('listTemporarySessions',{})).toEqual([])
  })
 })

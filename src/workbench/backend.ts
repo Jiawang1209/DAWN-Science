@@ -529,12 +529,20 @@ interface RemoteExecutorLike {
 const 诊断图PNG =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mO4Y6NBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKMMAExsYKfaAAAAAElFTkSuQmCC"
 
-export function createWorkbenchBackend(opts: WorkbenchBackendOptions): WorkbenchBackend {
+// The optional starting directory comes only from the desktop's live SSH Shell.
+// It is separate from the project root and is never accepted from IPC.
+type DesktopBackend = Omit<WorkbenchBackend, 'createTask'> & {
+  createTask(request: Parameters<WorkbenchBackend['createTask']>[0], shellCwd?: string): Promise<unknown>
+}
+
+export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBackend {
   const folders=projectFolders(opts)
   const debugCode=debugSessions()
   const suggestions = new Map<string,{sessionId:string;text:string;controller:AbortController}>()
   const terminalRequest = <T>(f: () => T): T => {
     const failed = (error: unknown): never => {
+      if (error instanceof Error && error.name === 'ManualSSHError')
+        throw fault("invalid_request", "当前是手动 SSH 连接，请点击终端上方的 SSH，在新标签中连接服务器后再进入 DAWN 模式")
       throw fault("invalid_request", "终端协助操作失败：{0}", error instanceof Error ? error.message : String(error))
     }
     try {
@@ -2573,7 +2581,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     }
     return member
   }
-  const backend: WorkbenchBackend = {
+  const backend: DesktopBackend = {
     ...createArtifactOperations({store:opts.artifactStore,retention:opts.artifactRetention,readOnly:opts.readOnly,sourceSupported:id=>registry.agents[sessions.get(id)?.agentId ?? '']?.kind==='native',session:id=>sessions.get(id),changed:projectId=>{for(const s of sessions.listByProject(projectId))events.invalidateArtifacts(s.id)}}),
     listBots: async ({includeArchived}) => botOperation(() => {requireBots();return {bots: opts.bots!.list(includeArchived === undefined ? {} : {includeArchived})}}),
     createBot: async input => botOperation(async () => {requireBots();await validateBotModel({...input, id: "new", enabled: input.enabled ?? true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()});return {bot: opts.bots!.create(input)}}),
@@ -3242,7 +3250,20 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {}
     },
 
-    createTerminalSession: async ({ agentId, projectId, ownerSessionId }) => {
+    createTerminalSession: async ({ agentId, projectId, ownerSessionId, connectionId, remoteProjectPath }) => {
+      if (connectionId) {
+        if (ownerSessionId || projectId || registry.agents[agentId]?.kind !== "pty")
+          throw fault("invalid_request", "服务器终端需要独立的 PTY")
+        const remote = await 造远端参数(connectionId, remoteProjectPath, remoteProjectPath)
+        if (remoteProjectPath) {
+          await checkRemoteProject(connectionId, remoteProjectPath)
+          if (folders.moving(remoteProjectPath, connectionId)) throw unavailable()
+        }
+        const project = projects.ensureTemporary(要有临时根())
+        const terminal = await 起一个会话(project.projectId, agentId, undefined, remote.spec)
+        remote.认领(terminal.sessionId)
+        return terminal
+      }
       if (ownerSessionId) return terminalRequest(async () => {
         // A Normal Shell belongs to the saved conversation, even when its Agent is paused.
         // Live model control still goes through terminalOwner / validateTerminalOwner.
@@ -3368,7 +3389,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return {...task, ...(owner?.title ? { title: owner.title } : {}), ...(!task.workspace && !task.connectionId && owner?.workspace ? {scratchWorkspace: owner.workspace} : {})}
     }),
 
-    createTask: async ({ agentId, workspace, connectionId, remoteProjectPath, contextFromSessionId, contextThroughEntryId }) => {
+    createTask: async ({ agentId, workspace, connectionId, remoteProjectPath, contextFromSessionId, contextThroughEntryId }, shellCwd) => {
       const store = 任务库()
       if (!scratchRoot) throw fault("internal_error", "本次运行没有装配临时会话的目录根")
       /**
@@ -3428,7 +3449,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const sourceSession = contextFromSessionId ? sessions.get(contextFromSessionId) : undefined
       if (contextFromSessionId && !sourceSession) throw fault("not_found", "要继承的会话已经不存在")
       const 远端参数 = connectionId
-        ? await 造远端参数(connectionId, remoteProjectPath ?? sourceSession?.remoteCwd, remoteProjectPath ?? sourceSession?.remoteProjectPath)
+        ? await 造远端参数(connectionId, shellCwd ?? remoteProjectPath ?? sourceSession?.remoteCwd, remoteProjectPath ?? sourceSession?.remoteProjectPath)
         : undefined
       if (connectionId && remoteProjectPath) {
         await checkRemoteProject(connectionId, remoteProjectPath)

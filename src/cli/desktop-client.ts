@@ -52,15 +52,29 @@ export async function connectDesktopCli(descriptor: DesktopDescriptor, workspace
 }
 
 export async function listDesktopHistory(descriptor: DesktopDescriptor, workspace: string): Promise<CliHistoryEntry[]> {
+  return desktopRequest(descriptor, { workspace, history: true }, frame => Array.isArray(frame.history) ? frame.history : undefined)
+}
+
+export async function showServerPicker(name: string): Promise<string> {
+  const { DAWN_TERMINAL_ID: terminalId, DAWN_CLI_DESCRIPTOR: file } = process.env
+  if (!terminalId || !file) throw new Error('请在 DAWN 内置终端中选择服务器')
+  const { readFile } = await import('node:fs/promises')
+  const descriptor = JSON.parse(await readFile(file, 'utf8'))
+  await desktopRequest(descriptor, { workspace: process.cwd(), terminalId, ssh: name }, frame => frame.picker === true ? true : undefined)
+  return '请在 SSH 菜单确认服务器，在新标签中连接。'
+}
+
+async function desktopRequest<T>(descriptor: DesktopDescriptor, request: object, parse: (frame: Record<string, unknown>) => T | undefined): Promise<T> {
   if (!descriptor || descriptor.version !== 1 || typeof descriptor.socket !== 'string' || typeof descriptor.token !== 'string') throw new Error('无效的 DAWN 连接文件')
   const socket = createConnection(descriptor.socket)
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => socket.destroy(new Error('读取历史会话超时')), 15_000)
-    socket.once('connect', () => send(socket, { ...descriptor, workspace, history: true }))
+    const timer = setTimeout(() => socket.destroy(new Error('桌面请求超时')), 15_000)
+    socket.once('connect', () => send(socket, { ...descriptor, ...request }))
     socket.on('error', reject)
-    socket.once('close', () => { clearTimeout(timer); reject(new Error('读取历史会话连接已断开')) })
+    socket.once('close', () => { clearTimeout(timer); reject(new Error('桌面连接已断开')) })
     frames(socket, frame => {
-      if (Array.isArray(frame.history)) { resolve(frame.history); socket.end() }
+      const value = parse(frame)
+      if (value !== undefined) { resolve(value); socket.end() }
       else if (frame.error) { reject(new Error(frame.error)); socket.destroy() }
     })
   })

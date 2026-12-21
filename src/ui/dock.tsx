@@ -17,9 +17,58 @@ import { $dockChunks } from "./state/index.js"
 import type { SessionSummary } from "../protocol/index.js"
 
 import { t, tf } from "./i18n/index.js"
-import { 终端图标, 加号图标, 返回图标 } from './icons.js'
+import { SessionMenu } from './session-menu-items.js'
+import type { RemoteConnection } from '../protocol/index.js'
+import { 终端图标, 加号图标, 返回图标, 服务器图标 } from './icons.js'
 import { TerminalPermissionControl } from './terminal-permissions.js'
+type SSHMenu = {
+  connections: readonly RemoteConnection[]
+  busy: boolean
+  picker: React.RefObject<((name: string) => void) | null>
+  open: (id: string) => void
+  add: () => void
+  local: () => void
+}
+
+function TerminalServers({ servers }: { servers: SSHMenu }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [position, place] = useState<{ top: number; left: number }>()
+  const [query, setQuery] = useState('')
+  const open = useCallback((name: string) => {
+    const rect = button.current?.getBoundingClientRect()
+    if (!rect || button.current?.disabled) return
+    setQuery(name)
+    place({ top: rect.bottom + 4, left: rect.left })
+  }, [])
+  useEffect(() => {
+    servers.picker.current = open
+    return () => { servers.picker.current = null }
+  }, [servers.picker, open])
+  const matches = servers.connections.filter(c => c.label === query || c.host === query || c.username + '@' + c.host === query)
+  const close = () => place(undefined)
+  return <>
+    <Button ref={button} variant="ghost" size="sm" disabled={servers.busy}
+      aria-haspopup="menu" aria-expanded={!!position} aria-label={t("连接服务器")}
+      onClick={() => open('')}><服务器图标 />{servers.busy ? t("连接中") : "SSH"}</Button>
+    {position && <SessionMenu label={t("连接服务器")} position={position} onClose={close} restoreFocus={() => button.current?.focus()}>
+      <div className="terminal-servers">
+        {query && !matches.length && <p>{t("未找到同名服务器，请选择或添加。")}</p>}
+        {(matches.length ? matches : servers.connections).map(c => {
+          const address = c.username + '@' + c.host + ':' + c.port
+          return <Button key={c.id} variant="ghost" size="sm" role="menuitem"
+            disabled={c.state.kind === 'connecting'} onClick={() => { close(); servers.open(c.id) }}>
+            <服务器图标 /><span>{c.label}<small title={address}>{address}</small></span>
+          </Button>
+        })}
+        <Button variant="ghost" size="sm" role="menuitem" onClick={() => { close(); servers.add() }}><加号图标 />{t("添加服务器")}</Button>
+        <Button variant="ghost" size="sm" role="menuitem" onClick={() => { close(); servers.local() }}><终端图标 />{t("新建本地终端")}</Button>
+      </div>
+    </SessionMenu>}
+  </>
+}
+
 export function TerminalDock({
+  servers,
   client,
   onSelectionSideAsk,
   onSelectionConversation,
@@ -36,6 +85,7 @@ export function TerminalDock({
   fullPage = false,
   returning = false,
 }: {
+  servers?: SSHMenu | undefined
   client?: Pick<WorkbenchClient, 'get'> | undefined
   onSelectionSideAsk?: ((quote: SelectionQuote) => void | Promise<void>) | undefined
   onSelectionConversation?: ((quote: SelectionQuote, sessionId: string) => void | Promise<void>) | undefined
@@ -64,6 +114,10 @@ export function TerminalDock({
   const [agentState, setAgentState] = useState<{ terminalId: string; state: TerminalAgentState }>()
   const reportState = useCallback((state: TerminalAgentState) => { if (currentId) setAgentState({ terminalId: currentId, state }) }, [currentId])
   const currentTerminal = terminals.find(x => x.sessionId === currentId)
+  const tabStrip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    tabStrip.current?.querySelector('.current')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [currentId])
   const exited = currentTerminal?.state === 'exited'
   const remote = (agentState && agentState.terminalId === currentId ? agentState.state.remote : undefined) ?? currentTerminal?.remote
   const location = remote ? `${remote.label}:${remote.cwd}` : workspace
@@ -72,7 +126,7 @@ export function TerminalDock({
     <section className={`dock${fullPage ? " terminal-workspace" : ""}`} aria-label={t("终端")}>
       <div className="dock-tabs">
         <span className="dock-title"><终端图标 />{t("终端")}</span>
-        <div className="dock-terminal-tabs">
+        <div className="dock-terminal-tabs" ref={tabStrip}>
         {terminals.map((台, i) => (
           <span key={台.sessionId} className={`dock-tab${台.sessionId === currentId ? " current" : ""}`}>
             <Button
@@ -82,7 +136,7 @@ export function TerminalDock({
               onClick={() => onPick(台.sessionId)}
             >
               {/* 终端没有标题可言，**给它一个稳定的序号**比显示一串 id 强 */}
-              {tf("终端 {0}", i + 1)}
+              {台.remote ? <span className="terminal-server-label" title={台.remote.label}>{台.remote.label}</span> : tf("终端 {0}", i + 1)}
               {台.state === "exited" ? <span className="hint"> {t("已结束")}</span> : null}
             </Button>
             <Button
@@ -97,6 +151,7 @@ export function TerminalDock({
         ))}
         </div>
         <Button variant="ghost" size="icon" disabled={!canOpen} onClick={onNew} aria-label={t("＋ 新开一个")}><加号图标 /></Button>
+        {servers && canOpen && <TerminalServers servers={servers} />}
         <span className="spacer" />
         {/* **路径要摆出来**：终端开在哪个目录，是它唯一会让人猜错的事 */}
         {location ? <span className="dock-cwd" title={location}>{fullPage && !remote ? location.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || location : location}</span> : null}

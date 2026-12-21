@@ -271,3 +271,11 @@ it('ignores terminal device replies when checking for human pending input', asyn
     expect(write).toHaveBeenCalledExactlyOnceWith('dawn\r')
   } finally { control.dispose() }
 })
+
+it('points a manually opened SSH process to a managed terminal without injecting dawn', async () => {
+  const { control, write } = setup(() => '/usr/bin/ssh')
+  try {
+    await expect(control.launchCli('t')).rejects.toThrow(/SSH.*新标签/)
+    expect(write).not.toHaveBeenCalled()
+  } finally { control.dispose() }
+})

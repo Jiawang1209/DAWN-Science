@@ -1,7 +1,7 @@
 import type { SelectionQuote } from '../protocol/selection-quotes.js'
 import { TerminalConversationActions } from './terminal-conversation-actions.js'
 import type { TerminalSearchRequest } from './terminal-keys.js'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkbenchClient } from './client.js'
 /**
  * 原生终端工作区。对话视图中占满主区，只显示一份 xterm；
@@ -32,11 +32,13 @@ type SSHMenu = {
 
 function TerminalServers({ servers }: { servers: SSHMenu }) {
   const button = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
   const [position, place] = useState<{ top: number; left: number }>()
   const [query, setQuery] = useState('')
-  const open = useCallback((name: string) => {
+  const open = useCallback((name: string, origin: Element | null = document.activeElement) => {
     const rect = button.current?.getBoundingClientRect()
     if (!rect || button.current?.disabled) return
+    returnFocus.current = origin instanceof HTMLElement ? origin : button.current
     setQuery(name)
     place({ top: rect.bottom + 4, left: rect.left })
   }, [])
@@ -50,10 +52,12 @@ function TerminalServers({ servers }: { servers: SSHMenu }) {
   return <>
     <Button ref={button} className="terminal-ssh-trigger" variant="ghost" size="sm" disabled={servers.busy}
       aria-haspopup="menu" aria-expanded={!!position} aria-label={t("连接服务器")}
-      onClick={() => open('')}>
+      onClick={() => open('', button.current)}>
       <服务器描边图标 />{servers.busy ? t("连接中") : "SSH"}<下拉图标 className="ssh-chevron" />
     </Button>
-    {position && <SessionMenu label={t("连接服务器")} position={position} onClose={close} restoreFocus={() => button.current?.focus()}>
+    {position && <SessionMenu label={t("连接服务器")} position={position} onClose={close}
+      focusFirst={!query || matches.length > 0}
+      restoreFocus={() => (returnFocus.current?.isConnected ? returnFocus.current : button.current)?.focus()}>
       <div className="terminal-servers" onPointerMove={event => {
         // Keep the keyboard target on the row the pointer highlights.
         const row = (event.target as Element).closest<HTMLButtonElement>('[role="menuitem"]')
@@ -84,6 +88,25 @@ function TerminalServers({ servers }: { servers: SSHMenu }) {
       </div>
     </SessionMenu>}
   </>
+}
+
+function RemoteLocation({ label, cwd }: { label: string; cwd: string }) {
+  const full = useRef<HTMLSpanElement>(null)
+  const [compact, setCompact] = useState(false)
+  const location = `${label}:${cwd}`
+  useLayoutEffect(() => {
+    const node = full.current!
+    const measure = () => setCompact(node.scrollWidth > node.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [location])
+  // Keep the full text in layout so shortening it cannot trigger a resize loop.
+  return <span className="dock-cwd dock-remote" title={location}>
+    <span ref={full} style={{ visibility: compact ? 'hidden' : 'visible' }}>{location}</span>
+    {compact && <span><span className="dock-host">{label}</span>:{cwd.replace(/\/+$/, '').replace(/^\/.+\//, '…/') || '/'}</span>}
+  </span>
 }
 
 export function TerminalDock({
@@ -140,7 +163,6 @@ export function TerminalDock({
   const exited = currentTerminal?.state === 'exited'
   const remote = (agentState && agentState.terminalId === currentId ? agentState.state.remote : undefined) ?? currentTerminal?.remote
   const location = remote ? `${remote.label}:${remote.cwd}` : workspace
-  const shortPath = remote?.cwd.replace(/\/+$/, '').replace(/^\/.+\//, '…/') || '/'
 
   return (
     <section className={`dock${fullPage ? " terminal-workspace" : ""}`} aria-label={t("终端")}>
@@ -175,11 +197,10 @@ export function TerminalDock({
         {servers && canOpen && <TerminalServers servers={servers} />}
         <span className="spacer" />
         {/* **路径要摆出来**：终端开在哪个目录，是它唯一会让人猜错的事 */}
-        {location && <span className="dock-cwd" title={location}>
-          {!fullPage ? location : remote
-            ? <><span className="dock-host">{remote.label}</span>:{shortPath}</>
-            : location.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || location}
-        </span>}
+        {fullPage && remote ? <RemoteLocation label={remote.label} cwd={remote.cwd} />
+          : location && <span className="dock-cwd" title={location}>
+            {fullPage ? location.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || location : location}
+          </span>}
         {currentId ? <TerminalConversationActions key={`terminal-actions:${currentId}`} client={client} terminalId={currentId}
           sessionId={agentState?.terminalId === currentId ? agentState.state.sessionId : undefined} onFind={() => requestSearch('content')} /> : null}
         {client && !exited && currentId && agentState?.terminalId === currentId && agentState.state.mode === 'dawn' && agentState.state.sessionId

@@ -52,7 +52,8 @@ export function SessionMenuItems({ pinned, unread, actions, onRename, onClose, o
 }
 
 /** 脱离滚动容器，并按渲染后的真实尺寸收进视口；短窗口通过内部滚动保持每项可达。 */
-export function SessionMenu({ label, position, onClose, restoreFocus, onContextMenu, children, portalRoot }: {
+export function SessionMenu({ label, position, onClose, restoreFocus, onContextMenu, children, portalRoot, focusFirst = true }: {
+  focusFirst?: boolean
   portalRoot?: HTMLElement
   label: string
   position: { top: number; left: number }
@@ -75,7 +76,10 @@ export function SessionMenu({ label, position, onClose, restoreFocus, onContextM
     return () => window.removeEventListener("resize", place)
   }, [position.top, position.left])
   useEffect(() => {
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+    if (focusFirst) menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+    else menu.current?.focus()
+  }, [focusFirst])
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault()
@@ -88,12 +92,12 @@ export function SessionMenu({ label, position, onClose, restoreFocus, onContextM
   }, [])
   return createPortal(<>
     <div className="menu-scrim" onClick={onClose} onContextMenu={e => { e.preventDefault(); if (onContextMenu) onContextMenu(e); else onClose() }} />
-    <div ref={menu} className="row-menu session-context-menu" role="menu" aria-label={label} style={placed} onKeyDown={e => {
+    <div ref={menu} className="row-menu session-context-menu" role="menu" tabIndex={focusFirst ? undefined : -1} aria-label={label} style={placed} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
       e.preventDefault()
       const items = [...menu.current!.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')]
       const index = items.indexOf(document.activeElement as HTMLElement)
-      const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+      const next = e.key === "Home" ? 0 : e.key === "End" || (index < 0 && e.key === "ArrowUp") ? items.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
       items[next]?.focus()
     }}>{children}</div>
   </>, portalRoot ?? document.body)

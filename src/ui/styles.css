@@ -1801,14 +1801,15 @@ textarea[data-moving-text] { cursor: move; }
 .terminal-workspace .dock-tab.current:has(.terminal-server-icon) { background: var(--dawn-accent-soft); }
 .dock-tab.current .terminal-server-icon { color: var(--dawn-accent); }
 .terminal-workspace .dock-cwd { max-width: 20ch; }
-.terminal-workspace .dock-cwd:has(.dock-host) { max-width: 26ch; }
+.terminal-workspace .dock-remote { display: grid; max-width: 26ch; }
+.dock-remote > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .dock-host { display: inline-block; max-width: 12ch; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; }
 .terminal-workspace .dock-content { flex: 1; height: auto; max-height: none; padding: 18px 24px; overflow: hidden; }
 .terminal-cli-hint { font-size: var(--dawn-fs-badge); color: var(--dawn-text-3); white-space: nowrap; }
 @media (max-width: 1100px) {
   .terminal-workspace .dock-tabs { flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
   .terminal-workspace .dock-cwd { max-width: 12ch; }
-  .terminal-workspace .dock-cwd:has(.dock-host) { max-width: 18ch; }
+  .terminal-workspace .dock-remote { max-width: 18ch; }
   .dock-host { max-width: 7ch; }
   .terminal-workspace .dock-terminal-tabs { max-width: 40%; }
   .terminal-cli-hint { white-space: normal; }

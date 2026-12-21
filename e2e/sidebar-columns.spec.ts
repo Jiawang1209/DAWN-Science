@@ -7,7 +7,7 @@ import { test, expect, 开一段临时会话, 在项目里开会话 } from "./fi
 
 test.use({ dawnOptions: { fakeSsh: true } })
 
-test("**收尾那一列与数字那一列，各自只有一条右缘**（含服务器收纳与已归档）", async ({ dawn }) => {
+test("五组计数的首位数字左对齐，行尾操作右对齐（含服务器与已归档）", async ({ dawn }) => {
   const { page } = dawn
   await 开一段临时会话(page, "散的")
   await 在项目里开会话(page)
@@ -49,14 +49,14 @@ test("**收尾那一列与数字那一列，各自只有一条右缘**（含服�
   await 同列(".side-section-title", "left", 4)
   await 同列(".side-section-count, .side-action-archive .side-count", "left", 5)
   const counts = page.locator(".side-section-count, .side-action-archive .side-count")
-  const right = await counts.evaluateAll(nodes => nodes.map(node => {
+  const left = await counts.evaluateAll(nodes => nodes.map(node => {
     const range = document.createRange()
     range.selectNodeContents(node)
-    return range.getBoundingClientRect().right
+    return range.getBoundingClientRect().left
   }))
   await page.mouse.move(400, 100)
   await page.locator(".sidebar").screenshot({ path: test.info().outputPath("counts.png"), scale: "css" })
-  expect(Math.max(...right) - Math.min(...right), JSON.stringify(right)).toBeLessThan(0.1)
+  expect(Math.max(...left) - Math.min(...left), JSON.stringify(left)).toBeLessThan(0.1)
   await 同列(".side-section .side-bulk, .side-section .server-bulk", "right", 3)
   await 同列(".sess-item .row-actions", "right", 2)
   await 同列(".sess-when", "right", 2)

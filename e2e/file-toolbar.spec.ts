@@ -1,6 +1,6 @@
 import { showProcessTools } from "./response-actions.js"
 import { existsSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import type { Locator, Page, TestInfo } from "@playwright/test"
 import { test, expect, 进坞, 在项目里开会话 } from "./fixtures.js"
 
@@ -63,8 +63,9 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   await checkBar(files)
   await expect(button(files, "上传")).toHaveCount(0)
   const machine = button(files, "复制本机项目文件夹路径")
+  const projectPath = realpathSync(workspace).split(sep).join("/")
   await machine.hover()
-  await expect(tip(page)).toHaveText(`本机 · 项目文件夹\n${realpathSync(workspace)}\n点击复制项目文件夹路径`)
+  await expect(tip(page)).toHaveText(`本机 · 项目文件夹\n${projectPath}\n点击复制项目文件夹路径`)
   const panel = (await files.boundingBox())!
   const hint = (await tip(page).boundingBox())!
   expect(hint.x).toBeGreaterThanOrEqual(panel.x)
@@ -73,7 +74,7 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   await page.context().grantPermissions(["clipboard-write"])
   await machine.click()
   await expect(machine.getByRole("status")).toHaveText("已复制")
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(realpathSync(workspace))
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(projectPath)
   await capture(page, info, "local-copied", 112)
   await expect(button(files, "前进")).toBeVisible()
   await expect(button(files, "后退")).toBeVisible()

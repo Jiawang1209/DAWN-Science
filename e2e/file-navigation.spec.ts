@@ -1,6 +1,6 @@
 import { test, expect, 进坞, 在项目里开会话 } from "./fixtures.js"
 import { mkdirSync, writeFileSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 
 test("POSIX 文件名中的反斜杠不会被改成目录分隔符", async ({ dawn }) => {
   test.skip(process.platform === "win32", "Windows does not permit literal backslashes in filenames")
@@ -34,17 +34,18 @@ test("文件导航跨项目浏览、复制路径并保留会话工作目录", as
   await files.getByRole("button", { name: "在此处浏览：results", exact: true }).click()
   await expect(files.locator('.files-breadcrumbs [aria-current="location"]')).toHaveText("results")
   const machine = files.getByRole("button", { name: "复制本机项目文件夹路径", exact: true })
+  const projectPath = realpathSync(workspace).split(sep).join("/")
   await page.context().grantPermissions(["clipboard-write"])
   await machine.click()
   await expect(machine.getByRole("status")).toHaveText("已复制")
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(realpathSync(workspace))
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(projectPath)
   await files.getByRole("button", { name: "上一级", exact: true }).click()
   await expect(files.locator('.files-breadcrumbs [aria-current="location"]')).toHaveText("workspace")
   await files.getByRole("button", { name: "上一级", exact: true }).click()
   await files.getByRole("button", { name: "在此处浏览：sibling", exact: true }).click()
   await files.getByRole("button", { name: /^兄弟目录报告\.md/ }).click()
   await expect(files.locator(".file-preview h1")).toHaveText("项目外报告")
-  await expect(machine).toHaveAttribute("aria-description", realpathSync(workspace))
+  await expect(machine).toHaveAttribute("aria-description", projectPath)
   const image = files.locator(".file-preview img")
   await expect(image).toBeVisible()
   await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
@@ -62,7 +63,7 @@ test("文件导航跨项目浏览、复制路径并保留会话工作目录", as
   expect(clipboard.replace(/\\/g, "/")).toBe(realpathSync(sibling).replace(/\\/g, "/"))
   await machine.focus()
   await machine.press("Enter")
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(realpathSync(workspace))
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(projectPath)
   const guard = await page.evaluate(async () => {
     const projects = await window.dawn!.invoke("listProjects", {})
     const project = (projects.data as { projectId: string; workspace: string }[])[0]!

@@ -10,17 +10,23 @@ async function checkSegments(toolbar: Locator) {
   const edges = await toolbar.evaluate(el => {
     const [left, right] = [...el.querySelectorAll('button')]
     const frame = getComputedStyle(el)
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--dawn-accent)'
+    document.body.append(probe)
+    const accent = getComputedStyle(probe).color
+    probe.remove()
     const a = left!.getBoundingClientRect(), b = right!.getBoundingClientRect()
     const first = getComputedStyle(left!), second = getComputedStyle(right!)
     return {
       frame: frame.borderWidth,
       gap: b.left - a.right,
       divider: parseFloat(first.borderRightWidth) + parseFloat(second.borderLeftWidth),
-      sameColor: second.borderLeftColor === frame.borderTopColor && frame.borderTopColor !== 'rgba(0, 0, 0, 0)',
+      themed: second.borderLeftColor === accent && frame.borderTopColor === accent &&
+        [left!, right!].every(button => getComputedStyle(button.querySelector('.icon')!).color === accent),
       fullHeight: b.height === el.clientHeight,
     }
   })
-  expect(edges).toEqual({ frame: '1px', gap: 0, divider: 1, sameColor: true, fullHeight: true })
+  expect(edges).toEqual({ frame: '1px', gap: 0, divider: 1, themed: true, fullHeight: true })
 }
 async function selectTerminalRow(page:Page,pane:Locator,text:string){
   const row=pane.locator('.xterm-rows>div').filter({hasText:text}).first();await expect(row).toBeVisible();const box=(await row.boundingBox())!
@@ -70,7 +76,11 @@ test('conversation selection adds removable context, preserves both drafts, navi
   await sideInput.press('Enter');await expect(side.locator('.turn.user').last()).toContainText('引用（来源：会话文字片段）')
   await expect(side.locator('.turn.user').last()).toContainText('保留侧边草稿');await expect(side.getByLabel('待发引用')).toHaveCount(0)
   await expect(input).toHaveValue('保留原有草稿')
-  await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'展开',exact:true}).click();await page.getByRole('radio',{name:'暗色',exact:true}).click();await page.getByRole('button',{name:'返回',exact:true}).click()
+  await page.getByRole('button',{name:'设置',exact:true}).click()
+  await page.getByRole('button',{name:'展开',exact:true}).click()
+  await page.getByRole('radio',{name:'蓝',exact:true}).click()
+  await page.getByRole('radio',{name:'暗色',exact:true}).click()
+  await page.getByRole('button',{name:'返回',exact:true}).click()
   await page.setViewportSize({width:980,height:780});await selectText(page,reply);await shot(page,'03-chat-dark-narrow')
   await checkSegments(toolbar)
   await page.keyboard.press('Escape');await expect(page.getByRole('toolbar',{name:'选中文字操作'})).toHaveCount(0)

@@ -84,32 +84,35 @@ function TableView({
             {error}
           </span>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("复制表格")}
-          data-tooltip={copied ? t("已复制") : t("复制表格")}
-          onClick={copy}
-        >
-          {copied ? <勾图标 /> : <复制图标 />}
-          {copied && (
-            <span className="sr-only" role="status">
-              {t("已复制")}
-            </span>
-          )}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("导出 CSV")}
-          data-tooltip={t("导出 CSV")}
-          onClick={download}
-        >
-          <下载图标 />
-        </Button>
-        <Button variant="ghost" size="icon" aria-label={viewLabel} data-tooltip={viewLabel} onClick={toggle}>
-          {fullscreen ? <关闭图标 /> : <放大预览图标 />}
-        </Button>
+        <div className="markdown-table-group">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("复制表格")}
+            data-tooltip={copied ? t("已复制") : t("复制表格")}
+            onClick={copy}
+          >
+            {copied ? <勾图标 /> : <复制图标 />}
+            {copied && (
+              <span className="sr-only" role="status">
+                {t("已复制")}
+              </span>
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("导出 CSV")}
+            data-tooltip={t("导出 CSV")}
+            onClick={download}
+          >
+            <下载图标 />
+          </Button>
+          <span className="markdown-table-divider" aria-hidden="true" />
+          <Button variant="ghost" size="icon" aria-label={viewLabel} data-tooltip={viewLabel} onClick={toggle}>
+            {fullscreen ? <关闭图标 /> : <放大预览图标 />}
+          </Button>
+        </div>
       </div>
       <div>
         <table ref={table} data-streamdown="table">

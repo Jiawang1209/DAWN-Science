@@ -2693,7 +2693,7 @@ textarea[data-moving-text] { cursor: move; }
   display: flex; flex: 0 0 100%; min-width: 0; align-items: center; gap: var(--dawn-space-2);
 }
 .files-command-space:has(.files-navigation-controls) {
-  display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-end;
+  display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-start;
 }
 .markdown-table-group, .files-command-group:has(.files-navigation-controls) {
   display: flex; align-items: center; gap: 2px; flex: none;

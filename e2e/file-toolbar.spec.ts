@@ -36,10 +36,18 @@ async function checkBar(files: Locator) {
   const sizes = await toolbar.evaluate(el => {
     const buttons = el.querySelectorAll('.files-command-group button')
     const centers = [...buttons].map(btn => { const rect = btn.getBoundingClientRect(); return rect.y + rect.height/2 })
-    return { spread: Math.max(...centers) - Math.min(...centers), overflow: el.scrollWidth - el.clientWidth }
+    const group = el.querySelector(".files-command-group")!.getBoundingClientRect()
+    const machine = el.querySelector(".files-machine")!.getBoundingClientRect()
+    return {
+      spread: Math.max(...centers) - Math.min(...centers),
+      overflow: el.scrollWidth - el.clientWidth,
+      gap: group.left - machine.right,
+    }
   })
   expect(sizes.overflow).toBeLessThanOrEqual(1)
   expect(sizes.spread).toBeLessThan(2)
+  expect(sizes.gap).toBeGreaterThanOrEqual(0)
+  expect(sizes.gap).toBeLessThanOrEqual(8)
   expect(await toolbar.locator('.files-machine').evaluate(el => el.clientWidth)).toBeGreaterThan(16)
 }
 
@@ -318,8 +326,9 @@ test("直接拖动文件坞分隔条，收纳和还原按钮，项目操作始�
     await checkBar(files)
   }
   const history = button(files, "前进")
-  await resize(510)
+  await resize(660)
   await expect(history).toBeVisible()
+  await capture(page, info, "local-expanded", 120)
   await resize(280)
   await expect(history).toHaveCount(0)
   await expect(await more(files, "前进")).toBeVisible()

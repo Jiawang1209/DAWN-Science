@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppHome, type AppHomeProps } from '../../src/ui/app-home.js'
+import { FolderIssues } from '../../src/ui/project-recovery.js'
 import { $lang } from '../../src/ui/i18n/index.js'
 import type { ProjectSummary, SessionSummary } from '../../src/protocol/index.js'
 
@@ -13,6 +14,24 @@ function fixture(projects: ProjectSummary[], rows: Record<string, SessionSummary
 }
 
 describe('App homepage', () => {
+  it('matches recent conversation titles to the folder and server, clearing the warning after recovery', async () => {
+    const remote = { connectionId: 'server', label: '研究服务器', cwd: '/research/a/results', projectPath: '/research/a' }
+    const { props } = fixture([project('a'), project('scratch', true)], {
+      a: [session('a', 'a')],
+      scratch: [session('b', 'scratch', { remote }), session('c', 'scratch', { remote: { ...remote, connectionId: 'other' } })],
+    })
+    const view = render(<FolderIssues.Provider value={[
+      { path: '/research/a', reason: 'missing' },
+      { path: '/research/a', connectionId: 'server', reason: 'missing' },
+      { path: '/research/a', connectionId: 'other', reason: 'offline' },
+    ]}><AppHome {...props} /></FolderIssues.Provider>)
+    expect((await screen.findByTitle('Chat a')).dataset.folderIssue).toBe('missing')
+    expect(screen.getByTitle('Chat b').dataset.folderIssue).toBe('missing')
+    expect(screen.getByTitle('Chat c').dataset.folderIssue).toBe('offline')
+    view.rerender(<FolderIssues.Provider value={[]}><AppHome {...props} /></FolderIssues.Provider>)
+    expect(screen.getByTitle('Chat a').dataset.folderIssue).toBeUndefined()
+    expect(screen.getByTitle('Chat b').dataset.folderIssue).toBeUndefined()
+  })
   it('groups by local calendar day, keeps the latest out of the groups and identifies the same project across days', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(new Date(2027, 0, 1, 0, 15).getTime())
     try {

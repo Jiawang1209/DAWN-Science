@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { useStore } from '@nanostores/react'
 import type { ProjectSummary, SessionSummary, RemoteConnection } from '../protocol/index.js'
 import type { WorkbenchClient } from './client.js'
 import { Button } from './primitives.js'
 import { 项目文件夹图标, 加号图标, 返回图标, 收藏图标, 对话描边图标, 服务器图标, 文件夹描边图标, 终端图标, 概览图标, 时钟描边图标, 上箭头图标 } from './icons.js'
-import { FolderBadge } from "./project-recovery.js"
+import { FolderBadge, FolderIssues } from "./project-recovery.js"
 import { ProjectActions } from './project-actions.js'
 import { ButtonHints } from './topbar.js'
 import rpIcon from '../../packaging/icon.svg'
@@ -83,7 +83,7 @@ function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit 
       <span className="app-home-details">
         <strong>{name}</strong>
         <span className="app-home-project-meta">
-          <span>{sessionCount(totalSessionCount)}</span><FolderBadge path={workspace}/>
+          <span className="app-home-session-count">{sessionCount(totalSessionCount)}</span><FolderBadge path={workspace}/>
           {last && <time dateTime={last.iso}>{last.label}</time>}
         </span>
         {description && <span className="app-home-description">{description}</span>}
@@ -215,6 +215,13 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
   const hues = useMemo(() => projectHues(projects), [projects])
   const days = useMemo(() => sessionDays(recent.slice(1), now, locale), [recent, now, locale])
   const sessionProject = (session: SessionSummary) => projectById.get(session.projectId)
+  const issues = useContext(FolderIssues)
+  const sessionTitle = (session: SessionSummary) => {
+    const { remote } = session
+    const path = remote ? remote.projectPath ?? remote.cwd : sessionProject(session)?.workspace
+    const issue = issues.find(row => row.path === path && row.connectionId === remote?.connectionId)
+    return <strong title={title(session)} data-folder-issue={issue?.reason}>{title(session)}</strong>
+  }
   const context = (session: SessionSummary) => {
     const project = sessionProject(session)
     return session.remote?.label ?? (project && !project.temporary ? project.name : t("普通对话"))
@@ -267,7 +274,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
             const folder = !session || session.remote?.projectPath ? connection?.projects?.find(p => p.path === root) : undefined
             const name = folder?.name ?? (owner && !owner.temporary ? owner.name : root.split('/').filter(Boolean).at(-1) ?? '/')
             return <Button key={key} variant="ghost" size="card" className="app-home-project app-home-remote-card" disabled={busy} onClick={() => void act(() => session ? onOpenSession(session) : onNewRemoteSession!(connectionId, root))}>
-              <span className="app-home-folder" data-hue={(session && hues.get(session.projectId)) ?? 色号(connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint">{sessionCount(count)} <FolderBadge path={root} connectionId={connectionId}/> · {session ? t("继续远程会话") : t("开始对话")}</span></span><返回图标 className="app-home-forward" />
+              <span className="app-home-folder" data-hue={(session && hues.get(session.projectId)) ?? 色号(connectionId)}><服务器图标 /></span><span className="app-home-details"><strong>{name}</strong><span className="app-home-path" title={address}>{address}</span><span className="hint"><span className="app-home-session-count">{sessionCount(count)}</span> <FolderBadge path={root} connectionId={connectionId}/> · {session ? t("继续远程会话") : t("开始对话")}</span></span><返回图标 className="app-home-forward" />
             </Button>
           })}
         </div> : null}
@@ -281,7 +288,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
           <Button variant="ghost" size="card" className="app-home-session app-home-resume" disabled={busy} onClick={() => void act(() => onOpenSession(latest))}>
             {contours}
             <span className="app-home-resume-label"><时钟描边图标 />{t("继续上次会话")}</span>
-            <strong title={title(latest)}>{title(latest)}</strong>
+            {sessionTitle(latest)}
             <span className="app-home-resume-meta"><span title={context(latest)}>{context(latest)}</span> · <time dateTime={activity(latest)}>{resumeTime(latest, now, relative)}</time></span>
             <span className="app-home-continue">{t("继续")}<上箭头图标 /></span>
           </Button>
@@ -290,7 +297,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
               <h3>{day}</h3>
               {rows.map(({ session, time }) =>
                 <Button key={session.sessionId} variant="ghost" size="list-item" className="app-home-session app-home-history-row" disabled={busy} onClick={() => void act(() => onOpenSession(session))}>
-                  <strong title={title(session)}>{title(session)}</strong>
+                  {sessionTitle(session)}
                   <span className="app-home-context" data-hue={hues.get(session.projectId) ?? (session.remote ? 色号(session.remote.connectionId) : undefined)}>
                     <span title={context(session)}>{context(session)}</span>
                   </span>

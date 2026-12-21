@@ -562,7 +562,7 @@ test("**远端会话的文件面板长在那台服务器上**，不是本机", a
   await expect(面板).toBeVisible()
 
   // 文件坞的服务器图标必须指向当前连接。
-  await expect(面板.getByRole("button", { name: "复制服务器地址（假机器）" })).toHaveAttribute("data-tooltip", "fake.example")
+  await expect(面板.getByRole("button", { name: "复制服务器地址（假机器）" })).toHaveAttribute("data-tooltip", "dawn@fake.example")
 
   // ② 树上是**那台机器**的东西（假服务器家目录里有「读我.md」与「数据」）
   await expect(面板.getByRole("button", { name: /^读我\.md/ })).toBeVisible({ timeout: 30_000 })

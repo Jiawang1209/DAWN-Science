@@ -4,7 +4,8 @@ import { join } from "node:path"
 import type { Locator, Page, TestInfo } from "@playwright/test"
 import { test, expect, 进坞, 在项目里开会话 } from "./fixtures.js"
 
-const host = "researcher@compute-example.cluster.example.org"
+const serverName = "生态数据中心 · 高性能计算服务器"
+const host = "192.0.2.8"
 const button = (root: Locator, name: string) => root.getByRole("button", { name, exact: true })
 const tip = (page: Page) => page.locator('.topbar-tooltip[data-scope="files-view"]')
 
@@ -39,7 +40,7 @@ async function checkBar(files: Locator) {
   })
   expect(sizes.overflow).toBeLessThanOrEqual(1)
   expect(sizes.spread).toBeLessThan(2)
-  expect(await toolbar.locator('.files-where-name').evaluate(el => el.clientWidth)).toBeGreaterThan(16)
+  expect(await toolbar.locator('.files-machine').evaluate(el => el.clientWidth)).toBeGreaterThan(16)
 }
 
 async function createFolder(page: Page, files: Locator, name: string) {
@@ -61,6 +62,10 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   const files = page.locator(".right-dock .files-view")
   await checkBar(files)
   await expect(button(files, "上传")).toHaveCount(0)
+  const machine = files.getByRole("img", { name: "本机", exact: true })
+  await machine.hover()
+  await expect(tip(page)).toHaveText("本机")
+  await capture(page, info, "local-machine", 112)
   await expect(button(files, "前进")).toBeVisible()
   await expect(button(files, "后退")).toBeVisible()
   await createFolder(page, files, "样本数据")
@@ -94,9 +99,9 @@ test.describe("服务器工具栏", () => {
     const head = page.getByRole("button", { name: /^服务器/ })
     if (await head.getAttribute("aria-expanded") !== "true") await head.click()
     await page.getByRole("button", { name: /添加服务器/ }).click()
-    await page.locator("#conn-host").fill("fake.example")
+    await page.locator("#conn-host").fill(host)
     await page.locator("#conn-user").fill("dawn")
-    await page.locator("#conn-label").fill(host)
+    await page.locator("#conn-label").fill(serverName)
     await page.locator("#conn-secret").fill("dawn")
     await page.getByRole("button", { name: "保存并连接", exact: true }).click()
     await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
@@ -105,12 +110,19 @@ test.describe("服务器工具栏", () => {
     await 进坞(page, "文件")
     const files = page.locator(".right-dock .files-view")
     await checkBar(files)
-    const label = files.locator(".files-where-name")
-    await expect(label).toHaveText(host)
-    expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
-    await label.hover()
-    await expect(tip(page)).toHaveText(host)
-    await capture(page, info, "remote-name")
+    const machine = button(files, `复制服务器地址（${serverName}）`)
+    await expect(machine.locator("svg")).toBeVisible()
+    await expect(machine).toHaveText("")
+    await machine.hover()
+    await expect(tip(page)).toContainText(serverName)
+    await expect(tip(page)).toContainText(`dawn@${host}:22`)
+    await expect(tip(page)).toContainText("点击复制服务器地址")
+    await capture(page, info, "remote-name", 160)
+    await page.context().grantPermissions(["clipboard-write"])
+    await machine.click()
+    await expect(machine.getByRole("status")).toHaveText("已复制")
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(host)
+    await capture(page, info, "remote-copied", 112)
     await expect(await more(files, "生成报告")).toContainText("请先设置项目文件夹")
     await expect(page.getByRole("menuitem", { name: /在访达中显示|在文件资源管理器中显示/ })).toHaveCount(0)
     await capture(page, info, "remote-report", 235)
@@ -203,7 +215,6 @@ test.describe("服务器工具栏", () => {
     await page.mouse.move(30, 40)
     await capture(page, info, "remote-ready", 430)
     // The project and the working directory now point at different folders.
-    await page.context().grantPermissions(["clipboard-write"])
     await button(files, "文件操作：README.md").click()
     await page.getByRole("menuitem", { name: "复制相对路径", exact: true }).click()
     await expect(files.locator(".files-row-note")).toHaveText("已复制相对路径：README.md")

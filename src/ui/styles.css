@@ -2681,9 +2681,6 @@ textarea[data-moving-text] { cursor: move; }
 .files-command-row:has(.files-navigation-controls) {
   display: flex; flex: 0 0 100%; min-width: 0; align-items: center; gap: var(--dawn-space-2);
 }
-.files-command-row:has(.files-navigation-controls) .files-where-name {
-  flex: 0 1 auto; max-width: min(28%, 10em);
-}
 .files-command-space:has(.files-navigation-controls) {
   display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-end;
 }
@@ -2729,12 +2726,14 @@ textarea[data-moving-text] { cursor: move; }
 .files-navigation-error { flex-basis: 100%; }
 .tree-node > .tree-browse-button { position: absolute; top: 3px; right: 32px; color: var(--dawn-text-3); }
 .tree-node:has(> .tree-browse-button) > .tree-row { padding-right: 64px; }
-.files-where-name {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  font-weight: var(--dawn-weight-semibold); color: var(--dawn-text-1);
+.files-machine {
+  display: inline-flex; flex: 0 0 28px; height: 28px; align-items: center; justify-content: center;
+  color: var(--dawn-local-machine);
 }
-.files-where-name[data-hint-anchor] { flex: 1 1 0; max-width: max-content; }
-.files-where-name:focus-visible { outline: 2px solid var(--dawn-accent); outline-offset: -2px; }
+.files-machine svg { width: 18px; height: 18px; }
+.files-machine[data-remote="true"] { color: var(--dawn-accent); }
+.files-machine.btn:hover { background: var(--dawn-accent-soft); }
+.files-machine:focus-visible { outline: 2px solid var(--dawn-accent); outline-offset: -2px; }
 .folder-dialog { width: min(420px, calc(100vw - var(--dawn-space-6))); }
 .folder-dialog .control { width: 100%; }
 .folder-dialog .field { margin-bottom: var(--dawn-space-1); }
@@ -9477,6 +9476,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.topbar-tooltip[data-scope="files-view"] { white-space: pre-line; }
 .topbar-tooltip[data-scope="app-home-list"] {
   max-width: min(540px, calc(100vw - var(--dawn-space-4))); max-height: 40vh;
   white-space: pre-line; overflow: hidden;

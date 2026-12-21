@@ -1,10 +1,78 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import type { RemoteConnection } from "../protocol/index.js"
 import type { DirectoryNavigation } from "./state/file-navigation.js"
 import { FileMoreMenu } from "./file-more-menu.js"
 import { FolderDialog } from "./new-folder.js"
 import { Button } from "./primitives.js"
-import { 返回图标, 上箭头图标, 刷新图标, 新增文件夹图标 } from "./icons.js"
-import { t } from "./i18n/index.js"
+import { 电脑图标, 服务器图标, 勾图标, 返回图标, 上箭头图标, 刷新图标, 新增文件夹图标 } from "./icons.js"
+import { t, tf } from "./i18n/index.js"
+
+export function FileMachine({
+  name,
+  remote,
+  server,
+  note,
+}: {
+  name: string
+  remote: boolean
+  server: Pick<RemoteConnection, "username" | "host" | "port"> | undefined
+  note: (message: string) => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useLayoutEffect(() => () => clearTimeout(timer.current), [])
+  if (!server) {
+    const label = remote ? tf("服务器 {0}（地址不可用）", name) : name
+    return (
+      <span
+        className="files-machine"
+        role="img"
+        aria-label={label}
+        data-hint-anchor=""
+        tabIndex={0}
+        data-remote={remote}
+        data-tooltip={label}
+      >
+        {remote ? <服务器图标 /> : <电脑图标 />}
+      </span>
+    )
+  }
+
+  const { host, username, port } = server
+  const address = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host
+  const endpoint = `${username}@${address}:${port}`
+  const hint = [name !== endpoint && name, endpoint, copied ? t("已复制") : t("点击复制服务器地址")]
+    .filter(Boolean)
+    .join("\n")
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(host)
+      clearTimeout(timer.current)
+      setCopied(true)
+      timer.current = setTimeout(() => setCopied(false), 1800)
+    } catch (error) {
+      setCopied(false)
+      note(tf("复制不了：{0}", error instanceof Error ? error.message : String(error)))
+    }
+  }
+  return (
+    <Button
+      className="files-machine"
+      variant="ghost"
+      size="icon"
+      data-remote="true"
+      aria-label={tf("复制服务器地址（{0}）", name)}
+      aria-description={endpoint}
+      data-tooltip={hint}
+      onClick={copy}
+    >
+      {copied ? <勾图标 /> : <服务器图标 />}
+      <span className="sr-only" role="status">
+        {copied ? t("已复制") : ""}
+      </span>
+    </Button>
+  )
+}
 
 type Command = {
   id: "back" | "forward" | "parent" | "refresh" | "create"
@@ -35,7 +103,7 @@ interface ToolbarProps {
   legacy: ReactNode
 }
 
-// Measure the space left by the machine name. The frame, dividers and pinned
+// Measure the space left by the machine icon. The frame, dividers and pinned
 // controls stay mounted, so the capacity doesn't depend on the last layout.
 function useCommandCapacity(enabled: boolean) {
   const space = useRef<HTMLDivElement>(null)

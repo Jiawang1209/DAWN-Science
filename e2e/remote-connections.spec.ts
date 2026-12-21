@@ -561,11 +561,8 @@ test("**远端会话的文件面板长在那台服务器上**，不是本机", a
   const 面板 = page.locator(".right-dock .files-view")
   await expect(面板).toBeVisible()
 
-  /**
-   * ① **头上写着是哪台机器**。不写的话本地与远端在屏幕上长得一模一样，
-   * 而那正是上面说的那个 bug 的形状——你根本没机会发现。
-   */
-  await expect(面板.locator(".files-where-name")).toHaveText("假机器")
+  // 文件坞的服务器图标必须指向当前连接。
+  await expect(面板.getByRole("button", { name: "复制服务器地址（假机器）" })).toHaveAttribute("aria-description", "dawn@fake.example:22")
 
   // ② 树上是**那台机器**的东西（假服务器家目录里有「读我.md」与「数据」）
   await expect(面板.getByRole("button", { name: /^读我\.md/ })).toBeVisible({ timeout: 30_000 })
@@ -870,7 +867,7 @@ test("远端删除说「永久」，本地说「废纸篓」，且都落账", as
    * 再点一次是收起来（那正是切换键该有的语义）。
    * 顺手把「换了会话，面板自己跟过去」钉在这儿。
    */
-  await expect(面板.locator(".files-where-name")).toHaveText("假机器", { timeout: 30_000 })
+  await expect(面板.getByRole("button", { name: "复制服务器地址（假机器）" })).toBeVisible({ timeout: 30_000 })
   await 面板.getByRole("button", { name: /^读我\.md/ }).click()
   await expect(page.locator(".file-preview")).toContainText("这是一台假服务器", { timeout: 30_000 })
 

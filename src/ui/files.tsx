@@ -2,7 +2,7 @@ import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
-import { FileToolbar } from "./file-toolbar.js"
+import { FileMachine, FileToolbar } from "./file-toolbar.js"
 import { PublishAnalysis, type ReportOptions } from "./conversation-code.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
 import { FileNavigationBar } from "./file-navigation-bar.js"
@@ -26,7 +26,7 @@ import { CodeEditingContext } from './code-editing-context.js'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { 在组词 } from "./ime.js"
-import type { ResponseOf } from "../protocol/index.js"
+import type { RemoteConnection, ResponseOf } from "../protocol/index.js"
 import { Button, EmptyState, Loader, Row } from "./primitives.js"
 import { VisualFilePreview, type PreviewNavigation } from "./visual-file-preview.js"
 import { AgentMarkdown } from "./markdown.js"
@@ -806,6 +806,7 @@ export function FilesView({
   report,
   previewingReport,
   机器,
+  server,
   初始根,
   onDownload,
   onUploadDirectory,
@@ -854,15 +855,8 @@ export function FilesView({
   workingDirectoryOnly?: boolean
   onChooseProject?: ((path: string) => void) | undefined
   onInitLayout?: () => void
-  /**
-   * 这棵树长在哪台机器上（批 2，2026-08-17）。
-   *
-   * **硬要求，不是装饰**：不写的话本地与远端在屏幕上长得一模一样，
-   * 而那正是这一片此前坏掉的方式——远端会话里打开「文件」，
-   * 它安静地给你看本机的一个临时目录，你根本没机会发现。
-   *
-   * 现在只有「本机」一种（批 3 接远端），但**位置与措辞先立好**。
-   */
+  /** Display the server identity even while its saved connection is unavailable. */
+  server?: Pick<RemoteConnection, "host" | "port" | "username"> | undefined
   机器?: string
   /**
    * 树从哪儿开始（批 3，2026-08-17）。
@@ -1240,8 +1234,8 @@ export function FilesView({
       <ButtonHintLayer root={容器} className="files-view" />
       <div className="files-where" hidden={readingExpanded}>
         <div className="files-command-row">
-          <span className="files-where-name" data-hint-anchor={onUpload ? "" : undefined}
-            tabIndex={onUpload ? 0 : undefined} data-tooltip={onUpload ? 机器 : undefined}>{机器 ?? t("本机")}</span>
+          <FileMachine key={server?.host} name={机器 ?? t("本机")} remote={!!onUpload || !!server}
+            server={server} note={设行注} />
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"

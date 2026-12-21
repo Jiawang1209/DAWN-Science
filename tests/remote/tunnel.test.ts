@@ -2,8 +2,9 @@
  * SSH 端口隧道（远程内核，2026-09-03）。zeromq 在它上面跑的是原样 TCP（Spike F Q4），
  * 所以这里只验三件事：字节双向原样过、五条各自一个本地端口、关掉之后在途连接也断。
  */
-import { describe, expect, it } from "vitest"
-import { connect } from "node:net"
+import { describe, expect, it, vi } from "vitest"
+import { channel } from "node:diagnostics_channel"
+import { connect, type Socket } from "node:net"
 import { PassThrough, type Duplex } from "node:stream"
 import { 隧道, 五条隧道 } from "../../src/remote/tunnel.js"
 import type { KernelConnectionInfo } from "../../src/kernel/types.js"
@@ -58,6 +59,41 @@ describe("隧道", () => {
     const t = await 隧道({ forwardOut: async () => { throw new Error("administratively prohibited") } }, 1)
     await expect(收一段(t.本地端口, "x")).rejects.toThrow()
     await t.关()
+  })
+
+  it("客户端已送 FIN 时 forwardOut 才失败，不再重置正在关闭的 TCP 连接", async () => {
+    let rejectForward!: (err: Error) => void
+    const t = await 隧道({
+      forwardOut: () => new Promise<Duplex>((_, reject) => { rejectForward = reject }),
+    }, 1)
+    const accepted = channel("net.server.socket")
+    let reset = false, ended = false
+    const observe = (message: unknown) => {
+      const { socket } = message as { socket: Socket }
+      if (socket.localPort !== t.本地端口) return
+      socket.once("end", () => {
+        ended = true
+        // 旧实现会在 shutdown 后 reset，触发 EINVAL 并挂死测试进程。只在此连接上拦截。
+        vi.spyOn(socket, "resetAndDestroy").mockImplementation(() => {
+          reset = true
+          return socket.destroy()
+        })
+        rejectForward(new Error("refused after FIN"))
+      })
+    }
+    accepted.subscribe(observe)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const client = connect(t.本地端口, "127.0.0.1", () => client.end())
+        client.once("error", reject)
+        client.once("close", () => resolve())
+      })
+      expect(ended).toBe(true)
+      expect(reset).toBe(false)
+    } finally {
+      accepted.unsubscribe(observe)
+      await t.关()
+    }
   })
 
   it("五条：连接信息换成本地端口与 127.0.0.1，key 不动", async () => {

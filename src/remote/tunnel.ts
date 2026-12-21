@@ -55,6 +55,12 @@ export async function 隧道(c: 可转发, 远端端口: number): Promise<一条
       // 用 resetAndDestroy 显式发 RST——普通 destroy() 在没有待读字节时只是干净地
       // FIN，对端只收到 close 收不到 error，永远等不到「拒绝」这个信号。
       (e: unknown) => {
+        // 内核重连时旧客户端可能已送 FIN。Node 已开始 shutdown，此时 reset
+        // 会报 EINVAL，底层 TCP 句柄无法关闭，导致 Electron 卡在原生清理阶段。
+        if (sock.destroyed || sock.readableEnded || sock.writableEnded) {
+          sock.destroy()
+          return
+        }
         // 出声：远端为什么拒，人要能在日志里看到（AllowTcpForwarding 关了与断线是两回事）
         console.error(`[隧道] 远端端口 ${远端端口} 的 forwardOut 被拒：${e instanceof Error ? e.message : String(e)}`)
         sock.resetAndDestroy()

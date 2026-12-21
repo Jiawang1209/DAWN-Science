@@ -71,7 +71,8 @@ export async function observeElectronExit(app: ElectronApplication, defaultDir?:
     stream?.once('end', () => record(`${name}-end`, snapshot()))
     stream?.once('close', () => record(`${name}-close`, snapshot()))
   }
-  // Only classify fixed inspector markers; never retain stderr or websocket URLs.
+  // Only classify fixed markers; never retain stderr or websocket URLs.
+  let closedDatabaseAccess = false
   let pending = ''
   child.stderr?.on('data', (chunk: Buffer) => {
     pending += chunk.toString()
@@ -79,6 +80,7 @@ export async function observeElectronExit(app: ElectronApplication, defaultDir?:
     pending = lines.pop()!.slice(-4096)
     for (const raw of lines) {
       const line=raw.replace(/\r$/,'')
+      if(line.includes('The database connection is not open'))closedDatabaseAccess=true
       if(line.startsWith('Debugger ending on '))record('inspector-ending',snapshot())
       if(line==='Waiting for the debugger to disconnect...')record('inspector-waiting-disconnect',snapshot())
     }
@@ -91,11 +93,17 @@ export async function observeElectronExit(app: ElectronApplication, defaultDir?:
     const nativeFile=join(dir,`app-${child.pid}.jsonl`)
     if(!existsSync(nativeFile))return['shutdown-diagnostics-unavailable']
     try{
-      const events=readFileSync(nativeFile,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line).event as string)
+      const facts=readFileSync(nativeFile,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line) as {
+        event:string, resources?:{TCPServerWrap?:number}
+      })
+      const events=facts.map(row=>row.event)
       // Explicit shared diagnostic directories may contain a previous use of this PID.
       const attached=events.lastIndexOf('diagnostics-attached'),current=events.slice(Math.max(0,attached))
       const bad=new Set(['shutdown-drain-timeout','shutdown-drain-failed','shutdown-async-failed','shutdown-fallback-fired'])
       const problems=[...new Set(current.filter(event=>bad.has(event)))]
+      if(closedDatabaseAccess)problems.push('closed-database-access')
+      if(facts.slice(Math.max(0,attached)).some(row=>row.event==='shutdown-drained' && (row.resources?.TCPServerWrap??0)>0))
+        problems.push('tcp-listener-still-active')
       if(problems.length)return problems
       if(attached<0)return['shutdown-diagnostics-unavailable']
       if(current.includes('shutdown-async-start')&&!current.includes('shutdown-drained'))return['shutdown-outcome-unobserved']

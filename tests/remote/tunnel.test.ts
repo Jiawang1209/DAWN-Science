@@ -35,6 +35,16 @@ const 收一段 = (端口: number, 发: string) =>
   })
 
 describe("隧道", () => {
+  it("退出时并发关闭同一隧道，所有调用都等到监听句柄释放", async () => {
+    const listeners = () => process.getActiveResourcesInfo().filter(name => name === "TCPServerWrap").length
+    const before = listeners()
+    const t = await 隧道(假远端(), 5555)
+    const opened = listeners()
+    const closed = await Promise.all([t.关().then(listeners), t.关().then(listeners)])
+    expect(opened).toBe(before + 1)
+    expect(closed).toEqual([before, before])
+  })
+
   it("字节原样过：本地连上去写什么，远端通道回什么", async () => {
     const 远 = 假远端()
     const t = await 隧道(远, 5555)

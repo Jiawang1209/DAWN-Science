@@ -60,6 +60,14 @@ it.each(['shutdown-drain-timeout','shutdown-drain-failed','shutdown-async-failed
  child.exitCode=0;child.emit('exit',0,null);child.emit('close',0,null)
  expect(observation.shutdownProblems()).toEqual([event])
 })
+it('rejects a nominal drain with TCP listeners or access to a closed database',async()=>{
+ const{dir,app,child}=setup(),observation=await observeElectronExit(app,dir)
+ child.stderr.write('TypeError: The database connection ')
+ child.stderr.write('is not open\n')
+ const facts=[{event:'diagnostics-attached'},{event:'shutdown-drained',resources:{TCPServerWrap:5}}]
+ writeFileSync(join(dir,`app-${child.pid}.jsonl`),facts.map(row=>JSON.stringify(row)).join('\n')+'\n')
+ expect(observation.shutdownProblems()).toEqual(['closed-database-access','tcp-listener-still-active'])
+})
 it('only checks the current native process instance in a shared diagnostic directory',async()=>{
  const{dir,app,child}=setup(),observation=await observeElectronExit(app,dir)
  const events=['diagnostics-attached','shutdown-fallback-fired','diagnostics-attached','shutdown-drained']

@@ -5181,6 +5181,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
     reviewChanges: async ({ projectId }) => {
       const p = projectStore.get(projectId)
       if (!p) throw fault("not_found", "没有这个项目：{0}", projectId)
+      // 与项目一起读取账本。Git 查询期间用户可能退出，恢复执行时数据库可能已关闭。
+      const writtenFiles = runs.writtenFilesOf(projectId)
 
       let tracked: Awaited<ReturnType<typeof changesAgainstHead>> = []
       let baseline: "head" | "none" = "head"
@@ -5217,7 +5219,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
        */
       const 忽略里的产物 =
         baseline === "head" ? await ignoredArtifacts(p.workspace, 审阅目录) : []
-      const produced = [...new Set([...runs.writtenFilesOf(projectId), ...忽略里的产物])]
+      const produced = [...new Set([...writtenFiles, ...忽略里的产物])]
         .filter((f) => !仓库里有的.has(f))
         .sort()
         .map((path) => ({ path }))

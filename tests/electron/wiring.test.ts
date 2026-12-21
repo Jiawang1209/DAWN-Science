@@ -12,6 +12,8 @@ import Database from "better-sqlite3"
 import { createWorkbench, 内核变化出声, 内核变化记账 } from "../../src/electron/wiring.js"
 import { migrate } from "../../src/store/schema.js"
 import { RunStore } from "../../src/store/runs.js"
+import { ProjectStore } from "../../src/store/projects.js"
+import * as gitFacts from "../../src/project/git-facts.js"
 import { RunRecorder } from "../../src/project/run-recorder.js"
 import { SessionTranscripts } from "../../src/workbench/events.js"
 import { memoryCredentials } from "../helpers/credentials.js"
@@ -397,6 +399,27 @@ describe("createWorkbench", () => {
     const second = createWorkbench({ configPath: cfg, dbPath, credentials: memoryCredentials() })
     cleanups.push(() => second.close())
     expect(second.reconciled).toBe(1)
+  })
+
+  it("审阅改动等待 Git 时退出，关库后仍能返回审阅结果", async () => {
+    const wb = createWorkbench({ configPath: configFile(), dbPath: newDbPath(), credentials: memoryCredentials() })
+    const workspace = newRepo(), projectId = "review-on-exit"
+    new ProjectStore(wb.db).insert({ projectId, workspace, name: "review", createdAt: new Date().toISOString() })
+    const git = vi.spyOn(gitFacts, "changesAgainstHead")
+    let resume!: () => void
+    git.mockImplementationOnce(() => new Promise(resolve => { resume = () => resolve([]) }))
+    try {
+      const review = wb.server.handle("reviewChanges", { projectId })
+      await vi.waitFor(() => expect(git).toHaveBeenCalledWith(workspace))
+      wb.close()
+      await vi.waitFor(() => expect(wb.db.open).toBe(false))
+      resume()
+      expect(await review).toMatchObject({ ok: true, data: { baseline: "head", tracked: [], produced: [] } })
+    } finally {
+      resume?.()
+      git.mockRestore()
+      wb.close()
+    }
   })
 
   it("close 之后数据库句柄被释放，可重复调用", () => {

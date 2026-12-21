@@ -89,13 +89,11 @@ export async function 隧道(c: 可转发, 远端端口: number): Promise<一条
   }
   本地端口 = addr.port
 
-  let 关了 = false
+  let 关闭中: Promise<void> | undefined
   return {
     本地端口,
-    关: () =>
-      new Promise<void>((r) => {
-        if (关了) return r()
-        关了 = true
+    关: () => {
+      关闭中 ??= new Promise<void>((resolve) => {
         for (const s of 在途) {
           const ch = 通道映射.get(s)
           if (ch) {
@@ -104,8 +102,12 @@ export async function 隧道(c: 可转发, 远端端口: number): Promise<一条
           }
           s.destroy()
         }
-        server.close(() => r())
-      }),
+        // close 回调可能在 nextTick 就触发，而 libuv 要在 check 之后才释放 TCPServerWrap。
+        // 跨过一次完整的 close 阶段，避免 Electron 在监听句柄仍活着时开始原生析构。
+        server.close(() => setImmediate(() => setImmediate(resolve)))
+      })
+      return 关闭中
+    },
   }
 }
 

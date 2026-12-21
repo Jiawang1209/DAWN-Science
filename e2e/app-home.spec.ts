@@ -83,6 +83,8 @@ test.describe('App homepage', () => {
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     const more = card('草地利用强度').getByRole('button', { name: '项目操作：草地利用强度' })
     await more.click()
+    await expect(page.getByRole('menuitem', { name: '重新定位', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
     await expect(page.getByRole('menuitem', { name: '项目设置：草地利用强度' })).toBeFocused()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('project-more.png') })
     await page.keyboard.press('Escape')

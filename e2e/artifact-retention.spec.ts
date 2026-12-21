@@ -125,12 +125,19 @@ test.describe("automatic artifact sources and explicit result retention", () => 
           .getBoundingClientRect()
       return {
         titleRight: title.right,
+        titleBottom: title.bottom,
         actionsLeft: actions.left,
+        actionsTop: actions.top,
         actionsRight: actions.right,
+        left: h.left,
         right: h.right,
       }
     })
-    expect(headerFit.titleRight).toBeLessThanOrEqual(headerFit.actionsLeft + 1)
+    // 窄屏允许操作区换到标题下方，两者在同一行时也不能重叠。
+    if (headerFit.actionsTop < headerFit.titleBottom - 1) {
+      expect(headerFit.titleRight).toBeLessThanOrEqual(headerFit.actionsLeft + 1)
+    }
+    expect(headerFit.actionsLeft).toBeGreaterThanOrEqual(headerFit.left - 1)
     expect(headerFit.actionsRight).toBeLessThanOrEqual(headerFit.right + 1)
     expect(
       await page.evaluate(

@@ -12,7 +12,10 @@
  * 所以这份用例盯的第一件事是**换行还在不在**：那是一眼看不出、
  * 却让代码块彻底没法读的东西。
  */
-import { test, expect, 开一段临时会话 } from "./fixtures.js"
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { join } from "node:path"
+import type { Locator } from "@playwright/test"
+import { test, expect, 开一段临时会话, 进坞 } from "./fixtures.js"
 
 async function 富回复(page: import("@playwright/test").Page, prompt = "给我一段 markdown") {
   await 开一段临时会话(page)
@@ -89,31 +92,72 @@ test("长代码滚动时**语言标题与复制操作仍钉在视口上沿**", a
   await expect(actions.locator("button").first()).toBeVisible()
 })
 
-test("表格的动作也收拾过 —— **不是三个裸按钮竖着堆在表格上面**", async ({ dawn }) => {
-  const { page } = dawn
-  await 富回复(page)
+async function checkFormats(wrapper: Locator, action: "copy" | "download") {
+  const tools = wrapper.locator(":scope > div").first()
+  const trigger = tools.locator("button:has(svg)")
+  await expect(trigger).toHaveCount(3)
+  // The transcript scrolls as streaming ends. Measure the table inside its wrapper.
+  const tableLayout = () => wrapper.evaluate(root => {
+    const box = root.getBoundingClientRect()
+    const table = root.querySelector("table")!.getBoundingClientRect()
+    return { top: table.top - box.top, left: table.left - box.left, width: table.width, height: table.height }
+  })
+  await tools.scrollIntoViewIfNeeded()
+  const before = await tableLayout()
+  await trigger.nth(action === "copy" ? 0 : 1).click()
+  const options = tools.locator("button:not(:has(svg))")
+  await expect(options).toHaveText(action === "copy" ? ["Markdown", "CSV", "TSV"] : ["CSV", "Markdown"])
+  const rows = await options.evaluateAll(items => items.map(item => {
+    const { top, bottom, left, right } = item.getBoundingClientRect()
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+    return { top, bottom, fits: item.scrollWidth <= item.clientWidth, clickable: item.contains(hit) }
+  }))
+  for (const [i, row] of rows.entries()) {
+    expect(row.fits).toBe(true)
+    expect(row.clickable).toBe(true)
+    if (i > 0) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom)
+    await expect(options.nth(i)).toBeInViewport({ ratio: 1, timeout: 3000 })
+  }
+  const tops = await trigger.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top))
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2)
+  expect(await tableLayout()).toEqual(before)
+  return options
+}
 
-  const 按钮 = page.locator('.md [data-streamdown="table-wrapper"] button')
-  const n = await 按钮.count()
-  if (n < 2) return // 这个版本的 streamdown 没给表格配动作
-  /**
-   * **「横着排」的准确说法是：横向跨度远大于纵向跨度。**
-   *
-   * 起初写的是「纵坐标一致（差 < 2px）」——量出来差 9px，
-   * 因为几个图标的盒高本来就不同。那条断言在验一件比意图更严的事，
-   * 而它红了并不说明按钮堆成了一列。
-   *
-   * **`toPass` 是 2026-08-12 补的，治的是一次真实的偶发红。**
-   * streamdown 给这几个按钮挂了 `transition-all`——表格一出现它们还在动，
-   * 那一帧量到的纵向跨度是 34px（稳定之后是 2px）。
-   * 症状是「跑一次红、再跑十六次全绿」，而**那种红最会训练人去无视它**。
-   * 等它停下来再量，不是放宽标准：错的排布再等也不会自己横过来。
-   */
-  await expect(async () => {
-    const 首 = (await 按钮.first().boundingBox())!
-    const 末 = (await 按钮.last().boundingBox())!
-    expect(Math.abs(末.x - 首.x)).toBeGreaterThan(Math.abs(末.y - 首.y) * 2)
-  }).toPass({ timeout: 5_000 })
+test("表格的复制和下载菜单分行显示，打开时工具栏和表格保持原位", async ({ dawn }, info) => {
+  const { page, app, dir } = dawn
+  await 富回复(page)
+  const wrapper = page.locator('.md [data-streamdown="table-wrapper"]').first()
+  const download = await checkFormats(wrapper, "download")
+  await wrapper.screenshot({ path: info.outputPath("table-download.png"), scale: "css" })
+  const path = join(dir, "export.md")
+  await app.evaluate(({ BrowserWindow }, file) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.session.once("will-download", (_, item) => item.setSavePath(file))
+  }, path)
+  await download.filter({ hasText: "Markdown" }).click()
+  await expect.poll(() => existsSync(path) && readFileSync(path, "utf8")).toContain("|")
+  await page.context().grantPermissions(["clipboard-write"])
+  const copy = await checkFormats(wrapper, "copy")
+  await copy.filter({ hasText: "TSV" }).click()
+  await expect(copy).toHaveCount(0)
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain("\t")
+})
+
+test("窄文件坞与全屏表格均可选择导出格式", async ({ dawn }, info) => {
+  const { page, workspace } = dawn
+  writeFileSync(join(workspace, "数据.md"), "| 样本 | 浓度 |\n| --- | --- |\n| A | 1 |\n| B | 2 |\n")
+  await 进坞(page, "文件")
+  await page.getByRole("button", { name: /^数据\.md/ }).click()
+  const wrapper = page.locator('.file-preview [data-streamdown="table-wrapper"]')
+  await page.evaluate(() => document.documentElement.classList.add("dawn-dark"))
+  await checkFormats(wrapper, "copy")
+  await page.locator(".file-preview").screenshot({ path: info.outputPath("table-copy-dark.png"), scale: "css" })
+  await wrapper.locator("button:has(svg)").last().click()
+  const full = page.locator('[data-streamdown="table-fullscreen"]')
+  await expect(full).toBeInViewport()
+  await checkFormats(full.locator('[data-streamdown="table-wrapper"]'), "download")
+  await full.locator("button:has(svg)").last().click()
+  await expect(full).toHaveCount(0)
 })
 
 test("标题有层级 —— 二级和三级不该长得一样", async ({ dawn }) => {

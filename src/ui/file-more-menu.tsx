@@ -12,7 +12,9 @@ export function FileMoreMenu({
   reveal,
   note,
   overflow,
+  slots,
 }: {
+  slots: number
   overflow?: ((close: () => void) => ReactNode) | undefined
   report: (ReportOptions & { scope: string | undefined }) | undefined
   choose: (() => void) | undefined
@@ -24,100 +26,79 @@ export function FileMoreMenu({
   useEffect(() => {
     if (error) note(error)
   }, [error, note])
+  type Action = {
+    label: string
+    icon: ReactNode
+    dialog?: boolean
+    reason?: string | undefined
+    description?: string
+    busy?: boolean
+    run: () => void
+  }
+  const actions: Action[] = []
+  if (choose) actions.push({ label: t("设置项目文件夹"), icon: <设置项目文件夹图标 />, dialog: true, run: choose })
+  if (report || initialize) actions.push({
+    label: t("初始化分析目录"),
+    icon: <分析目录图标 />,
+    dialog: true,
+    reason: initialize ? undefined : t("请先设置项目文件夹"),
+    run: () => initialize?.(),
+  })
+  if (report) actions.push({
+    label: t("生成报告"),
+    icon: pending ? <span className="enhance-spin" aria-hidden="true" /> : <分析报告图标 />,
+    busy: pending, reason, description, run,
+  })
+  if (reveal) actions.push({
+    label: /mac/i.test(navigator.platform) ? t("在访达中显示") : t("在文件资源管理器中显示"),
+    icon: <外部打开图标 />,
+    run: reveal,
+  })
+
+  // When everything fits the last slot belongs to an action, not the trigger.
+  const visible = actions.length <= slots ? actions.length : Math.max(0, slots - 1)
+  const hidden = actions.slice(visible)
+  const render = (action: Action, close?: () => void) => (
+    <Button
+      key={action.label}
+      role={close ? "menuitem" : undefined}
+      variant="ghost"
+      size={close ? "menu-row" : "icon"}
+      aria-label={action.label}
+      aria-description={action.description ?? action.reason}
+      data-tooltip={close ? undefined : action.reason ? action.label + " · " + action.reason : action.label}
+      aria-busy={action.busy}
+      aria-haspopup={action.dialog ? "dialog" : undefined}
+      aria-disabled={!!action.reason}
+      onClick={() => {
+        if (action.reason) return
+        close?.()
+        action.run()
+      }}
+    >
+      {action.icon}
+      {close && <span>{action.label}{action.reason && <small>{action.reason}</small>}</span>}
+    </Button>
+  )
   const label = t("更多文件操作")
   return (
-    <FileToolMenu
-      label={label}
-      menuLabel={label}
-      icon={pending ? <span className="enhance-spin" aria-hidden="true" /> : <更多图标 />}
-    >
-      {(close) => (
-        <>
-          {overflow && (
+    <>
+      {actions.slice(0, visible).map(action => render(action))}
+      {(overflow || hidden.length > 0) && (
+        <FileToolMenu
+          label={label}
+          menuLabel={label}
+          icon={hidden.some(action => action.busy) ? <span className="enhance-spin" aria-hidden="true" /> : <更多图标 />}
+        >
+          {close => (
             <>
-              {overflow(close)}
-              {(choose || initialize || report) && <div role="separator" />}
+              {overflow?.(close)}
+              {overflow && hidden.length > 0 && <div role="separator" />}
+              {hidden.map(action => render(action, close))}
             </>
           )}
-          {choose && (
-            <Button
-              role="menuitem"
-              variant="ghost"
-              size="menu-row"
-              aria-haspopup="dialog"
-              onClick={() => {
-                close()
-                choose()
-              }}
-            >
-              <设置项目文件夹图标 />
-              {t("设置项目文件夹")}
-            </Button>
-          )}
-          {(report || initialize) && (
-            <Button
-              role="menuitem"
-              variant="ghost"
-              size="menu-row"
-              aria-haspopup="dialog"
-              aria-label={t("初始化分析目录")}
-              aria-disabled={!initialize}
-              onClick={() => {
-                if (initialize) {
-                  close()
-                  initialize()
-                }
-              }}
-            >
-              <分析目录图标 />
-              <span>
-                {t("初始化分析目录")}
-                {!initialize && <small>{t("请先设置项目文件夹")}</small>}
-              </span>
-            </Button>
-          )}
-          {report && (
-            <Button
-              role="menuitem"
-              variant="ghost"
-              size="menu-row"
-              aria-label={t("生成报告")}
-              aria-busy={pending}
-              aria-disabled={!!reason}
-              aria-description={description}
-              onClick={() => {
-                if (!reason) {
-                  close()
-                  void run()
-                }
-              }}
-            >
-              <分析报告图标 />
-              <span>
-                {t("生成报告")}
-                {reason && <small>{reason}</small>}
-              </span>
-            </Button>
-          )}
-          {reveal && (
-            <>
-              {(choose || initialize || report) && <div role="separator" />}
-              <Button
-                role="menuitem"
-                variant="ghost"
-                size="menu-row"
-                onClick={() => {
-                  close()
-                  reveal()
-                }}
-              >
-                <外部打开图标 />
-                {/mac/i.test(navigator.platform) ? t("在访达中显示") : t("在文件资源管理器中显示")}
-              </Button>
-            </>
-          )}
-        </>
+        </FileToolMenu>
       )}
-    </FileToolMenu>
+    </>
   )
 }

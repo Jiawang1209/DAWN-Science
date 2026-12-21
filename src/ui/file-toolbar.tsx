@@ -89,7 +89,7 @@ interface ToolbarProps {
         unavailable: string | undefined
       }
     | undefined
-  more: Omit<ComponentProps<typeof FileMoreMenu>, "overflow">
+  more: Omit<ComponentProps<typeof FileMoreMenu>, "overflow" | "slots">
   legacy: ReactNode
 }
 
@@ -174,12 +174,15 @@ export function FileToolbar({
 
   const hasMore = !!(more.report || more.choose || more.initialize || more.reveal)
   const pinned = Number(!!navigation) + Number(!!search) + Number(!!upload)
-  const showMenu = hasMore || commands.length + pinned > capacity
+  // Project actions use the remaining slots. A menu only displaces a primary
+  // command if there is no room left for even one project action.
+  const slots = navigation ? capacity - pinned - commands.length : 0
+  const reserveMenu = slots < 0 || (hasMore && slots === 0)
   const order: Command["id"][] = ["parent", "refresh", "create", "back", "forward"]
   const visible = new Set(
     [...commands]
       .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
-      .slice(0, Math.max(0, capacity - pinned - Number(showMenu))),
+      .slice(0, Math.max(0, capacity - pinned - Number(reserveMenu))),
   )
   const overflow = commands.filter((command) => !visible.has(command))
   const render = (command: Command, close?: () => void) => {
@@ -257,14 +260,15 @@ export function FileToolbar({
         {search}
         {button("refresh")}
         {legacy}
-        {(upload || folder || showMenu) && (
+        {(upload || folder || hasMore || overflow.length > 0) && (
           <div className="files-tools">
             {upload}
             {button("create")}
-            {showMenu && (
+            {(hasMore || overflow.length > 0) && (
               <FileMoreMenu
                 key={more.report?.scope}
                 {...more}
+                slots={slots}
                 overflow={
                   overflow.length ? (close) => overflow.map((command) => render(command, close)) : undefined
                 }

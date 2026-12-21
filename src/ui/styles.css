@@ -2685,14 +2685,14 @@ textarea[data-moving-text] { cursor: move; }
   color: var(--dawn-text-2);
   white-space: nowrap;
 }
-.files-where:has(.files-navigation-controls) { column-gap: var(--dawn-space-1); }
+.files-where:has(.files-navigation-controls) { column-gap: var(--dawn-space-1); padding-inline-end: var(--dawn-space-2); }
 .files-command-row { display: contents; }
 .files-command-space, .files-command-group { display: contents; }
 .files-command-row:has(.files-navigation-controls) {
   display: flex; flex: 0 0 100%; min-width: 0; align-items: center; gap: var(--dawn-space-2);
 }
 .files-command-space:has(.files-navigation-controls) {
-  display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-start;
+  display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-end;
 }
 .markdown-table-group, .files-command-group:has(.files-navigation-controls) {
   display: flex; align-items: center; gap: 2px; flex: none;

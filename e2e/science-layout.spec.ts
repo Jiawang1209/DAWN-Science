@@ -1,3 +1,4 @@
+import { fileAction } from "./file-action.js"
 import { showProcessTools } from "./response-actions.js"
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
@@ -5,8 +6,7 @@ import type { Page } from "@playwright/test"
 import { test, expect, 在项目里开会话, 进坞, 进设置 } from "./fixtures.js"
 
 async function preview(page: Page) {
-  await page.locator(".right-dock").getByRole("button", { name: "更多文件操作", exact: true }).click()
-  await page.getByRole("menuitem", { name: "初始化分析目录", exact: true }).click()
+  await (await fileAction(page.locator(".right-dock"), "初始化分析目录")).click()
   const dialog = page.getByRole("dialog", { name: "项目文件夹", exact: true })
   await expect(dialog.locator(".layout-paths")).toBeVisible()
   return dialog
@@ -51,8 +51,7 @@ test("英文界面在预览过期后完整提示原因，重新检查不覆盖�
   await 进设置(page, "外观")
   await page.getByRole("radio", { name: "English" }).click()
   await page.getByRole("button", { name: "Back", exact: true }).click()
-  await page.locator(".right-dock").getByRole("button", { name: "More file actions", exact: true }).click()
-  await page.getByRole("menuitem", { name: "Initialize analysis folders", exact: true }).click()
+  await (await fileAction(page.locator(".right-dock"), "Initialize analysis folders", "More file actions")).click()
   const dialog = page.getByRole("dialog", { name: "Project folder", exact: true })
   const confirm = dialog.getByRole("button", { name: "Confirm and add" })
   await expect(confirm).toBeEnabled()
@@ -144,6 +143,10 @@ test.describe("手动生成报告", () => {
     await dialog.getByRole("button", { name: "知道了" }).click()
     const dock = page.locator(".right-dock")
     await dock.locator(".file-tree").getByText("README.md", { exact: true }).click()
+    // Exercise keyboard navigation in the overflow menu even on wide displays.
+    const sash = page.getByRole("separator", { name: "调整面板宽度", exact: true })
+    const steps = Math.ceil((Number(await sash.getAttribute("aria-valuenow")) - 340) / 16)
+    for (let i = 0; i < steps; i++) await sash.press("ArrowRight")
     const reportButton = dock.getByRole("button",{name:"生成报告",exact:true})
     const more = dock.getByRole("button", {name:"更多文件操作",exact:true})
     const publish = page.getByRole("menuitem", {name:"生成报告",exact:true})

@@ -1,3 +1,4 @@
+import { fileAction } from "./file-action.js"
 import { showProcessTools } from "./response-actions.js"
 import { existsSync, realpathSync } from "node:fs"
 import { join, sep } from "node:path"
@@ -22,7 +23,6 @@ async function more(files: Locator, name: string) {
 }
 
 async function checkBar(files: Locator) {
-  await expect(button(files, "设置项目文件夹")).toHaveCount(0)
   const toolbar = files.locator(".files-command-row")
   await expect(button(toolbar, "搜文件名")).toBeVisible()
   await expect(toolbar.getByRole("button", { name: /回到项目文件夹|返回会话工作目录/ })).toBeVisible()
@@ -31,8 +31,6 @@ async function checkBar(files: Locator) {
     await expect(refresh).toBeEnabled()
     await expect(refresh).toHaveText("")
   }
-  await expect(button(toolbar, "生成报告")).toHaveCount(0)
-  await expect(button(toolbar, "更多文件操作")).toBeVisible()
   const sizes = await toolbar.evaluate(el => {
     const buttons = el.querySelectorAll('.files-command-group button')
     const centers = [...buttons].map(btn => { const rect = btn.getBoundingClientRect(); return rect.y + rect.height/2 })
@@ -42,12 +40,15 @@ async function checkBar(files: Locator) {
       spread: Math.max(...centers) - Math.min(...centers),
       overflow: el.scrollWidth - el.clientWidth,
       gap: group.left - machine.right,
+      right: el.getBoundingClientRect().right - group.right,
+      inset: el.closest(".files-where")!.getBoundingClientRect().right - group.right,
     }
   })
   expect(sizes.overflow).toBeLessThanOrEqual(1)
   expect(sizes.spread).toBeLessThan(2)
   expect(sizes.gap).toBeGreaterThanOrEqual(0)
-  expect(sizes.gap).toBeLessThanOrEqual(8)
+  expect(Math.abs(sizes.right)).toBeLessThan(1)
+  expect(sizes.inset).toBeLessThanOrEqual(8)
   expect(await toolbar.locator('.files-machine').evaluate(el => el.clientWidth)).toBeGreaterThan(16)
 }
 
@@ -91,9 +92,9 @@ test("本机工具栏可新建文件夹、刷新，报告不可用时解释原�
   await button(files, "刷新当前文件夹和文件内容").hover()
   await expect(tip(page)).toHaveText("刷新")
   await capture(page, info, "local-refresh", 190)
-  const report = await more(files, "生成报告")
+  const report = await fileAction(files, "生成报告")
   await expect(report).toBeDisabled()
-  await expect(report).toContainText("尚无可用的分析步骤")
+  await expect(report).toHaveAttribute("aria-description", "尚无可用的分析步骤")
   await expect(page.getByRole("menuitem", { name: /在访达中显示|在文件资源管理器中显示/ })).toBeVisible()
   await capture(page, info, "local-report", 265)
   await page.keyboard.press("Escape")
@@ -139,7 +140,7 @@ test.describe("服务器工具栏", () => {
     await expect(machine.getByRole("status")).toHaveText("已复制")
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(`dawn@${host}`)
     await capture(page, info, "remote-copied", 112)
-    await expect(await more(files, "生成报告")).toContainText("请先设置项目文件夹")
+    await expect(await fileAction(files, "生成报告")).toHaveAttribute("aria-description", "请先设置项目文件夹")
     await expect(page.getByRole("menuitem", { name: /在访达中显示|在文件资源管理器中显示/ })).toHaveCount(0)
     await capture(page, info, "remote-report", 235)
     await page.keyboard.press("Escape")
@@ -163,7 +164,7 @@ test.describe("服务器工具栏", () => {
     await expect(picker).toBeVisible()
     await expect(picker.getByRole("button", {name: "数据", exact: true})).toBeVisible()
     await button(picker, "取消").click()
-    await (await more(files, "初始化分析目录")).click()
+    await (await fileAction(files, "初始化分析目录")).click()
     await expect(picker.getByRole("checkbox")).toBeChecked()
     await expect(button(picker, "设置并预览")).toBeEnabled()
     await picker.getByRole("textbox").fill("/")
@@ -179,8 +180,7 @@ test.describe("服务器工具栏", () => {
     await button(files, "回到工作目录").click()
     await expect(files.locator(".files-breadcrumbs")).toHaveText("dawn")
     await createFolder(page, files, "分析底稿")
-    const choose = await more(files, "设置项目文件夹")
-    await expect(page.getByRole("menu").locator('[role="menuitem"]:not([aria-disabled="true"])').first()).toBeFocused()
+    const choose = await fileAction(files, "设置项目文件夹")
     await capture(page, info, "remote-set")
     await choose.click()
     await expect(picker.getByRole("checkbox")).not.toBeChecked()
@@ -193,7 +193,7 @@ test.describe("服务器工具栏", () => {
     await expect(picker).toHaveCount(0)
     await expect(page.locator(".conv-remote-cwd")).toHaveText("~/分析底稿")
     await expect(files.locator(".files-breadcrumbs")).toHaveText("分析底稿")
-    await expect(await more(files, "生成报告")).toHaveAttribute("aria-description", "尚无可用的分析步骤")
+    await expect(await fileAction(files, "生成报告")).toHaveAttribute("aria-description", "尚无可用的分析步骤")
     await page.keyboard.press("Escape")
     await page.getByPlaceholder(/输入问题/).fill("检查服务器命令的工作目录")
     await page.getByRole("button", { name: "发送", exact: true }).click()
@@ -214,7 +214,7 @@ test.describe("服务器工具栏", () => {
     await expect(button(files, "回到项目")).toBeVisible()
     await page.mouse.move(30, 40)
     await capture(page, info, "remote-root")
-    const initialize = await more(files, "初始化分析目录")
+    const initialize = await fileAction(files, "初始化分析目录")
     await initialize.hover()
     await capture(page, info, "project-folders-tip")
     await initialize.click()
@@ -268,6 +268,8 @@ test.describe("服务器工具栏", () => {
       if (width === 1600) {
         await expect(button(files, "前进")).toBeVisible()
         await page.mouse.move(30, 40)
+        await expect(button(files, "更多文件操作")).toHaveCount(0)
+        for (const name of ["设置项目文件夹", "初始化分析目录", "生成报告", "上传"]) await expect(button(files, name)).toBeVisible()
         await capture(page, info, "remote-wide", 126)
       }
     }
@@ -280,6 +282,7 @@ test.describe("服务器工具栏", () => {
     await expect(button(files, "前进")).toHaveCount(0)
     const hiddenBack = await more(files, "后退")
     await expect(hiddenBack).toBeVisible()
+    await expect(hiddenBack).toBeFocused()
     await expect(page.getByRole("menuitem", {name:"前进",exact:true})).toBeVisible()
     await capture(page, info, "remote-narrow-more", 366)
     await expect(page.getByRole("menuitem", { name: "新建文件夹", exact: true })).toBeVisible()
@@ -307,7 +310,7 @@ test.describe("服务器工具栏", () => {
   })
 })
 
-test("直接拖动文件坞分隔条，收纳和还原按钮，项目操作始终留在更多菜单", async ({ dawn }, info) => {
+test("直接拖动文件坞分隔条，按可用宽度逐项展开，全部放下时隐藏更多", async ({ dawn }, info) => {
   const { page, app } = dawn
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1520, 900))
   await 在项目里开会话(page)
@@ -328,17 +331,39 @@ test("直接拖动文件坞分隔条，收纳和还原按钮，项目操作始�
   const history = button(files, "前进")
   await resize(660)
   await expect(history).toBeVisible()
+  const moreButton = button(files, "更多文件操作")
+  await expect(moreButton).toHaveCount(0, { timeout: 2000 })
+  for (const name of ["设置项目文件夹", "初始化分析目录", "生成报告"]) await expect(button(files, name)).toBeVisible()
+  await expect(files.getByRole("button", { name: /在访达中显示|在文件资源管理器中显示/ })).toBeVisible()
   await capture(page, info, "local-expanded", 120)
+  const group = files.locator(".files-command-group")
+  const fullWidth = (await group.boundingBox())!.width
+  const free = (await files.locator(".files-command-space").boundingBox())!.width - fullWidth
+  const exact = Math.ceil(660 - free)
+  await resize(exact)
+  await expect(moreButton).toHaveCount(0)
+  await resize(exact - 1)
+  await expect(moreButton).toBeVisible()
+  await expect(button(files, "初始化分析目录")).toBeVisible()
+  await expect(button(files, "生成报告")).toHaveCount(0)
+  await capture(page, info, "local-partial", 120)
+  await expect(await more(files, "生成报告")).toBeDisabled()
+  await expect(page.getByRole("menuitem", { name: "初始化分析目录" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(moreButton).toBeFocused()
   await resize(280)
   await expect(history).toHaveCount(0)
+  await capture(page, info, "local-narrow", 120)
   await expect(await more(files, "前进")).toBeVisible()
   await expect(page.getByRole("menuitem", { name: "生成报告" })).toBeVisible()
   await page.keyboard.press("Escape")
   await resize(510)
   await expect(history).toBeVisible()
-  await expect(await more(files, "前进")).toHaveCount(0)
-  await expect(page.getByRole("menuitem", { name: "生成报告" })).toBeVisible()
-  await capture(page, info, "wide-more", 260)
-  await page.keyboard.press("Escape")
+  await expect(moreButton).toHaveCount(0)
+  const report = button(files, "生成报告")
+  await report.hover()
+  await expect(tip(page)).toContainText("尚无可用的分析步骤")
+  await button(files, "初始化分析目录").click()
+  await expect(page.getByRole("dialog", { name: "项目文件夹", exact: true })).toBeVisible()
   await expect(files.locator(".files-command-row")).toHaveCount(1)
 })

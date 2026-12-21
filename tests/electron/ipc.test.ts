@@ -37,6 +37,7 @@ function backend(): WorkbenchBackend {
     updateRemoteProject: async () => ({}),
     removeRemoteProject: async () => ({}),
     setRemoteProject: async ({ path }) => ({ path }),
+    manageBrowserEntry: async () => ({}),
     createBrowserDirectory: async () => ({}),
     browseDirectory: async () => ({ path: '/w', parentPath: '/', projectPath: '/w', entries: [], ignored: 0, omitted: 0 }),
     readBrowserFile: async () => ({ kind: 'text', mediaType: 'text/plain', text: '', bytes: 0 }),

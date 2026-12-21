@@ -1,3 +1,4 @@
+import { manageDockEntry, type DockDesktop } from "../files/dock-operations.js"
 import { remoteThumbnail } from "../project/remote-thumbnail.js"
 import { goalInput, type GoalChange } from '../protocol/session-progress.js'
 import { variableReader } from './variable-operations.js'
@@ -411,6 +412,7 @@ export interface WorkbenchBackendOptions {
    * 这个端口只负责「交给系统」。
    */
   openPath?: (absolutePath: string) => Promise<string>
+  dockDesktop?: DockDesktop
   sessions: SessionManager
   credentials: CredentialsPort
   /**
@@ -5568,6 +5570,15 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       return { path }
     },
 
+    manageBrowserEntry: async ({ projectId, sessionId, connectionId, remoteRoot, command }) => {
+      const executor = connectionId ? 连着的(connectionId) : undefined
+      const root = connectionId ? remoteRoot! : browserWorkspace({ projectId, sessionId })
+      try { return await manageDockEntry(root, command, opts.dockDesktop, executor) }
+      catch (error) {
+        if (error instanceof UserFacingError) throw error
+        throw fault("invalid_request", "文件操作失败：{0}", error instanceof Error ? error.message : String(error))
+      }
+    },
     createBrowserDirectory: async ({ projectId, sessionId, connectionId, path, name, serverProject }) => {
       try {
         if (connectionId) {

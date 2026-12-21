@@ -797,6 +797,26 @@ export class RemoteExecutor {
   async rmdir(path: string): Promise<void> {
     const s = await this.sftp(); await this.io<void>(cb => s.rmdir(path, cb))
   }
+  /** Stream a same-server copy without loading the file into renderer memory. */
+  async copyFileExclusive(source: string, target: string): Promise<void> {
+    const s = await this.sftp()
+    const part = target + ".dawn-part-" + randomUUID()
+    const before = await this.lstat(source)
+    if (before.kind !== "file") throw new Error("需要普通文件")
+    try {
+      const bytes = await transferStream(s.createReadStream(source), s.createWriteStream(part, { flags:"wx", mode:before.mode & 0o777 }), {
+        idleMs: this.opts.idleTimeoutMs ?? 60_000, progress: () => {},
+      })
+      const after = await this.lstat(source)
+      if (bytes !== before.size || after.size !== before.size || after.mtime !== before.mtime)
+        throw new Error("复制期间源文件已变化")
+      await this.rename(part, target)
+    } catch (error) {
+      await this.unlink(part).catch(() => {})
+      throw error
+    }
+  }
+
   async rename(from: string, to: string): Promise<void> {
     const s = await this.sftp(); await this.io<void>(cb => s.rename(from, to, cb))
   }

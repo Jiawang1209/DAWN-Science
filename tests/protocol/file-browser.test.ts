@@ -3,6 +3,17 @@ import { OPERATIONS, 只读模式该拦 } from '../../src/protocol/operations.js
 import { WORKBENCH_PROTOCOL_VERSION } from '../../src/protocol/version.js'
 
 describe('user browser protocol', () => {
+  it('limits dock commands to one owner with explicit remote scope and safe rename components', () => {
+    const request = OPERATIONS.manageBrowserEntry.request
+    const command = { action: 'rename', source: '/project/a', name: 'b' }
+    expect(request.safeParse({ projectId: 'p', command }).success).toBe(true)
+    expect(request.safeParse({ connectionId: 'ssh', remoteRoot: '/project', command }).success).toBe(true)
+    expect(request.safeParse({ connectionId: 'ssh', command }).success).toBe(false)
+    expect(request.safeParse({ projectId: 'p', sessionId: 's', command }).success).toBe(false)
+    expect(request.safeParse({ sessionId: 's', command: { ...command, name: '../escape' } }).success).toBe(false)
+    expect(只读模式该拦('manageBrowserEntry')).toBe(true)
+  })
+
   it('requires the observed session and an absolute remote project path', () => {
     const operation = OPERATIONS.setRemoteProject
     const selection = { sessionId: "s", connectionId: "c", path: "/data/实验 1", expectedCwd: "/home/u", expectedProject: null }
@@ -39,7 +50,7 @@ describe('user browser protocol', () => {
     expect(request.safeParse({sessionId:'s',evidence:'injected text'}).success).toBe(false)
   })
   it('registers the browser operations with one explicit owner', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.85')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.86')
     for (const op of ['browseDirectory', 'readBrowserFile', 'searchBrowserFiles'] as const) {
       const request = OPERATIONS[op].request
       const fields = { path: '/tmp/data.txt', ...(op === 'searchBrowserFiles' ? { query: 'data' } : {}) }
@@ -71,7 +82,7 @@ describe('user browser protocol', () => {
 
 describe('code document protocol', () => {
   it('requires one explicit owner, full text and expected version; blocks saves in readonly mode', () => {
-    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.85')
+    expect(WORKBENCH_PROTOCOL_VERSION).toBe('8.86')
     for (const owner of [{ projectId: 'p' }, { sessionId: 's' }, { connectionId: 'c' }]) {
       expect(OPERATIONS.readCodeDocument.request.safeParse({ ...owner, path: '/tmp/x.py' }).success).toBe(true)
       expect(OPERATIONS.saveCodeDocument.request.safeParse({ ...owner, path: 'x.py', text: '', expectedVersion: null }).success).toBe(true)

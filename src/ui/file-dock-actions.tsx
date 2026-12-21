@@ -1,0 +1,327 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react"
+import { createPortal } from "react-dom"
+import type { DockFileCommand } from "../protocol/file-browser.js"
+import { relativeFilePath, parentFilePath } from "./file-navigation.js"
+import { FolderDialog } from "./new-folder.js"
+import { Button } from "./primitives.js"
+import { t, tf } from "./i18n/index.js"
+
+export type ManageEntry = (command: DockFileCommand) => Promise<{ path?: string; cancelled?: boolean }>
+type Item = { path: string; name: string; file: boolean }
+type Options = {
+  manage: ManageEntry | undefined
+  project: string
+  current: string
+  remote: boolean
+  machine: string
+  note: (text: string) => void
+  paths: (files: File[]) => { 有: string[]; 没有: number }
+  expand: ((path: string, open: boolean) => void) | undefined
+}
+
+export function useDockActions({ manage, project, current, remote, machine, note, paths, expand }: Options) {
+  const [clipboard, setClipboard] = useState<{ item: Item; cut: boolean }>()
+  const [rename, setRename] = useState<Item>()
+  const ghost = useRef<HTMLDivElement>(null)
+  const [pending, setPending] = useState(false)
+  const busy = useRef(false)
+  const hovered = useRef<HTMLElement | null>(null)
+  const stop = useRef<() => void>(() => {})
+  const belongs = (path: string) => relativeFilePath(project, path) !== undefined
+  const movable = (path: string) => path !== current && !!relativeFilePath(project, path)
+  const report = (error: unknown) => note(error instanceof Error ? error.message : String(error))
+  const run = async (command: DockFileCommand) => {
+    if (!manage || busy.current) throw new Error(t("请等待当前文件操作完成"))
+    busy.current = true
+    const progress = window.setTimeout(() => setPending(true), 350)
+    try {
+      const result = await manage(command)
+      if (result.cancelled) return
+      if (command.action === "move" || command.action === "rename") {
+        setClipboard((previous) =>
+          previous && relativeFilePath(command.source, previous.item.path) !== undefined ? undefined : previous,
+        )
+      }
+      if (result.path && command.action !== "import") {
+        const name = result.path.split("/").at(-1)!
+        const destination = relativeFilePath(project, result.path) || name
+        note(
+          command.action === "copy"
+            ? tf("已复制到 {0}", destination)
+            : command.action === "saveAs"
+              ? tf("已另存为 {0}", name)
+              : command.action === "move"
+                ? tf("已移动到 {0}", destination)
+                : tf("已重命名为 {0}", name),
+        )
+      }
+    } finally {
+      window.clearTimeout(progress)
+      setPending(false)
+      busy.current = false
+    }
+  }
+  const perform = (command: DockFileCommand) => void run(command).catch(report)
+  const copy = (item: Item, cut: boolean) => {
+    setClipboard({ item, cut })
+    note(cut ? tf("已剪切 {0}，请在目标目录粘贴", item.name) : tf("已复制 {0}，请在目标目录粘贴", item.name))
+  }
+  const paste = (directory: string) => {
+    if (clipboard && belongs(directory))
+      perform({ action: clipboard.cut ? "move" : "copy", source: clipboard.item.path, directory })
+  }
+  const highlight = (target: HTMLElement | null) => {
+    if (hovered.current === target) return
+    hovered.current?.removeAttribute("data-dock-hover")
+    hovered.current = target
+    target?.setAttribute("data-dock-hover", "")
+  }
+  useEffect(
+    () => () => {
+      stop.current()
+      highlight(null)
+    },
+    [project, current],
+  )
+  const destination = (node: Element | null, container: HTMLElement) => {
+    const target = node?.closest<HTMLElement>("[data-dock-dir]")
+    return target && container.contains(target) && belongs(target.dataset.dockDir!) ? target : null
+  }
+  // Use a pointer gesture inside the tree. Hand off to the native drag manager
+  // only when leaving this window, so an internal move never exports a file.
+  const pointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const row = (event.target as Element).closest<HTMLElement>(".tree-row[data-dock-path]")
+    if (!row || event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return
+    const source = row.dataset.dockPath!
+    if (source === project || source === current) return
+    const container = event.currentTarget
+    const { pointerId, clientX: x, clientY: y } = event
+    const name = source.split("/").at(-1)!
+    let dragging = false,
+      timer: number | undefined
+    const suppress = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const finish = () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("pointerup", up, true)
+      window.removeEventListener("pointercancel", finish, true)
+      window.removeEventListener("blur", finish)
+      window.removeEventListener("keydown", escape, true)
+      if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId)
+      if (dragging) {
+        window.addEventListener("click", suppress, { capture: true, once: true })
+        window.setTimeout(() => window.removeEventListener("click", suppress, true), 0)
+      }
+      highlight(null)
+      if (ghost.current) ghost.current.hidden = true
+      stop.current = () => {}
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation()
+        finish()
+      }
+    }
+    const targetAt = (e: PointerEvent) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY)
+      const target = destination(el, container)
+      if (
+        !target ||
+        el?.closest<HTMLElement>(".tree-row")?.dataset.dockPath === source ||
+        relativeFilePath(source, target.dataset.dockDir!) !== undefined
+      )
+        return null
+      return target
+    }
+    const copying = (e: PointerEvent) => !movable(source) || e.altKey || e.ctrlKey
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      if (!dragging && Math.hypot(e.clientX - x, e.clientY - y) < 5) return
+      dragging = true
+      if (
+        !remote &&
+        (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1)
+      ) {
+        finish()
+        perform({ action: "dragOut", source })
+        return
+      }
+      const dest = targetAt(e)
+      if (dest !== hovered.current) {
+        window.clearTimeout(timer)
+        highlight(dest)
+        if (dest?.dataset.dockKind === "dir")
+          timer = window.setTimeout(() => expand?.(dest.dataset.dockDir!, true), 650)
+      }
+      const tree = container.querySelector(".file-tree")
+      if (tree && dest && tree.contains(dest)) {
+        const rect = tree.getBoundingClientRect()
+        if (e.clientY < rect.top + 22) tree.scrollTop -= 12
+        if (e.clientY > rect.bottom - 22) tree.scrollTop += 12
+      }
+      const label = dest
+        ? copying(e)
+          ? tf("复制 {0}", name)
+          : tf("移动 {0}", name)
+        : remote
+          ? name
+          : tf("拖出窗口以复制 {0}", name)
+      // Do not rerender the whole tree on every pointer move.
+      if (ghost.current) {
+        ghost.current.hidden = false
+        ghost.current.textContent = label
+        ghost.current.style.left = Math.min(e.clientX + 14, innerWidth - 230) + "px"
+        ghost.current.style.top = Math.min(e.clientY + 14, innerHeight - 42) + "px"
+      }
+    }
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      const directory = dragging && targetAt(e)?.dataset.dockDir
+      finish()
+      if (directory && (copying(e) || directory !== parentFilePath(source)))
+        perform({ action: copying(e) ? "copy" : "move", source, directory })
+    }
+    stop.current()
+    stop.current = finish
+    row.setPointerCapture(pointerId)
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("pointerup", up, true)
+    window.addEventListener("pointercancel", finish, true)
+    window.addEventListener("blur", finish)
+    window.addEventListener("keydown", escape, true)
+  }
+  const external = (e: DragEvent<HTMLDivElement>) => {
+    if (remote || !e.dataTransfer.types.includes("Files")) return
+    const dest = destination(e.target as Element, e.currentTarget)
+    if (!dest && !hovered.current && !(e.target as Element).closest(".file-tree")) return
+    e.preventDefault()
+    e.stopPropagation()
+    highlight(dest)
+    e.dataTransfer.dropEffect = dest ? "copy" : "none"
+    if (e.type !== "drop") return
+    highlight(null)
+    if (!dest) return
+    const directory = dest.dataset.dockDir!
+    const { 有, 没有 } = paths(Array.from(e.dataTransfer.files))
+    void (async () => {
+      let failed = 没有,
+        first = ""
+      for (const source of 有) {
+        try {
+          await run({ action: "import", source, directory })
+        } catch (e) {
+          failed++
+          first ||= e instanceof Error ? e.message : String(e)
+        }
+      }
+      note(
+        failed
+          ? tf("有 {0} 项未导入：{1}", failed, first || t("无法读取本机路径"))
+          : tf("已导入 {0} 项，原件已保留", 有.length),
+      )
+    })()
+  }
+  const keyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && clipboard) {
+      setClipboard(undefined)
+      return
+    }
+    const row = (e.target as Element).closest<HTMLElement>(".tree-row[data-dock-path]")
+    if (!row || e.shiftKey || e.altKey) return
+    const path = row.dataset.dockPath!,
+      file = row.dataset.dockKind === "file"
+    const item = { path, name: path.split("/").at(-1)!, file }
+    const key = e.key.toLowerCase()
+    if (key === "f2" && movable(path)) setRename(item)
+    else if (e.metaKey || e.ctrlKey) {
+      if (key === "v" && clipboard) paste(file ? (parentFilePath(path) ?? current) : path)
+      else if (key === "c" || (key === "x" && movable(path))) copy(item, key === "x")
+      else return
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  if (!manage) return undefined
+  return {
+    pending: pending ? t("正在处理文件…") : undefined,
+    handlers: {
+      onPointerDown: pointerDown,
+      onKeyDown: keyDown,
+      onDragOverCapture: external,
+      onDropCapture: external,
+      onDragLeaveCapture: (e: DragEvent<HTMLDivElement>) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) highlight(null)
+      },
+    },
+    menu: (item: Item, close: () => void) => {
+      const source = item.path
+      const action = (label: string, fn: () => void) => (
+        <Button
+          variant="ghost"
+          size="inline"
+          role="menuitem"
+          onClick={() => {
+            close()
+            fn()
+          }}
+        >
+          {label}
+        </Button>
+      )
+      return (
+        <>
+          {action(t("复制"), () => copy(item, false))}
+          {movable(source) && action(t("剪切"), () => copy(item, true))}
+          {!item.file && clipboard && belongs(source) && action(t("粘贴"), () => paste(source))}
+          {movable(source) && action(t("重命名"), () => setRename(item))}
+          {(!remote || item.file) && action(t("另存为…"), () => perform({ action: "saveAs", source }))}
+          {!remote && (
+            <>
+              <div role="separator" />
+              {action(/mac/i.test(navigator.platform) ? t("在访达中显示") : t("在文件资源管理器中显示"), () =>
+                perform({ action: "reveal", source }),
+              )}
+              {action(t("打开所在文件夹"), () => perform({ action: "parent", source }))}
+            </>
+          )}
+          <div role="separator" />
+        </>
+      )
+    },
+    paste:
+      clipboard && belongs(current) ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-tooltip={tf("粘贴到当前目录：{0}", clipboard.item.name)}
+          onClick={() => paste(current)}
+        >
+          {t("粘贴到此处")}
+        </Button>
+      ) : null,
+    overlays: (
+      <>
+        {rename && (
+          <FolderDialog
+            path={rename.path}
+            machine={machine}
+            rename={rename}
+            close={() => setRename(undefined)}
+            create={(source, name) => run({ action: "rename", source, name })}
+          />
+        )}
+        {createPortal(<div ref={ghost} hidden className="dock-drag-ghost" />, document.body)}
+      </>
+    ),
+  }
+}

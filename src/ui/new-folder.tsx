@@ -23,7 +23,8 @@ export function NewFolder({ path, machine, create, unavailable, showLabel }: {
   </>
 }
 
-function FolderDialog({ path, machine, create, close }: {
+export function FolderDialog({ path, machine, create, close, rename }: {
+  rename?: { name: string; file: boolean }
   path: string
   machine: string
   create: (path: string, name: string) => Promise<void>
@@ -31,30 +32,35 @@ function FolderDialog({ path, machine, create, close }: {
 }) {
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [name, setName] = useState("")
+  const [name, setName] = useState(rename?.name ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   useEffect(() => {
     const node = dialog.current!
     node.showModal()
-    node.querySelector("input")?.focus()
+    const input = node.querySelector("input")
+    input?.focus()
+    if (rename && input) {
+      const dot = rename.file ? rename.name.lastIndexOf(".") : -1
+      input.setSelectionRange(0, dot > 0 ? dot : rename.name.length)
+    }
     return () => node.close()
   }, [])
   return createPortal(<dialog className="project-dialog folder-dialog" ref={dialog} aria-labelledby={id}
     onCancel={e => { e.preventDefault(); if (!busy) close() }}>
-    <header><h2 id={id}>{t("新建文件夹")}</h2>
+    <header><h2 id={id}>{rename ? t("重命名") : t("新建文件夹")}</h2>
       <Button variant="ghost" size="icon" disabled={busy} aria-label={t("关闭弹窗")} onClick={close}><关闭图标 /></Button>
     </header>
     <form onSubmit={async event => {
       event.preventDefault()
       if (busy) return
-      if (!validProjectFolderName(name)) { setError(t("请输入有效的单个文件夹名称")); return }
+      if (!validProjectFolderName(name)) { setError(rename ? t("请输入有效的文件或文件夹名称") : t("请输入有效的单个文件夹名称")); return }
       setBusy(true)
       try { await create(path, name); close() }
       catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false) }
     }}>
       <div className="project-dialog-scroll">
-        <Field id={id + "-name"} label={t("文件夹名称")}>
+        <Field id={id + "-name"} label={rename ? t("新名称") : t("文件夹名称")}>
           <input id={id + "-name"} className="control" value={name} disabled={busy}
             onChange={e => { setName(e.target.value); setError("") }} />
         </Field>
@@ -63,7 +69,7 @@ function FolderDialog({ path, machine, create, close }: {
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="project-dialog-actions">
         <Button variant="outline" size="sm" disabled={busy} onClick={close}>{t("取消")}</Button>
-        <Button variant="primary" size="sm" type="submit" disabled={busy || !name.trim()}>{t("创建文件夹")}</Button>
+        <Button variant="primary" size="sm" type="submit" disabled={busy || !name.trim()}>{rename ? t("确认重命名") : t("创建文件夹")}</Button>
       </div>
     </form>
   </dialog>, document.body)

@@ -639,7 +639,8 @@
 /** 8.83: persistent server project folders and offline conversation filing. */
 /** 8.84: register a server project and its description without starting a conversation. */
 /** 8.85: optional saved remote Python execution, scoped save for rerun and cell progress. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.85"
+/** 8.86: user-initiated file dock operations. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.86"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

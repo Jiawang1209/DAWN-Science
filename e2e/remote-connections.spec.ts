@@ -593,6 +593,32 @@ test("远端树上，目录点得开，文件点了是预览", async ({ dawn }) 
   await expect(page.locator(".file-preview")).toContainText("3.14", { timeout: 30_000 })
 })
 
+test("服务器文件坞可移动、复制和重命名，不显示本机定位菜单", async ({ dawn }) => {
+  const { page } = dawn
+  await 展开远端(page)
+  await 加一台(page, { label: "假机器" })
+  await page.locator(".remote-row").first().getByRole("button", { name: "新建远端任务", exact: true }).click()
+  await page.getByRole("button", { name: "开始对话", exact: true }).click()
+  await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
+  await 进坞(page, "文件")
+  const files = page.locator(".files-view")
+  const row = (name: string) => files.locator(`.tree-row[data-dock-path$="/${name}"]`)
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true })
+  await row("读我.md").dragTo(row("数据"))
+  await expect(row("数据/读我.md")).toBeVisible()
+  await row("数据/读我.md").click({ button: "right" })
+  await expect(item("打开所在文件夹")).toHaveCount(0)
+  await item("重命名").click()
+  await page.getByRole("textbox", { name: "新名称" }).fill("服务器报告.md")
+  await page.getByRole("button", { name: "确认重命名" }).click()
+  await row("数据/服务器报告.md").click({ button: "right" })
+  await item("复制").click()
+  await files.getByRole("button", { name: "粘贴到此处" }).click()
+  await expect(row("服务器报告.md")).toHaveCount(2)
+  await row("服务器报告.md").last().click()
+  await expect(files.locator(".file-preview")).toContainText("这是一台假服务器")
+})
+
 /** **远端也能按名字搜**（dock-polish ③）——走的是 SFTP 的 readdir，不靠那台机器上有没有 `find` */
 test("远端文件面板按名字搜，结果是那台机器上的", async ({ dawn }) => {
   const { page } = dawn

@@ -10,6 +10,17 @@ const services = (): EditorServices => ({
 function deferred<T>() { let resolve!: (v: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
 
 describe('conversation code document lifecycle', () => {
+  it('relocates clean scripts and protects edits when another file reuses the original path', async () => {
+    const store = createCodeEditorStore(services())
+    const id = await store.openFile(scope, 'a.py')
+    store.prepareRelocation(undefined, '/work')(() => '/results/a.py')
+    store.edit(id, 'x = 2')
+    expect(() => store.prepareRelocation(undefined, '/results')).toThrow('请先保存脚本')
+    expect(() => store.prepareRelocation('other-server', '/results')).not.toThrow()
+    expect(await store.openFile(scope, 'a.py')).not.toBe(id)
+    expect(store.$documents.get()[id]).toMatchObject({path: '/results/a.py', text: 'x = 2'})
+  })
+
   it('binds a selected edit request to the full unsaved document without saving it', () => {
     const api = services(), store = createCodeEditorStore(api)
     const text = 'library(ggplot2)\np <- 1\nprint(p)'

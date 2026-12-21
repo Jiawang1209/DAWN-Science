@@ -4243,6 +4243,38 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     : !sessionId || !results?.conversation ? t("请先打开原生 API 会话")
     : !文件所在 && !localLayoutProject ? t("请在本机科研项目中生成报告。")
     : !artifacts?.hasProjectAnalysis && !steps.length ? t("尚无可用的分析步骤") : undefined
+  const currentBrowserSelection = useRef(selectedBrowserPath)
+  currentBrowserSelection.current = selectedBrowserPath
+  const manageBrowserEntry: import("./file-dock-actions.js").ManageEntry = async command => {
+    if (!browserOwner || 树记忆身份.current !== 文件面板身份) throw new Error(t("还没有选中项目"))
+    const changingPath = command.action === "move" || command.action === "rename"
+    const inSource = (path: string) => relativeFilePath(command.source, absoluteFilePath(path, browserProjectPath))
+    const updateScripts = changingPath ? codeEditor.prepareRelocation(文件所在?.connectionId, command.source) : undefined
+    const result = await client.get<{ path?: string; cancelled?: boolean }>("manageBrowserEntry", {
+      ...browserOwner, ...(文件所在 ? { remoteRoot: browserProjectPath } : {}), command,
+    })
+    const target = result.path
+    if (!target) return result
+    const relocate = (path: string) => {
+      const suffix = inSource(path)
+      return suffix === undefined ? path : suffix ? absoluteFilePath(suffix, target) : target
+    }
+    updateScripts?.(relocate)
+    if (树记忆身份.current !== 文件面板身份) return result
+    if (changingPath) {
+      设树记忆(memory => ({ ...memory, expanded: memory.expanded.map(relocate) }))
+      const selected = currentBrowserSelection.current
+      if (selected && inSource(selected) !== undefined) {
+        const next = relocate(selected)
+        setFilePath(文件所在 ? next : relativeFilePath(browserProjectPath, next) ?? next)
+        if (filePreviewOpen) void loadBrowserPreview(next)
+      }
+    }
+    if ("directory" in command && command.directory !== browserNavigation.directory?.path) 切展开(command.directory, true)
+    目录批次完成()
+    if (sessionId && command.action !== "saveAs") void 重拉产物()
+    return result
+  }
   const 造文件面板 = (铺开: boolean) => (
     <CodeEditingContext.Provider value={codeEditing}>
       <FileTurnContext.Provider value={fileTurn}>
@@ -4276,6 +4308,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         初始根={browserProjectPath}
         navigation={browserNavigation}
         canModifyPath={browserCanModify}
+        onManage={browserOwner ? manageBrowserEntry : undefined}
         {...(文件所在
           ? {
               onDownload: 下载,

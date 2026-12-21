@@ -36,6 +36,14 @@ export const BrowserSearchSchema = z.object({
   truncated: z.enum(['matches', 'visited', 'time']).optional(),
 }).strict()
 
+const source = z.string().min(1).refine(path => !path.includes("\0"))
+export const DockFileCommandSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("rename"), source, name: z.string().refine(validProjectFolderName) }).strict(),
+  z.object({ action: z.enum(["copy", "move", "import"]), source, directory: source }).strict(),
+  z.object({ action: z.enum(["saveAs", "reveal", "parent", "dragOut"]), source }).strict(),
+])
+export type DockFileCommand = z.infer<typeof DockFileCommandSchema>
+
 /** Dedicated UI operations. Do not expose these through agent tool registries. */
 export const fileBrowserOperations = {
   interpretAnalysis: {
@@ -113,6 +121,12 @@ export const fileBrowserOperations = {
       expectedProject: z.string().min(1).nullable(),
     }).strict(),
     response: z.object({ path: z.string().min(1) }).strict(),
+    mutating: true,
+  },
+  manageBrowserEntry: {
+    request: z.object({ ...owner, command: DockFileCommandSchema, remoteRoot: remoteProjectPath.optional() })
+      .strict().refine(oneOwner, ownerMessage).refine(r => !!r.connectionId === !!r.remoteRoot),
+    response: z.object({ path: z.string().optional(), cancelled: z.boolean().optional() }).strict(),
     mutating: true,
   },
   createBrowserDirectory: {

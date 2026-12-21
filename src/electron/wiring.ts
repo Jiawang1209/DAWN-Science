@@ -132,6 +132,7 @@ export interface CreateWorkbenchOptions {
    * 要能在没有 Electron 的测试里跑起来。主进程传 `shell.openPath`。
    */
   openPath?: (absolutePath: string) => Promise<string>
+  dockDesktop?: import("../files/dock-operations.js").DockDesktop
   /** 窗口在不在前台（远程助理的通知据此闭嘴） */
   isForeground?: () => boolean
   /** 桌面通知的出口（2026-09-27）。**参数传进来，不在这里 import electron**——与上面几条同一个理由 */
@@ -1600,6 +1601,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       names: () => nativeRuntime.providerNames(),
     },
     ...(opts.cliHome ? { cliHome: opts.cliHome } : {}),
+    ...(opts.dockDesktop ? { dockDesktop: opts.dockDesktop } : {}),
     ...(opts.openPath ? { openPath: opts.openPath } : {}),
     ...(opts.downloadsDir ? { downloadsDir: opts.downloadsDir } : {}),
     ...(opts.trashItem ? { trashItem: opts.trashItem } : {}),

@@ -1,3 +1,4 @@
+import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
@@ -132,6 +133,7 @@ export function 拖进来的本机路径(files: readonly File[]): { 有: string[
  * 路径怎么算由 `FilesView` 给（本地 = 工作区 + 相对；远端 = 本来就是绝对的）。
  */
 export interface 行操作 {
+  dock?: ReturnType<typeof useDockActions>
   canModify?: ((path: string) => boolean) | undefined
   onDownloadDir?: ((path: string) => void) | undefined
   /** 项目外没有可复制的相对路径。插入文本可以独立于项目路径，跟随会话的当前目录。 */
@@ -148,6 +150,11 @@ type TreeMenuPosition = { top: number; left: number; anchorLeft?: number }
 
 function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: string; name: string; kind: "file" | "dir"; 操作: 行操作; 位置: TreeMenuPosition; onClose: () => void }) {
   const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose() } }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [onClose])
   const [position, setPosition] = useState({ top: 位置.top, left: 位置.left })
   useLayoutEffect(() => {
     const place = () => {
@@ -180,6 +187,7 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
     <>
       <div className="menu-scrim" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
       <div ref={menuRef} className="row-menu tree-row-menu" role="menu" aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)} style={position}>
+        {操作.dock?.menu({ path, name, file: kind === "file" }, onClose)}
         {相对 !== undefined ? (
           <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(相对 || ".", tf("已复制相对路径：{0}", 相对 || "."))}>
             {t("复制相对路径")}
@@ -194,7 +202,7 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
           </Button>
         ) : null}
         {kind === "dir" && 操作.onDownloadDir ? <Button variant="ghost" size="inline" role="menuitem" onClick={() => { onClose(); 操作.onDownloadDir!(path) }}>{t("下载文件夹")}</Button> : null}
-        {操作.onDelete && 操作.canModify?.(path) !== false ? (
+        {操作.onDelete && 相对 !== "" && 操作.canModify?.(path) !== false ? (
           <Button variant="text" size="inline" role="menuitem" className="menu-danger" onClick={() => { onClose(); 操作.onDelete!(path, kind) }}>
             {t("删除")}
           </Button>
@@ -268,6 +276,7 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
 
                   <Row
                     className="tree-row"
+                    data-dock-path={path} data-dock-kind="file" data-dock-dir={parentFilePath(path) ?? undefined}
                     active={selected === path}
                     style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth + 1} * var(--dawn-space-3))` }}
                     onClick={() => onSelect(path)}
@@ -389,6 +398,7 @@ function DirNode({
 
   return (
     <li
+      data-dock-dir={path}
       className={`tree-node${悬着 ? " drop-on" : ""}`}
       onDragOver={
         onDrop
@@ -419,6 +429,7 @@ function DirNode({
           Keep the remote root for drag-and-drop and folder downloads. */}
       {depth > 0 || !onBrowse || onDrop || 操作?.onDownloadDir ? <Row
         className="tree-row"
+        data-dock-path={path} data-dock-kind="dir" data-dock-dir={path}
         active={focusedDirectory === path}
         /* 缩进量**是数据**（树的层级），不是设计决定——与内核占比条同一条理由 */
         style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth} * var(--dawn-space-3))` }}
@@ -841,7 +852,9 @@ export function FilesView({
   onToggle,
   navigation,
   canModifyPath,
+  onManage,
 }: {
+  onManage?: ManageEntry | undefined
   navigation?: DirectoryNavigation | undefined
   canModifyPath?: ((path: string) => boolean) | undefined
   previewOpen?: boolean
@@ -1070,6 +1083,10 @@ export function FilesView({
     const id = setTimeout(() => 设行注(undefined), 3000)
     return () => clearTimeout(id)
   }, [行注])
+  const dock = useDockActions({
+    manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
+    machine: 机器 ?? t("本机"), remote: !!onUpload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
+  })
   const 操作: 行操作 | undefined = useMemo(
     () =>
       路径
@@ -1079,10 +1096,10 @@ export function FilesView({
             onDelete: onDelete || onDeleteDir ? (p, kind) => (kind === "dir" ? onDeleteDir?.(p) : onDelete?.(p)) : undefined,
             onNote: 设行注,
             onDownloadDir: onDownloadDirectory,
-            canModify: canModifyPath,
+            canModify: canModifyPath, dock,
           }
         : undefined,
-    [路径, onInsert, onDelete, onDeleteDir, onDownloadDirectory, canModifyPath],
+    [路径, onInsert, onDelete, onDeleteDir, onDownloadDirectory, canModifyPath, dock],
   )
   // 打字停 250ms 再搜；结果回来时查询已经变了就丢掉——晚到的旧结果不许盖新的
   useEffect(() => {
@@ -1219,6 +1236,7 @@ export function FilesView({
   return (
     <div
       ref={容器}
+      {...dock?.handlers}
       className={`files-view${铺开 ? " files-wide" : ""}${视觉文件 ? " files-view-visual" : ""}${readingExpanded ? " files-view-reading" : ""}${!previewOpen ? " files-preview-closed" : ""}`}
       /**
        * **树那一栏的尺寸由人拖**（2026-08-21，作者：*「面板中的文件和预览之间，应该可以挪动」*）。
@@ -1236,13 +1254,14 @@ export function FilesView({
           : { gridTemplateRows: `auto auto ${显示树高}px minmax(0, 1fr) auto` })
       } as CSSProperties}
     >
+      {dock?.overlays}
       <HoverCard 浮着的={浮着的} />
       <ButtonHintLayer root={容器} className="files-view" />
       <div className="files-where" hidden={readingExpanded}>
         <div className="files-command-row">
           <span className="files-where-name" data-hint-anchor={onUpload ? "" : undefined}
             tabIndex={onUpload ? 0 : undefined} data-tooltip={onUpload ? 机器 : undefined}>{机器 ?? t("本机")}</span>
-          {navigation ? <FileNavigationControls navigation={navigation} /> : null}
+          {navigation ? <FileNavigationControls navigation={navigation} workingDirectoryOnly={workingDirectoryOnly} onHome={() => { 设搜着(false); 设查询("") }} /> : null}
           {navigation ? null : searchField ?? (
             <input
               className="control files-jump"
@@ -1331,6 +1350,7 @@ export function FilesView({
           navigate={navigation.navigate}
           workingDirectoryOnly={workingDirectoryOnly}
           onChooseProject={onChooseProject}
+          pasteAction={dock?.paste}
           resizeAction={resizeAction}
         /> : null}
         {navigation?.busy ? <span className="hint" role="status">{t("正在读目录")}</span> : null}
@@ -1361,9 +1381,9 @@ export function FilesView({
         * **不能直接贴在 `nav` 上**：它 `overflow: auto`，贴在外沿的 4px 会被裁掉、点不到
         * （e2e 第一次跑就是这么红的）。
         */}
-      {行注 ? (
-        <p className="caveat files-row-note" role="status">
-          {行注}
+      {dock?.pending || 行注 ? (
+        <p className="files-row-note" title={dock?.pending ?? 行注} role="status">
+          {dock?.pending ?? 行注}
         </p>
       ) : null}
       <div className="file-tree-box" hidden={readingExpanded}>
@@ -1385,7 +1405,7 @@ export function FilesView({
           }}
         />
       ) : (
-      <nav className="file-tree" aria-label={t("工作区文件")}>
+      <nav className="file-tree" data-dock-dir={根} aria-label={t("工作区文件")}>
         <ul className="tree-list">
           {/**
             * `key` **只跟着根走**：换根要重新挂载，否则上一处的列表还留在那儿。

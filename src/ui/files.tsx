@@ -320,7 +320,7 @@ function DirNode({
   onSelect,
   load,
   操作,
-  onDrop,
+  dropDirectory,
   刷新令牌,
   展开,
   onToggle,
@@ -342,8 +342,7 @@ function DirNode({
   浮?: ((x: 悬停浮层 | undefined) => void) | undefined
   /** 行上的操作（复制路径、插进输入框、删）。**给了才画那颗「⋯」**；树根那一行不画 */
   操作?: 行操作
-  /** 有文件被拖到这个目录上。**拖到哪一行就传到哪个目录** */
-  onDrop?: (dir: string, files: readonly File[]) => void
+  dropDirectory?: string | undefined
   /**
    * 变一下这个数，**这一层就重读一遍——但不重新挂载**（2026-08-19）。
    *
@@ -369,8 +368,6 @@ function DirNode({
     if (展开 && onToggle) onToggle(path, 下)
     else 设自开(下)
   }
-  /** 有东西悬在这一行上。**放置高亮**——不给的话人不知道会落到哪个目录 */
-  const [悬着, 设悬着] = useState(false)
   const [菜单, 设菜单] = useState<TreeMenuPosition | undefined>(undefined)
   const [listing, setListing] = useState<Listing | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -399,35 +396,11 @@ function DirNode({
   return (
     <li
       data-dock-dir={path}
-      className={`tree-node${悬着 ? " drop-on" : ""}`}
-      onDragOver={
-        onDrop
-          ? (e) => {
-              /**
-               * **最里面那一层赢**：不 `stopPropagation` 的话事件冒到父目录，
-               * 高亮与落点就不是你看到的那一行了。
-               */
-              e.preventDefault()
-              e.stopPropagation()
-              设悬着(true)
-            }
-          : undefined
-      }
-      onDragLeave={onDrop ? () => 设悬着(false) : undefined}
-      onDrop={
-        onDrop
-          ? (e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              设悬着(false)
-              onDrop(path, [...e.dataTransfer.files])
-            }
-          : undefined
-      }
+      className={`tree-node${dropDirectory === path ? " drop-on" : ""}`}
     >
       {/* Local navigation already shows its open root in the address bar.
           Keep the remote root for drag-and-drop and folder downloads. */}
-      {depth > 0 || !onBrowse || onDrop || 操作?.onDownloadDir ? <Row
+      {depth > 0 || !onBrowse || 操作?.onDownloadDir ? <Row
         className="tree-row"
         data-dock-path={path} data-dock-kind="dir" data-dock-dir={path}
         active={focusedDirectory === path}
@@ -453,7 +426,6 @@ function DirNode({
         </span>
       </Row> : null}
       {onBrowse && depth > 0 ? <Button variant="ghost" size="icon" className="tree-browse-button" aria-label={tf("在此处浏览：{0}", name)} onClick={() => onBrowse(path)}><span className="files-forward-icon"><返回图标 /></span></Button> : null}
-      {悬着 ? <span className="tree-upload-hint" role="status">{t("松开后确认上传到此目录，本机文件保留")}</span> : null}
       {/**
         * **目录的删除入口：一颗常驻的「⋯」**（2026-08-18）。
         *
@@ -493,7 +465,7 @@ function DirNode({
                   {...(刷新令牌 === undefined ? {} : { 刷新令牌 })}
                   {...(操作 ? { 操作 } : {})}
                   {...(浮 ? { 浮 } : {})}
-                  {...(onDrop ? { onDrop } : {})}
+                  dropDirectory={dropDirectory}
                   {...(展开 ? { 展开 } : {})}
                   {...(onToggle ? { onToggle } : {})}
                 />
@@ -1085,7 +1057,7 @@ export function FilesView({
   }, [行注])
   const dock = useDockActions({
     manage: onManage, current: 根, project: navigation?.directory?.projectPath ?? 根目录路径,
-    machine: 机器 ?? t("本机"), remote: !!onUpload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
+    machine: 机器 ?? t("本机"), upload: onDropUpload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
   })
   const 操作: 行操作 | undefined = useMemo(
     () =>
@@ -1237,6 +1209,7 @@ export function FilesView({
     <div
       ref={容器}
       {...dock?.handlers}
+      data-file-drop={dock?.incoming ? "" : undefined}
       className={`files-view${铺开 ? " files-wide" : ""}${视觉文件 ? " files-view-visual" : ""}${readingExpanded ? " files-view-reading" : ""}${!previewOpen ? " files-preview-closed" : ""}`}
       /**
        * **树那一栏的尺寸由人拖**（2026-08-21，作者：*「面板中的文件和预览之间，应该可以挪动」*）。
@@ -1428,7 +1401,7 @@ export function FilesView({
             刷新令牌={合令牌}
             {...(操作 ? { 操作 } : {})}
             浮={设浮着的}
-            {...(onDropUpload ? { onDrop: onDropUpload } : {})}
+            dropDirectory={dock?.incoming}
             {...(rootExpanded ? { 展开: rootExpanded } : {})}
             {...(onToggle ? { onToggle } : {})}
           />}

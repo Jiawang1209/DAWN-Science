@@ -957,7 +957,7 @@ test("删目录：「⋯」常驻可见，确认框说得出有多少个文件",
  *
  * 「真的拖一个文件上去」由真机那一轮的手工验证覆盖。
  */
-test("拖拽：落在哪一行就亮哪一行；拿不到本机路径要出声", async ({ dawn }) => {
+test("拖拽：落在哪一行就亮哪一行；拿不到本机路径要出声", async ({ dawn }, info) => {
   const { page } = dawn
   await 展开远端(page)
   await 加一台(page, { label: "假机器" })
@@ -978,7 +978,15 @@ test("拖拽：落在哪一行就亮哪一行；拿不到本机路径要出声",
   await 数据行.waitFor({ timeout: 30_000 })
 
   // ① 悬上去要亮，离开要灭
-  await 数据行.dispatchEvent("dragover", { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) })
+  const bounds = (await 数据行.boundingBox())!
+  const transfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(["x"], "从浏览器拖来的.txt", { type: "text/plain" }))
+    return dt
+  })
+  await 数据行.dispatchEvent("dragover", { dataTransfer: transfer, clientX: bounds.x + 90, clientY: bounds.y + 15 })
+  await expect(面板.locator(".file-drop-hint")).toContainText("松开后确认上传到数据")
+  await page.screenshot({ path: info.outputPath("incoming-server.png"), scale: "css" })
   await expect(数据行).toHaveClass(/drop-on/)
   /**
    * **只有最里面那一行该亮。**
@@ -992,15 +1000,10 @@ test("拖拽：落在哪一行就亮哪一行；拿不到本机路径要出声",
   ).not.toHaveClass(/drop-on/)
   await 数据行.dispatchEvent("dragleave")
   await expect(数据行).not.toHaveClass(/drop-on/)
+  await expect(面板.locator(".file-drop-layer")).toBeHidden()
 
   // ② 松手时那些拿不到本机路径的，要**说出来**
-  await 数据行.dispatchEvent("drop", {
-    dataTransfer: await page.evaluateHandle(() => {
-      const dt = new DataTransfer()
-      dt.items.add(new File(["x"], "从浏览器拖来的.txt", { type: "text/plain" }))
-      return dt
-    }),
-  })
+  await 数据行.dispatchEvent("drop", { dataTransfer: transfer })
   await expect(page.getByText(/拿不到本机路径/)).toBeVisible({ timeout: 15_000 })
 })
 

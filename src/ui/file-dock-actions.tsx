@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom"
 import type { DockFileCommand } from "../protocol/file-browser.js"
 import { relativeFilePath, parentFilePath } from "./file-navigation.js"
+import { 云上传图标, 文件夹描边图标 } from "./icons.js"
 import { FolderDialog } from "./new-folder.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -19,14 +20,15 @@ type Options = {
   manage: ManageEntry | undefined
   project: string
   current: string
-  remote: boolean
+  upload: ((directory: string, files: readonly File[]) => void) | undefined
   machine: string
   note: (text: string) => void
   paths: (files: File[]) => { 有: string[]; 没有: number }
   expand: ((path: string, open: boolean) => void) | undefined
 }
 
-export function useDockActions({ manage, project, current, remote, machine, note, paths, expand }: Options) {
+export function useDockActions({ manage, project, current, upload, machine, note, paths, expand }: Options) {
+  const remote = !!upload
   const [clipboard, setClipboard] = useState<{ item: Item; cut: boolean }>()
   const [rename, setRename] = useState<Item>()
   const ghost = useRef<HTMLDivElement>(null)
@@ -200,18 +202,58 @@ export function useDockActions({ manage, project, current, remote, machine, note
     window.addEventListener("blur", finish)
     window.addEventListener("keydown", escape, true)
   }
+  // The dashed frame and the actual drop share one destination. Only the
+  // floating hint moves on each dragover, so the tree never shifts under the cursor.
+  const [incoming, setIncoming] = useState<string>()
+  const hint = useRef<HTMLDivElement>(null)
+  const clearDrop = () => setIncoming(undefined)
+  useEffect(() => {
+    clearDrop()
+  }, [project, current])
+  useEffect(() => {
+    // Escape may arrive before React has painted the first dragover.
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clearDrop()
+    }
+    window.addEventListener("dragend", clearDrop, true)
+    window.addEventListener("blur", clearDrop)
+    window.addEventListener("keydown", cancel, true)
+    return () => {
+      window.removeEventListener("dragend", clearDrop, true)
+      window.removeEventListener("blur", clearDrop)
+      window.removeEventListener("keydown", cancel, true)
+    }
+  }, [])
   const external = (e: DragEvent<HTMLDivElement>) => {
-    if (remote || !e.dataTransfer.types.includes("Files")) return
-    const dest = destination(e.target as Element, e.currentTarget)
-    if (!dest && !hovered.current && !(e.target as Element).closest(".file-tree")) return
+    const panel = e.currentTarget
+    if (!panel.contains(e.target as Node) || !e.dataTransfer.types.includes("Files")) return
     e.preventDefault()
     e.stopPropagation()
-    highlight(dest)
-    e.dataTransfer.dropEffect = dest ? "copy" : "none"
-    if (e.type !== "drop") return
-    highlight(null)
-    if (!dest) return
-    const directory = dest.dataset.dockDir!
+    const entry = (e.target as Element).closest<HTMLElement>("[data-dock-dir]")
+    const directory = entry?.dataset.dockDir ?? current
+    // A server upload still goes through the existing confirmation dialog.
+    if (!directory || (!remote && !belongs(directory))) {
+      e.dataTransfer.dropEffect = "none"
+      clearDrop()
+      return
+    }
+    e.dataTransfer.dropEffect = "copy"
+    if (e.type !== "drop") {
+      setIncoming(directory)
+      if (hint.current) {
+        const rect = panel.getBoundingClientRect()
+        const x = e.clientX - rect.left
+        const y = e.clientY - rect.top
+        hint.current.style.left = `clamp(12px, ${x + 14}px, 100% - var(--hint-width) - 12px)`
+        hint.current.style.top = y + 108 < rect.height ? `${Math.max(12, y + 26)}px` : `${Math.max(12, y - 96)}px`
+      }
+      return
+    }
+    clearDrop()
+    if (upload) {
+      upload(directory, Array.from(e.dataTransfer.files))
+      return
+    }
     const { 有, 没有 } = paths(Array.from(e.dataTransfer.files))
     void (async () => {
       let failed = 没有,
@@ -253,14 +295,16 @@ export function useDockActions({ manage, project, current, remote, machine, note
   }
   if (!manage) return undefined
   return {
+    incoming,
     pending: pending ? t("正在处理文件…") : undefined,
     handlers: {
       onPointerDown: pointerDown,
       onKeyDown: keyDown,
+      onDragEnterCapture: external,
       onDragOverCapture: external,
       onDropCapture: external,
       onDragLeaveCapture: (e: DragEvent<HTMLDivElement>) => {
-        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) highlight(null)
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) clearDrop()
       },
     },
     menu: (item: Item, close: () => void) => {
@@ -311,6 +355,17 @@ export function useDockActions({ manage, project, current, remote, machine, note
       ) : null,
     overlays: (
       <>
+        <div className="file-drop-layer" hidden={!incoming}>
+          <div ref={hint} className="file-drop-hint" role="status">
+            {remote ? <云上传图标 /> : <文件夹描边图标 />}
+            <div>
+              <strong>{remote ? t("松开后确认上传到") : t("松开复制到")}</strong>
+              <span>
+                {incoming ? relativeFilePath(project, incoming) || incoming.split("/").at(-1) || "/" : ""}
+              </span>
+            </div>
+          </div>
+        </div>
         {rename && (
           <FolderDialog
             path={rename.path}

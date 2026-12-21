@@ -143,3 +143,63 @@ test("文件夹支持剪切粘贴、取消拖拽与同名冲突提示", async ({
   await row("B/A").dragTo(files.getByRole("button", { name: "回到项目文件夹", exact: true }))
   await expect.poll(() => existsSync(join(workspace, "A", "nested", "item.txt"))).toBe(true)
 })
+
+test("外部文件拖入时虚化文件坞，虚线框和浮动提示随落点更新", async ({ dawn }, info) => {
+  const { page, workspace, dir } = dawn
+  const source = join(dir, "样本表.csv")
+  writeFileSync(source, "sample,value\nS1,16")
+  for (const name of ["原始数据", "分析脚本", "分析结果"]) mkdirSync(join(workspace, name))
+  writeFileSync(join(workspace, "项目说明.md"), "# 项目说明\n\n样本表和原始数据请放在同一目录。")
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  const panel = page.locator(".files-view")
+  const row = (name: string) => panel.locator(`.tree-row[data-dock-path$="/${name}"]`)
+  const layer = panel.locator(".file-drop-layer")
+  const hint = panel.locator(".file-drop-hint")
+  await row("项目说明.md").click()
+  await expect(panel.locator(".file-preview h1")).toHaveText("项目说明")
+  await page.mouse.move(100, 100)
+  await page.evaluate(() => {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.id = "incoming-file"
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator("#incoming-file").setInputFiles(source)
+  const transfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(document.querySelector<HTMLInputElement>("#incoming-file")!.files![0]!)
+    return dt
+  })
+  const target = row("原始数据")
+  const box = (await target.boundingBox())!
+  const event = { dataTransfer: transfer, clientX: box.x + 112, clientY: box.y + 12 }
+  await target.dispatchEvent("dragenter", event)
+  await expect(layer).toBeVisible()
+  await expect(layer).toHaveCSS("border-top-style", "dashed")
+  await expect(layer).toHaveCSS("pointer-events", "none")
+  await expect(hint).toContainText("松开复制到原始数据")
+  await expect(target).toHaveCSS("filter", "none")
+  await expect(row("分析结果")).toHaveCSS("filter", /blur/)
+  await expect(panel.locator(".file-preview")).toHaveCSS("filter", /blur/)
+  const start = (await hint.boundingBox())!
+  await target.dispatchEvent("dragover", { ...event, clientX: event.clientX + 36 })
+  await expect.poll(async () => (await hint.boundingBox())!.x).toBeGreaterThan(start.x)
+  await page.screenshot({ path: info.outputPath("incoming-files.png"), scale: "css" })
+  await row("分析结果").dispatchEvent("dragover", event)
+  await expect(hint).toContainText("分析结果")
+  await expect(target).toHaveCSS("filter", /blur/)
+  await expect(panel.locator(".drop-on")).toHaveCount(1)
+  await row("分析结果").dispatchEvent("dragleave")
+  await expect(layer).toBeHidden()
+  await expect(target).toHaveCSS("filter", "none")
+  await target.dispatchEvent("dragover", event)
+  await page.keyboard.press("Escape")
+  await expect(layer).toBeHidden()
+  await target.dispatchEvent("dragover", event)
+  await target.dispatchEvent("drop", event)
+  await expect(layer).toBeHidden()
+  await expect(row("原始数据/样本表.csv")).toBeVisible()
+  expect(readFileSync(source, "utf8")).toBe("sample,value\nS1,16")
+})

@@ -4793,15 +4793,14 @@ textarea[data-moving-text] { cursor: move; }
 /**
  * 分区标题那一行的两列（2026-10-11 统一）：
  * - 「多选」共用末尾操作列，添加服务器位于它的左侧。
- * - 分区计数（最近 / 项目 / 服务器 / 会话）**紧跟标题、自成一列、靠左**——
- *   标题占固定宽（「服务器」三个字是最宽的），计数才能落在同一条竖线上。
- *   作者先说「靠右 18px」，随即更正为「靠左边，而不是靠右边」。
+ * - 标题占固定宽度，五个计数按最长的位数共用数字列，个位对齐。
  */
 .side-bulk { margin-left: auto; font-weight: 400; }
 /* 英文标签更长，但四组与归档仍共用同一计数列。 */
 .sidebar:lang(en) { --dawn-sidebar-label-w: calc(var(--dawn-fs-sub) * 4.5); }
 .side-section-toggle {
   display: grid;
+  border-inline: 0; /* 与归档行共用同一内容起点 */
   grid-template-columns: 16px 16px var(--dawn-sidebar-label-w) max-content;
   column-gap: var(--dawn-space-1);
   align-items: center;
@@ -8967,7 +8966,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .sidebar .side-bottom .row-icon { margin-right: 0; flex: 0 0 auto; }
 .sidebar .side-bottom .row .name { flex: 1 1 auto; }
-/* 底部没有展开三角：名称列补足16px，让归档与分组计数共用左缘。 */
+/* 归档行没有展开三角，名称列补齐它的宽度。 */
 .sidebar .side-bottom .side-action-archive .name { flex: 0 0 calc(var(--dawn-sidebar-label-w) + var(--dawn-space-4)); }
 .sidebar .side-bottom .side-action-archive .side-count { margin-inline: 0; }
 .sidebar .side-subhead-row .side-subhead { min-height: 40px; font-size: var(--dawn-fs-sub-navigation); }
@@ -8975,7 +8974,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .server-meta { color: var(--dawn-text-3); }
 /* 项目与机器是主要工作入口；历史列表仍完整可达，以尺寸和留白区分层级。 */
 .sidebar .side-section-primary { font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); color: var(--dawn-text-2); padding-bottom: var(--dawn-space-2); }
-.sidebar .side-section-count { font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); color: var(--dawn-text-3); }
+.sidebar :is(.side-section-count, .side-action-archive .side-count) {
+  width: var(--sidebar-count-width); text-align: right;
+  font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); line-height: 20px;
+}
 .sidebar .side-section-primary .side-bulk,
 .sidebar .side-section-primary .server-add { font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); color: var(--dawn-text-3); }
 /* 文件夹保留分级；所有会话采用最近/普通会话的左缘，右侧操作空间不变。 */

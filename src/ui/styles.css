@@ -4793,7 +4793,7 @@ textarea[data-moving-text] { cursor: move; }
 /**
  * 分区标题那一行的两列（2026-10-11 统一）：
  * - 「多选」共用末尾操作列，添加服务器位于它的左侧。
- * - 标题占固定宽度，五个计数按最长的位数共用数字列，个位对齐。
+ * - 标题占固定宽度，五个计数的首位数字左对齐，新增位数向右延伸。
  */
 .side-bulk { margin-left: auto; font-weight: 400; }
 /* 英文标签更长，但四组与归档仍共用同一计数列。 */
@@ -8975,7 +8975,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 /* 项目与机器是主要工作入口；历史列表仍完整可达，以尺寸和留白区分层级。 */
 .sidebar .side-section-primary { font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); color: var(--dawn-text-2); padding-bottom: var(--dawn-space-2); }
 .sidebar :is(.side-section-count, .side-action-archive .side-count) {
-  width: var(--sidebar-count-width); text-align: right;
+  text-align: left;
   font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); line-height: 20px;
 }
 .sidebar .side-section-primary .side-bulk,

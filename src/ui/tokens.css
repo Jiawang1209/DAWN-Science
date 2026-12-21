@@ -603,6 +603,7 @@
     0 12px 28px -8px color-mix(in srgb, var(--theme-gray-1000) 10%, transparent);
   /** 与 float 配对的发丝线。currentColor 逐元素解析，自动跟随主题 */
   --dawn-stroke-float: color-mix(in srgb, currentColor 8%, transparent);
+  --dawn-shadow-selection: 0 2px 5px #0018110b, 0 6px 15px -4px #00271d24;
   --dawn-shadow-sm: 0 1px 2px color-mix(in srgb, var(--theme-gray-1000) 6%, transparent);
   /**
    * 中间两档（2026-09-10 视觉重做）。

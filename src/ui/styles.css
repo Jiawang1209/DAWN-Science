@@ -4800,7 +4800,6 @@ textarea[data-moving-text] { cursor: move; }
 .sidebar:lang(en) { --dawn-sidebar-label-w: calc(var(--dawn-fs-sub) * 4.5); }
 .side-section-toggle {
   display: grid;
-  border-inline: 0; /* 与归档行共用同一内容起点 */
   grid-template-columns: 16px 16px var(--dawn-sidebar-label-w) max-content;
   column-gap: var(--dawn-space-1);
   align-items: center;
@@ -8968,7 +8967,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .sidebar .side-bottom .row .name { flex: 1 1 auto; }
 /* 归档行没有展开三角，名称列补齐它的宽度。 */
 .sidebar .side-bottom .side-action-archive .name { flex: 0 0 calc(var(--dawn-sidebar-label-w) + var(--dawn-space-4)); }
-.sidebar .side-bottom .side-action-archive .side-count { margin-inline: 0; }
+/* 归档行没有分组按钮的 1px 透明边框，仅补齐数字起点。 */
+.sidebar .side-bottom .side-action-archive .side-count { margin-inline: 1px 0; }
 .sidebar .side-subhead-row .side-subhead { min-height: 40px; font-size: var(--dawn-fs-sub-navigation); }
 .sidebar .side-bottom .row { min-height: 36px; font-size: var(--dawn-fs-sub); }
 .sidebar .server-meta { color: var(--dawn-text-3); }

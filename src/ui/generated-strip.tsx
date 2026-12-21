@@ -17,8 +17,10 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
-import { useState } from "react"
-import type { Artifact, TranscriptItem } from "../protocol/index.js"
+import { ResultPreviews, ResultThumbnail } from "./result-previews.js"
+import { fileRef, representativeFigures, type ResultFileRef } from "./result-model.js"
+import { useContext, useState } from "react"
+import type { TranscriptItem } from "../protocol/index.js"
 import type { ArtifactList } from "./state/catalog.js"
 import type { TurnChange } from "../protocol/entities.js"
 import { ChangedFile, ChangeTotals, type TurnReview } from "./turn-changes.js"
@@ -31,7 +33,7 @@ export type 轮产物 =
   | { kind: "none" }
   /** `load_failed`：清单没取到（网络 / 后端错），与「探针没跑」是两回事——不能落成 none（审查 B） */
   | { kind: "unknown"; reason: "invisible_agent" | "not_observed" | "load_failed"; error?: string }
-  | { kind: "some"; artifacts: Artifact[]; unknownCount: number; changes?: TurnChange[] }
+  | { kind: "some"; artifacts: ResultFileRef[]; unknownCount: number; changes?: TurnChange[] }
 
 /** `endIndex`：调用方在 `items.map` 里已经知道下标时传进来，省一次 `findIndex`；给错了（那一格不是这条 turn）就回退去找 */
 export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: string, list: ArtifactList, sessionKind: string, endIndex?: number): 轮产物 {
@@ -79,14 +81,27 @@ export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: stri
   }
   if (本轮工具.size === 0) return { kind: "none" }
   const artifacts = list.artifacts.filter((a) => a.bornToolCallId && 本轮工具.has(a.bornToolCallId))
+  // Only link verified step outputs to the tool which produced them. A route
+  // entry or a Markdown reference alone is not evidence of a new file.
+  const known = new Set(artifacts.map(a=>a.path))
+  const outputs = list.analysisSteps?.flatMap(step => {
+    // The anchor preserves a step's position, but only the latest call owns its outputs.
+    const producer = step.latestTool ?? step.tool
+    return producer && 本轮工具.has(producer) ? step.outputs : []
+  }) ?? []
+  const files: ResultFileRef[] = [...artifacts]
+  for (const path of outputs) if (!known.has(path)) {
+    files.push(list.observedArtifacts?.find(o=>o.path===path) ?? fileRef(path))
+    known.add(path)
+  }
   const unknownCount = list.unknown.filter((u) => u.toolCallId && 本轮工具.has(u.toolCallId)).length
   const changes = list.changes?.filter(file => 本轮工具.has(file.toolCallId))
   if (changes?.length) {
     // 同一轮先删再建也可能记成新建。若开头和结尾都有版本，按修改展示一次。
     const modified = new Set(changes.map(file => file.path))
-    return { kind: "some", artifacts: artifacts.filter(a => !modified.has(a.path)), changes, unknownCount }
+    return { kind: "some", artifacts: files.filter(a => !modified.has(a.path)), changes, unknownCount }
   }
-  if (artifacts.length === 0 && unknownCount === 0) return { kind: "none" }
+  if (files.length === 0 && unknownCount === 0) return { kind: "none" }
   /**
    * **没有产物但有「不知道」，就是 unknown**——不再要求 `unknownCount === 本轮工具.size`。
    * `list.unknown` 只收账本上 `filesCreated` 缺省的那几次；不在内置白名单、也没套溯源的
@@ -94,14 +109,14 @@ export function 本轮产物(items: readonly TranscriptItem[], agentTurnId: stri
    * unknownCount 凑不齐是正常的——用旧判据会漏判，把「其实不知道」误判成 `some` 里的
    * `unknownCount`，最坏还会画出 `GENERATED · 0`。
    */
-  if (artifacts.length === 0) return { kind: "unknown", reason: "not_observed" }
-  return { kind: "some", artifacts, unknownCount }
+  if (files.length === 0) return { kind: "unknown", reason: "not_observed" }
+  return { kind: "some", artifacts:files, unknownCount }
 }
 
 const 折叠阈值 = 4
 
 /** 按协议里的文件种类汇总。行尾单独显示实际后缀，避免把 XLSX、TSV 等都写成 CSV。 */
-function 分类摘要(artifacts: Artifact[]) {
+function 分类摘要(artifacts: ResultFileRef[]) {
   const counts = new Map<string, number>()
   for (const { kind } of artifacts) {
     const label = kind === "image" ? t("图片")
@@ -114,7 +129,7 @@ function 分类摘要(artifacts: Artifact[]) {
   return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
 }
 
-function GeneratedChip({ a, onOpen }: { a: Artifact; onOpen: (path: string) => void }) {
+function GeneratedChip({ a, onOpen }: { a: ResultFileRef; onOpen: (path: string) => void }) {
   const name = a.path.split(/[\\/]/).pop() ?? a.path
   const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
   return (
@@ -127,6 +142,7 @@ function GeneratedChip({ a, onOpen }: { a: Artifact; onOpen: (path: string) => v
 }
 
 export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: (path: string) => void }) {
+  const previews = useContext(ResultPreviews)
   const [expanded, setExpanded] = useState(false)
   if (产物.kind === "none") return null
   if (产物.kind === "unknown") {
@@ -152,6 +168,8 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
   const title = mixed ? tf("本轮 {0} 个文件", count)
     : edits.length ? (count === 1 ? t("已修改 1 个文件") : tf("已修改 {0} 个文件", count))
     : count === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", count)
+  const figures = previews ? representativeFigures([...artifacts, ...edits.filter(e=>e.stats.kind==="image").map(e=>fileRef(e.path))]) : []
+  const compact = figures.length>0 && edits.length===0
   const firstAvailable = artifacts.find(a => a.exists !== false)
   const summary = !edits.length && 分类摘要(artifacts)
   // 两类都有时，前四行给修改留两个位置。展开后前面几行保持原位。
@@ -170,15 +188,21 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
           </div> : null}
           {unknownCount > 0 ? <span className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</span> : null}
         </div>
-        {firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.path)}>{t("查看产物")}</Button> : null}
+        {compact && previews && count>1 ? <Button variant="text" size="inline" onClick={previews.showAll}>{t("查看全部")}</Button> : firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.path)}>{t("查看产物")}</Button> : null}
       </div>
-      <ul className="generated-chips">
+      {previews && !previews.open && figures.length>0 && <div className="result-strip" data-count={figures.length}>
+        {figures.map(file=><Button key={file.path} variant="ghost" size="inline" aria-label={tf("预览图片 {0}",file.path)} onClick={()=>onOpen(file.path)}>
+          <ResultThumbnail path={file.path} load={previews.load}/>
+          <span className="name" title={file.path}>{file.path.split("/").pop()}</span>
+        </Button>)}
+      </div>}
+      {(!compact || expanded) && <ul className="generated-chips">
         {(expanded ? rows : rows.slice(0, 折叠阈值)).map(file => {
           if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} />
           return <GeneratedChip key={file.path} a={file} onOpen={onOpen} />
         })}
-      </ul>
-      {count > 折叠阈值 ? (
+      </ul>}
+      {(compact ? count>1 && !previews?.open : count > 折叠阈值) ? (
         <Button variant="ghost" size="default" className="generated-toggle"
           aria-label={expanded ? t("收起文件列表") : t("展开文件列表")}
           aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>

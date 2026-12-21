@@ -61,7 +61,7 @@ test("对话和文件树悬停可读差异，滚动消息不移动任务与输�
   await expect(scroller).toBeInViewport()
 })
 
-test("图片与表格同高，点击图片文件后才在侧栏预览", async ({ dawn }) => {
+test("图片与表格文件行同高，缩略图随侧栏预览收起", async ({ dawn }) => {
   const { page } = dawn
   await 在项目里开会话(page)
   const input = page.locator("main.main textarea.composer-field")
@@ -71,7 +71,7 @@ test("图片与表格同高，点击图片文件后才在侧栏预览", async ({
   const plot = list.getByRole("button", { name: "打开产物 plot.svg" })
   const table = list.getByRole("button", { name: "打开产物 result.csv" })
   await plot.hover()
-  await expect(list.locator("img")).toHaveCount(0)
+  await expect(list.locator(".result-strip img")).toBeVisible()
   await expect(page.locator(".preview-img")).toHaveCount(0)
   expect((await plot.boundingBox())!.height).toEqual((await table.boundingBox())!.height)
   await plot.click()

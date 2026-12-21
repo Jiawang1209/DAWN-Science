@@ -198,6 +198,9 @@ export async function startLoopbackSsh(options: { fileModeChanges?: boolean; sta
             if (!exited && child.pid) { try { process.kill(-child.pid, "SIGKILL") } catch {} }
           }
           const untrack = track(stop)
+          // Allow the same stdin-only arguments used by the remote analysis helpers.
+          child.stdin.on("error", stop)
+          channel.pipe(child.stdin)
           child.stdout.on("data", (data: Buffer) => { if (channel.writable) channel.write(data) })
           child.stderr.on("data", (data: Buffer) => { if (channel.writable) channel.stderr.write(data) })
           child.on("error", error => { if (channel.writable) { channel.stderr.write(error.message); channel.exit(127); channel.end() } })

@@ -1,3 +1,4 @@
+import { remoteThumbnail } from "../project/remote-thumbnail.js"
 import { goalInput, type GoalChange } from '../protocol/session-progress.js'
 import { variableReader } from './variable-operations.js'
 import { writeUniqueExport } from '../session/export-file.js'
@@ -858,6 +859,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     }
   }
 
+  // Never replay offline paths as execution evidence or feed them to analysis actions.
+  const lastRemotePaths = new Map<string, string[]>()
   const remoteReportTarget = (sessionId: string): RemoteAnalysisScope | undefined => {
     const rec = sessions.get(sessionId)
     if (!rec?.connectionId || !rec.projectId || !rec.remoteProjectPath ||
@@ -2895,11 +2898,19 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
       const records = 会话?.projectId && !会话.connectionId && opts.artifactStore ?
         opts.artifactStore.latest({projectId:会话.projectId,workspace:会话.workspace},sessionId) : undefined
       let analysis: ReturnType<typeof analysisForSession> | undefined
+      let offlineResults: string[] | undefined
       if (会话?.connectionId && 会话.remoteProjectPath) {
+        const key = JSON.stringify([sessionId,会话.projectId,会话.connectionId,会话.remoteProjectPath])
         try {
           const target = remoteReportTarget(sessionId)
-          if (target) analysis = await remoteAnalysisForSession(target)
-        } catch { /* A disconnected host or damaged index must not hide other artifacts. */ }
+          if (!target) throw Error("unavailable")
+          analysis = await remoteAnalysisForSession(target)
+          if (!target.valid()) { analysis = undefined; throw Error("disconnected") }
+          const paths = analysis?.analysisSteps.flatMap(s=>s.script ? [...s.outputs,s.script] : s.outputs) ?? []
+          lastRemotePaths.delete(key)
+          if (paths.length) lastRemotePaths.set(key,[...new Set(paths)])
+          if (lastRemotePaths.size > 24) lastRemotePaths.delete(lastRemotePaths.keys().next().value!)
+        } catch { offlineResults = lastRemotePaths.get(key) ?? [] }
       } else if (会话?.projectId && !会话.connectionId && opts.artifactStore) {
         try { analysis = analysisForSession(会话.workspace,会话.projectId,sessionId,opts.artifactStore,records) }
         catch { /* An unavailable report index must not hide the file list. */ }
@@ -2931,6 +2942,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
             : { exists: 文件仍在(拼路径(会话.workspace, a.path)) }),
         })),
         unknown,
+        ...(offlineResults ? {offlineResults} : {}),
         ...(analysis?.analysisSteps.length ? {analysisSteps:analysis.analysisSteps} : {}),
         ...(analysis?.hasProjectAnalysis ? {hasProjectAnalysis:true} : {}),
         ...(会话 && records ? { observedArtifacts: records.map(o=>({path:o.path,kind:产物类型(o.path),observationId:o.id,observedAt:o.createdAt,exists:文件仍在(拼路径(会话.workspace,o.path))})) } : {}),
@@ -5867,7 +5879,12 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): Workbench
     },
     readPdfRange:async({token,begin,end})=>{try{return await pdfRanges.read(token,begin,end)}catch(error){throw new UserFacingError(error instanceof Error?error.message:String(error))}},
     closePdfRange:async({token})=>pdfRanges.release(token),
-    readFile: async ({ projectId, connectionId, sessionId, path }) => {
+    readFile: async ({ projectId, connectionId, sessionId, path, resultThumbnail }) => {
+      if (resultThumbnail && sessionId && sessions.get(sessionId)?.connectionId) {
+        const target = remoteReportTarget(sessionId)
+        if (!target) throw fault("invalid_request", "服务器已断开或项目不可用")
+        return remoteThumbnail(target,path)
+      }
       if (connectionId) return 远端读文件(connectionId, path)
       if (sessionId) {
         // 按会话读（7.25）：相对这段会话自己的工作区——与 `listArtifacts` 同一个根，产物预览才对得上

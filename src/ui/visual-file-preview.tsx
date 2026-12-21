@@ -1,3 +1,4 @@
+import { useFigureMenu } from "./figure-menu.js"
 import {PdfFilePreview} from './pdf-file-preview.js'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,7 +9,7 @@ import { t, tf } from './i18n/index.js'
 import type { FileContent } from './files.js'
 
 type VisualContent = Extract<FileContent, { kind: 'image' | 'pdf' }>
-export type PreviewNavigation = { onBack: () => void; onLocate: () => void }
+export type PreviewNavigation = { onAttach?: (() => void) | undefined; onBack: () => void; onLocate: () => void }
 export function VisualFilePreview({ path, content, onOpenExternally, onDownload, onDelete, 进废纸篓, navigation, fitContainer = false, onClosePreview, onLocate }: {
   onLocate?: (() => void) | undefined
   path: string; content: VisualContent; onOpenExternally?: ((path: string) => void) | undefined
@@ -19,6 +20,8 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
   fitContainer?: boolean
   onClosePreview?: (() => void) | undefined
 }) {
+  const figureMenu = useFigureMenu()
+  const [failed,setFailed] = useState<VisualContent>()
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const menuRoot = useRef<HTMLDivElement>(null)
@@ -35,7 +38,7 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
     return () => document.removeEventListener('pointerdown', outside)
   }, [menu])
   const close = () => { dialog.current?.close(); setExpanded(false); trigger.current?.focus() }
-  const image = <img className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} />
+  const image = failed===content ? <span className="caveat">{t("图片解码失败")}</span> : <img onError={()=>setFailed(content)} className="preview-img" src={`data:${content.mediaType};base64,${content.base64}`} alt={tf("预览：{0}", path)} />
   if (content.kind === 'pdf') return <PdfFilePreview path={path} base64={content.base64} range={content.range} onOpenExternally={onOpenExternally} onClosePreview={onClosePreview} onDownload={onDownload} onLocate={onLocate} onDelete={onDelete} navigation={navigation} 进废纸篓={进废纸篓}/>
   return <div className="preview visual-preview">
     <header className="preview-head visual-preview-head">
@@ -58,11 +61,13 @@ export function VisualFilePreview({ path, content, onOpenExternally, onDownload,
         {onClosePreview ? <PreviewCloseButton onClose={onClosePreview} /> : null}
       </div>
     </header>
-    <Button variant="ghost" size="inline" className="visual-preview-stage image-zoom" aria-label={tf("放大图片 {0}", name)}
+    {figureMenu.menu}
+    <Button {...figureMenu.bind(navigation?.onAttach)} variant="ghost" size="inline" className="visual-preview-stage image-zoom" aria-label={tf("放大图片 {0}", name)}
       onClick={() => setExpanded(true)}>{image}</Button>
     {expanded ? createPortal(<dialog ref={dialog} className="visual-preview-dialog" aria-label={name} onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === e.currentTarget) close() }}>
       <header><span>{name}</span><Button variant="ghost" size="icon" aria-label={t("关闭预览")} onClick={close}><关闭图标 /></Button></header>
-      <div className="visual-preview-stage">{image}</div>
+      <div className="visual-preview-stage" tabIndex={navigation?.onAttach ? 0 : undefined}
+        {...figureMenu.bind(navigation?.onAttach && (() => { close(); navigation.onAttach?.() }))}>{image}</div>
     </dialog>, document.body) : null}
   </div>
 }

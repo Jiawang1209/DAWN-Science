@@ -161,7 +161,7 @@ test.describe("子 agent 看得见", () => {
     await more.click()
     const menu = 坞(page).getByRole("menu", { name: "更多面板", exact: true })
     const hiddenNames = await menu.getByRole("menuitem").allTextContents()
-    expect([...visibleNames, ...hiddenNames].sort()).toEqual(["文件", "产物", "笔记本", "路线", "审阅", "概览", "网页", "子 agent", "团队", "对话", "Bot"].sort())
+    expect([...visibleNames, ...hiddenNames].sort()).toEqual(["文件", "分析结果", "笔记本", "路线", "审阅", "概览", "网页", "子 agent", "团队", "对话", "Bot"].sort())
     await menu.press("Escape")
     await expect(menu).toHaveCount(0)
     await expect(more).toBeFocused()

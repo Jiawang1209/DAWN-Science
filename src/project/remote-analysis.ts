@@ -116,7 +116,8 @@ export async function remoteAnalysisForSession(target: RemoteAnalysisScope) {
     const origin = step.origin && target.store.execution(target.projectId,step.origin)
     const anchor = origin && origin.workspace === ex.workspace && origin.sessionId === ex.sessionId ? origin : ex
     return {
-      execution:ex.id, title:step.title, summary:step.summary, attempts:step.attempts, failed:step.failed,
+      execution:ex.id, title:step.title, ...(step.method ? {method:step.method} : {}), summary:step.summary, attempts:step.attempts, failed:step.failed,
+      ...(ex.toolCallId && ex.toolCallId !== anchor.toolCallId ? {latestTool:ex.toolCallId} : {}),
       ...(anchor.toolCallId ? {tool:anchor.toolCallId} : {}), ...(anchor.runId ? {run:anchor.runId} : {}),
       ...(ex.runId ? {latestRun:ex.runId} : {}),
       // The file editor uses the terminal cwd for relative paths, which may have moved.

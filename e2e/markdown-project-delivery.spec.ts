@@ -51,7 +51,7 @@ test('Markdown 相对图片实际解码，分析报告中的脚本链接打开�
 test('整理交付可选整个项目的已有分步脚本和图片，保持原文件字节',async({dawn},info)=>{
   const {page,workspace}=dawn;seed(workspace)
   await 在项目里开会话(page)
-  await 进坞(page,'产物')
+  await 进坞(page,'分析结果')
   const panel=page.getByRole('region',{name:'分析交付',exact:true})
   await panel.getByLabel('产物操作菜单',{exact:true}).click()
   await panel.getByRole('button',{name:'整理交付',exact:true}).click()
@@ -100,7 +100,7 @@ test('整理交付可选整个项目的已有分步脚本和图片，保持原�
   await page.screenshot({path:info.outputPath('default-analysis-report.png')})
   await page.locator('.delivery-preview').getByRole('link',{name:'analysis/scripts/01_clean.py',exact:true}).first().click()
   await expect(page.locator('.file-preview .preview-code')).toContainText("print('cleaned')")
-  await 进坞(page,'产物')
+  await 进坞(page,'分析结果')
   await page.locator('.delivery-preview').getByRole('button',{name:'收起预览',exact:true}).click()
   await panel.getByRole('button',{name:'分析记录.md files/results/reports/分析记录.md',exact:true}).click()
   const image=page.locator('.delivery-preview').getByRole('img',{name:'结果图',exact:true})
@@ -123,9 +123,9 @@ test('窄窗口英文项目文件选择可完整操作',async({dawn},info)=>{
     await Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>{})))
     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
   })
-  const tab=page.getByRole('tab',{name:'Artifacts',exact:true})
+  const tab=page.getByRole('tab',{name:'Analysis results',exact:true})
   if(await tab.count())await tab.click()
-  else{await page.getByRole('button',{name:'More panels',exact:true}).click();await page.getByRole('menuitem',{name:'Artifacts',exact:true}).click()}
+  else{await page.getByRole('button',{name:'More panels',exact:true}).click();await page.getByRole('menuitem',{name:'Analysis results',exact:true}).click()}
   const panel=page.locator('.analysis-delivery')
   await panel.getByLabel('Artifact actions',{exact:true}).click()
   await panel.getByRole('button',{name:'Prepare a delivery',exact:true}).click()

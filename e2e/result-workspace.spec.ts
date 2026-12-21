@@ -1,0 +1,274 @@
+import { progressCalls, checkProgress } from "./result-progress-fixture.js"
+import { applyLayout } from "../src/project/science-layout.js"
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Page, TestInfo } from '@playwright/test'
+import { test, expect, 在项目里开会话, 进坞 } from './fixtures.js'
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  await page.mouse.move(30, 30)
+  await page.screenshot({
+    path: info.outputPath(name + '.png'),
+    animations: 'disabled',
+    scale: 'css',
+    caret: 'hide',
+  })
+}
+
+const svg = `<svg width="600" height="360" xmlns="http://www.w3.org/2000/svg">
+  <ellipse cx="300" cy="292" rx="212" ry="13" fill="#deeee5"/>
+  <path d="M142 204L81 184Q90 210 148 226M162 209Q142 292 173 292H202Q224 292 225 211M316 210Q306 292 331 292H365Q384 292 370 209" fill="#669d65"/>
+  <path d="M355 207Q420 203 435 154" fill="none" stroke="#8ebf71" stroke-width="53"/>
+  <circle cx="452" cy="148" r="56" fill="#8ebf71"/>
+  <circle cx="464" cy="132" r="8" fill="#18362d"/><circle cx="466" cy="129" r="3" fill="white"/>
+  <path d="M465 163Q477 177 496 162" stroke="#18362d" fill="none" stroke-width="4" stroke-linecap="round"/>
+  <path d="M122 216C136 13 379 12 397 216Q269 270 122 216Z" fill="#24856b"/>
+  <path d="M125 206Q258 253 395 206M258 67V102L310 141L288 202H222L198 141L258 102M198 141L159 116M310 141L356 116M222 202L194 224M288 202L319 224" fill="none" stroke="#acd990" stroke-width="8"/>
+</svg>`
+test.use({
+  dawnOptions: {
+    toolCall: { toolName: 'write', args: { path: 'turtle.svg', content: svg } },
+    reply: '已保存。\n\n![小乌龟](./turtle.svg)',
+  },
+})
+test('单图按会话读取，切换分析结果时收起和恢复聊天预览', async ({ dawn }, info) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  const input = page.locator('main textarea.composer-field')
+  await input.fill('画一只小乌龟')
+  await input.press('Enter')
+  const thumb = page.locator('.result-strip img')
+  const loaded = () => thumb.evaluate((el: HTMLImageElement) => el.naturalWidth > 0)
+  await expect(thumb).toBeVisible()
+  await expect.poll(loaded).toBe(true)
+  await expect(page.locator('.turn.agent .md')).not.toContainText(/Image not available|Image blocked|未关联/)
+  await expect(thumb).toBeInViewport({ratio:0.98})
+  await capture(page, info, 'single')
+  await page.locator('.result-strip button').click()
+  await expect(thumb).toHaveCount(0)
+  await expect(page.locator('.artifacts-preview img.preview-img')).toBeVisible()
+  await capture(page, info, 'preview')
+  const preview = page.locator('.artifacts-preview img.preview-img')
+  const add = page.getByRole('menuitem', {name:'添加到对话', exact:true})
+  await expect(page.locator('.artifacts-preview').getByRole('button', {name:'添加到对话'})).toHaveCount(0)
+  await preview.click({button:'right'})
+  await expect(add).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(add).toHaveCount(0)
+  await preview.click()
+  await page.locator('dialog[open] .preview-img').click({button:'right'})
+  await add.click()
+  await expect(page.locator('dialog[open] .preview-img')).toHaveCount(0)
+  await expect(page.locator('.plot-attachment')).toContainText('turtle.svg')
+  await page.getByRole('button', { name: '回到清单', exact: true }).click()
+  await expect(page.locator('.artifact-thumb-grid img')).toBeVisible()
+  await 进坞(page, '文件')
+  await expect(thumb).toBeVisible()
+  await 进坞(page, '分析结果')
+  await expect(thumb).toHaveCount(0)
+  await page.locator('.dock-close').click()
+  await expect(thumb).toBeVisible()
+  await expect.poll(loaded).toBe(true)
+})
+
+// Synthetic charts keep the gallery exercise independent of scientific runtimes.
+function sampleChart(name: string) {
+  const points = Array.from({ length: 120 }, (_, i) => {
+    const x = 50 + ((i * 19) % 320)
+    const y = 210 - ((i * 83) % 60) - Math.round(Math.abs(x - 210) * 0.7)
+    const color = y > 125 ? '#acb6c2' : x < 210 ? '#4277b3' : '#d35452'
+    return name === 'GO'
+      ? i < 8
+        ? '<rect x="45" y="' + (36 + i * 22) + '" width="' + (290 - i * 27) + '" height="14" fill="#229b87"/>'
+        : ''
+      : name === 'PCA'
+        ? '<circle cx="' +
+          (x / 2 + (i % 2) * 140 + 20) +
+          '" cy="' +
+          (80 + ((i * 97) % 80) + (i % 2) * 40) +
+          '" r="4" fill="' +
+          (i % 2 ? '#4277b3' : '#db8555') +
+          '"/>'
+        : '<circle cx="' + x + '" cy="' + y + '" r="3.5" fill="' + color + '"/>'
+  }).join('')
+  return (
+    '<svg width="400" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="240" fill="white"/><text x="40" y="23" font-family="sans-serif" font-size="17">' +
+    name +
+    '</text><path stroke="#59646d" fill="none" d="M40 35V215H380"/>' +
+    points +
+    '</svg>'
+  )
+}
+
+test.describe('批量图表', () => {
+  test.use({
+    dawnOptions: {
+      toolCall: {
+        toolName: 'bash',
+        args: {
+          command:
+            "mkdir -p figures; for plot in PCA volcano GO; do for n in {01..16}; do cp $plot.svg figures/${plot}_$n.svg; done; done; printf 'group,value\\nA,1\\n' > summary.csv",
+        },
+      },
+      reply: '示例结果已保存。可以按阶段查看样本质控、差异表达和功能富集图。',
+    },
+  })
+  test('48 张图只在对话显示三个代表，右侧按阶段浏览，切换表格和列表', async ({ dawn }, info) => {
+    const { page, workspace } = dawn
+    for (const name of ['PCA', 'volcano', 'GO']) writeFileSync(join(workspace, name + '.svg'), sampleChart(name))
+    await page.setViewportSize({ width: 1480, height: 940 })
+    await 在项目里开会话(page)
+    const input = page.locator('main textarea.composer-field')
+    await input.fill('请整理这批转录组分析的示例图表')
+    await input.press('Enter')
+    const card = page.locator('.generated-card').last()
+    await expect(card).toContainText('已生成 49 个文件', { timeout: 30000 })
+    const strip = card.locator('.result-strip img')
+    await expect(strip).toHaveCount(3)
+    await expect
+      .poll(() => strip.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 0)))
+      .toBe(true)
+    await capture(page, info, 'batch-chat')
+    await card.getByText('查看全部').click()
+    const panel = page.locator('.artifacts-pane')
+    await expect(strip).toHaveCount(0)
+    await expect(panel.getByRole('button',{name:'按分析步骤'})).toHaveAttribute('aria-pressed','true')
+    await expect(panel.locator('.result-steps')).toContainText('样本质控')
+    await expect(panel.locator('.result-steps')).toContainText('summary.csv')
+    await capture(page, info, 'steps')
+    const beforeSwitch = dawn.requests.length
+    await panel.getByRole('button',{name:'分析报告'}).click()
+    await expect(panel.locator('.result-report-cover img')).toBeVisible()
+    await expect(panel.locator('.result-report')).toContainText('48 张图')
+    await panel.getByRole('button',{name:'下一章'}).click()
+    await expect(panel.locator('.result-report h4')).toContainText('差异表达')
+    await capture(page, info, 'report')
+    await panel.locator('.result-report-cover .artifact-thumb-open').click()
+    await expect(panel.locator('.preview-img')).toBeVisible()
+    await panel.getByRole('button',{name:'回到清单',exact:true}).click()
+    await expect(panel.locator('.result-report h4')).toContainText('差异表达')
+    await panel.getByRole('button',{name:'按文件类型'}).click()
+    await expect(panel.locator('.artifacts-group')).toHaveCount(3)
+    await expect(panel.locator('.artifact-thumb-grid img')).toHaveCount(6)
+    await capture(page, info, 'batch')
+    expect(dawn.requests.length).toBe(beforeSwitch)
+    const tile = panel.locator('.artifact-thumb-open').first()
+    const name = await tile.locator('.name').innerText()
+    await tile.click({button:'right'})
+    await page.getByRole('menuitem', {name:'添加到对话'}).click()
+    await expect(page.locator('.plot-attachment')).toContainText(name)
+    await expect(panel.locator('.preview-img')).toHaveCount(0)
+    await page.getByRole('button', {name:'移除绘图附件'}).click()
+    await panel.locator('.artifacts-group').filter({ hasText: '差异表达' }).getByText('查看全部').click()
+    await expect(panel.locator('.artifact-thumb')).toHaveCount(16)
+    await panel.getByText('列表视图').click()
+    await expect(panel.locator('.artifact-row')).toHaveCount(16)
+    await panel.getByText('网格').click()
+    await panel.locator('.artifact-thumb-open').first().click()
+    await expect(panel.locator('.preview-img')).toBeVisible()
+    await panel.getByText('下一张图').click()
+    await expect(panel.locator('.result-nav').first()).toContainText('2 / 16')
+    await expect(panel.locator('.preview-img')).toBeVisible()
+    await expect(panel.locator('.visual-preview-head .name')).toHaveText(/volcano_0?2.svg/)
+    await capture(page, info, 'batch-detail')
+    await panel.locator('.preview-img').click({button:'right'})
+    const add = page.getByRole('menuitem', {name:'添加到对话'})
+    await expect(add).toBeVisible()
+    await capture(page, info, 'figure-menu')
+    await add.click()
+    await expect(page.locator('.plot-attachment')).toContainText(/volcano_0?2.svg/)
+    await panel.getByRole('button', { name: /表格/ }).click()
+    await expect(panel.locator('.artifact-row')).toHaveCount(1)
+    await expect(panel.locator('.artifact-row')).toContainText('summary.csv')
+    await page.locator('.dock-close').click()
+    await expect(strip).toHaveCount(3)
+  })
+})
+
+test.describe('服务器项目', () => {
+  test.use({ dawnOptions: { fakeSsh: true } })
+  test('按会话项目读取服务器缩略图，断开连接后不能回退读取本地同名文件', async ({ dawn }) => {
+    const { page, workspace } = dawn
+    writeFileSync(join(workspace, 'chart.svg'), 'not the server image')
+    const data = await page.evaluate(async (svg) => {
+      async function call(op: string, input: unknown = {}) {
+        const r = await window.dawn!.invoke(op, input)
+        if (!r.ok) throw Error(op + ' ' + r.error?.message)
+        return r.data
+      }
+      const { id: connectionId } = (await call('saveConnection', {
+        label: 'Demo',
+        host: 'demo.example',
+        username: 'dawn',
+        secret: 'dawn',
+      })) as { id: string }
+      await call('connectRemote', { id: connectionId })
+      await call('createBrowserDirectory', { connectionId, path: '/home/dawn', name: 'demo' })
+      const root = '/home/dawn/demo'
+      const providers = (await call('getProviders')) as { agents: { kind: string; agentId: string }[] }
+      const agentId = providers.agents.find((a) => a.kind === 'native')!.agentId
+      const { sessionId } = (await call('createTask', { connectionId, agentId, remoteProjectPath: root })) as {
+        sessionId: string
+      }
+      await call('saveCodeDocument', { connectionId, path: root + '/chart.svg', text: svg, expectedVersion: null })
+      const req = { sessionId, resultThumbnail: true, path: 'chart.svg' }
+      const online = await call('readFile', req)
+      await call('disconnectRemote', { id: connectionId })
+      const offline = await window.dawn!.invoke('readFile', req)
+      const catalog = await call('listArtifacts', { sessionId })
+      return { online, offline: offline.ok, catalog }
+    }, svg)
+    expect(data.online).toMatchObject({ kind: 'image', base64: Buffer.from(svg).toString('base64') })
+    expect(data.offline).toBe(false)
+    expect(data.catalog).toMatchObject({ offlineResults: [] })
+  })
+})
+
+
+test.describe("本地分析进度", () => {
+  test.use({ dawnOptions: { realKernels: true, toolCall: progressCalls, reply: "核对完成。" } })
+  test.beforeEach(async ({ dawn }) => {
+    const path = process.env.DAWN_E2E_PYTHON
+    test.skip(!path)
+    applyLayout(dawn.workspace)
+    const { page } = dawn
+    await 在项目里开会话(page)
+    expect(
+      (await page.evaluate((path) => window.dawn!.invoke("setInterpreter", { language: "python", path }), path!))
+        .ok,
+    ).toBe(true)
+  })
+  test("真实内核逐步更新三种视图", async ({ dawn }, info) => {
+    await checkProgress(dawn.page, info, "本机")
+  })
+  test.describe("部分执行", () => {
+    const calls = [
+      progressCalls[0]!,
+      {
+        toolName: "run_code",
+        args: { language: "python", code: "print(undefined_sample)", analysisStep: { number: 2 } },
+      },
+      progressCalls[1]!,
+    ]
+    test.use({ dawnOptions: { realKernels: true, toolCall: calls, reply: "只执行前两步。" } })
+    test("第二步报错修复后只计算一次，不把后两步当作已完成", async ({ dawn }, info) => {
+      const { page } = dawn
+      await page.setViewportSize({ width: 1480, height: 960 })
+      await 进坞(page, "分析结果")
+      const input = page.locator("main.main textarea.composer-field")
+      await input.fill("用 Python 查看样本分组")
+      await input.press("Enter")
+      await expect(page.locator(".turn.agent .md").last()).toContainText("只执行前两步", { timeout: 20000 })
+      await expect(page.locator(".result-progress-head")).toContainText("已完成 2 / 4")
+      await expect(page.locator(".result-progress-head")).toContainText("未完成")
+      await expect(page.locator(".result-clock")).toHaveCount(0)
+      await expect(page.locator(".result-step")).toHaveCount(4)
+      await expect(page.locator(".result-step[data-state=waiting]")).toHaveCount(2)
+      await expect(page.locator(".result-step[data-state=done] img.kout-img")).toBeVisible()
+      const scripts=page.locator(".conversation-script-head")
+      await expect(scripts).toHaveCount(2)
+      await expect(scripts.last()).toContainText("已运行")
+      await capture(page, info, "partial")
+    })
+  })
+})

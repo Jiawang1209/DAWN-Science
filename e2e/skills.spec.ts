@@ -62,7 +62,7 @@ test('已安装技能详情、标签批量管理与当前会话刷新接通真�
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByText(/假模型已应答/).last()).toBeVisible()
   expect(JSON.stringify(dawn.requests)).toContain('live-refresh-probe')
-  await 进坞(page, '产物')
+  await 进坞(page, '分析结果')
   await expect(page.getByRole('button', { name: '刷新产物', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '刷新产物', exact: true }).click()
   await expect(page.getByRole('button', { name: '刷新产物', exact: true })).toBeEnabled()

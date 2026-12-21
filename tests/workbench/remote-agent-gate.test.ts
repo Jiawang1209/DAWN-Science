@@ -5,6 +5,9 @@
  * 的运行时都不认 `spec.remote`，于是任务上标着「远端」，活跑在本机——静默错位。
  * 这道门在**连服务器之前**就拒，拒绝的话要说清为什么。
  */
+import { ArtifactStore } from "../../src/artifacts/store.js"
+import { beginRemoteAnalysis } from "../../src/project/remote-analysis.js"
+import { applyRemoteLayout, previewRemoteLayout } from "../../src/project/remote-layout.js"
 import type { ResponseOf } from "../../src/protocol/index.js"
 import { 造一台假服务器, 假口令 } from "../../src/remote/fake-ssh.js"
 import { describe, expect, it, vi } from "vitest"
@@ -73,7 +76,9 @@ function 起一套(ssh = 假客户端, beforeSessionWrite = (_id: string): (() =
   const manager = new RemoteConnections({ createClient: ssh, secretFor: () => 假口令 })
   const events = new SessionTranscripts({ terminalMaxChars: 10_000 })
   let readMain: ((id: string) => string | undefined) | undefined
+  const artifactStore = new ArtifactStore(db)
   const backend = createWorkbenchBackend({
+    artifactStore,
     projects,
     projectStore,
     runs,
@@ -86,7 +91,7 @@ function 起一套(ssh = 假客户端, beforeSessionWrite = (_id: string): (() =
     scratchRoot: mkdtempSync(join(tmpdir(), "dawn-scratch-")),
     remote: { store, manager },
   })
-  return { server: new WorkbenchServer(backend), backend, sessions, projects, manager, runtime, events, readMain: (id: string) => readMain?.(id) }
+  return { server: new WorkbenchServer(backend), backend, artifactStore, sessions, projects, manager, runtime, events, readMain: (id: string) => readMain?.(id) }
 }
 
 describe("远端建任务的准入", () => {
@@ -273,4 +278,30 @@ describe("远端建任务的准入", () => {
     const r = await server.handle("createTask", { agentId: "codex-acp" })
     expect(r.ok, JSON.stringify(r)).toBe(true)
   })
+})
+
+it("服务器断线只保留该会话最近的结果路径，不复用为步骤记录或跨会话展示", async () => {
+  const { backend, sessions, manager, artifactStore } = 起一套(造一台假服务器)
+  const { id: connectionId } = await backend.saveConnection({label:"plots",host:"plot.example",username:"dawn"}) as ResponseOf<"saveConnection">
+  await backend.connectRemote({id:connectionId})
+  const executor = manager.executorOf(connectionId)!
+  const root = "/home/dawn/chart-project"
+  await executor.mkdir(root)
+  await applyRemoteLayout(executor,root,(await previewRemoteLayout(executor,root)).revision)
+  const create = async () => (await backend.createTask({agentId:"ds-chat", connectionId, remoteProjectPath:root}) as ResponseOf<"createTask">).sessionId!
+  const sessionId = await create(), other = await create()
+  const projectId = sessions.get(sessionId)!.projectId!
+  const capture = await beginRemoteAnalysis({
+    executor, connectionId, root, sessionId, projectId, store:artifactStore, valid:()=>true,
+  },{tool:"run_code",language:"python",code:"print(1)",toolCallId:"plot"},vi.fn())
+  capture!.dispatched()
+  const path="figures/plot.svg"
+  await executor.writeFile(root+"/"+path,'<svg xmlns="http://www.w3.org/2000/svg"/>')
+  await capture!.finish({failed:false})
+  expect(await backend.listArtifacts({sessionId})).toMatchObject({analysisSteps:[{outputs:[path]}]})
+  await backend.disconnectRemote({id:connectionId})
+  const offline = await backend.listArtifacts({sessionId})
+  expect(offline).toMatchObject({offlineResults:[path]})
+  expect(offline).not.toHaveProperty("analysisSteps")
+  expect(await backend.listArtifacts({sessionId:other})).toMatchObject({offlineResults:[]})
 })

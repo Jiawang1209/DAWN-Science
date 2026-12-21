@@ -40,7 +40,7 @@ for (const [file, language, code] of [
       expect(dark.length).toBeGreaterThanOrEqual(3)
       expect(dark).not.toEqual(light)
       await page.screenshot({ path: `tmp/ui-refresh-verification/script-preview/${language}-files-dark.png` })
-      await 进坞(page, "产物")
+      await 进坞(page, "分析结果")
       await expect(pre).toHaveAttribute("data-highlighted", "true")
       expect(await pre.textContent()).toBe(code)
       expect(await colors()).toEqual(dark)

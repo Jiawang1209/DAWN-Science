@@ -43,7 +43,8 @@ export function analysisForSession(root: string, project: string, session: strin
     const script = capturedScript(ex,files)
     const version = files.find(f=>f.path===script)?.sha256
     const step: Step = {
-      execution: ex.id, title:s.title, summary:s.summary, failed:s.failed, attempts:s.attempts,
+      execution: ex.id, title:s.title, ...(s.method ? {method:s.method} : {}), summary:s.summary, failed:s.failed, attempts:s.attempts,
+      ...(ex.toolCallId && ex.toolCallId !== anchor.toolCallId ? {latestTool:ex.toolCallId} : {}),
       ...(anchor.toolCallId ? {tool:anchor.toolCallId} : {}),
       ...(anchor.runId ? {run:anchor.runId} : {}),
       ...(ex.runId ? {latestRun:ex.runId} : {}),

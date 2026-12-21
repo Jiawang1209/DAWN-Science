@@ -403,3 +403,21 @@ it("lets explicit refresh supersede a slow poll without scheduled overlaps or a 
     vi.useRealTimers()
   }
 })
+
+it("restores the chosen results view only in the same workspace and session", async () => {
+  const p = props();
+  const mount = (scopeKey: string) => render(<AnalysisDeliveryPanel {...p} scopeKey={scopeKey} />);
+  const first = mount(p.scopeKey);
+  const active = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  expect(active("按分析步骤")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "分析报告" }));
+  expect(active("分析报告")).toBe("true");
+  first.unmount();
+  const other = mount("s:/other");
+  expect(active("按分析步骤")).toBe("true");
+  other.unmount();
+  mount(p.scopeKey);
+  expect(active("分析报告")).toBe("true");
+  expect(p.readFile).not.toHaveBeenCalled();
+  expect(p.invoke.mock.calls.every(([op]) => op === "listAnalysisDeliveries")).toBe(true);
+});

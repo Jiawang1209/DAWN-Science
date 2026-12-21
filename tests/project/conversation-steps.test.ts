@@ -24,7 +24,7 @@ it("区分跨会话记录，验证脚本版本，重跑保留原位置且仅标�
     function run(id:string, script:string, input:string, output:string, data:string) {
       const code = "# " + script
       const ex: ArtifactExecution = {
-        id, runId:"run-"+id, workspace:root, projectId:"p", sessionId:"s", status:"captured",
+        id, toolCallId:"tool-"+id, runId:"run-"+id, workspace:root, projectId:"p", sessionId:"s", status:"captured",
         dispatch:"completed", createdAt:new Date().toISOString(), tool:"notebook",
         language:"R", code, codeSha256:hash(code), gaps:[],
       }
@@ -47,7 +47,7 @@ it("区分跨会话记录，验证脚本版本，重跑保留原位置且仅标�
     run("again","a.R","raw.csv","x.csv","1")
     expect(list().some(s=>s.stale)).toBe(false)
     run("change","a.R","raw.csv","x.csv","5")
-    expect(list()[0]).toMatchObject({run:"run-one",latestRun:"run-change",attempts:3,script:"a.R"})
+    expect(list()[0]).toMatchObject({tool:"tool-one",latestTool:"tool-change",run:"run-one",latestRun:"run-change",attempts:3,script:"a.R"})
     expect(list().map(s=>s.stale)).toEqual([false,true,true,false])
     run("redo","b.R","x.csv","y.csv","2")
     expect(list().some(s=>s.stale)).toBe(false)

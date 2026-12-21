@@ -450,10 +450,11 @@ export const OPERATIONS = {
     request: z.object({ sessionId: z.string().min(1) }).strict(),
     response: z
       .object({
+        offlineResults: z.array(z.string()).optional(),
         hasProjectAnalysis: z.boolean().optional(),
         analysisSteps: z.array(z.object({
-          execution:z.string(), title:z.string(), summary:z.string(), failed:z.boolean(), attempts:NonNegInt,
-          tool:z.string().optional(), run:z.string().optional(), latestRun:z.string().optional(),
+          execution:z.string(), title:z.string(), method:z.string().max(240).optional(), summary:z.string(), failed:z.boolean(), attempts:NonNegInt,
+          tool:z.string().optional(), latestTool:z.string().optional(), run:z.string().optional(), latestRun:z.string().optional(),
           script:z.string().optional(), version:z.string().optional(), outputs:z.array(z.string()),
           dependencies:z.array(z.string()), stale:z.boolean(),
           canInterpret:z.boolean().optional(),
@@ -3079,6 +3080,8 @@ export const OPERATIONS = {
   readFile: {
     request: z
       .object({
+        /** Thumbnail reads must use the session root, including server projects. */
+        resultThumbnail: z.boolean().optional(),
         projectId: z.string().min(1).optional(),
         /** 远端：这台服务器（7.5 起）。**给了它，`path` 是绝对路径** */
         connectionId: z.string().min(1).optional(),
@@ -3090,6 +3093,7 @@ export const OPERATIONS = {
         path: z.string().min(1),
       })
       .strict()
+      .refine(r => !r.resultThumbnail || !!r.sessionId)
       .refine((r) => [r.projectId, r.connectionId, r.sessionId].filter(Boolean).length === 1, {
         message: "projectId、connectionId、sessionId 要给且只给一个",
       }),

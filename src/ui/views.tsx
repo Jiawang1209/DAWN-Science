@@ -92,7 +92,7 @@ export type { 会话额外动作 } from "./session-menu-items.js"
 import { $待批准的会话, $跑着的会话, $未读, $artifacts, $cellCount, $projects, 是散的任务 } from "./state/catalog.js"
 import { 读收起的组, 记收起的组, 读项目展开, 记项目展开 } from "./state/sidebar.js"
 import { ProjectNotes } from './project-notes.js'
-import { AgentMarkdown } from "./markdown.js"
+import { AgentMarkdown, ChatResultImages } from "./markdown.js"
 import { AnsiText } from "./ansi-text.js"
 import { stripAnsi } from "./ansi.js"
 import { 网页卡 } from "./web.js"
@@ -1139,7 +1139,7 @@ export { SideSash }
  */
 export function 房客名(who: 坞房客): string {
   if (who === 'code') return t("代码编辑")
-  return who === "route" ? t("路线") : who === "bot" ? "Bot" : who === "review" ? t("审阅") : who === "artifacts" ? t("产物") : who === "notebook" ? t("笔记本") : who === "web" ? t("网页") : who === "overview" ? t("概览") : who === "subagent" ? t("子 agent") : who === "team" ? t("团队") : who === "chat" ? t("对话") : t("文件")
+  return who === "route" ? t("路线") : who === "bot" ? "Bot" : who === "review" ? t("审阅") : who === "artifacts" ? t("分析结果") : who === "notebook" ? t("笔记本") : who === "web" ? t("网页") : who === "overview" ? t("概览") : who === "subagent" ? t("子 agent") : who === "team" ? t("团队") : who === "chat" ? t("对话") : t("文件")
 }
 
 /** Mac 用 ⌘，其余用 Ctrl。**打包成三平台的软件，符号不能写死** */
@@ -6262,7 +6262,7 @@ function 同产物(a: 轮产物 | undefined, b: 轮产物 | undefined): boolean 
     a.changes?.length === b.changes?.length &&
     (!a.changes || a.changes.every((x, i) => x === b.changes?.[i])) &&
     a.artifacts.length === b.artifacts.length &&
-    a.artifacts.every((x, i) => x === b.artifacts[i])
+    a.artifacts.every((x, i) => x.path === b.artifacts[i]?.path && x.exists === b.artifacts[i]?.exists && x.kind === b.artifacts[i]?.kind)
   )
 }
 
@@ -6611,6 +6611,7 @@ function TranscriptRowImpl({
          * 「短问句不该被折行」那条判据是量 `.turn.user .text` 的 `scrollHeight`，
          * 包一层就会把里面段落的外边距一起算进去。
          */}
+        <ChatResultImages.Provider value={generated?.kind==="some" ? [...generated.artifacts.map(f=>f.path), ...(generated.changes??[]).map(f=>f.path)] : []}>
         <AgentMarkdown
           executable={!mine && item.final}
           sourceId={item.id}
@@ -6619,6 +6620,7 @@ function TranscriptRowImpl({
           {...(mine ? { className: "text" } : {})}
           {...(onOpenWeb ? { onOpenLocal: onOpenWeb } : {})}
         />
+        </ChatResultImages.Provider>
         {linkedPrompt ? <details className="linked-script-snapshot">
           <summary aria-label={tf("本轮脚本快照：{0}", linkedPrompt.label)}>{tf("本轮脚本快照：{0}", linkedPrompt.label.split(/[\\/]/).pop() || linkedPrompt.label)}</summary>
           <pre>{linkedPrompt.context}</pre>

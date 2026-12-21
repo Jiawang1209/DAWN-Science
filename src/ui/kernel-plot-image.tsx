@@ -1,3 +1,4 @@
+import { useFigureMenu } from "./figure-menu.js"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from './primitives.js'
@@ -28,13 +29,15 @@ export async function copyPlot(mediaType: KernelPlotMediaType, data: string) {
 }
 
 /** Shared by transcript output and the editor's conversation gallery. */
-export function KernelPlotImage({ mediaType, data, imageId, caption, navigation }: {
+export function KernelPlotImage({ mediaType, data, imageId, caption, navigation, onAttach }: {
+  onAttach?: (() => void) | undefined
   mediaType: KernelPlotMediaType
   data: string
   imageId: string
   caption?: string | undefined
   navigation?: ReactNode
 }) {
+  const figureMenu = useFigureMenu()
   const [expanded, setExpanded] = useState(false)
   const [zoom, setZoom] = useState<number>()
   const originalSize = zoom !== undefined
@@ -69,7 +72,8 @@ export function KernelPlotImage({ mediaType, data, imageId, caption, navigation 
   const exportButton = () => <Button size="sm" variant="ghost" onClick={exportImage}>{t("导出图片")}</Button>
   return <div className="kernel-plot-image">
     <div className="kernel-plot-actions">{navigation}{exportButton()}</div>
-    <Button ref={trigger} variant="ghost" size="inline" className="kernel-plot-trigger" aria-label={t("放大图形")} onClick={() => { setZoom(undefined); setExpanded(true) }}>
+    {figureMenu.menu}
+    <Button {...figureMenu.bind(onAttach)} ref={trigger} variant="ghost" size="inline" className="kernel-plot-trigger" aria-label={t("放大图形")} onClick={() => { setZoom(undefined); setExpanded(true) }}>
       <img className="kout-img" decoding="async" src={source} alt={t("内核输出的图")} />
     </Button>
     {exportStarted ? <p className="kernel-plot-notice" role="status">{t("已发起图片导出")}</p> : null}
@@ -87,7 +91,9 @@ export function KernelPlotImage({ mediaType, data, imageId, caption, navigation 
           <Button variant="ghost" size="icon" aria-label={t("关闭图形预览")} onClick={close}><关闭图标 /></Button>
         </div>
       </header>
-      <div key={imageId} className={`kernel-plot-stage${originalSize ? ' kernel-plot-original' : ''}`}
+      <div key={imageId} tabIndex={onAttach ? 0 : undefined}
+        {...figureMenu.bind(onAttach && (() => { close(); onAttach() }))}
+        className={`kernel-plot-stage${originalSize ? ' kernel-plot-original' : ''}`}
         onPointerDown={e=>{
           if (!originalSize || e.button !== 0 || e.target===e.currentTarget) return
           const stage=e.currentTarget

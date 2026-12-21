@@ -147,7 +147,7 @@ test("坞开得起来也收得回去，**对话全程都在**；那颗按钮两�
     await expect(page.getByRole("tab", { name: 名, exact: true })).toBeVisible()
   }
   await page.getByRole("button", { name: "更多面板", exact: true }).click()
-  for (const 名 of ["产物", "审阅", "概览", "网页"]) {
+  for (const 名 of ["分析结果", "审阅", "概览", "网页"]) {
     // 自适应标签可能将当前面板升为常驻；所有入口仍须在标签或更多中可见。
     const tab = page.getByRole("tab", { name: 名, exact: true })
     if (await tab.count()) await expect(tab).toBeVisible()

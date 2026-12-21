@@ -4,6 +4,7 @@ import { DeliveryPathSchema } from "../../protocol/delivery.js";
 import { atom } from "nanostores";
 import { z } from "zod";
 const ViewSchema = z.object({
+  resultView: z.enum(["steps", "types", "report"]).optional(),
   page: z.enum(["files", "select", "options", "records", "detail", "verify"]),
   selected: z.array(z.string()),
   candidates: z.array(z.string()),

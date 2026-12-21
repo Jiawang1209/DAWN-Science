@@ -1,3 +1,4 @@
+import { progressCalls, checkProgress } from "./result-progress-fixture.js"
 import { showProcessTools } from "./response-actions.js"
 /**
  * 远程内核（2026-09-03）。**跑真实构建产物，对着那台假服务器，内核是本机真起的 ipykernel。**
@@ -397,6 +398,23 @@ test.describe("远程内核 · 图从服务器回来", () => {
     const 工具 = (await showProcessTools(page)).first()
     await 工具.locator(".tool-head").click()
     await expect(工具.locator(".tool-result")).toContainText("image/png")
+    const inline = page.locator("main.main img.kout-img")
+    await expect(inline.first()).toBeVisible()
+    await 进坞(page, "分析结果")
+    await expect(page.locator(".artifacts-pane .kernel-plot-gallery img.kout-img").first()).toBeVisible()
+    await expect(inline).toHaveCount(0)
+    const gallery = page.locator(".artifacts-pane .kernel-plot-gallery")
+    for (const name of ["按文件类型", "分析报告", "按分析步骤"]) {
+      await page.locator(".result-views").getByRole("button", { name }).click()
+      await expect(gallery.locator("img.kout-img").first()).toBeVisible()
+      await expect(inline).toHaveCount(0)
+    }
+    await expect(gallery.getByRole("button", { name: "添加到对话" })).toHaveCount(0)
+    await gallery.locator("img.kout-img").first().click({button:"right"})
+    await page.getByRole("menuitem",{name:"添加到对话"}).click()
+    await expect(page.locator(".plot-attachment")).toBeVisible()
+    await page.locator(".dock-close").click()
+    await expect(inline.first()).toBeVisible()
   })
 })
 
@@ -462,5 +480,70 @@ test.describe("远程内核 · R（IRkernel）", () => {
     const 起来了 = page.getByText(/内核已在 假机器 的 .+ 起来（/)
     await expect(起来了).toBeVisible({ timeout: 60_000 })
     await expect(起来了).toContainText(R)
+  })
+})
+
+
+test.describe("服务器分析进度", () => {
+  test.use({
+    dawnOptions: {
+      realKernels: true,
+      fakeSsh: true,
+      fakeSshPython: PY,
+      toolCall: progressCalls,
+      reply: "核对完成。",
+    },
+  })
+  test("同一组步骤与断开重连", async ({ dawn }, info) => {
+    test.skip(!有)
+    const { page } = dawn
+    await 加一台并开对话(page)
+    await 进坞(page, "笔记本")
+    await 选中唯一的python(page)
+    await checkProgress(page, info, "假机器")
+    const row = page.locator(".remote-row").first()
+    await 管理(row, "断开")
+    await expect(page.locator(".result-progress-head")).toContainText("连接中断")
+    await 管理(row, "连接")
+    await expect(page.locator(".result-progress-head")).toContainText("假机器 · 已完成")
+  })
+})
+
+test.describe("服务器分析进度 · 中途断开", () => {
+  test.use({
+    dawnOptions: {
+      realKernels: true,
+      fakeSsh: true,
+      fakeSshPython: PY,
+      toolCall: progressCalls.slice(0, 3),
+      reply: "前两步已完成，汇总时连接中断。",
+    },
+  })
+  test("运行中失联停止计时，保留已返回的图形", async ({ dawn }, info) => {
+    test.skip(!有)
+    const { page } = dawn
+    await 加一台并开对话(page)
+    await 进坞(page, "笔记本")
+    await 选中唯一的python(page)
+    await page.setViewportSize({ width: 1480, height: 1040 })
+    await 进坞(page, "分析结果")
+    const input = page.locator("main.main textarea.composer-field")
+    await input.fill("用 Python 算一下样本总和")
+    await input.press("Enter")
+    await expect(page.locator(".result-step[data-state=running]")).toContainText("汇总统计", { timeout: 18000 })
+    await 管理(page.locator(".remote-row").first(), "断开")
+    await expect(page.locator(".result-progress-head")).toContainText("连接中断")
+    await expect(page.locator(".result-clock")).toHaveCount(0)
+    await expect(page.locator(".result-progress-head")).toContainText("已完成 2 / 4")
+    await expect(page.locator(".result-step[data-state=done] img.kout-img")).toBeVisible()
+    await page.mouse.move(30, 30)
+    await expect(page.locator(".turn.agent .md").last()).toContainText("汇总时连接中断")
+    await expect(page.locator(".result-step[data-state=waiting]")).toContainText("核对结果")
+    await page.screenshot({
+      path: info.outputPath("offline.png"),
+      scale: "css",
+      animations: "disabled",
+      caret: "hide",
+    })
   })
 })

@@ -9,6 +9,9 @@ import {
   type ComponentProps,
 } from "react";
 import { useStore } from "@nanostores/react";
+import { $resultActivity } from "./state/result-activity.js"
+import { 主槽 } from "./state/transcript.js"
+import { $activeSessionId } from "./state/view.js"
 import { ArtifactsPanel } from "./artifacts.js";
 import { artifactEntries } from "./artifact-list.js";
 import { Button, EmptyState, Loader } from "./primitives.js";
@@ -63,6 +66,9 @@ export const verificationLabel = (s: DeliveryRecord["verification"]["state"]) =>
     failed: t("运行验证失败"),
   })[s];
 export function AnalysisDeliveryPanel(p: Props) {
+  const activityItems=useStore($resultActivity)
+  const sessionProgress=useStore(主槽.$progress)
+  const active=useStore($activeSessionId)===p.sessionId
   const [evidenceView,setEvidenceView]=useState<{path?:string}|undefined>()
   const [moreOpen,setMoreOpen]=useState(false)
   const [projectFilesOpen, setProjectFilesOpen] = useState(false)
@@ -344,7 +350,7 @@ export function AnalysisDeliveryPanel(p: Props) {
       <header className="delivery-header">
         {view.page === "files" ? (
           <>
-            <strong>{t("结果")}</strong>
+            <strong>{t("本会话结果")}</strong>
             <div className="artifact-page-actions">
               {refreshAction}
               <Button variant="ghost" size="sm" aria-label={t("历史")} aria-pressed={Boolean(evidenceView)} onClick={()=>setEvidenceView({})}>{t("历史")}</Button>
@@ -442,13 +448,15 @@ export function AnalysisDeliveryPanel(p: Props) {
           </Button>
         </div>
       ) : null}
-      {catalog?.reason ? (
+      {catalog?.reason && (view.page !== "files" || moreOpen) ? (
         <p className="hint delivery-notice">{catalog.reason}</p>
       ) : null}
       <div className="delivery-body">
         {view.page === "files" ? (
           <>
-            {evidenceView ? <ArtifactHistoryPanel key={p.scopeKey} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} readOnly={p.readOnly} onClose={()=>setEvidenceView(undefined)} onUseForDelivery={group=>{beginDelivery(p.scopeKey,group.members.map(m=>m.observation.path));update({name:group.name,retained:group.members.map(m=>({path:m.observation.path,retainedId:group.id,memberId:m.id,sha256:m.sha256}))});setEvidenceView(undefined)}} /> : <ArtifactsPanel {...p} hideRefreshAction refreshToken={refreshVersion} renderPreviewActions={path=><ArtifactHistoryPanel key={`${p.scopeKey}:${path}`} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} path={path} readOnly={p.readOnly} onClose={()=>{}}/>} />}
+            {evidenceView ? <ArtifactHistoryPanel key={p.scopeKey} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} readOnly={p.readOnly} onClose={()=>setEvidenceView(undefined)} onUseForDelivery={group=>{beginDelivery(p.scopeKey,group.members.map(m=>m.observation.path));update({name:group.name,retained:group.members.map(m=>({path:m.observation.path,retainedId:group.id,memberId:m.id,sha256:m.sha256}))});setEvidenceView(undefined)}} /> : <ArtifactsPanel {...p} key={p.scopeKey}
+              activityItems={active ? activityItems : undefined} sessionProgress={active ? sessionProgress : undefined}
+              initialView={view.resultView} onViewChange={resultView => update({resultView})} hideRefreshAction refreshToken={refreshVersion} renderPreviewActions={p.onDownload ? undefined : path=><ArtifactHistoryPanel key={`${p.scopeKey}:${path}`} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} path={path} readOnly={p.readOnly} onClose={()=>{}}/>} />}
           </>
         ) : view.page === "select" ? (
           <>

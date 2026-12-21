@@ -82,7 +82,7 @@ test("文件导航跨项目浏览、复制路径并保留会话工作目录", as
   await expect(files.locator('.files-breadcrumbs [aria-current="location"]')).not.toHaveText("sibling")
   await files.getByRole("button", { name: "前进", exact: true }).click()
   await expect(files.locator('.files-breadcrumbs [aria-current="location"]')).toHaveText("sibling")
-  await 进坞(page, "产物")
+  await 进坞(page, "分析结果")
   await 进坞(page, "文件")
   await expect(files.locator('.files-breadcrumbs [aria-current="location"]')).toHaveText("sibling")
   await files.getByRole("button", { name: "回到项目", exact: true }).click()

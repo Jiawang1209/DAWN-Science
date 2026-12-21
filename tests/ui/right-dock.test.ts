@@ -230,7 +230,7 @@ describe("**坞的上界跟着窗口走**", () => {
 describe("坞房客「产物」（2026-08-26）", () => {
   it("在名单里，排在文件之后；有名字", () => {
     expect(全部房客.indexOf("artifacts")).toBe(全部房客.indexOf("files") + 1)
-    expect(房客名("artifacts")).toBe("产物")
+    expect(房客名("artifacts")).toBe("分析结果")
   })
 })
 

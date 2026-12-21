@@ -37,7 +37,7 @@ test("科研交付：真实输出→选择→结果解读→独立重跑→保�
   ).toBeVisible({ timeout: 40_000 });
   const source = readFileSync(join(workspace, "results/summary.json"), "utf8");
   expect(JSON.parse(source).n_effective).toBe(28);
-  await 进坞(page, "产物");
+  await 进坞(page, "分析结果");
   const panel = page.getByRole("region", { name: "分析交付", exact: true });
   await panel.getByLabel("产物操作菜单", { exact: true }).click();
   await panel.getByRole("button", { name: "整理交付", exact: true }).click();
@@ -128,7 +128,7 @@ test("科研交付：真实输出→选择→结果解读→独立重跑→保�
     .click();
   await page.reload();
   await page.locator(".proj-session-list .sess-item .row").first().click();
-  await 进坞(page, "产物");
+  await 进坞(page, "分析结果");
   await expect(
     page
       .getByRole("region", { name: "分析交付", exact: true })
@@ -156,7 +156,7 @@ for (const [field, a, b] of [
     const summary = readFileSync(join(workspace, "results/summary.json"), "utf8");
     writeFileSync(join(workspace, "results/model.csv"), source);
     writeFileSync(join(workspace, "analysis/run_analysis.py"), `# DAWN_DELIVERY_FIXTURE\nimport pathlib,sys\nout=pathlib.Path(sys.argv[2])\n(out/'model.csv').write_text(${JSON.stringify(changed)})\n(out/'summary.json').write_text(${JSON.stringify(summary)})\n`);
-    await 进坞(page, "产物");
+    await 进坞(page, "分析结果");
     const panel = page.getByRole("region", { name: "分析交付", exact: true });
     await panel.getByLabel("产物操作菜单", { exact: true }).click();
     await panel.getByRole("button", { name: "整理交付", exact: true }).click();
@@ -198,7 +198,7 @@ test("整理并验证先等核对；缺少预期输出保持部分验证并保�
   await expect(
     page.locator(".turns").getByText(/合成草地分析案例已运行/),
   ).toBeVisible({ timeout: 40_000 });
-  await 进坞(page, "产物");
+  await 进坞(page, "分析结果");
   const panel = page.getByRole("region", { name: "分析交付", exact: true });
   await panel.getByLabel("产物操作菜单", { exact: true }).click();
   await panel.getByRole("button", { name: "整理交付", exact: true }).click();

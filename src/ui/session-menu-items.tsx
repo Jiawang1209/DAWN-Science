@@ -52,7 +52,8 @@ export function SessionMenuItems({ pinned, unread, actions, onRename, onClose, o
 }
 
 /** 脱离滚动容器，并按渲染后的真实尺寸收进视口；短窗口通过内部滚动保持每项可达。 */
-export function SessionMenu({ label, position, onClose, restoreFocus, onContextMenu, children }: {
+export function SessionMenu({ label, position, onClose, restoreFocus, onContextMenu, children, portalRoot }: {
+  portalRoot?: HTMLElement
   label: string
   position: { top: number; left: number }
   onClose: () => void
@@ -95,7 +96,7 @@ export function SessionMenu({ label, position, onClose, restoreFocus, onContextM
       const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
       items[next]?.focus()
     }}>{children}</div>
-  </>, document.body)
+  </>, portalRoot ?? document.body)
 }
 
 /** Esc 与 Enter 后忽略随卸载发生的 blur，避免取消变成保存或重复提交。 */

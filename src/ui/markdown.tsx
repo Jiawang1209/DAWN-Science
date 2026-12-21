@@ -169,6 +169,43 @@ function ReportScript({path, open, children}: {path: string; open: (path: string
  * 以前它是模块级常量。现在链接要认得「本机地址点了进坞」，
  * 而那个动作是调用点给的回调——闭包得进得来。
  */
+// Do not resolve model-authored paths against the Electron document. Only
+// registered outputs get a reader (in GeneratedStrip). Keep code spans literal.
+const localImageMarker = "https://dawn-result.invalid/"
+type ImageNode = {type:string;url?:string;identifier?:string;alt?:string;children?:ImageNode[]}
+function chatImages() {
+  return (tree:ImageNode) => {
+    const definitions = new Map<string,string>()
+    function visit(node:ImageNode, apply:(n:ImageNode)=>void) {
+      apply(node)
+      node.children?.forEach(child=>visit(child,apply))
+    }
+    visit(tree,n=>{if(n.type==="definition" && n.identifier && n.url)definitions.set(n.identifier,n.url)})
+    visit(tree,n=>{
+      const url=n.type==="imageReference" ? definitions.get(n.identifier ?? "") : n.type==="image" ? n.url : undefined
+      if(url && !/^(https?:|data:)/i.test(url)) {
+        n.type="image"
+        n.url=localImageMarker+encodeURIComponent(url)
+      }
+    })
+  }
+}
+
+export const ChatResultImages = createContext<readonly string[]>([])
+function ChatImage({src,alt}:{src:string;alt:string}) {
+  const paths=useContext(ChatResultImages)
+  const [failed,setFailed]=useState<string>()
+  if(src.startsWith(localImageMarker)){
+    let path=src.slice(localImageMarker.length)
+    try { path=decodeURIComponent(path) } catch { /* display as text */ }
+    path=path.replace(/^(?:sandbox:|file:\/\/)/i,"").replace(/^(?:\.\/)+/,"")
+    if(paths.some(p=>path===p || path.endsWith("/"+p)))return null
+    return <span className="hint">{path.split("/").pop() || alt} · {t("未关联到本轮文件")}</span>
+  }
+  return src && failed!==src ? <img src={src} alt={alt} onError={()=>setFailed(src)}/> :
+    <span className="hint">{alt} · {t("预览不可用")}</span>
+}
+
 function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileContext): Components {
   const components: Components = {
     strong: ({ children }) => <strong>{children}</strong>,
@@ -210,6 +247,7 @@ function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileConte
     const path = markdownFilePath(src)
     return path ? <MarkdownFileImage key={file.path + ':' + path} path={path} alt={alt ?? ''} context={file} /> : <img src={src} alt={alt ?? ''} />
   }
+  else components.img = ({src,alt}) => <ChatImage src={src ?? ""} alt={alt ?? ""}/>
   return components
 }
 
@@ -298,7 +336,7 @@ export function AgentMarkdown({
     fileIdentity.current = { path: file?.path, readFile: file?.readFile, onOpenFile: file?.onOpenFile, revision: fileIdentity.current.revision + 1 }
   }
   // Streamdown caches processors by plugin name + serialized options, not closure identity.
-  const remarkPlugins = useMemo(() => file ? [...Object.values(defaultRemarkPlugins), [fileReferencePlugin, { document: file.path }] as [typeof fileReferencePlugin, { document: string }]] : undefined, [file?.path])
+  const remarkPlugins = useMemo(() => file ? [...Object.values(defaultRemarkPlugins), [fileReferencePlugin, { document: file.path }] as [typeof fileReferencePlugin, { document: string }]] : [...Object.values(defaultRemarkPlugins),chatImages], [file?.path])
   return (
     <div className={className ? `md ${className}` : "md"}>
       <渲染兜底 text={text}>

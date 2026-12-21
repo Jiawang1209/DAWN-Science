@@ -29,7 +29,7 @@ test.describe('route outputs in the artifacts dock', () => {
     await expect(page.locator('.analysis-route-summary')).toBeVisible()
     const generated = page.getByRole('group', { name: '本轮生成的文件' })
     await expect(generated).toContainText('已生成 3 个文件')
-    await generated.getByRole('button', { name: '查看产物', exact: true }).click()
+    await generated.getByRole('button', { name: '预览图片 outputs/figure.png', exact: true }).click()
     const dock = page.locator('.right-dock')
     await expect(dock.getByRole('img', { name: '预览：outputs/figure.png', exact: true })).toBeVisible()
     await dock.getByRole('button', { name: '回到清单', exact: true }).click()

@@ -36,10 +36,10 @@ async function init(){
   await applyRemoteLayout(executor,root,plan.revision)
   expect((await previewRemoteLayout(executor,root)).enableReports).toBe(false)
 }
-async function run(){
+async function run(toolCallId='tool'){
   await write(script,'print(4)')
   const notify=vi.fn()
-  const capture=await beginRemoteAnalysis(target,{tool:'bash',code:JSON.stringify({command:'python3 '+script}),toolCallId:'tool'},notify)
+  const capture=await beginRemoteAnalysis(target,{tool:'bash',code:JSON.stringify({command:'python3 '+script,description:'计算均值'}),toolCallId},notify)
   capture!.dispatched()
   await write(table,'group,mean\nA,4\n')
   await capture!.finish({failed:false,reportOutput:'mean = 4'})
@@ -74,7 +74,7 @@ it('在服务器项目中生成报告、分步记录及快照，重复生成复�
   await run()
   const step=(await readIndex(target))!.index.steps[0]!
   expect(step).toMatchObject({title:'均值',outputs:[table],script,attempts:1})
-  expect(await remoteAnalysisForSession(target)).toMatchObject({hasProjectAnalysis:true,analysisSteps:[{tool:'tool',script:root+'/'+script}]})
+  expect(await remoteAnalysisForSession(target)).toMatchObject({hasProjectAnalysis:true,analysisSteps:[{tool:'tool',script:root+'/'+script,method:'计算均值',summary:'mean = 4'}]})
   expect(await remoteAnalysisForSession({...target,sessionId:'sibling'})).toEqual({hasProjectAnalysis:true,analysisSteps:[]})
   expect(await remoteAnalysisForSession({...target,connectionId:'other'})).toEqual({hasProjectAnalysis:false,analysisSteps:[]})
   expect(await read('README.md')).toBe(original)
@@ -282,4 +282,27 @@ it('取消或校验失败时不转交内核重试，脚本失败时保持错误�
   expect(exec).toHaveBeenCalledTimes(1)
   expect(request.output).toHaveBeenCalledWith('stderr','ValueError: test')
   expect((await remoteAnalysisForSession(target))?.analysisSteps).toMatchObject([{failed:true,attempts:1,version}])
+})
+
+it('图形进入服务器会话的产出记录，保留项目内路径、工具 ID 和绝对脚本路径',async()=>{
+  await init()
+  await write(script,'print(4)')
+  const capture=await beginRemoteAnalysis(target,{tool:'bash',code:JSON.stringify({command:'python3 '+script}),toolCallId:'plot-id'},vi.fn())
+  capture!.dispatched()
+  const path='figures/样本 PCA.svg'
+  await write(path,'<svg xmlns="http://www.w3.org/2000/svg"/>')
+  await capture!.finish({failed:false})
+  expect((await remoteAnalysisForSession(target))?.analysisSteps).toMatchObject([
+    {tool:'plot-id',outputs:[path],script:root+'/'+script},
+  ])
+  expect((await remoteAnalysisForSession({...target,sessionId:'another'}))?.analysisSteps).toEqual([])
+})
+
+it('同一远端分析步骤重跑后保留原调用和最近调用',async()=>{
+  await init()
+  await run('first')
+  await run('retry')
+  expect((await remoteAnalysisForSession(target))?.analysisSteps).toMatchObject([
+    {tool:'first',latestTool:'retry',attempts:2}
+  ])
 })

@@ -5,12 +5,12 @@ import { PDFDocument } from 'pdf-lib'
 
 test('新建任务的产物是空态，切离已有会话不保留加载状态', async ({ dawn }) => {
   const { page } = dawn
-  await 进坞(page, '产物')
+  await 进坞(page, '分析结果')
   const panel = page.locator('.right-dock')
   await expect(panel.getByText('开始任务后查看产物', { exact: true })).toBeVisible()
   await expect(panel.getByText('正在取产物清单', { exact: true })).toHaveCount(0)
   await 开一段临时会话(page)
-  await 进坞(page, '产物')
+  await 进坞(page, '分析结果')
   await expect(panel.getByText('这段会话还没有生成文件', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '新建任务', exact: true }).click()
   await page.getByRole("button", { name: "开始对话", exact: true }).click()

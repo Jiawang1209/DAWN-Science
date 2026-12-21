@@ -7027,7 +7027,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 fileActions={browserOwner && browserProjectPath ? {
                   root: browserProjectPath, scope: 文件面板身份,
                   machine: 文件所在?.label ?? t("本机"), remote: !!文件所在,
-                  manage: manageBrowserEntry, notify: note,
+                  manage: manageBrowserEntry, directory: loadBrowserDirectory, notify: note,
                   insert: path => 插进输入框(行路径(path).插入),
                   remove: 文件所在 || projectId ? deleteBrowserFile : undefined,
                 } : undefined}

@@ -8,17 +8,32 @@ import { resultCategory } from "./result-model.js"
 import type { resultSections } from "./result-sections.js"
 import type { ResultLinks } from "./science-results.js"
 
-export type ResultView = "steps" | "types" | "report"
+export type ResultView = "steps" | "types" | "report" | "icons" | "details"
 
 export function ResultViewButtons({ view, change }: { view: ResultView; change: (mode: ResultView) => void }) {
   const modes = { steps: t("按分析步骤"), types: t("按文件类型"), report: t("分析报告") }
   return (
     <nav className="result-views" aria-label={t("结果视图")}>
-      {(Object.keys(modes) as ResultView[]).map((mode) => (
+      {(Object.keys(modes) as (keyof typeof modes)[]).map((mode) => (
         <Button key={mode} variant="ghost" size="sm" aria-pressed={mode === view} onClick={() => change(mode)}>
           {modes[mode]}
         </Button>
       ))}
+      <span className="result-layout-divider" aria-hidden="true" />
+      {(["icons", "details"] as const).map((mode) => {
+        const label = mode === "icons" ? t("图标视图") : t("详细列表")
+        return (
+          <Button key={mode} variant="ghost" size="icon" aria-pressed={mode === view}
+            aria-label={label} data-tooltip={label} onClick={() => change(mode)}>
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              {mode === "icons" ? [3, 11.5].flatMap(x => [3, 11.5].map(y =>
+                <rect key={x + "," + y} x={x} y={y} width="5.5" height="5.5" rx="1.2" />
+              )) : <path d="M3 5h1m4 0h9M3 10h1m4 0h9M3 15h1m4 0h9"/>}
+            </svg>
+          </Button>
+        )
+      })}
     </nav>
   )
 }

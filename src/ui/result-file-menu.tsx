@@ -1,4 +1,5 @@
 import { useState, type MouseEvent } from "react"
+import type { BrowserDirectory } from "./state/file-navigation.js"
 import type { FigureMenuProps } from "./figure-menu.js"
 import type { ManageEntry } from "./file-dock-actions.js"
 import { $fileClipboard, FileOperationItems } from "./file-operation-items.js"
@@ -14,6 +15,7 @@ export type ResultFileActions = {
   scope: string
   machine: string
   remote: boolean
+  directory?: (path: string) => Promise<BrowserDirectory>
   manage: ManageEntry
   remove?: ((absolute: string, done: () => void) => void) | undefined
   insert: (absolute: string) => void

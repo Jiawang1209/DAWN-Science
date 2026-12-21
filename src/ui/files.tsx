@@ -72,10 +72,12 @@ export type FileContent = ResponseOf<"readFile">
 export type DirEntry = Listing["entries"][number]
 
 /** 字节数的人类可读形式。**不四舍五入到 0**——「0 KB」会让人以为文件是空的 */
-function bytes(n: number): string {
+export function bytes(n: number): string {
   if (n < 1024) return tf("{0} 字节", n)
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
+  if (n < 1024 ** 4) return `${(n / 1024 ** 3).toFixed(1)} GB`
+  return `${(n / 1024 ** 4).toFixed(1)} TB`
 }
 
 /* ── 目录树 ──────────────────────────────────────────────────────── */

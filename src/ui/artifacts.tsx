@@ -1,3 +1,4 @@
+import { ResultFiles, defaultFileLayout, useResultMetadata } from "./result-files.js"
 import { useResultFileMenu, type ResultFileActions } from "./result-file-menu.js"
 import type { Cell } from "../protocol/notebook-cells.js"
 import { KernelPlotGallery } from "./kernel-plot-gallery.js"
@@ -110,6 +111,7 @@ export function ArtifactsPanel({
   const figureMenu = useFigureMenu()
   const [attachError, setAttachError] = useState<string>()
   const [view,setResultView] = useState<ResultView>(initialView)
+  const [layout,setLayout] = useState(defaultFileLayout)
   const [chapter,setChapter] = useState<string>()
   const [expanded,setExpanded] = useState<Record<string,boolean>>({})
   const [category,setCategory] = useState<ResultCategory>()
@@ -231,6 +233,8 @@ export function ArtifactsPanel({
   })
   const refreshStatus = <>{figureMenu.menu}{fileMenu.overlays}{attachError && <p role="alert" className="caveat">{attachError}</p>}{refreshNotice ? <p className="caveat" role="alert">{refreshNotice}</p> : null}{catalog?.taskArtifactsIssue?<p className="hint" role="status" data-authored="1">{catalog.taskArtifactsIssue}</p>:null}</>
   const entries = useMemo(()=>artifactEntries(catalog),[catalog])
+  const metadata = useResultMetadata(entries, fileActions?.root,
+    view==="details" && !disconnected ? fileActions?.directory : undefined, refreshVersion)
   const language = $lang.get()
   const progress = useMemo(()=>resultProgress(catalog?.analysisSteps ?? [], {
     items:activityItems, session:sessionProgress, workingStepId, awaitingInput, route, disconnected,
@@ -462,6 +466,15 @@ export function ArtifactsPanel({
     {progressStrip}
     {catalog.unknown.length>0 && <p className="caveat">{tf("另有 {0} 次运行产出未知",catalog.unknown.length)}</p>}
   </>
+  if (view==="icons" || view==="details") return (
+    <div className="artifacts-pane result-catalog" ref={listRoot}>
+      {header}
+      <ResultFiles files={entries} view={view} layout={layout} change={setLayout}
+        metadata={metadata}
+        loadThumb={disconnected ? undefined : loadThumb} refresh={refreshVersion}
+        open={openFile} menuProps={figureProps} more={more} />
+    </div>
+  )
   if (view!=="types") return (
     <div className="artifacts-pane result-catalog" ref={listRoot}>
       {header}

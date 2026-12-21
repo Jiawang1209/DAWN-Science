@@ -219,12 +219,16 @@ test.describe('服务器项目', () => {
       await call('saveCodeDocument', { connectionId, path: root + '/chart.svg', text: svg, expectedVersion: null })
       const req = { sessionId, resultThumbnail: true, path: 'chart.svg' }
       const online = await call('readFile', req)
+      const directory = await call('browseDirectory', {connectionId, path:root, initialPath:root})
       await call('disconnectRemote', { id: connectionId })
       const offline = await window.dawn!.invoke('readFile', req)
       const catalog = await call('listArtifacts', { sessionId })
-      return { online, offline: offline.ok, catalog }
+      return { online, directory, offline: offline.ok, catalog }
     }, svg)
     expect(data.online).toMatchObject({ kind: 'image', base64: Buffer.from(svg).toString('base64') })
+    expect(data.directory).toMatchObject({projectPath:'/home/dawn/demo', entries:expect.arrayContaining([
+      expect.objectContaining({name:'chart.svg', size:Buffer.byteLength(svg), modifiedAt:expect.any(String)})
+    ])})
     expect(data.offline).toBe(false)
     expect(data.catalog).toMatchObject({ offlineResults: [] })
   })
@@ -346,4 +350,88 @@ test("结果文件菜单操作同一份源文件，只有文件坞接受拖放",
   await 进坞(page,"文件")
   await expect(files.locator('.tree-row[data-dock-path$="/新结果 (2).svg"]')).toBeVisible()
   await expect(files.locator('.tree-row[data-dock-path$="/最终图.svg"]')).toHaveCount(0)
+})
+
+test.describe('结果文件布局', () => {
+  test.use({
+    dawnOptions: {
+      toolCall: {
+        toolName: 'bash',
+        args: {
+          command: [
+            'mkdir -p figures tables scripts',
+            'cp PCA.svg figures/PCA.svg',
+            'cp volcano.svg figures/volcano.svg',
+            'cp GO.svg figures/GO.svg',
+            "printf 'group,value\\nA,1\\n' > tables/summary.csv",
+            "printf 'id\\tcount\\n' > tables/counts.tsv",
+            "printf '# Summary' > report.md",
+            "printf '# Example' > scripts/plot.py",
+            "printf '{}' > config.json",
+            "printf 'sample' > reads.fastq",
+          ].join('; '),
+        },
+      },
+      reply: '示例图表、数据和脚本已保存。',
+    },
+  })
+  test('图标视图和详细列表展现混合文件，保留预览、菜单和筛选', async ({ dawn }, info) => {
+    const { page, workspace } = dawn
+    for (const name of ['PCA', 'volcano', 'GO']) writeFileSync(join(workspace, name + '.svg'), sampleChart(name))
+    await page.setViewportSize({ width: 1480, height: 940 })
+    await 在项目里开会话(page)
+    const input = page.locator('main textarea.composer-field')
+    await input.fill('整理这批转录组示例的图表、数据和脚本')
+    await input.press('Enter')
+    await expect(page.locator('.generated-card').last()).toContainText('已生成 9 个文件')
+    await 进坞(page, '分析结果')
+    const panel = page.locator('.artifacts-pane')
+    const rows = panel.locator('.result-files-open')
+    const icons = panel.getByRole('button', { name: '图标视图' })
+    const details = panel.getByRole('button', { name: '详细列表' })
+    await icons.click()
+    await expect(rows).toHaveCount(9)
+    await expect(rows.locator('img')).toHaveCount(3)
+    await capture(page, info, 'icons')
+    await panel.getByRole('button', { name: 'reads.fastq', exact: true }).click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: /剪切|粘贴/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await details.click()
+    await expect(rows).toHaveCount(9)
+    await expect(rows.first()).toContainText('2 字节', { timeout: 5000 })
+    await capture(page, info, 'details')
+    await panel.getByRole('button', { name: '大小' }).click()
+    await expect(rows.first()).toHaveAttribute('aria-label', /\.svg$/)
+    await panel.getByRole('combobox', { name: '格式' }).selectOption('SVG')
+    await expect(rows).toHaveCount(3)
+    await rows.first().click()
+    await expect(page.locator('.preview-img').first()).toBeVisible()
+    await page.getByRole('button', { name: '回到清单', exact: true }).click()
+    await expect(rows).toHaveCount(3)
+    await icons.click()
+    await expect(rows).toHaveCount(3)
+    await 进坞(page, '文件')
+    await 进坞(page, '分析结果')
+    await expect(icons).toHaveAttribute('aria-pressed', 'true')
+    await page.setViewportSize({ width: 900, height: 850 })
+    await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBeLessThan(320)
+    for (const [button, name] of [
+      [icons, 'icons-narrow'],
+      [details, 'details-narrow'],
+    ] as const) {
+      await button.click()
+      await expect(rows).toHaveCount(9)
+      await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      if (button === details) {
+        await expect(rows.first()).toContainText('2 字节')
+        expect(
+          await rows
+            .locator('> span:nth-child(3)')
+            .evaluateAll((cells) => cells.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+        ).toBe(true)
+      }
+      await capture(page, info, name)
+    }
+  })
 })

@@ -232,3 +232,148 @@ it("associates a rerun’s new outputs only with the reply that produced them", 
     kind: "some", artifacts: [fileRef("new.png")], unknownCount: 0,
   })
 })
+
+it('shows all result formats together, disambiguates names and keeps missing files disabled', () => {
+  const list = {
+    ...data,
+    analysisSteps: [
+      {
+        ...step,
+        outputs: [
+          'tables/a10.csv',
+          'tables/a2.csv',
+          'other/a2.csv',
+          'report.pdf',
+          'archive.zip',
+          'raw/sample.fastq',
+          'README',
+        ],
+      },
+    ],
+    removedResults: new Set(['report.pdf']),
+  }
+  const { container } = render(<ArtifactsPanel {...props} data={list} initialView="icons" />)
+  const files = () =>
+    [...container.querySelectorAll('.result-files-open')].map((button) => button.getAttribute('aria-label'))
+  expect(files()).toHaveLength(8)
+  expect(files().slice(0, 3)).toEqual(['other/a2.csv', 'tables/a2.csv', 'tables/a10.csv'])
+  expect(screen.getByRole('button', { name: 'tables/a2.csv' }).textContent).toContain('tables/')
+  expect(screen.getByRole('button', { name: 'report.pdf' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.change(screen.getByRole('combobox', { name: '格式' }), { target: { value: 'FASTQ' } })
+  fireEvent.click(screen.getByRole('button', { name: '详细列表' }))
+  expect(files()).toEqual(['raw/sample.fastq'])
+  fireEvent.change(screen.getByRole('combobox', { name: '格式' }), { target: { value: '' } })
+  expect(files()).toHaveLength(8)
+})
+
+it('gets details once per server directory, omits unrelated files and never reads originals or falls back offline', async () => {
+  const root = '/srv/project'
+  const list = {
+    ...data,
+    analysisSteps: [
+      {
+        ...step,
+        outputs: [
+          'out/a.csv',
+          'out/b.csv',
+          'offline/c.csv',
+          '../outside/x.csv',
+          '/srv/other/d.csv',
+          'removed/gone.csv',
+        ],
+      },
+    ],
+    removedResults: new Set(['removed/gone.csv']),
+  }
+  const readFile = vi.fn()
+  const directory = vi.fn(async (path: string) => {
+    if (path.endsWith('/offline')) throw Error('offline')
+    const rows = path.endsWith('/out') ? ['a.csv', 'b.csv', 'unrelated.txt'] : ['plot.py']
+    return {
+      path,
+      parentPath: root,
+      projectPath: root,
+      ignored: 0,
+      omitted: 0,
+      entries: rows.map((name, i) => ({
+        name,
+        kind: 'file' as const,
+        size: i * 1024,
+        modifiedAt: '2026-12-1' + (3 - i) + 'T01:02:00Z',
+      })),
+    }
+  })
+  const fileActions = {
+    scope: 'server',
+    machine: 'demo',
+    remote: true,
+    root,
+    directory,
+    insert: vi.fn(),
+    notify: vi.fn(),
+    manage: vi.fn(),
+  }
+  const panel = (
+    <ArtifactsPanel {...props} readFile={readFile} data={list} fileActions={fileActions} initialView="details" />
+  )
+  const { container, rerender } = render(panel)
+  const first = () => container.querySelector('.result-files-open')?.getAttribute('aria-label')
+  expect(await screen.findByText('1.0 KB')).toBeTruthy()
+  expect(directory.mock.calls.map(([path]) => path).sort()).toEqual([
+    '/srv/project/analysis',
+    '/srv/project/offline',
+    '/srv/project/out',
+  ])
+  expect(screen.queryByText('unrelated.txt')).toBeNull()
+  expect(screen.getByRole('button', { name: 'out/a.csv' }).textContent).toContain('0 字节')
+  fireEvent.click(screen.getByRole('button', { name: '大小' }))
+  expect(first()).toBe('out/b.csv')
+  fireEvent.click(screen.getByRole('button', { name: '修改时间' }))
+  expect(first()).toBe('out/a.csv')
+  rerender(<ArtifactsPanel {...props} readFile={readFile} data={list} fileActions={fileActions} disconnected />)
+  expect(screen.queryByText('1.0 KB')).toBeNull()
+  expect(directory).toHaveBeenCalledTimes(3)
+  expect(readFile).not.toHaveBeenCalled()
+})
+
+it('resolves Windows result paths against the active project and refreshes large file sizes', async () => {
+  const root = 'C:/work/project'
+  const list = {
+    ...data,
+    analysisSteps: [{ ...step, outputs: ['out\\sample.bam'], script: 'C:\\work\\project\\out\\plot.py' }],
+  }
+  let size = 3 * 1024 ** 3
+  const directory = vi.fn(async (path: string) => ({
+    path,
+    parentPath: root,
+    projectPath: root,
+    ignored: 0,
+    omitted: 0,
+    entries: [{ name: 'sample.bam', kind: 'file' as const, size, modifiedAt: '2026-12-11T01:02:00Z' }],
+  }))
+  const fileActions = {
+    scope: 'windows',
+    machine: 'local',
+    remote: false,
+    root,
+    directory,
+    insert: vi.fn(),
+    notify: vi.fn(),
+    manage: vi.fn(),
+  }
+  const panel = (refreshToken: number) => (
+    <ArtifactsPanel
+      {...props}
+      data={list}
+      initialView="details"
+      fileActions={fileActions}
+      refreshToken={refreshToken}
+    />
+  )
+  const { rerender } = render(panel(0))
+  expect(await screen.findByText('3.0 GB')).toBeTruthy()
+  expect(directory.mock.calls).toEqual([['C:/work/project/out']])
+  size = 1024 ** 4
+  rerender(panel(1))
+  expect(await screen.findByText('1.0 TB')).toBeTruthy()
+})

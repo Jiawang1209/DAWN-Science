@@ -27,6 +27,7 @@ function clean(text: string): string | undefined {
 
 /** One independent, bounded model request per new conversation. Existing/manual titles are preserved. */
 export class AutoSessionTitles {
+  private disposed = false
   private pending = new Map<string, { controller: AbortController; scope: string; title: string }>()
   constructor(private ports: TitlePorts) {}
 
@@ -41,6 +42,7 @@ export class AutoSessionTitles {
   }
 
   start(id: string, text: string): void {
+    if (this.disposed) return
     const r = this.ports.get(id)
     if (!r || r.title || this.pending.has(id) || !text.trim()) return
     const summarize = !!this.ports.ask && (this.ports.canSummarize?.(id) ?? true)
@@ -67,9 +69,10 @@ export class AutoSessionTitles {
       } catch {
         result = ""
       } finally { clearTimeout(timer!) }
-      const current = this.ports.get(id)
+      // 退出或手动改名会取消请求。模型可能忽略 abort，必须先确认请求仍有效再读库。
       if (this.pending.get(id) !== request) return
       this.pending.delete(id)
+      const current = this.ports.get(id)
       if (!current || current.title !== request.title || scope(current) !== request.scope) return
       const summary = this.unique(clean(result) ?? brief(text), current)
       this.ports.rename(id, summary)
@@ -81,5 +84,10 @@ export class AutoSessionTitles {
   cancel(id: string): void {
     this.pending.get(id)?.controller.abort()
     this.pending.delete(id)
+  }
+
+  dispose(): void {
+    this.disposed = true
+    for (const id of this.pending.keys()) this.cancel(id)
   }
 }

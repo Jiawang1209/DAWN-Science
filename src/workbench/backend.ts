@@ -733,6 +733,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
     ask: askOnce ? async (id, req) => (await askOnce({ sessionId: id }, req)).text : undefined,
     changed: (id, title) => events.setTitle(id, title),
   })
+  opts.注册收摊?.(() => autoTitles.dispose())
   const 会话事件接线 = new Map<string, () => void>()
   const pausedBotOwners = new Set<string>()
   const botOutputLocks = sharedTaskOutputLocks

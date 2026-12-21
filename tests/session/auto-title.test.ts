@@ -12,16 +12,33 @@ function setup() {
   const replies = new Map<string, (text: string) => void>()
   const ask = vi.fn((id: string, _req: unknown) => new Promise<string>(resolve => replies.set(id, resolve)))
   const changed = vi.fn()
+  const get = vi.fn((id: string) => records.get(id))
   const titles = new AutoSessionTitles({
-    get: id => records.get(id), list: () => [...records.values()],
+    get, list: () => [...records.values()],
     setInitial: (id, title) => { const r = records.get(id); if (!r || r.title) return false; r.title = title; return true },
     rename: (id, title) => { const r = records.get(id); if (r) r.title = title }, ask, changed,
   })
-  return { records, replies, ask, changed, titles }
+  return { records, replies, ask, changed, titles, get }
 }
 const prompt = "现在500米8月的数据偏差比较大，请帮我检查输入数据、过滤规则，并进行校正。".repeat(3)
 
 describe("自动概括会话标题", () => {
+  it("退出时取消所有摘要，迟到的结果和新请求都不再访问会话库", async () => {
+    const c = setup()
+    c.titles.start("a", prompt)
+    c.titles.start("b", prompt)
+    c.get.mockClear()
+    c.titles.dispose()
+    c.titles.dispose()
+    for (const [, req] of c.ask.mock.calls) expect((req as { signal: AbortSignal }).signal.aborted).toBe(true)
+    c.replies.get("a")!("迟到的摘要")
+    c.replies.get("b")!("另一份摘要")
+    c.titles.start("c", prompt)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(c.get).not.toHaveBeenCalled()
+    expect(c.changed).toHaveBeenCalledTimes(2)
+  })
+
   it("长提问不先照搬为标题，独立概括后只保存结果，不把摘要变成发言", async () => {
     const c = setup()
     c.titles.start("a", prompt)

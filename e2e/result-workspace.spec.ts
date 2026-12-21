@@ -406,6 +406,14 @@ test.describe('结果文件布局', () => {
     await details.click()
     await expect(rows).toHaveCount(9)
     await expect(rows.first()).toContainText('2 字节', { timeout: 5000 })
+    const checkDates = async () => {
+      const dates = rows.locator('> span:last-child')
+      await expect(dates.first()).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+      expect(await dates.evaluateAll(cells => cells.every(el =>
+        getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollWidth <= el.clientWidth + 1
+      ))).toBe(true)
+    }
+    await checkDates()
     await expect(views.locator('.result-view-name')).toHaveText('详细列表')
     await capture(page, info, 'details')
     await views.screenshot({ path: info.outputPath('view-buttons.png'), scale: 'device' })
@@ -433,6 +441,7 @@ test.describe('结果文件布局', () => {
       await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       if (button === details) {
         await expect(rows.first()).toContainText('2 字节')
+        await checkDates()
         expect(
           await rows
             .locator('> span:nth-child(3)')

@@ -11444,7 +11444,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .result-files[data-view="details"] li { display: flex; align-items: center; border-bottom: 1px solid var(--dawn-stroke-3); border-radius: 0; }
 .result-files[data-view="details"] .result-file-more { position: absolute; right: 0; }
 .result-files-columns, .result-files[data-view="details"] .result-files-open {
-  display: grid; grid-template-columns: minmax(0,1fr) 3.8em 5.6em 6.6em; gap: 4px;
+  display: grid; grid-template-columns: minmax(0,1fr) 3.8em 5.6em 10.5em; gap: 4px;
   padding: 7px 28px 7px 4px; text-align: left; color: var(--dawn-text-2); font-variant-numeric: tabular-nums;
 }
 .result-files-columns { border-block: 1px solid var(--dawn-stroke-3); }
@@ -11454,15 +11454,20 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .result-files[data-view="details"] .result-files-name, .result-files[data-view="details"] .result-files-open > span:not(.result-files-label) {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.result-files[data-view="details"] .result-files-open > span:last-child { white-space: normal; }
 @container(min-width: 480px) {
   .result-files-columns, .result-files[data-view="details"] .result-files-open { grid-template-columns: minmax(0,1fr) 4.5em 6.5em 10.5em; }
 }
 @container(max-width: 357px) {
   .result-files-columns { grid-template-columns: 1fr 1fr 1fr 1.5fr; padding-right: 4px; }
-  .result-files[data-view="details"] .result-files-open { grid-template-columns: minmax(0,1fr) 5.3em 6.5em; padding-right: 4px; }
+  .result-files[data-view="details"] .result-files-open { grid-template-columns: minmax(0,1fr) 5.3em 10.5em; padding-right: 4px; }
   .result-files[data-view="details"] .result-files-label { grid-column: 1 / -1; padding-right: 26px; }
   .result-files[data-view="details"] .result-file-more { top: 2px; }
+}
+@container(max-width: 260px) {
+  .result-files[data-view="details"] .result-files-open { grid-template-columns: minmax(0,1fr) 4em 6.5em; }
+  .result-files[data-view="details"] .result-files-label { grid-column: 1 / 3; padding-right: 0; }
+  .result-files[data-view="details"] .result-files-open > span:nth-child(2) { margin-right: 26px; text-align: right; }
+  .result-files[data-view="details"] .result-files-open > span:last-child { grid-column: 2 / -1; text-align: right; }
 }
 .result-steps { min-width: 0; }
 .result-catalog > .artifact-thumb-grid:has(> li:nth-child(7)) .artifact-thumb-img {

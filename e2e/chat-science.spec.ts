@@ -47,8 +47,11 @@ for (const language of ["python", "R"] as const)
       await expect(button(page, "生成复现 ZIP")).toBeInViewport()
       await page.screenshot({ path: info.outputPath("pack.png") })
       await button(page, "生成复现 ZIP").click()
-      await expect.poll(() => existsSync(archive)).toBe(true)
-      const zip = await JSZip.loadAsync(readFileSync(archive))
+      // 下载刚创建目标文件时可能还是空的。等到 ZIP 目录可读，再逐项核对内容和校验值。
+      let zip!: JSZip
+      await expect(async () => {
+        zip = await JSZip.loadAsync(readFileSync(archive))
+      }).toPass({ timeout: 25_000 })
       const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"))
       const record = JSON.parse(await zip.file(manifest.executions[0].record)!.async("string"))
       expect(record.status).toBe("ok")

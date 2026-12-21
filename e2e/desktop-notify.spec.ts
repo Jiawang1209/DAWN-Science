@@ -53,8 +53,9 @@ async function 新开一段(page: Page, 首句: string) {
   await page.getByRole("button", { name: "开始对话", exact: true }).click()
   await expect(page.locator(".conv-title")).toHaveCount(0)
   await 说(page.locator("body"), 首句)
-  await 等进了对话(page)
+  // 回复快时下一句建议已替换默认占位符，以新标题和可编辑的输入框确认切换完成。
   await expect(page.locator(".conv-title")).toContainText(首句, { timeout: 30_000 })
+  await expect(框(主区(page))).toBeEditable()
 }
 type 种类 = "done" | "error" | "permission" | "schedule" | "test"
 const 几条 = async (app: Parameters<typeof 读桌面通知>[0], kind: 种类) => (await 读桌面通知(app)).filter((n) => n.kind === kind).length

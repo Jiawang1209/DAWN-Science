@@ -88,18 +88,25 @@ test("服务器文件坞混合拖入文件与文件夹，拖出确认下载，�
   await expect(root).toBeVisible({ timeout: 5000 })
   const box = (await root.boundingBox())!
   const cdp = await page.context().newCDPSession(page)
-  const drop = async () => {
+  const zone = panel.locator(".dock-drag-cancel")
+  const drop = async (cancel = false) => {
     for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+      const target = cancel && type !== "dragEnter" ? (await zone.boundingBox())! : box
       await cdp.send("Input.dispatchDragEvent", {
         type,
-        x: Math.round(box.x + 60),
-        y: Math.round(box.y + box.height / 2),
+        x: Math.round(target.x + 60),
+        y: Math.round(target.y + target.height / 2),
         data: { items: [], files: [folder, file], dragOperationsMask: 1 },
       })
     }
   }
   const jobs = () => call(page, "listTransferBatches")
   const confirm = page.getByRole("dialog", { name: "上传到服务器" })
+  await drop(true)
+  await expect(zone).toBeHidden()
+  await expect(confirm).toHaveCount(0)
+  await expect(page.locator(".files-row-note")).toHaveCount(0)
+  expect(await jobs()).toHaveLength(0)
   await drop()
   await expect(confirm).toContainText("1 个文件，1 个文件夹", { timeout: 5000 })
   await expect(confirm).toContainText("/home/dawn")

@@ -46,7 +46,7 @@ export function useDockActions({
   const shared = useStore($fileClipboard)
   const clipboard = shared?.scope === scope ? shared : undefined
   const [rename, setRename] = useState<Item>()
-  const { start, cancel, outgoing, setOutgoing, overlays } = useFileDrag()
+  const { start, cancel, updateCancelZone, outgoing, setOutgoing, overlays } = useFileDrag()
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
   const hovered = useRef<HTMLElement | null>(null)
@@ -166,9 +166,13 @@ export function useDockActions({
   }
   // The dashed frame and the actual drop share one destination. Only the
   // floating hint moves on each dragover, so the tree never shifts under the cursor.
-  const [incoming, setIncoming] = useState<string>()
+  // undefined = idle, null = over the cancel strip, string = target directory.
+  const [incoming, setIncoming] = useState<string | null>()
   const hint = useRef<HTMLDivElement>(null)
-  const clearDrop = () => setIncoming(undefined)
+  const clearDrop = () => {
+    setIncoming(undefined)
+    updateCancelZone()
+  }
   useEffect(() => {
     clearDrop()
     setOutgoing(undefined)
@@ -204,6 +208,13 @@ export function useDockActions({
       clearDrop()
       return
     }
+    const zone = updateCancelZone(e)
+    if (zone?.active) {
+      e.dataTransfer.dropEffect = "none"
+      if (e.type === "drop") clearDrop()
+      else setIncoming(null)
+      return
+    }
     e.dataTransfer.dropEffect = "copy"
     if (e.type !== "drop") {
       setIncoming(directory)
@@ -212,7 +223,8 @@ export function useDockActions({
         const x = e.clientX - rect.left
         const y = e.clientY - rect.top
         hint.current.style.left = `clamp(12px, ${x + 14}px, 100% - var(--hint-width) - 12px)`
-        hint.current.style.top = y + 108 < rect.height ? `${Math.max(12, y + 26)}px` : `${Math.max(12, y - 96)}px`
+        const bottom = (zone?.top ?? rect.bottom) - rect.top
+        hint.current.style.top = y + 108 < bottom ? `${Math.max(12, y + 26)}px` : `${Math.max(12, y - 96)}px`
       }
       return
     }
@@ -275,7 +287,8 @@ export function useDockActions({
   }
   if (!manage) return undefined
   return {
-    incoming,
+    incoming: incoming !== undefined,
+    dropDirectory: incoming ?? undefined,
     outgoing,
     revealCurrent: !remote && current && parentFilePath(current) ? () => perform({ action: "reveal", source: current }) : undefined,
     pending: pending ? t("正在处理文件…") : undefined,
@@ -317,12 +330,11 @@ export function useDockActions({
       ) : null,
     overlays: (
       <>
-        {overlays}
-        <div className="file-drop-layer" hidden={!incoming && !outgoing}>
+        <div className="file-drop-layer" hidden={incoming === undefined && !outgoing}>
           {outgoing ? (
             <FileExportHint name={outgoing} remote={remote} />
           ) : (
-            <div key="import" ref={hint} className="file-drop-hint" role="status">
+            <div key="import" ref={hint} hidden={incoming === null} className="file-drop-hint" role="status">
               {remote ? <云上传图标 /> : <文件夹描边图标 />}
               <div>
                 <strong>{remote ? t("松开后确认上传到") : t("松开复制到")}</strong>
@@ -333,6 +345,7 @@ export function useDockActions({
             </div>
           )}
         </div>
+        {overlays}
         {rename && (
           <FolderDialog
             path={rename.path}

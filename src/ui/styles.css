@@ -9994,7 +9994,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   pointer-events: none; border: 2px dashed var(--dawn-accent); border-radius: var(--dawn-radius-lg);
   background: color-mix(in srgb, var(--dawn-accent) 4%, transparent);
 }
-.files-view[data-file-drop] > :not(.file-tree-box, .file-drop-layer),
+.files-view[data-file-drop="in"] > .file-drop-layer { bottom: var(--dock-cancel-height); }
+.files-view[data-file-drop] > :not(.file-tree-box, .file-drop-layer, .dock-drag-cancel),
 .files-view[data-file-drop] .tree-node:not(.drop-on) > :is(.tree-row, .row-actions, .tree-browse-button),
 .files-view[data-file-drop] :is(.tree-note, .files-search-results) {
   filter: blur(1.5px); opacity: .48;
@@ -10003,7 +10004,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .files-view[data-file-drop="in"] .tree-node:not(.drop-on) > .tree-row[data-dock-kind="dir"] {
   filter: blur(.55px); opacity: .68;
 }
-.file-drop-hint {
+.file-drop-hint:not([hidden]) {
   --hint-width: min(224px, 100% - 24px);
   position: absolute; width: var(--hint-width); display: flex; align-items: center;
   gap: var(--dawn-space-3); padding: var(--dawn-space-3);

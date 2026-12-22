@@ -34,6 +34,23 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
   const cancel = useCallback(() => stop.current(), [])
   useEffect(() => cancel, [cancel])
   const cancelZone = useRef<HTMLDivElement>(null)
+  // Native drags and pointer moves can both start over the bottom row before
+  // the strip appears. Test its bounds as well as the event target.
+  const updateCancelZone = (point?: { clientX: number; clientY: number; target: EventTarget | null }) => {
+    const zone = cancelZone.current
+    if (!zone) return
+    zone.hidden = !point
+    if (!point) {
+      zone.removeAttribute("data-active")
+      return
+    }
+    const { clientX, clientY, target } = point
+    const { left, right, top, bottom } = zone.getBoundingClientRect()
+    const active = (target instanceof Node && zone.contains(target)) ||
+      (clientX >= left && clientX < right && clientY >= top && clientY < bottom)
+    zone.toggleAttribute("data-active", active)
+    return { active, top }
+  }
   const ghost = useRef<HTMLDivElement>(null)
   const [outgoing, setOutgoing] = useState<string>()
   const start = (event: ReactPointerEvent, options: DragOptions) => {
@@ -68,10 +85,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
       }
       cleanup?.()
       if (ghost.current) ghost.current.hidden = true
-      if (cancelZone.current) {
-        cancelZone.current.hidden = true
-        cancelZone.current.removeAttribute("data-active")
-      }
+      updateCancelZone()
       setOutgoing(undefined)
       stop.current = () => {}
     }
@@ -94,7 +108,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
         // file or slow icon lookup can take longer than the pointer gesture.
         preparing = true
         if (ghost.current) ghost.current.hidden = true
-        if (cancelZone.current) cancelZone.current.hidden = true
+        updateCancelZone()
         cleanup?.()
         setOutgoing(name)
         void exportCopy().finally(() => {
@@ -107,14 +121,11 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
       const leaving = !!(exportCopy || download) && outside(e)
       const exporting = leaving || (!inside && !!exportCopy)
       setOutgoing(exporting ? name : undefined)
-      const zone = cancelZone.current
-      if (zone) zone.hidden = leaving && !!inside
-      const el = leaving ? null : document.elementFromPoint(e.clientX, e.clientY)
-      const cancelling = !!zone?.contains(el)
-      zone?.toggleAttribute("data-active", cancelling)
-      const label = inside?.(e, el, zone?.getBoundingClientRect().top)
+      const zone = updateCancelZone(leaving && inside ? undefined : e)
+      const el = leaving || zone?.active ? null : document.elementFromPoint(e.clientX, e.clientY)
+      const label = inside?.(e, el, zone?.top)
       if (ghost.current) {
-        ghost.current.hidden = cancelling
+        ghost.current.hidden = !!zone?.active
         ghost.current.textContent = label ?? (exporting
           ? download ? tf("下载 {0}", name) : tf("复制 {0}", name)
           : t("松开取消"))
@@ -143,7 +154,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
     window.addEventListener("keydown", escape, true)
   }
   return {
-    start, cancel, outgoing, setOutgoing,
+    start, cancel, updateCancelZone, outgoing, setOutgoing,
     overlays: <>
       <div ref={cancelZone} hidden className="dock-drag-cancel">
         <span><关闭图标 />{t("拖动到这里取消")}<kbd>Esc</kbd></span>

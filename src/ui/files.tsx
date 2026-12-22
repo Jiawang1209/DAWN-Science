@@ -2,6 +2,7 @@ import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
+import { FileSortMenu, sortedEntries, useFileSort, type FileSort } from "./file-sort.js"
 import { FileMachine, FileToolbar } from "./file-toolbar.js"
 import { PublishAnalysis, type ReportOptions } from "./conversation-code.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
@@ -316,6 +317,7 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
 }
 
 function DirNode({
+  sort,
   path,
   name,
   depth,
@@ -332,6 +334,7 @@ function DirNode({
   focusedDirectory,
   projectRoot,
 }: {
+  sort: FileSort
   projectRoot?: boolean
   onBrowse?: ((path: string) => void) | undefined
   focusedDirectory?: string | undefined
@@ -373,6 +376,7 @@ function DirNode({
   }
   const [菜单, 设菜单] = useState<TreeMenuPosition | undefined>(undefined)
   const [listing, setListing] = useState<Listing | undefined>(undefined)
+  const entries = useMemo(() => listing && sortedEntries(listing.entries, sort), [listing, sort])
   const [error, setError] = useState<string | undefined>(undefined)
 
   /**
@@ -453,10 +457,11 @@ function DirNode({
           <ul className="tree-list">
             {projectRoot && !listing.entries.length && !listing.omitted &&
               <li className="tree-note hint">{t("暂无可显示的文件")}</li>}
-            {listing.entries.map((e) =>
+            {entries?.map((e) =>
               e.kind === "dir" ? (
                 <DirNode
                   key={e.name}
+                  sort={sort}
                   path={path ? absoluteFilePath(e.name, path) : e.name}
                   name={e.name}
                   depth={depth + 1}
@@ -962,6 +967,7 @@ export function FilesView({
       treeScrollAtClose.current = undefined
     }
   }, [previewOpen])
+  const [sort, setSort] = useFileSort()
   const [readingPath, setReadingPath] = useState<string>()
   const readingExpanded = previewOpen && readingPath === selected && selected !== undefined && canExpandFilePreview(content)
   // 换文件立即退出，并清掉旧路径，返回旧文件也不继承阅读状态。
@@ -1266,6 +1272,7 @@ export function FilesView({
             />
           )}
           <FileToolbar
+            sort={!搜着 && <FileSortMenu sort={sort} onChange={setSort} />}
             navigation={navigation} workingDirectoryOnly={workingDirectoryOnly}
             onHome={() => { 设搜着(false); 设查询("") }}
             refresh={refresh} refreshing={refreshing}
@@ -1384,6 +1391,7 @@ export function FilesView({
             */}
           {navigation && !navigation.directory ? null : <DirNode
             key={根}
+            sort={sort}
             path={根}
             name={navigation ? 根.split("/").filter(Boolean).at(-1) || 根 : 根 || 根目录名称}
             depth={0}

@@ -77,6 +77,7 @@ interface ToolbarProps {
   navigation: DirectoryNavigation | undefined
   workingDirectoryOnly: boolean
   onHome: () => void
+  sort: ReactNode
   search: ReactNode
   upload: ReactNode
   refresh: () => void
@@ -124,6 +125,7 @@ export function FileToolbar({
   workingDirectoryOnly,
   onHome,
   search,
+  sort,
   upload,
   refresh,
   refreshing,
@@ -173,7 +175,7 @@ export function FileToolbar({
     })
 
   const hasMore = !!(more.report || more.choose || more.initialize || more.reveal)
-  const pinned = Number(!!navigation) + Number(!!search) + Number(!!upload)
+  const pinned = Number(!!navigation) + Number(!!search) + Number(!!upload) + Number(!!sort)
   // Project actions use the remaining slots. A menu only displaces a primary
   // command if there is no room left for even one project action.
   const slots = navigation ? capacity - pinned - commands.length : 0
@@ -259,6 +261,7 @@ export function FileToolbar({
         )}
         {search}
         {button("refresh")}
+        {sort}
         {legacy}
         {(upload || folder || hasMore || overflow.length > 0) && (
           <div className="files-tools">

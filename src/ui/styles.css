@@ -2824,6 +2824,7 @@ textarea[data-moving-text] { cursor: move; }
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-x: contain;
   container: file-list / inline-size;
   margin: var(--dawn-space-1) var(--dawn-space-2);
   padding-block: var(--dawn-space-1);
@@ -2904,7 +2905,7 @@ textarea[data-moving-text] { cursor: move; }
 .files-project-shortcut > .btn { color: var(--dawn-accent); }
 .files-copy-note, .files-browser-scope, .files-navigation-error { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .files-navigation-error { flex-basis: 100%; }
-.tree-node > .tree-browse-button { position: absolute; top: 3px; right: 32px; color: var(--dawn-text-3); }
+.tree-node > .tree-browse-button { right: 32px; color: var(--dawn-text-3); }
 .tree-node:has(> .tree-browse-button) > .tree-row { padding-right: 64px; }
 .files-machine {
   display: inline-flex; flex: 0 0 28px; height: 28px; align-items: center; justify-content: center;
@@ -2980,8 +2981,7 @@ textarea[data-moving-text] { cursor: move; }
 .tree-node:has(> .tree-browse-button) > .tree-row .name { margin-inline-start: -16px; }
 .tree-row .tree-caret + .row-icon { color: var(--dawn-accent); }
 .tree-row .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: max-content;
   white-space: nowrap;
 }
 .tree-row.active .name {
@@ -6658,11 +6658,27 @@ textarea[data-moving-text] { cursor: move; }
  * 淡一档就够了：它是次要动作，但**始终看得见**。
  */
 /** **在行的外面**：`Row` 自己是个 `<button>`，套进去是非法的 HTML */
-.tree-node { position: relative; }
-.tree-node > .row-actions {
-  position: absolute;
-  top: 0;
-  right: var(--dawn-space-2);
+/* Share one scrollbar across the tree. Short lines stay in view while
+   longer ones slide underneath their pinned action buttons. */
+.file-tree > .tree-list { width: max-content; min-width: 100%; }
+.tree-node { position: relative; display: grid; }
+.tree-node > :is(.tree-row, .row-actions, .tree-browse-button) {
+  grid-area: 1 / 1;
+  position: sticky;
+}
+.tree-node > .tree-row { left: 0; width: max-content; min-width: 100cqi; }
+.file-tree .tree-note { position: sticky; left: 0; width: 100cqi; }
+.tree-node > :is(.row-actions, .tree-browse-button) {
+  justify-self: end;
+  align-self: center;
+  background: var(--dawn-surface-panel);
+}
+.tree-node > .row-actions { right: 0; padding-inline-end: var(--dawn-space-2); }
+.tree-node > .tree-row:hover ~ :is(.row-actions, .tree-browse-button) {
+  background: color-mix(in srgb, var(--theme-base) var(--mix-row-hover), var(--dawn-surface-panel));
+}
+.tree-node > .tree-row.active ~ :is(.row-actions, .tree-browse-button) {
+  background: color-mix(in srgb, var(--theme-base) var(--mix-row-active), var(--dawn-surface-panel));
 }
 /**
  * **树上这颗要常驻**（2026-08-18）。
@@ -7286,19 +7302,17 @@ textarea[data-moving-text] { cursor: move; }
 }
 .pane-broken-title { font-weight: var(--dawn-weight-semibold); color: var(--dawn-text-1); }
 
-/**
- * 文件行的「时间 · 大小」**不换行**（2026-08-21 作者要的：拖窄分割线时它折成两行，
- * 一行就变高了）。与标题同一套：单行、省略号；名字先让，它后让。
- */
+/* Let metadata use spare space without widening the scroll range. */
 .tree-row .sub {
+  contain: inline-size;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* **先缩时间戳，再缩文件名**（2026-08-21 作者定的顺序）：shrink 比例悬殊，名字几乎不动直到它缩没 */
-  flex: 0 1000 auto;
+  text-align: end;
+  flex: 0 1 26ch;
   min-width: 0;
 }
-.tree-row .name { flex: 1 1 auto; }
+.tree-row .name { flex: 1 0 auto; }
 
 /* ── 技能管理（skills-manage，2026-08-21；清单形状照作者给的 DSH 技能页那张图） ── */
 .skills-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dawn-space-2); margin-top: var(--dawn-space-2); }
@@ -10067,6 +10081,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .file-tool-menu .btn { justify-content: flex-start; text-align: start; gap: var(--dawn-space-2); }
 .file-tool-menu .btn[aria-disabled="true"] { color: var(--dawn-text-3); cursor: default; background: none; }
+.file-tool-menu:has([role="menuitemradio"]) { width: 11rem; }
+.file-tool-menu .btn[role="menuitemradio"] { width: 100%; justify-content: space-between; }
 .file-tool-menu svg { flex: none; }
 .file-tool-menu small { display: block; font-size: var(--dawn-fs-badge); color: var(--dawn-text-3); }
 .file-tool-menu [role="separator"] { height: 1px; background: var(--dawn-stroke-3); margin: var(--dawn-space-1); }

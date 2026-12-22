@@ -35,8 +35,8 @@ export function FileToolMenu({
     const focusAvailable = () => {
       if (panel.contains(document.activeElement)) return
       const first =
-        panel.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ??
-        panel.querySelector<HTMLElement>('[role="menuitem"]')
+        panel.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ??
+        panel.querySelector<HTMLElement>('[role^="menuitem"]')
       first?.focus({ preventScroll: true })
     }
     focusAvailable()
@@ -90,7 +90,7 @@ export function FileToolMenu({
                 event.preventDefault()
                 event.stopPropagation()
                 if (event.key === "Escape") return close()
-                const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+                const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
                 const index = items.indexOf(document.activeElement as HTMLElement)
                 const next =
                   event.key === "Home"

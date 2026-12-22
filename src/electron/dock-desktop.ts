@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, nativeImage, shell } from "electron"
+import { app, BrowserWindow, dialog, nativeImage, shell, type WebContents } from "electron"
+import { AsyncLocalStorage } from "node:async_hooks"
 import { rmSync } from "node:fs"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -17,6 +18,25 @@ app.once("will-quit", () => {
   }
 })
 
+// Listen before the workbench starts its async session and path checks. A
+// quick release can otherwise reach the main process before dragCopy starts.
+const dragGesture = new AsyncLocalStorage<{ contents: WebContents; cancelled: boolean }>()
+
+export async function withDragGesture<T>(contents: WebContents, dispatch: () => Promise<T>) {
+  const win = BrowserWindow.fromWebContents(contents)
+  const gesture = { contents, cancelled: false }
+  const cancel = () => { gesture.cancelled = true }
+  const ipc = contents.ipc
+  ipc.once("dawn:cancel-drag-export", cancel)
+  win?.once("blur", cancel)
+  try {
+    return await dragGesture.run(gesture, dispatch)
+  } finally {
+    ipc.off("dawn:cancel-drag-export", cancel)
+    win?.off("blur", cancel)
+  }
+}
+
 export const dockDesktop: DockDesktop = {
   reveal: (path) => shell.showItemInFolder(path),
   openFolder: (path) => shell.openPath(path),
@@ -29,15 +49,9 @@ export const dockDesktop: DockDesktop = {
   },
   isDragExport: (path) => exportsInUse.has(dirname(path)),
   async dragCopy(name, prepare) {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    if (!win) throw new Error("没有可用窗口")
-    // Preparing a large copy may outlive the gesture that requested it.
-    const contents = win.webContents
-    let cancelled = false
-    const cancel = () => { cancelled = true }
-    const ipc = contents.ipc
-    ipc.once("dawn:cancel-drag-export", cancel)
-    win.once("blur", cancel)
+    const gesture = dragGesture.getStore()
+    if (!gesture || gesture.cancelled || gesture.contents.isDestroyed()) return
+    const { contents } = gesture
     let dir: string | undefined
     const cleanup = async () => {
       if (!dir) return
@@ -47,12 +61,12 @@ export const dockDesktop: DockDesktop = {
     try {
       dir = await mkdtemp(join(await realpath(app.getPath("temp")), "dawn-export-"))
       exportsInUse.add(dir)
-      if (cancelled) return cleanup()
+      if (gesture.cancelled) return cleanup()
       const file = join(dir, name)
       await prepare(file)
-      if (cancelled) return cleanup()
+      if (gesture.cancelled) return cleanup()
       const icon = await app.getFileIcon(file).catch(() => nativeImage.createFromDataURL(托盘图标))
-      if (cancelled || win.isDestroyed()) return cleanup()
+      if (gesture.cancelled || contents.isDestroyed()) return cleanup()
       // Let the originating window recognize a native drag that comes back
       // over the chat. Its temporary copy must not become a pending attachment.
       contents.send("dawn:drag-export", file)
@@ -62,9 +76,6 @@ export const dockDesktop: DockDesktop = {
     } catch (error) {
       await cleanup()
       throw error
-    } finally {
-      ipc.off("dawn:cancel-drag-export", cancel)
-      win.off("blur", cancel)
     }
   },
 }

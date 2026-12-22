@@ -25,7 +25,7 @@ import { CredentialStore, defaultCredentialFile, readOnlyCredentials } from "./c
 import { 收凭证交接 } from "./credential-handoff.js"
 import { 交接箱 } from "../update/交接.js"
 import { 本机机器id } from "../update/机器id.js"
-import { dockDesktop } from "./dock-desktop.js"
+import { dockDesktop, withDragGesture } from "./dock-desktop.js"
 import { 托盘图标 } from "./tray-icon.js"
 import { CHILD_ENTRY } from "../subagent/protocol.js"
 import { acquireDatabaseInstance } from "./single-instance.js"
@@ -673,7 +673,7 @@ app.whenReady().then(() => {
    */
   let 第一次IPC = true
   let 记耗时的调用 = 20
-  ipcMain.handle(IPC_CHANNEL, async (_e, operation: unknown, request: unknown, requestId?: string) => {
+  const dispatch = async (operation: unknown, request: unknown, requestId?: string) => {
     if (第一次IPC) {
       第一次IPC = false
       const t = Date.now()
@@ -694,6 +694,11 @@ app.whenReady().then(() => {
       return ipcDispatch!(operation, request, requestId ? { requestId } : {}).then(done, (e) => { done(undefined); throw e })
     }
     return ipcDispatch!(operation, request, requestId ? { requestId } : {})
+  }
+  ipcMain.handle(IPC_CHANNEL, (event, operation: unknown, request: unknown, requestId?: string) => {
+    if (operation === "manageBrowserEntry" && (request as { command?: { action?: unknown } } | null)?.command?.action === "dragOut")
+      return withDragGesture(event.sender, () => dispatch(operation, request, requestId))
+    return dispatch(operation, request, requestId)
   })
 
   // 凭证由 app 管：加密交给 OS（macOS Keychain / DPAPI / libsecret）

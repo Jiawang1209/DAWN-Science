@@ -1,6 +1,6 @@
 import { test, expect, 进坞, 在项目里开会话 } from "./fixtures.js"
 import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 test("文件坞拖入、移动、右键重命名、复制粘贴与回到项目", async ({ dawn }, info) => {
   const { page, workspace, dir } = dawn
@@ -285,6 +285,8 @@ test("外部文件拖入时虚化文件坞，虚线框和浮动提示随落点�
   await target.dispatchEvent("dragover", event)
   await page.keyboard.press("Escape")
   await expect(layer).toBeHidden()
+  expect(readdirSync(join(workspace, "原始数据"))).toEqual([])
+  expect(readdirSync(join(workspace, "分析结果"))).toEqual([])
   await target.dispatchEvent("dragover", event)
   await target.dispatchEvent("drop", event)
   await expect(layer).toBeHidden()
@@ -358,4 +360,68 @@ test("文件和文件夹向外拖时虚化文件坞，拖回、取消与复制�
   expect(readFileSync(copy, "utf8")).toBe("sample,value\nA,7")
   writeFileSync(copy, "changed")
   expect(readFileSync(source, "utf8")).toBe("sample,value\nA,7")
+})
+
+test("文件坞在校验路径或准备临时副本时取消，不再启动系统拖拽", async ({ dawn }) => {
+  const { page, app, workspace } = dawn
+  mkdirSync(join(workspace, "资料"))
+  writeFileSync(join(workspace, "快速.csv"), "original")
+  writeFileSync(join(workspace, "资料", "读数.csv"), "nested")
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  const panel = page.locator(".files-view")
+  const progress = panel.getByText("正在处理文件…", { exact: true })
+  const row = (name: string) => panel.locator(`.tree-row[data-dock-path$="/${name}"]`)
+  await row("快速.csv").hover()
+  // Hold actual path validation, then a staged folder copy. Release only once
+  // the cancellation reaches Electron, independent of the machine's speed.
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0]!.webContents
+    const fs = process.getBuiltinModule("node:fs/promises")
+    const { realpath, copyFile } = fs
+    const state = { checking: false, staged: "", handoffs: 0 }
+    Object.assign(globalThis, { dockProbe: state })
+    const untilCancel = () => new Promise<void>(resolve => contents.ipc.once("dawn:cancel-drag-export", () => resolve()))
+    fs.realpath = (async (...args: Parameters<typeof realpath>) => {
+      if (String(args[0]).endsWith("快速.csv") && !state.checking) {
+        state.checking = true
+        await untilCancel()
+      }
+      return realpath(...args)
+    }) as typeof realpath
+    fs.copyFile = async (source, target, mode) => {
+      await copyFile(source, target, mode)
+      const path = String(target)
+      if (path.includes("dawn-export-") && path.endsWith("读数.csv")) {
+        state.staged = path
+        await untilCancel()
+      }
+    }
+    process.getBuiltinModule("node:module").syncBuiltinESMExports()
+    contents.startDrag = () => { state.handoffs++ }
+  })
+  const probe = () => app.evaluate(() => (globalThis as typeof globalThis & {
+    dockProbe: { checking: boolean; staged: string; handoffs: number }
+  }).dockProbe)
+  for (const name of ["快速.csv", "资料"]) {
+    await row(name).hover()
+    await page.mouse.down()
+    await page.mouse.move(0, 220, { steps: 4 })
+    await expect(progress).toBeVisible({ timeout: 4000 })
+    if (name === "快速.csv") {
+      expect((await probe()).checking).toBe(true)
+      await page.keyboard.press("Escape")
+      await expect(progress).toBeHidden({ timeout: 4000 })
+    } else {
+      expect(existsSync((await probe()).staged)).toBe(true)
+    }
+    await page.mouse.up()
+    await expect(progress).toBeHidden({ timeout: 4000 })
+    await expect(panel.locator(".file-drop-layer")).toBeHidden()
+    expect((await probe()).handoffs).toBe(0)
+  }
+  const { staged } = await probe()
+  expect(existsSync(dirname(dirname(staged)))).toBe(false)
+  expect(readFileSync(join(workspace, "快速.csv"), "utf8")).toBe("original")
+  expect(readFileSync(join(workspace, "资料", "读数.csv"), "utf8")).toBe("nested")
 })

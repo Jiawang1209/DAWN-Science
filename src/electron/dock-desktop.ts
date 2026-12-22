@@ -31,29 +31,40 @@ export const dockDesktop: DockDesktop = {
   async dragCopy(name, prepare) {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     if (!win) throw new Error("没有可用窗口")
-    const dir = await mkdtemp(join(await realpath(app.getPath("temp")), "dawn-export-"))
-    exportsInUse.add(dir)
+    // Preparing a large copy may outlive the gesture that requested it.
+    const contents = win.webContents
+    let cancelled = false
+    const cancel = () => { cancelled = true }
+    const ipc = contents.ipc
+    ipc.once("dawn:cancel-drag-export", cancel)
+    win.once("blur", cancel)
+    let dir: string | undefined
     const cleanup = async () => {
+      if (!dir) return
       await rm(dir, { recursive: true, force: true })
       exportsInUse.delete(dir)
     }
     try {
+      dir = await mkdtemp(join(await realpath(app.getPath("temp")), "dawn-export-"))
+      exportsInUse.add(dir)
+      if (cancelled) return cleanup()
       const file = join(dir, name)
       await prepare(file)
+      if (cancelled) return cleanup()
       const icon = await app.getFileIcon(file).catch(() => nativeImage.createFromDataURL(托盘图标))
-      if (win.isDestroyed()) {
-        await cleanup()
-        return
-      }
+      if (cancelled || win.isDestroyed()) return cleanup()
       // Let the originating window recognize a native drag that comes back
       // over the chat. Its temporary copy must not become a pending attachment.
-      win.webContents.send("dawn:drag-export", file)
-      win.webContents.startDrag({ file, icon })
+      contents.send("dawn:drag-export", file)
+      contents.startDrag({ file, icon })
       // The receiving app may still read asynchronously after startDrag returns.
       setTimeout(() => void cleanup().catch(() => {}), 30 * 60_000).unref()
     } catch (error) {
       await cleanup()
       throw error
+    } finally {
+      ipc.off("dawn:cancel-drag-export", cancel)
+      win.off("blur", cancel)
     }
   },
 }

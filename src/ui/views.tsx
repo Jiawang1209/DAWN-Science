@@ -952,6 +952,18 @@ async function 文件们成图(files: readonly File[]): Promise<待发的图[]> 
   return 出
 }
 
+// A native export can come back anywhere in the window, alone or alongside
+// real attachments. Exclude only the staged file, never an external namesake.
+function externalDropFile(file: File) {
+  return !window.dawn?.isDragExport?.(file)
+}
+
+function droppedAttachments(e: DragEvent) {
+  const files = Array.from(e.dataTransfer?.files ?? [])
+  if (files.length) e.preventDefault()
+  return files.filter(externalDropFile)
+}
+
 /** 一次拖拽/粘贴里所有的图片文件。**`items` 与 `files` 都要看**，见下 */
 function 捡出图片文件(dt: DataTransfer | null): File[] {
   if (!dt) return []
@@ -4349,9 +4361,8 @@ export function ConversationView({
       // 卡上已有自己的 onDrop（拖图那条老路）：它接住的（preventDefault 过）这里不再收，收两次 = 两个 chip
       if (e.defaultPrevented) return
       if (!归我(e)) return
-      const files = [...(e.dataTransfer?.files ?? [])]
+      const files = droppedAttachments(e)
       if (files.length === 0) return
-      e.preventDefault()
       const 图 = files.filter((f) => f.type.startsWith("image/"))
       const 其余 = files.filter((f) => !f.type.startsWith("image/"))
       if (图.length > 0 && session.kind === "native") {
@@ -5135,14 +5146,7 @@ export function ConversationView({
   )
 
   return (
-    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}
-      onDropCapture={event => {
-        const files = event.dataTransfer.files
-        if (files.length !== 1 || !window.dawn?.isDragExport?.(files[0]!)) return
-        event.preventDefault()
-        event.stopPropagation()
-        设拖着(false)
-      }}>
+    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}>
       <ButtonHintLayer root={对话根} className="conversation" />
       {!disabled ? <SelectionActions root={对话根} sessionId={session.sessionId} onAdd={quote => { addSelectionQuote(session.sessionId, quote); 对话根.current?.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus() }} onSideAsk={onSelectionSideAsk} /> : null}
       {/* agent 名与 kind 已经搬到 composer 的 pill 里——**一个事实只显示一次**。
@@ -5376,7 +5380,7 @@ export function ConversationView({
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) 设拖着(false)
         }}
         onDrop={(e) => {
-          const 图们 = 捡出图片文件(e.dataTransfer)
+          const 图们 = 捡出图片文件(e.dataTransfer).filter(externalDropFile)
           设拖着(false)
           if (图们.length === 0) return // 拖的不是图：交给浏览器，我们不掺和
           e.preventDefault()
@@ -7408,9 +7412,8 @@ export function EmptyConversation({
       if (e.defaultPrevented) return
       // 落在坞里那段对话上的归它（侧边对话，2026-09-24）
       if (e.target instanceof Element && e.target.closest(".side-chat")) return
-      const files = [...(e.dataTransfer?.files ?? [])]
+      const files = droppedAttachments(e)
       if (files.length === 0) return
-      e.preventDefault()
       const 图 = files.filter((f) => f.type.startsWith("image/"))
       receive(图)
       空收(files.filter((f) => !f.type.startsWith("image/")))
@@ -7538,7 +7541,7 @@ export function EmptyConversation({
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) 设空态拖着(false)
             }}
             onDrop={(e) => {
-              const 图们 = 捡出图片文件(e.dataTransfer)
+              const 图们 = 捡出图片文件(e.dataTransfer).filter(externalDropFile)
               设空态拖着(false)
               if (图们.length === 0) return
               e.preventDefault()

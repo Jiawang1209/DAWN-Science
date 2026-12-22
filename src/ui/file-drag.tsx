@@ -41,6 +41,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
     const { row, container, name, exportCopy, download, inside, drop, cleanup } = options
     const { pointerId, clientX: x, clientY: y } = event
     let dragging = false
+    let preparing = false
     // Escape can precede the physical release by seconds. Suppress the click
     // from that release, but never swallow a new press or keyboard activation.
     const clearClickGuard = () => {
@@ -54,6 +55,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
       e.stopPropagation()
     }
     const finish = () => {
+      if (preparing) window.dawn?.cancelDragExport?.()
       window.removeEventListener("pointermove", move, true)
       window.removeEventListener("pointerup", up, true)
       window.removeEventListener("pointercancel", finish, true)
@@ -84,13 +86,22 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
       return e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom
     }
     const move = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return
+      if (e.pointerId !== pointerId || preparing) return
       if (!dragging && Math.hypot(e.clientX - x, e.clientY - y) < 5) return
       dragging = true
       if (exportCopy && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1)) {
-        finish()
+        // Keep listening for cancellation until the OS takes over. A large
+        // file or slow icon lookup can take longer than the pointer gesture.
+        preparing = true
+        if (ghost.current) ghost.current.hidden = true
+        if (cancelZone.current) cancelZone.current.hidden = true
+        cleanup?.()
         setOutgoing(name)
-        void exportCopy().finally(() => setOutgoing(undefined))
+        void exportCopy().finally(() => {
+          if (stop.current !== finish) return
+          preparing = false
+          finish()
+        })
         return
       }
       const leaving = !!(exportCopy || download) && outside(e)
@@ -113,7 +124,7 @@ export function useFileDrag(ghostClass = "dock-drag-ghost") {
     }
     const up = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return
-      if (!dragging) return finish()
+      if (!dragging || preparing) return finish()
       const target = document.elementFromPoint(e.clientX, e.clientY)
       const cancelled = cancelZone.current?.contains(target)
       const downloading = outside(e)

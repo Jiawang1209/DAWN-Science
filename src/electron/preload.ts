@@ -30,6 +30,7 @@ let lastDragExport: string | undefined
 ipcRenderer.on("dawn:drag-export", (_event, path: string) => { lastDragExport = path })
 
 contextBridge.exposeInMainWorld("dawn", {
+  cancelDragExport: () => ipcRenderer.send("dawn:cancel-drag-export"),
   isDragExport: (file: File) => !!lastDragExport && webUtils.getPathForFile(file) === lastDragExport,
   onboardingInstallationId: process.argv.find(arg => arg.startsWith("--dawn-onboarding-installation="))?.split("=")[1],
   invoke: (operation: string, request: unknown, requestId?: string) =>

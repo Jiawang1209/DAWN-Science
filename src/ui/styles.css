@@ -2617,6 +2617,17 @@ textarea[data-moving-text] { cursor: move; }
 }
 /* stderr 与 stdout 分开：**把报错混进正常输出会让人漏看** */
 .kout-stderr .kout-text { color: var(--dawn-warning); }
+.kernel-text-fold > .btn {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-2);
+  color: var(--dawn-text-3);
+  font-size: var(--dawn-fs-sub);
+}
+.kernel-text-fold .caret { width: .8em; }
+.kernel-text-body { max-height: 32vh; overflow: auto; }
+.kernel-text-body .kout-text, .response-tool .kout-text { white-space: pre; }
+.response-tool .tool-body summary { cursor: pointer; }
 
 .kout-error {
   padding: var(--dawn-space-2) var(--dawn-space-3);

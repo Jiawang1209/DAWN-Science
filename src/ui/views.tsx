@@ -9,6 +9,7 @@ import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, ack
 import { $plotAttachments, setPlotAttachment, withPlot, splitPlot } from './plot-attachment.js'
 import { originalQuestion } from "./research-rules.js"
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
+import { ConversationKernelText, conversationKernelText, sameExecution } from "./conversation-kernel.js"
 import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
 export { KernelOutputRow }
@@ -4899,6 +4900,13 @@ export function ConversationView({
     return () => { observer.disconnect(); root.style.removeProperty("--dawn-thread-scroll-gutter") }
   }, [session.sessionId, 紧凑])
   const [搜索命中id, 设搜索命中id] = useState<string | undefined>(undefined)
+  const kernelText = useMemo(() => {
+    if (session.kind === "kernel") return
+    const first = 块们[起点]
+    if (!first) return
+    const start = first.kind === "item" ? first.下标 : items.lastIndexOf(first.tools[0]!)
+    return conversationKernelText(start > 0 ? items.slice(start) : items, 过程归属, 搜索命中id)
+  }, [items, 过程归属, 块们, 起点, 搜索命中id, session.kind])
   const 已跳 = useRef<number | undefined>(undefined)
   /** 读最新的：它变了不该让跳转那条 effect 重跑 */
   const on跳完Ref = useRef(on跳完)
@@ -5224,6 +5232,12 @@ export function ConversationView({
              * 分组只在渲染这一层做：条目本身、产物下标、事件流一概不动。
              */
             可见块.map((块, visibleIndex) => {
+              if (块.kind === "item" && 块.item.type === "kernelOutput" && kernelText) {
+                if (kernelText.hidden.has(块.item.id)) return null
+                const folded = kernelText.folded.get(块.item.id)
+                if (folded) return <ConversationKernelText key={块.key} inline outputs={folded}
+                  currentKernel={kernelInstanceId} currentKernels={currentKernels}/>
+              }
               const absoluteIndex = 起点 + visibleIndex
               const previous = 可见块[visibleIndex - 1]
               const priorOutput = previous?.kind === "item" && previous.item.type === "kernelOutput"
@@ -5249,6 +5263,7 @@ export function ConversationView({
                   renderTool={tool => {
                     const file = onOpenReference ? processToolFile(tool, session.remote?.cwd ?? processWorkspace ?? workspace) : undefined
                     const outputs = 过程产物.get(tool.id)
+                    const text = kernelText?.byTool.get(tool.id)
                     const purpose = processToolPurpose(tool)
                     return <ToolRow item={tool} 在组里 展开={搜索命中id === tool.id}
                       summary={{
@@ -5256,6 +5271,8 @@ export function ConversationView({
                         detail: purpose ?? (file ? "" : summarize(tool.input).text),
                         keepDetailOpen: Boolean(purpose),
                       }}
+                      kernelText={text && <ConversationKernelText outputs={text}
+                        currentKernel={kernelInstanceId} currentKernels={currentKernels}/>}
                       headingIcon={responseToolIcon(tool.name)}
                       headingLinks={file || outputs?.length ? <ResponseToolFiles file={file} artifacts={outputs}
                         onOpenFile={onOpenReference} onOpenArtifact={onOpenArtifact}/> : undefined}/>
@@ -5276,8 +5293,8 @@ export function ConversationView({
                 currentKernel={kernelInstanceId}
                 currentKernels={currentKernels}
                 {...(item.type === "kernelOutput" && priorOutput && item.id !== 搜索命中id &&
-                  item.language === priorOutput.language && item.kernelInstanceId === priorOutput.kernelInstanceId &&
-                  item.kernelRevision === priorOutput.kernelRevision ? {continuedOutput: true} : {})}
+                  !kernelText?.hidden.has(priorOutput.id) && !kernelText?.folded.has(priorOutput.id) &&
+                  sameExecution(item, priorOutput) ? {continuedOutput: true} : {})}
                 nameOf={行回调.nameOf}
                 {...(onOpenSubagent ? { onOpenSubagent: 行回调.onOpenSubagent } : {})}
                 {...(onOpenWeb ? { onOpenWeb } : {})}
@@ -6852,10 +6869,12 @@ export function ToolRow({
   summary,
   headingLinks,
   headingIcon,
+  kernelText,
 }: {
   item: Extract<TranscriptItem, { type: "tool" }>
   /** 窄子面板的可读摘要。真实名称、入参和结果在展开区保留；主区默认不变。 */
   summary?: {label: string; detail: string; keepDetailOpen?: boolean} | undefined
+  kernelText?: React.ReactNode
   headingLinks?: React.ReactNode
   headingIcon?: React.ReactNode
   /** 全文搜索跳到这一行（2026-09-27）：参数与输出都要看得见，输出也不折 */
@@ -6910,6 +6929,33 @@ export function ToolRow({
    * 缓存住：工具行在流式回复里每一帧都重渲染，结果本身却不变。
    */
   const 复制文字 = useMemo(() => (item.result === undefined ? "" : stripAnsi(item.result)), [item.result])
+
+  const toolResult = open && (
+    result ? (
+      <>
+        {/* 命令输出与报错是最常被复制走的东西——贴进搜索框或另一段对话 */}
+        {/* 工具结果里也会带颜色码（run_code 的 traceback、命令行输出）：画成颜色，复制时只要文字 */}
+        <CopyButton text={复制文字} label={t("复制这段输出")} />
+        <pre className="tool-result">
+          <AnsiText text={result.text} />
+        </pre>
+        {result.hidden > 0 ? (
+          <Button
+            variant="text"
+            size="inline"
+            className="tool-expand"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+          >
+            {expanded ? t("收起") : tf("展开全部（还有 {0} 行）", result.hidden)}
+          </Button>
+        ) : null}
+      </>
+    ) : 失败 && !kernelText ? (
+      // 失败且无正文。**这一支是本次修复的重点**：此前它渲染成空白
+      <p className="caveat">{t("这次调用失败了，但没有给出原因")}</p>
+    ) : null
+  )
 
   const head = (
     <Button
@@ -6985,30 +7031,11 @@ export function ToolRow({
             </p>
           ) : null}
 
-          {result ? (
-            <>
-              {/* 命令输出与报错是最常被复制走的东西——贴进搜索框或另一段对话 */}
-              {/* 工具结果里也会带颜色码（run_code 的 traceback、命令行输出）：画成颜色，复制时只要文字 */}
-              <CopyButton text={复制文字} label={t("复制这段输出")} />
-              <pre className="tool-result">
-                <AnsiText text={result.text} />
-              </pre>
-              {result.hidden > 0 ? (
-                <Button
-                  variant="text"
-                  size="inline"
-                  className="tool-expand"
-                  onClick={() => setExpanded((v) => !v)}
-                  aria-expanded={expanded}
-                >
-                  {expanded ? t("收起") : tf("展开全部（还有 {0} 行）", result.hidden)}
-                </Button>
-              ) : null}
-            </>
-          ) : 失败 ? (
-            // 失败且无正文。**这一支是本次修复的重点**：此前它渲染成空白
-            <p className="caveat">{t("这次调用失败了，但没有给出原因")}</p>
-          ) : null}
+          {kernelText}
+          {kernelText && result ? <details open={展开}>
+            <summary>{t("工具返回")}</summary>
+            {toolResult}
+          </details> : toolResult}
         </div>
       ) : null}
     </div>

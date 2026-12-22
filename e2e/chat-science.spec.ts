@@ -131,6 +131,42 @@ for (const language of ["python", "R"] as const)
       await page.screenshot({ path: info.outputPath("success.png") })
     })
   })
+test.describe("内核文本与执行过程", () => {
+  test.use({ dawnOptions: {
+    realKernels: true,
+    toolCall: { toolName: "run_code", args: {
+      language: "python",
+      code: [
+        'print("样地    样本数    均值    标准差")',
+        'for i in range(12): print(f"S{i+1:02}       10    {18+i:.1f}       2.5")',
+        'raise AttributeError("Legend has no attribute set_fontsize")',
+      ].join("\n"),
+      description: "汇总样地数据并绘图",
+    } },
+    reply: "已汇总 12 个样地的数据。设置图例字号时出错，图还没有生成。",
+  } })
+  test("表格随代码收起，错误、修复与最终回复保留在外", async ({ dawn }, info) => {
+    await prepare(dawn, "python", "用 Python 汇总各样地数据并绘图")
+    const chat = dawn.page.locator(".conversation")
+    await expect(chat.locator(".kout-ename")).toContainText("set_fontsize")
+    await expect(chat.getByText(/已汇总 12 个样地的数据/)).toBeVisible()
+    await chat.screenshot({ path: info.outputPath("chat.png") })
+    await expect(chat.locator(".kout-text")).toHaveCount(0)
+    await expect(button(dawn.page, "AI 修复")).toBeVisible()
+    await chat.locator(".response-process-head").click()
+    await chat.locator(".response-phase-head").click()
+    const tool = chat.locator('[data-tool-name="run_code"]')
+    await tool.locator(".tool-head").click()
+    const text = tool.locator(".kout-text").last()
+    await expect(text).toContainText("S12")
+    await text.hover()
+    await expect(tool.getByRole("button", { name: "打开执行快照" }).last()).toBeVisible()
+    await chat.screenshot({ path: info.outputPath("expanded.png") })
+    await tool.getByRole("button", { name: "结果操作" }).last().click()
+    await expect(dawn.page.getByRole("menuitem", { name: "导出当前输出" })).toBeVisible()
+  })
+})
+
 test("project notes persist locally and require explicit insertion", async ({ dawn }, info) => {
   const { page } = dawn
   await 在项目里开会话(page)
@@ -279,8 +315,13 @@ for (const language of ["R", "python"] as const)
       await expect
         .poll(() => JSON.stringify(dawn.requests).includes("未重复执行"), { timeout: 15000 })
         .toBe(true)
-      await expect(dawn.page.locator(".conversation .kout-text").last()).toContainText("42", { timeout: 15000 })
-      await expect.poll(()=>JSON.stringify(dawn.requests).includes("计划步骤已执行完毕")).toBe(true)
+      await expect.poll(()=>JSON.stringify(dawn.requests).includes("计划步骤已执行完毕"), { timeout: 15000 }).toBe(true)
+      const process = dawn.page.locator(".conversation .response-process").last()
+      await process.locator(".response-process-head").click()
+      await process.locator(".response-phase-head").last().click()
+      const lastRun = process.locator('[data-tool-name="run_code"]').last()
+      await lastRun.locator(".tool-head").click()
+      await expect(lastRun.locator(".kout-text").last()).toContainText("42")
       const read = (path: string) => readFileSync(join(dawn.workspace, path), "utf8")
       const report = "results/reports/分析总报告.md"
       expect(existsSync(join(dawn.workspace, report))).toBe(false)

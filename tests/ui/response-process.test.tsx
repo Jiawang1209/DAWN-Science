@@ -246,3 +246,83 @@ it('shows the pending native echo in the same layout and drops it if sending fai
   rerender(renderItems([]))
   expect(container.querySelector('.response-process')).toBeNull()
 })
+
+const kernel = (id: string, text: string, language: "python" | "R" = "python") => ({
+  type: "kernelOutput" as const, id, language, kernelInstanceId: language, kernelRevision: 1,
+  output: { kind: "stream" as const, stream: "stdout" as const, text },
+})
+const run = (id: string, language: "python" | "R") => ({
+  type: "tool" as const, id, name: "run_code", status: "ok" as const, input: { language, code: "print(x)" },
+})
+
+it("keeps streamed text under its own tool across languages and leaves errors, warnings and figures visible", () => {
+  $workStepMode.set("standard")
+  const items: TranscriptItem[] = [user, run("py", "python"), run("r", "R"),
+    kernel("one", "python first"), kernel("two", "R result", "R"),
+    { ...kernel("three", ""), output: {kind:"stream",stream:"stderr",text:"check sample"} },
+    { ...kernel("plot", ""), output: {kind:"display",mediaType:"image/png",data:"AAAA",bytes:3,alsoAvailable:[]} },
+    { ...kernel("err", ""), output: {kind:"error",ename:"AttributeError",evalue:"legend",traceback:["trace"]} },
+  ]
+  const {container, rerender} = render(view(items))
+  expect(screen.getByText("check sample")).toBeTruthy()
+  expect(screen.getByText("AttributeError: legend")).toBeTruthy()
+  expect(container.querySelector(".kout-img")).toBeTruthy()
+  expect(screen.queryByText("python first")).toBeNull()
+  const py = container.querySelector('[data-item-id="py"]')!
+  fireEvent.click(py.querySelector(".tool-head")!)
+  expect(py.textContent).toContain("python first")
+  expect(screen.queryByText("R result")).toBeNull()
+  rerender(view([...items, { ...kernel("next",""), output: {kind:"result",mediaType:"text/plain",data:"python next",bytes:11,alsoAvailable:[]} }, answer]))
+  expect(py.textContent).toContain("python next")
+  fireEvent.click(container.querySelector('[data-item-id="r"] .tool-head')!)
+  expect(screen.getByText("R result").closest(".tool")?.getAttribute("data-item-id")).toBe("r")
+  expect(screen.getByText("最终回答").closest(".response-process")).toBeNull()
+})
+
+it("keeps short manual results and folds long prints once per execution without consuming the next run", () => {
+  const manual = { type:"cell" as const, id:"manual", language:"python" as const, status:"ok" as const, code:"print(x)", startedAt:1 }
+  const {container} = render(view([user, manual, kernel("part-a","a\nb\nc"), kernel("d","d\ne\nf"),
+    {...kernel("short","42"),kernelRevision:2}, answer]))
+  expect(screen.getByText("42")).toBeTruthy()
+  expect(container.querySelectorAll(".kernel-text-fold")).toHaveLength(1)
+  const toggle = screen.getByRole("button", {name:"Python 内核输出"})
+  expect(toggle.getAttribute("aria-expanded")).toBe("false")
+  expect(container.querySelector(".kernel-text-body")).toBeNull()
+  fireEvent.click(toggle)
+  expect(container.querySelectorAll(".kernel-text-body .kout-text")).toHaveLength(2)
+  fireEvent.click(toggle)
+  expect(container.querySelector(".kernel-text-body")).toBeNull()
+})
+
+it("keeps a usable disclosure if the tool has scrolled outside the transcript budget", () => {
+  const rows = Array.from({length:55}, (_,i) => kernel("part"+i,"row "+i))
+  const {container} = render(view([user, run("py","python"), ...rows, answer]))
+  expect(container.querySelector(".response-process")).toBeNull()
+  fireEvent.click(screen.getByRole("button", {name:"Python 内核输出"}))
+  expect(screen.getByText("row 54")).toBeTruthy()
+  expect(screen.queryByText("row 0")).toBeNull()
+  fireEvent.click(screen.getByRole("button", {name:/显示更早的/}))
+  expect(container.querySelector(".kernel-text-fold")).toBeNull()
+  fireEvent.click(container.querySelector(".response-process-head")!)
+  fireEvent.click(container.querySelector(".response-phase-head")!)
+  fireEvent.click(container.querySelector(".tool-head")!)
+  expect(container.querySelectorAll(".tool .kout-text")).toHaveLength(55)
+})
+
+it("opens the searchable tool return alongside the original kernel text on a search jump", async () => {
+  const tool = { ...run("py", "python"), result: "model-only-summary" }
+  const items = [user, tool, kernel("out", "kernel-only-table"), answer]
+  const { container } = render(<ConversationView session={session} items={items} onSend={() => {}}
+    搜索跳到={{sessionId:session.sessionId, itemId:tool.id, nth:0, 词们:["model-only-summary"], 起:1}} />)
+  expect(await screen.findByText("model-only-summary")).toBeTruthy()
+  expect(container.querySelector(".tool-result")?.closest("details")?.open).toBe(true)
+  expect(container.querySelector(".tool .kout-text")?.textContent).toBe("kernel-only-table")
+})
+
+it("keeps the standalone console direct even when a print exceeds the chat limit", () => {
+  const text = "x".repeat(401)
+  const { container } = render(<ConversationView session={{...session,kind:"kernel"}}
+    items={[kernel("long",text)]} onSend={() => {}} />)
+  expect(container.querySelector(".kout-text")?.textContent).toBe(text)
+  expect(container.querySelector(".kernel-text-fold")).toBeNull()
+})

@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react"
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react"
 import type { BrowserDirectory } from "./state/file-navigation.js"
 import type { FigureMenuProps } from "./figure-menu.js"
 import type { ManageEntry } from "./file-dock-actions.js"
@@ -33,10 +33,15 @@ export function useResultFileMenu(
   actions: ResultFileActions | undefined,
   locate: (path: string) => void,
   download: ((path: string) => void) | undefined,
-  changed: (path: string, next?: string) => void,
+  // Commands that mutate the source require a consumer that tracks path changes.
+  changed?: (path: string, next?: string) => void,
 ) {
   const [selection, setSelection] = useState<Selection>()
   const [rename, setRename] = useState<string>()
+  useEffect(() => {
+    setSelection(undefined)
+    setRename(undefined)
+  }, [actions?.scope, actions?.root])
   const close = () => setSelection(undefined)
   const available = (path: string) => actions && resultRelative(actions.root, path)
   const bind = (path: string, attach?: () => void): FigureMenuProps => {
@@ -57,12 +62,13 @@ export function useResultFileMenu(
       },
     }
   }
-  const more = (path: string, attach?: () => void, preview = false) =>
+  const more = (path: string, attach?: () => void, preview = false, icon: ReactNode = "⋯") =>
     available(path) ? (
       <Button
         className="result-file-more"
         size="icon"
         variant="ghost"
+        data-tooltip={t("文件操作")}
         aria-haspopup="menu"
         aria-label={preview ? t("文件操作") : tf("文件操作：{0}", path)}
         aria-expanded={selection?.path === path}
@@ -72,7 +78,7 @@ export function useResultFileMenu(
           setSelection({ path, attach, target, left, top: bottom })
         }}
       >
-        ⋯
+        {icon}
       </Button>
     ) : null
   function menu() {
@@ -126,7 +132,7 @@ export function useResultFileMenu(
               $fileClipboard.set({ scope: actions.scope, item, cut: false })
               actions.notify(tf("已复制 {0}，请在文件坞粘贴", name))
             }}
-            rename={() => setRename(path)}
+            rename={changed ? () => setRename(path) : undefined}
             perform={(op) =>
               void actions.manage({ action: op, source }).then((result) => {
                 if (result.path) actions.notify(tf("已另存为 {0}", result.path))
@@ -136,7 +142,7 @@ export function useResultFileMenu(
           {download && action(t("下载"), () => download(path))}
           {action(t("复制相对路径"), () => copyPath(relative))}
           {action(t("复制绝对路径"), () => copyPath(source))}
-          {remove && action(t("删除"), () => remove(source, () => changed(path)), true)}
+          {changed && remove && action(t("删除"), () => remove(source, () => changed(path)), true)}
         </div>
       </SessionMenu>
     )
@@ -148,7 +154,7 @@ export function useResultFileMenu(
     overlays: (
       <>
         {menu()}
-        {rename && actions && (
+        {changed && rename && actions && (
           <FolderDialog
             machine={actions.machine}
             path={absoluteFilePath(rename, actions.root)}

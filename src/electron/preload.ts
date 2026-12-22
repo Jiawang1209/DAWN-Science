@@ -26,7 +26,11 @@ const IMAGE_THUMB = "dawn:shell:image-thumb"
 const WEB_CONTROL = "dawn:web:control"
 const WEB_STATE = "dawn:web:state"
 
+let lastDragExport: string | undefined
+ipcRenderer.on("dawn:drag-export", (_event, path: string) => { lastDragExport = path })
+
 contextBridge.exposeInMainWorld("dawn", {
+  isDragExport: (file: File) => !!lastDragExport && webUtils.getPathForFile(file) === lastDragExport,
   onboardingInstallationId: process.argv.find(arg => arg.startsWith("--dawn-onboarding-installation="))?.split("=")[1],
   invoke: (operation: string, request: unknown, requestId?: string) =>
     ipcRenderer.invoke(CHANNEL, operation, request, requestId),

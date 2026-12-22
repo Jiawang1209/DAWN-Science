@@ -119,11 +119,18 @@ export async function manageDockEntry(
   const { action } = command
   const base = remote ? await checked(root, remote) : await realpath(root)
   if (action === "import" && remote) throw invalid()
+  // Before the first directory listing, chat can use the session's original
+  // root (e.g. /var instead of /private/var). Rebase only that trusted prefix.
+  // Keep checked() on the entire suffix to reject links inside the project.
+  const readOnly = action === "copy" || action === "reveal" || action === "parent" || action === "dragOut" || action === "saveAs"
+  const input = !remote && readOnly && isAbsolute(command.source) && inside(root, command.source, false)
+    ? join(base, relative(root, command.source))
+    : command.source
   // Finder and Windows Explorer can provide a path with a canonical parent alias.
   const source =
     action === "import" && isAbsolute(command.source)
       ? join(await realpath(dirname(command.source)), basename(command.source))
-      : await checked(command.source, remote)
+      : await checked(input, remote)
   const type = await kind(source, remote)
   if (type === "other" || !api.basename(source)) throw invalid()
   const name = api.basename(source),

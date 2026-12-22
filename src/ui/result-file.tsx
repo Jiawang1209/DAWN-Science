@@ -1,5 +1,6 @@
 import type { ReactNode, HTMLAttributes } from "react"
 import type { 文件类 } from "./file-kind.js"
+import { useChatResultFile } from "./chat-result-files.js"
 import { 类型图标 } from "./files.js"
 import { Button } from "./primitives.js"
 
@@ -20,14 +21,16 @@ export function ResultFile({ path, kind, label, disabled, onOpen, hover, childre
   onOpen: () => void
   children: ReactNode
 }) {
+  const file = useChatResultFile(path, disabled)
   return (
     <li>
       <Button variant="ghost" size="default" className="generated-chip"
-        {...hover} aria-label={label} disabled={disabled} onClick={onOpen}>
+        {...hover} {...file?.handlers} aria-label={label} disabled={disabled} onClick={onOpen}>
         <类型图标 类={kind} />
         <ResultPath path={path} />
         {children}
       </Button>
+      {file?.controls}
     </li>
   )
 }

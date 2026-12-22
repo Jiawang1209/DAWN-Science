@@ -138,3 +138,22 @@ it("prevents two simultaneous moves from overwriting each other", async () => {
   const contents = await Promise.all(files.map(name => readFile(join(root, name), "utf8")))
   expect(contents.sort()).toEqual(["original", "second"])
 })
+
+
+it.skipIf(process.platform === "win32")("chat exports follow the workspace root alias but never links within it", async () => {
+  const alias = join(base, "alias")
+  await symlink(root, alias)
+  await symlink(source, join(directory, "link.csv"))
+  const reveal = vi.fn()
+  const desktop: DockDesktop = {
+    reveal, openFolder: vi.fn(), chooseSavePath: vi.fn(), dragCopy: vi.fn(),
+  }
+  await manageDockEntry(alias, { action: "reveal", source: join(alias, "sample.csv") }, desktop)
+  expect(reveal).toHaveBeenCalledWith(source)
+  await manageDockEntry(alias, { action: "copy", source: join(alias, "sample.csv"), directory })
+  expect(await readFile(join(directory, "sample.csv"), "utf8")).toBe("original")
+  await expect(manageDockEntry(alias, {
+    action: "dragOut", source: join(alias, "分析结果", "link.csv"),
+  }, desktop)).rejects.toThrow("包含链接")
+  expect(desktop.dragCopy).not.toHaveBeenCalled()
+})

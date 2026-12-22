@@ -44,7 +44,7 @@ test('单图按会话读取，切换分析结果时收起和恢复聊天预览',
   await expect(page.locator('.turn.agent .md')).not.toContainText(/Image not available|Image blocked|未关联/)
   await expect(thumb).toBeInViewport({ratio:0.98})
   await capture(page, info, 'single')
-  await page.locator('.result-strip button').click()
+  await page.getByRole("button", { name: "预览图片 turtle.svg" }).click()
   await expect(thumb).toHaveCount(0)
   await expect(page.locator('.artifacts-preview img.preview-img')).toBeVisible()
   await capture(page, info, 'preview')

@@ -45,6 +45,9 @@ export const dockDesktop: DockDesktop = {
         await cleanup()
         return
       }
+      // Let the originating window recognize a native drag that comes back
+      // over the chat. Its temporary copy must not become a pending attachment.
+      win.webContents.send("dawn:drag-export", file)
       win.webContents.startDrag({ file, icon })
       // The receiving app may still read asynchronously after startDrag returns.
       setTimeout(() => void cleanup().catch(() => {}), 30 * 60_000).unref()

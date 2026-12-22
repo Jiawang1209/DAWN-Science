@@ -8,10 +8,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
-import { createPortal } from "react-dom"
+import { useFileDrag, FileExportHint } from "./file-drag.js"
 import type { DockFileCommand } from "../protocol/file-browser.js"
 import { relativeFilePath, parentFilePath } from "./file-navigation.js"
-import { 云上传图标, 下载图标, 关闭图标, 复制图标, 文件夹描边图标 } from "./icons.js"
+import { 云上传图标, 文件夹描边图标 } from "./icons.js"
 import { FolderDialog } from "./new-folder.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
@@ -46,13 +46,10 @@ export function useDockActions({
   const shared = useStore($fileClipboard)
   const clipboard = shared?.scope === scope ? shared : undefined
   const [rename, setRename] = useState<Item>()
-  const cancelZone = useRef<HTMLDivElement>(null)
-  const ghost = useRef<HTMLDivElement>(null)
-  const [outgoing, setOutgoing] = useState<string>()
+  const { start, cancel, outgoing, setOutgoing, overlays } = useFileDrag()
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
   const hovered = useRef<HTMLElement | null>(null)
-  const stop = useRef<() => void>(() => {})
   const belongs = (path: string) => relativeFilePath(project, path) !== undefined
   const movable = (path: string) => path !== current && !!relativeFilePath(project, path)
   const report = (error: unknown) => note(error instanceof Error ? error.message : String(error))
@@ -105,10 +102,10 @@ export function useDockActions({
   }
   useEffect(
     () => () => {
-      stop.current()
+      cancel()
       highlight(null)
     },
-    [project, current],
+    [project, current, cancel],
   )
   const destination = (node: Element | null, container: HTMLElement) => {
     const target = node?.closest<HTMLElement>("[data-dock-dir]")
@@ -118,51 +115,13 @@ export function useDockActions({
   // only when leaving this window, so an internal move never exports a file.
   const pointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const row = (event.target as Element).closest<HTMLElement>(".tree-row[data-dock-path]")
-    if (busy.current || !row || event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return
+    if (busy.current || !row) return
     const source = row.dataset.dockPath!
     if (source === project || source === current) return
     const container = event.currentTarget
-    const { pointerId, clientX: x, clientY: y } = event
     const name = source.split("/").at(-1)!
     const origin = parentFilePath(source)
-    let dragging = false,
-      outside = false,
-      timer: number | undefined
-    const suppress = (e: MouseEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    const finish = () => {
-      window.clearTimeout(timer)
-      window.removeEventListener("pointermove", move, true)
-      window.removeEventListener("pointerup", up, true)
-      window.removeEventListener("pointercancel", finish, true)
-      window.removeEventListener("blur", finish)
-      window.removeEventListener("keydown", escape, true)
-      if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId)
-      if (dragging) {
-        window.addEventListener("click", suppress, { capture: true, once: true })
-        window.setTimeout(() => window.removeEventListener("click", suppress, true), 0)
-      }
-      highlight(null)
-      if (ghost.current) ghost.current.hidden = true
-      if (cancelZone.current) {
-        cancelZone.current.hidden = true
-        cancelZone.current.removeAttribute("data-active")
-      }
-      setOutgoing(undefined)
-      stop.current = () => {}
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation()
-        finish()
-      }
-    }
-    const outsideDock = (e: PointerEvent) => {
-      const rect = container.getBoundingClientRect()
-      return e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom
-    }
+    let timer: number | undefined
     const targetAt = (el: Element | null) => {
       const target = destination(el, container)
       if (
@@ -175,85 +134,35 @@ export function useDockActions({
       return target
     }
     const copying = (e: PointerEvent) => !movable(source) || e.altKey || e.ctrlKey
-    const move = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return
-      if (!dragging && Math.hypot(e.clientX - x, e.clientY - y) < 5) return
-      dragging = true
-      if (
-        !remote &&
-        (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1)
-      ) {
-        finish()
-        // Keep the frame through staging and the handoff to the native drag.
-        setOutgoing(name)
-        void run({ action: "dragOut", source })
-          .catch(report)
-          .finally(() => setOutgoing(undefined))
-        return
-      }
-      const leaving = (!remote || !!download) && outsideDock(e)
-      if (leaving !== outside) {
-        outside = leaving
-        setOutgoing(outside ? name : undefined)
-      }
-      const zone = cancelZone.current
-      if (zone) zone.hidden = outside
-      const el = outside ? null : document.elementFromPoint(e.clientX, e.clientY)
-      const cancelling = !!zone?.contains(el)
-      zone?.toggleAttribute("data-active", cancelling)
-      const dest = targetAt(el)
-      if (dest !== hovered.current) {
+    start(event, {
+      row, container, name,
+      exportCopy: remote ? undefined : () => run({ action: "dragOut", source }).catch(report),
+      download: remote && download ? () => download(source, row.dataset.dockKind === "dir") : undefined,
+      cleanup: () => {
         window.clearTimeout(timer)
-        highlight(dest)
-        if (dest?.dataset.dockKind === "dir")
-          timer = window.setTimeout(() => expand?.(dest.dataset.dockDir!, true), 650)
-      }
-      const tree = container.querySelector(".file-tree")
-      if (tree && tree.contains(el)) {
-        const rect = tree.getBoundingClientRect()
-        if (e.clientY < rect.top + 22) tree.scrollTop -= 12
-        const bottom = Math.min(rect.bottom, zone?.getBoundingClientRect().top ?? rect.bottom)
-        if (e.clientY > bottom - 22) tree.scrollTop += 12
-      }
-      const label = dest
-        ? copying(e)
-          ? tf("复制 {0}", name)
-          : tf("移动 {0}", name)
-        : outside
-          ? remote
-            ? tf("下载 {0}", name)
-            : tf("复制 {0}", name)
-          : t("松开取消")
-      // Do not rerender the whole tree on every pointer move.
-      if (ghost.current) {
-        ghost.current.hidden = cancelling
-        ghost.current.textContent = label
-        ghost.current.style.left = Math.min(e.clientX + 14, innerWidth - 230) + "px"
-        ghost.current.style.top = Math.min(e.clientY + 14, innerHeight - 42) + "px"
-      }
-    }
-    const up = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return
-      // A remote path cannot be given to the OS as a local drag. Ask for
-      // the download destination only on release, never while hovering.
-      if (dragging && remote && download && outsideDock(e)) {
-        finish()
-        download(source, row.dataset.dockKind === "dir")
-        return
-      }
-      const directory = dragging && targetAt(document.elementFromPoint(e.clientX, e.clientY))?.dataset.dockDir
-      finish()
-      if (directory)
-        perform({ action: copying(e) ? "copy" : "move", source, directory })
-    }
-    stop.current()
-    stop.current = finish
-    row.setPointerCapture(pointerId)
-    window.addEventListener("pointermove", move, true)
-    window.addEventListener("pointerup", up, true)
-    window.addEventListener("pointercancel", finish, true)
-    window.addEventListener("blur", finish)
-    window.addEventListener("keydown", escape, true)
+        highlight(null)
+      },
+      inside: (e, el, cancelTop) => {
+        const dest = targetAt(el)
+        if (dest !== hovered.current) {
+          window.clearTimeout(timer)
+          highlight(dest)
+          if (dest?.dataset.dockKind === "dir")
+            timer = window.setTimeout(() => expand?.(dest.dataset.dockDir!, true), 650)
+        }
+        const tree = container.querySelector(".file-tree")
+        if (tree && tree.contains(el)) {
+          const rect = tree.getBoundingClientRect()
+          if (e.clientY < rect.top + 22) tree.scrollTop -= 12
+          if (e.clientY > Math.min(rect.bottom, cancelTop ?? rect.bottom) - 22) tree.scrollTop += 12
+        }
+        if (dest) return copying(e) ? tf("复制 {0}", name) : tf("移动 {0}", name)
+      },
+      drop: (e, el) => {
+        const directory = targetAt(el)?.dataset.dockDir
+        if (directory) perform({ action: copying(e) ? "copy" : "move", source, directory })
+      },
+    })
   }
   // The dashed frame and the actual drop share one destination. Only the
   // floating hint moves on each dragover, so the tree never shifts under the cursor.
@@ -408,18 +317,10 @@ export function useDockActions({
       ) : null,
     overlays: (
       <>
-        <div ref={cancelZone} hidden className="dock-drag-cancel">
-          <span><关闭图标 />{t("拖动到这里取消")}<kbd>Esc</kbd></span>
-        </div>
+        {overlays}
         <div className="file-drop-layer" hidden={!incoming && !outgoing}>
           {outgoing ? (
-            <div key="export" className="file-drop-hint file-export-hint" role="status">
-              {remote ? <下载图标 /> : <复制图标 />}
-              <div>
-                <strong>{remote ? t("松开后确认下载到本机") : t("拖出窗口复制，保留原件")}</strong>
-                <span>{outgoing}</span>
-              </div>
-            </div>
+            <FileExportHint name={outgoing} remote={remote} />
           ) : (
             <div key="import" ref={hint} className="file-drop-hint" role="status">
               {remote ? <云上传图标 /> : <文件夹描边图标 />}
@@ -441,7 +342,6 @@ export function useDockActions({
             create={async (source, name) => { await run({ action: "rename", source, name }) }}
           />
         )}
-        {createPortal(<div ref={ghost} hidden className="dock-drag-ghost" />, document.body)}
       </>
     ),
   }

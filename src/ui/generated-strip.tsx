@@ -17,7 +17,8 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
-import { ResultPreviews, ResultThumbnail, type ChatResultFile } from "./result-previews.js"
+import { useChatResultFile } from "./chat-result-files.js"
+import { ResultPreviews, ResultThumbnail, type ChatResultFile, type LoadThumb } from "./result-previews.js"
 import { fileRef, representativeFigures, type ResultFileRef } from "./result-model.js"
 import { useContext, useState } from "react"
 import type { TranscriptItem } from "../protocol/index.js"
@@ -129,6 +130,20 @@ function 分类摘要(artifacts: ResultFileRef[]) {
   return counts.size > 1 ? Array.from(counts, ([label, count]) => `${label} ${count}`).join(" · ") : null
 }
 
+function GeneratedFigure({ file, load, onOpen, listed }: {
+  file: ChatResultFile; load: LoadThumb; onOpen: (path: string) => void; listed: boolean
+}) {
+  const actions = useChatResultFile(file.path)
+  return <div className="generated-figure">
+    <Button variant="ghost" size="inline" {...actions?.handlers}
+      aria-label={tf("预览图片 {0}", file.path)} onClick={() => onOpen(file.recordedPath ?? file.path)}>
+      <ResultThumbnail path={file.path} load={load} />
+      <span className="name" title={file.path}>{file.path.split("/").pop()}</span>
+    </Button>
+    {!listed && actions?.controls}
+  </div>
+}
+
 function GeneratedChip({ a, onOpen }: { a: ChatResultFile; onOpen: (path: string) => void }) {
   const name = a.path.split(/[\\/]/).pop() ?? a.path
   const format = name.match(/^.+\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase()
@@ -170,12 +185,14 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
     : edits.length ? (count === 1 ? t("已修改 1 个文件") : tf("已修改 {0} 个文件", count))
     : count === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", count)
   const figures = previews ? representativeFigures<ChatResultFile>([...artifacts, ...edits.filter(e=>e.stats.kind==="image").map(e=>fileRef(e.path))]) : []
-  const compact = figures.length>0 && edits.length===0
+  const compact = figures.length > 0 && edits.length === 0 && !previews?.open
   const firstAvailable = artifacts.find(a => a.exists !== false)
   const summary = !edits.length && 分类摘要(artifacts)
   // 两类都有时，前四行给修改留两个位置。展开后前面几行保持原位。
   const first = 折叠阈值 - Math.min(2, edits.length)
   const rows = mixed ? [...artifacts.slice(0, first), ...edits, ...artifacts.slice(first)] : edits.length ? edits : artifacts
+  const visibleRows = expanded ? rows : compact ? [] : rows.slice(0, 折叠阈值)
+  const listed = new Set(visibleRows.map(file => file.path))
   return (
     <div className="generated-strip generated-card" role="group" aria-label={label}>
       <div className="generated-head">
@@ -192,18 +209,15 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
         {compact && previews && count>1 ? <Button variant="text" size="inline" onClick={previews.showAll}>{t("查看全部")}</Button> : firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.recordedPath ?? firstAvailable.path)}>{t("查看产物")}</Button> : null}
       </div>
       {previews && !previews.open && figures.length>0 && <div className="result-strip" data-count={figures.length}>
-        {figures.map(file=><Button key={file.path} variant="ghost" size="inline" aria-label={tf("预览图片 {0}",file.path)} onClick={()=>onOpen(file.recordedPath ?? file.path)}>
-          <ResultThumbnail path={file.path} load={previews.load}/>
-          <span className="name" title={file.path}>{file.path.split("/").pop()}</span>
-        </Button>)}
+        {figures.map(file => <GeneratedFigure key={file.path} file={file} load={previews.load} onOpen={onOpen} listed={listed.has(file.path)} />)}
       </div>}
-      {(!compact || expanded) && <ul className="generated-chips">
-        {(expanded ? rows : rows.slice(0, 折叠阈值)).map(file => {
+      {visibleRows.length > 0 && <ul className="generated-chips">
+        {visibleRows.map(file => {
           if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} />
           return <GeneratedChip key={file.path} a={file} onOpen={onOpen} />
         })}
       </ul>}
-      {(compact ? count>1 && !previews?.open : count > 折叠阈值) ? (
+      {(compact ? count > 1 : count > 折叠阈值) ? (
         <Button variant="ghost" size="default" className="generated-toggle"
           aria-label={expanded ? t("收起文件列表") : t("展开文件列表")}
           aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>

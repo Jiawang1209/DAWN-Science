@@ -164,7 +164,7 @@ test.describe("页面迭代：长结果清单", () => {
     await expect(card.getByRole("listitem")).toHaveCount(4)
     await card.getByRole("button", { name: "展开文件列表" }).click()
     await expect(card.getByRole("listitem")).toHaveCount(60)
-    await card.getByRole("listitem").last().getByRole("button").click()
+    await card.getByRole("listitem").last().getByRole("button", { name: /^打开产物 / }).click()
     await expect(page.locator(".preview")).toContainText("UI fixture")
     await page.getByRole("button", { name: "回到清单", exact: true }).click()
     await card.getByRole("button", { name: "收起文件列表" }).click()

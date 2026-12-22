@@ -109,6 +109,7 @@ import { SideSash } from "./sash.js"
 import { EnhanceControl, type EnhanceMode, type EnhanceOutcome } from "./enhance.js"
 import { 按类分组 } from "./agent-groups.js"
 import { CellScript, ReplyScripts, StepOutputRow } from "./conversation-code.js"
+import { ChatResultFiles, type ChatFileActions } from "./chat-result-files.js"
 import { GeneratedStrip, 本轮产物, type 轮产物 } from "./generated-strip.js"
 import { 分组转录, 汇总工具组, 工具组人话 } from "./tool-group.js"
 import { 会话提到的案例, type 本轮案例 } from "./case-cards.js"
@@ -3876,6 +3877,7 @@ export function ConversationView({
   onOpenWeb,
   artifacts,
   onOpenArtifact,
+  chatFileActions,
   turnReview,
   loadLocalImage,
   loadGalleryRoots,
@@ -3987,6 +3989,7 @@ export function ConversationView({
   /** 这段会话的产物清单（2026-08-26）。**缺省 = 不画产物条**，两条一起给才画 */
   artifacts?: ArtifactList | undefined
   onOpenArtifact?: ((path: string) => void) | undefined
+  chatFileActions?: ChatFileActions | undefined
   turnReview?: import("./turn-changes.js").TurnReview | undefined
   /** 案例卡片的封面源（7.34）：主进程从本机地址取图 → data URL；失败回 undefined */
   loadLocalImage?: ((url: string) => Promise<string | undefined>) | undefined
@@ -5132,7 +5135,14 @@ export function ConversationView({
   )
 
   return (
-    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}>
+    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}
+      onDropCapture={event => {
+        const files = event.dataTransfer.files
+        if (files.length !== 1 || !window.dawn?.isDragExport?.(files[0]!)) return
+        event.preventDefault()
+        event.stopPropagation()
+        设拖着(false)
+      }}>
       <ButtonHintLayer root={对话根} className="conversation" />
       {!disabled ? <SelectionActions root={对话根} sessionId={session.sessionId} onAdd={quote => { addSelectionQuote(session.sessionId, quote); 对话根.current?.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus() }} onSideAsk={onSelectionSideAsk} /> : null}
       {/* agent 名与 kind 已经搬到 composer 的 pill 里——**一个事实只显示一次**。
@@ -5158,6 +5168,7 @@ export function ConversationView({
       {/* 轮次导航（2026-08-22，学自 dsh-codex-ui）：左缘一条刻度尺，一刻一轮你说的话 */}
       {/* 坞里也画（2026-09-25）；坞窄到放不下时 CSS 收起它，见 styles.css「坞里的对话」 */}
       <TurnNavigator items={items} 确保可见={行回调.确保可见} />
+      <ChatResultFiles actions={chatFileActions}>
       <StickToBottom className="turns" resize="smooth" initial="smooth" contextRef={贴底}>
         {/**
           * **宽度上限挂在这一层，不挂在 `.turn` 上**（2026-08-13，作者提：
@@ -5341,6 +5352,7 @@ export function ConversationView({
           */}
         <回到底部 />
       </StickToBottom>
+      </ChatResultFiles>
 
       {folderNotice ?? <form
         className={`composer${拖着 ? " dropping" : ""}`}

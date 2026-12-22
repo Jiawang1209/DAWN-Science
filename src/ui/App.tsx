@@ -4350,6 +4350,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     if (sessionId && sessionId === $activeSessionId.get() && command.action !== "saveAs") void 重拉产物()
     return result
   }
+  const resultFileActions = browserOwner && browserProjectPath ? {
+    root: browserProjectPath, scope: 文件面板身份,
+    machine: 文件所在?.label ?? t("本机"), remote: !!文件所在,
+    manage: manageBrowserEntry, directory: loadBrowserDirectory, notify: note,
+    insert: (path: string) => 插进输入框(行路径(path).插入),
+    remove: 文件所在 || projectId ? deleteBrowserFile : undefined,
+  } : undefined
   const 造文件面板 = (铺开: boolean) => (
     <CodeEditingContext.Provider value={codeEditing}>
       <FileTurnContext.Provider value={fileTurn}>
@@ -6629,6 +6636,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 onOpenRoute={() => { 坞上位(); setRightDockTenant('route'); setRightDockOpen(true) }}
                 artifacts={artifacts}
                 onOpenArtifact={openArtifact}
+                chatFileActions={resultFileActions && (!文件所在 || reportServerReady) ? {
+                  ...resultFileActions,
+                  locate: path => openFile(resultPath(path)),
+                  ...(文件所在 ? { confirmDownload: (source: string) => void 确认下载(source, false) } : {}),
+                } : undefined}
                 turnReview={turnReview}
                 {...(session.remote
                   ? { onPickWorkspace: () => chooseRemoteProject(session.remote!.projectPath ?? session.remote!.cwd) }
@@ -7146,13 +7158,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 sessionId={sessionId}
                 scopeKey={botOwnerScope}
                 data={resultLocations.catalog}
-                fileActions={browserOwner && browserProjectPath ? {
-                  root: browserProjectPath, scope: 文件面板身份,
-                  machine: 文件所在?.label ?? t("本机"), remote: !!文件所在,
-                  manage: manageBrowserEntry, directory: loadBrowserDirectory, notify: note,
-                  insert: path => 插进输入框(行路径(path).插入),
-                  remove: 文件所在 || projectId ? deleteBrowserFile : undefined,
-                } : undefined}
+                fileActions={resultFileActions}
                 checkTaskArtifact={artifact=>client.get("checkTaskArtifact",{sessionId,artifact})}
                 focus={产物焦点 && 产物焦点.sessionId === sessionId ? { path: resultLocations.resolve(产物焦点.path), nonce: 产物焦点.nonce } : undefined}
                 readFile={读产物}

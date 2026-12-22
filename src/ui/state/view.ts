@@ -199,26 +199,23 @@ export interface ComposerFileAttachment {
   file?: File | undefined
   源路径?: string | undefined
 }
-type FailedDraft = { texts: readonly string[]; images: readonly ComposerImageAttachment[]; files: readonly ComposerFileAttachment[] }
+type FailedDraft = { text: string; images: readonly ComposerImageAttachment[]; files: readonly ComposerFileAttachment[] }
 /** Failed submissions can outlive their composer or finish during IME input. Claim each recovery once when the original session can accept it. */
-export const $failedDrafts = atom<Readonly<Record<string, FailedDraft>>>({})
+export const $failedDrafts = atom<Readonly<Record<string, readonly FailedDraft[]>>>({})
 
 export function restoreFailedDraft(sessionId: string, text: string, images: readonly ComposerImageAttachment[] = [], files: readonly ComposerFileAttachment[] = []): void {
   const previous = $failedDrafts.get()
-  const pending = previous[sessionId]
-  $failedDrafts.set({ ...previous, [sessionId]: { texts: [...(pending?.texts ?? []), text], images: [...(pending?.images ?? []), ...images], files: [...(pending?.files ?? []), ...files] } })
+  const pending = previous[sessionId] ?? []
+  $failedDrafts.set({ ...previous, [sessionId]: [...pending, { text, images, files }] })
 }
 
-export function takeFailedDraft(sessionId: string): FailedDraft | undefined {
+export function takeFailedDraft(sessionId: string): readonly FailedDraft[] | undefined {
   const previous = $failedDrafts.get()
   const failed = previous[sessionId]
   if (!failed) return undefined
   const next = { ...previous }
   delete next[sessionId]
   $failedDrafts.set(next)
-  // Claim only after composition ends, when its final DOM text has reached the store.
-  // Keep original instructions intact, including pasted-reference guards.
-  setDraft(sessionId, [...failed.texts, draftOf(sessionId)].filter(value => value.trim()).join("\n\n"))
   return failed
 }
 

@@ -276,3 +276,19 @@ it('粘图后立即提交并切换会话，不发送旧草稿或把图片挂到�
     reader.mockRestore()
   }
 })
+
+for (const kind of ['welcome', 'conversation'] as const) {
+  it(`同名同大小的两张图片都发送一次，避免按文件名合并 · ${kind}`, async () => {
+    const { box, onSend } = mount(kind)
+    const files = ['one', 'two'].map(data => new File([data], '图.png', { type: 'image/png' }))
+    fireEvent.paste(box, { clipboardData: {
+      files,
+      items: files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+      getData: () => '',
+    } })
+    fireEvent.submit(box.form!)
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce())
+    expect(onSend.mock.calls[0]![kind === 'welcome' ? 3 : 1]).toEqual(
+      ['one', 'two'].map(data => expect.objectContaining({ data: btoa(data) })))
+  })
+}

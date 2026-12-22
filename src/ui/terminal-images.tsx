@@ -1,3 +1,4 @@
+import { externalDropFile, pictureFiles } from "./transfer-files.js"
 import type { SelectionQuote } from '../protocol/selection-quotes.js'
 import { SelectionActions, type TextSelection } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
@@ -15,11 +16,6 @@ import { TerminalContextMeter } from './terminal-context-meter.js'
 import type { ContextAnchor } from './terminal-context-decoration.js'
 
 type Attachments = ResponseOf<'getTerminalAgentAttachments'>
-function pictureFiles(data: DataTransfer | null): File[] {
-  if (!data) return []
-  const files = [...Array.from(data.files ?? []), ...Array.from(data.items ?? []).filter(i => i.kind === 'file').map(i => i.getAsFile()).filter((f): f is File => !!f)]
-  return [...new Map(files.filter(f => f.type.startsWith('image/')).map(f => [`${f.name}|${f.size}|${f.type}`, f])).values()]
-}
 async function encode(file: File) {
   if (file.size > 10 * 1024 * 1024) throw new Error(t("图片超过 10 MB，请先缩小"))
   const url = await new Promise<string>((resolve, reject) => {
@@ -121,7 +117,7 @@ export function TerminalImageShell({ client, terminalId, state, chunks, onInput,
     }}
     onDragOverCapture={event => { if (Array.from(event.dataTransfer.items ?? []).some(i => i.kind === 'file')) event.preventDefault() }}
     onDropCapture={event => {
-      const files = pictureFiles(event.dataTransfer)
+      const files = pictureFiles(event.dataTransfer).filter(externalDropFile)
       if (!files.length && !event.dataTransfer.files.length) return
       event.preventDefault(); event.stopPropagation()
       if (!files.length) return

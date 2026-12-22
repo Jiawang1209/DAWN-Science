@@ -79,6 +79,32 @@ describe('late composer failures preserve newer drafts', () => {
     expect(onSend.mock.calls.at(-1)?.[1]).toEqual([{ from: 'path', path: '/tmp/first.png' }, { from: 'path', path: '/tmp/new.png' }])
   })
 
+  it.each(['conversation', 'welcome'])('失败的旧消息与新草稿有同名文件时，重试保留两份 · %s', async kind => {
+    const pending = deferred()
+    let index = 0
+    const attachSave = vi.fn(async (_workspace: string, _sessionId: string, files: { 源路径: string }[]) => ({
+      相对路径们: files.map(file => file.源路径.slice(1)),
+    }))
+    window.dawn = { pathForFile: () => `/dir${++index}/a.csv`, attachSave } as unknown as NonNullable<typeof window.dawn>
+    const send = vi.fn().mockImplementationOnce(() => pending.promise)
+    render(kind === 'welcome'
+      ? <EmptyConversation agents={['ds-chat']} onStart={send} onOpenSettings={() => {}} />
+      : <ConversationView session={session} items={[]} workspace="/work" onSend={send} />)
+    fireEvent.change(box(), { target: { value: 'first' } })
+    await attach('a.csv', 'text/csv')
+    await submit(box().value)
+    fireEvent.change(box(), { target: { value: 'next' } })
+    await attach('a.csv', 'text/csv')
+    await act(async () => { pending.reject(new Error('late failure')) })
+    expect(document.querySelectorAll('.at-rail-row')).toHaveLength(2)
+    await submit(box().value)
+    const args = send.mock.calls.at(-1)!
+    if (kind === 'welcome') {
+      expect(args[4].map((f: { 源路径: string }) => f.源路径)).toEqual(['/dir1/a.csv', '/dir2/a.csv'])
+      expect(args[4][0].令牌).not.toBe(args[4][1].令牌)
+    } else expect(args[0]).toBe('first @dir1/a.csv\n\nnext @dir2/a.csv')
+  })
+
   it('holds a failed submission for its original session while another composer is mounted', async () => {
     const pending = deferred()
     const attachSave = vi.fn(async (_workspace: string, _sessionId: string, files: { 名: string }[]) => ({ 相对路径们: files.map(file => `attachments/${file.名}`) }))
@@ -145,5 +171,44 @@ describe('late composer failures preserve newer drafts', () => {
     await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }) })
     expect(onStart.mock.calls.at(-1)?.[3]).toEqual([{ from: 'path', path: '/tmp/first.png' }, { from: 'path', path: '/tmp/new.png' }])
     expect(onStart.mock.calls.at(-1)?.[4]?.map(file => file.名)).toEqual(['first.csv', 'new.csv'])
+  })
+})
+
+describe("附件引用必须逐项匹配", () => {
+  function prepare() {
+    const attachSave = vi.fn(async (_workspace: string, _id: string, files: { 名: string }[]) =>
+      ({ 相对路径们: files.map(file => `saved/${file.名}`) }))
+    const onSend = vi.fn()
+    window.dawn = { pathForFile: (file: File) => `/tmp/${file.name}`, attachSave } as unknown as NonNullable<typeof window.dawn>
+    render(<ConversationView session={session} items={[]} workspace="/work" onSend={onSend} />)
+    fireEvent.change(box(), { target: { value: '' } })
+    return { attachSave, onSend }
+  }
+
+  it("移除短文件名后，同前缀的剩余文件不会让它重新落盘", async () => {
+    const { attachSave, onSend } = prepare()
+    await attach('a.csv', 'text/csv')
+    await attach('a.csv.bak', 'text/plain')
+    fireEvent.click(screen.getByRole('button', {name:'不引用 a.csv'}))
+    await submit(box().value)
+    expect(attachSave.mock.calls[0]?.[2].map(f => f.名)).toEqual(['a.csv.bak'])
+    expect(onSend.mock.calls[0]?.[0]).toBe('@saved/a.csv.bak')
+  })
+
+  it("更长的引用排在前面时按完整文件名替换，保留句末标点和重复引用", async () => {
+    const { onSend } = prepare()
+    await attach('a.csv', 'text/csv')
+    await attach('a.csv.bak', 'text/plain')
+    await submit('比较 @a.csv.bak，@a.csv 和 @a.csv。')
+    expect(onSend.mock.calls[0]?.[0]).toBe('比较 @saved/a.csv.bak，@saved/a.csv 和 @saved/a.csv。')
+  })
+
+  it("删除最后一项后，空白草稿不能被提交", async () => {
+    const { onSend, attachSave } = prepare()
+    await attach('a.csv', 'text/csv')
+    fireEvent.click(screen.getByRole('button', {name:'不引用 a.csv'}))
+    await act(async () => { fireEvent.submit(box().form!) })
+    expect(onSend).not.toHaveBeenCalled()
+    expect(attachSave).not.toHaveBeenCalled()
   })
 })

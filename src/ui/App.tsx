@@ -1,3 +1,4 @@
+import { activeFiles, saveComposerFiles } from "./composer-files.js"
 import { useResultLocations } from "./result-locations.js"
 import { $fileClipboard } from "./file-operation-items.js"
 import { ResultPreviews, thumbnailLoader } from "./result-previews.js"
@@ -1750,28 +1751,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
          * 落进这段会话真实的工作区（没选目录时就是 scratch——`t.workspace` 是准的），
          * `@相对路径` 拼进第一句。失败当场抛，外面那层把字、图、文件都还回空态。
          */
-        let 首句 = firstMessage
-        // 令牌还在首句里的才落盘（引用栏 ×掉的当没发生过），令牌换写成落盘后的真实路径
-        const 活的 = (files ?? []).filter((f) => 首句?.includes(`@${f.令牌}`))
-        if (活的.length > 0) {
-          const save = window.dawn?.attachSave
-          if (!save) throw new Error("这个环境里没有落盘通道，外部文件发不出去")
-          const 落点 = t.workspace ?? t.scratchWorkspace ?? workspace
-          if (!落点) throw new Error("这段会话没有工作目录，外部文件没处放")
-          const 存 = await save(
-            落点,
-            t.sessionId,
-            await Promise.all(
-              活的.map(async (f) => ({
-                名: f.名,
-                ...(f.源路径 ? { 源路径: f.源路径 } : { 字节: new Uint8Array(await f.file!.arrayBuffer()) }),
-              })),
-            ),
-          )
-          活的.forEach((f, i) => {
-            首句 = 首句!.replace(`@${f.令牌}`, () => `@${存.相对路径们[i]!}`)
-          })
-        }
+        const 活的 = activeFiles(firstMessage, files ?? [])
+        const 首句 = firstMessage && 活的.length
+          ? await saveComposerFiles(firstMessage, 活的, t.workspace ?? t.scratchWorkspace ?? workspace, t.sessionId)
+          : firstMessage
         /**
          * **建完立刻把第一句发出去**（2026-08-12）。
          *
@@ -6726,7 +6709,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 if (remoteDraft) {
                   if (!firstMessage?.trim() && !images?.length) return
                   if (openingRemote.current) throw new Error(t("正在创建会话，请稍后重试"))
-                  if (files?.some(f => firstMessage?.includes(`@${f.令牌}`)))
+                  if (activeFiles(firstMessage, files ?? []).length)
                     throw new Error(t("请先从文件面板上传文件，再引用服务器上的路径。"))
                   if (!connections.some(c => c.id === remoteDraft.connectionId && c.projects?.some(p => p.path === remoteDraft.projectPath)))
                     throw new Error(t("服务器项目不存在，请刷新后重试"))

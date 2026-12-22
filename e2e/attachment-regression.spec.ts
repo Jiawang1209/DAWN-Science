@@ -46,3 +46,33 @@ test('特殊标点与大小写碰撞的外部附件均能发送，内容各自�
   expect(marker.files.map(file => file.原名)).toEqual(inputs.map(input => input.name))
   expect(JSON.stringify(dawn.requests)).toContain('数据_复核__v2.csv')
 })
+
+for (const screen of ['welcome', 'conversation']) {
+  test(`移除同名附件中的一项，只保存实际引用的文件 · ${screen}`, async ({ dawn }) => {
+    const { page } = dawn
+    if (screen === 'conversation') await 在项目里开会话(page)
+    await page.evaluate(() => {
+      const data = new DataTransfer()
+      for (const [name, content] of [['a.csv', 'removed'], ['a.csv.bak', 'backup'], ['a.csv', 'kept']] as const)
+        data.items.add(new File([content], name, { type: 'text/csv' }))
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await expect(page.locator('.at-rail-row')).toHaveCount(3)
+    await page.getByRole('button', { name: '不引用 a.csv', exact: true }).click()
+    await expect(page.locator('.at-rail-row')).toHaveCount(2)
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByText(/假模型已应答/).last()).toBeVisible()
+    const request = JSON.stringify(dawn.requests)
+    expect(request).toContain('/a.csv.bak')
+    expect(request).toContain('/a.csv')
+    expect(request).not.toContain('/a-2.csv')
+    if (screen === 'conversation') {
+      const root = join(dawn.workspace, '.dawn', 'attachments')
+      const session = join(root, readdirSync(root)[0]!)
+      const batch = join(session, readdirSync(session)[0]!)
+      expect(readFileSync(join(batch, 'a.csv'), 'utf8')).toBe('kept')
+      expect(readFileSync(join(batch, 'a.csv.bak'), 'utf8')).toBe('backup')
+      expect(readdirSync(batch).filter(name => !name.startsWith('.')).sort()).toEqual(['a.csv', 'a.csv.bak'])
+    }
+  })
+}

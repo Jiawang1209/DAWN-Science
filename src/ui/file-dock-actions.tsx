@@ -1,3 +1,4 @@
+import { externalDropFile } from "./transfer-files.js"
 import { useStore } from "@nanostores/react"
 import { $fileClipboard, FileOperationItems, type FileItem as Item } from "./file-operation-items.js"
 import {
@@ -236,11 +237,12 @@ export function useDockActions({
       const files: File[] = [],
         folders: File[] = []
       Array.from(e.dataTransfer.files).forEach((file, index) => {
+        if (!externalDropFile(file)) return
         const folder = items[index]?.webkitGetAsEntry?.()?.isDirectory
         if (folder) folders.push(file)
         else files.push(file)
       })
-      upload(directory, files, folders)
+      if (files.length || folders.length) upload(directory, files, folders)
       return
     }
     const { 有, 没有 } = paths(Array.from(e.dataTransfer.files))

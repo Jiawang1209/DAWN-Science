@@ -81,3 +81,17 @@ it('adds a Normal-mode selection to its linked conversation without sending Shel
   await waitFor(()=>expect(add).toHaveBeenCalledWith(expect.objectContaining({text:'输出片段'}),'agent'))
   expect(onInput).not.toHaveBeenCalled()
 })
+
+it('drops separate images of the same name and size once each, excluding a returning export', async () => {
+  const { box, get } = mount()
+  const files = ['one', 'two', 'staged'].map(data => new File([data], '图.png', { type: 'image/png' }))
+  window.dawn = { isDragExport: (file: File) => file === files[2] } as NonNullable<typeof window.dawn>
+  try {
+    fireEvent.drop(box, { dataTransfer: {
+      files, items: files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+    } })
+    await screen.findByRole('button', { name: '放大 截图.png' })
+    const add = get.mock.calls.find(([op]) => op === 'updateTerminalAgentAttachments')
+    expect(add?.[1].images.map((image: { data: string }) => image.data)).toEqual(['one', 'two'].map(data => btoa(data)))
+  } finally { delete window.dawn }
+})

@@ -1,3 +1,5 @@
+import { activeFiles, saveComposerFiles, useComposerFiles } from "./composer-files.js"
+import { externalDropFile, pictureFiles } from "./transfer-files.js"
 import { 安全文件名 as 可令牌名 } from '../files/attachment-names.js'
 import { SelectionActions } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
@@ -71,7 +73,7 @@ import { 子转录id, 执行那句 } from "../protocol/index.js"
 import { 没说话 } from "../protocol/events.js"
 import { TerminalPane } from "./terminal.js"
 import { Button, EmptyState, Loader, Row, 导出提示, type 导出提示态 } from "./primitives.js"
-import { $drafts, $slashItems, $退回的图, $failedDrafts, clearDraft, setDraft, restoreFailedDraft, takeFailedDraft, togglePalette, 退回输入框, 领退回的图, type ComposerImageAttachment, type ComposerFileAttachment } from "./state/view.js"
+import { $drafts, $slashItems, $退回的图, $failedDrafts, clearDraft, setDraft, draftOf, restoreFailedDraft, takeFailedDraft, togglePalette, 退回输入框, 领退回的图, type ComposerImageAttachment, type ComposerFileAttachment } from "./state/view.js"
 import { PermissionPill, type 权限档 } from "./permission-pill.js"
 import { SlashMenu, 在打斜杠, 斜杠选完, 筛斜杠, 按能压滤, 是方案前缀, 去掉方案前缀 } from "./slash-menu.js"
 import { 方案卡 } from "./plan-card.js"
@@ -920,14 +922,8 @@ function 报给协议(x: 待发的图) {
 async function 文件们成图(files: readonly File[]): Promise<待发的图[]> {
   const w = window as unknown as { dawn?: { pathForFile?: (f: File) => string } }
   const 出: 待发的图[] = []
-  const 见过 = new Set<string>()
   for (const blob of files) {
     if (!blob.type.startsWith("image/")) continue
-    // 两个来源可能指向同一张：**按「名字+大小」去重**，否则一次进来两张
-    const 记号 = `${blob.name}|${blob.size}|${blob.type}`
-    if (见过.has(记号)) continue
-    见过.add(记号)
-
     const path = w.dawn?.pathForFile?.(blob) ?? ""
     if (path) {
       出.push({ from: "path", path, 名: blob.name || 基名(path) })
@@ -952,12 +948,6 @@ async function 文件们成图(files: readonly File[]): Promise<待发的图[]> 
   return 出
 }
 
-// A native export can come back anywhere in the window, alone or alongside
-// real attachments. Exclude only the staged file, never an external namesake.
-function externalDropFile(file: File) {
-  return !window.dawn?.isDragExport?.(file)
-}
-
 // 主区、开场页和侧边对话各自接收落在本会话内的文件。React 的浮层
 // 也会沿组件树冒泡，要按实际 DOM 落点排除挂在会话外的菜单、弹窗。
 function conversationFileDrop(
@@ -977,22 +967,10 @@ function conversationFileDrop(
       if (e.defaultPrevented || !accepts(e)) return
       e.preventDefault()
       const files = Array.from(e.dataTransfer.files)
-      if (images) images(捡出图片文件(e.dataTransfer).filter(externalDropFile))
+      if (images) images(pictureFiles(e.dataTransfer).filter(externalDropFile))
       attach(files.filter(file => (!images || !file.type.startsWith("image/")) && externalDropFile(file)))
     },
   }
-}
-
-/** 一次拖拽/粘贴里所有的图片文件。**`items` 与 `files` 都要看**，见下 */
-function 捡出图片文件(dt: DataTransfer | null): File[] {
-  if (!dt) return []
-  return [
-    ...Array.from(dt.items)
-      .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
-      .map((it) => it.getAsFile())
-      .filter((f): f is File => !!f),
-    ...Array.from(dt.files).filter((f) => f.type.startsWith("image/")),
-  ]
 }
 
 /**
@@ -1154,7 +1132,7 @@ function 接收粘贴附件(
   receive: (files: readonly File[]) => void,
   收文件: (files: readonly File[]) => void,
 ): boolean {
-  const images = 捡出图片文件(e.clipboardData)
+  const images = pictureFiles(e.clipboardData)
   const files = Array.from(e.clipboardData.files).filter(f => !f.type.startsWith("image/"))
   if (!images.length && !files.length) return false
   e.preventDefault()
@@ -4340,7 +4318,6 @@ export function ConversationView({
    * 拖拽的文件拿得到真实路径就记路径（落盘时主进程直接复制，字节不过 IPC）；
    * 剪贴板来的没有路径，握着 File 等发送时取字节。
    */
-  const [待发文件, 设待发文件] = useState<排队的外部文件[]>([])
   const selectionQuotes = useStore($selectionQuotes)[session.sessionId] ?? []
   const quoteSourceJump = useStore($selectionQuoteJump)
   const failedDraft = useStore($failedDrafts)[session.sessionId]
@@ -4366,23 +4343,8 @@ export function ConversationView({
    * 只给一段文本（文件名）和 `text/uri-list`（`file://` 地址）。不看后者的话，
    * 裸文件名会被当普通文本粘进草稿，模型再去找这个名字当然找不到（2026-08-25 作者撞的）。
    */
-  const 收外部文件 = useCallback((files: readonly File[]) => {
-    if (files.length === 0) return
-    const 新的 = files.map((f) => {
-      const p = window.dawn?.pathForFile?.(f) ?? ""
-      return { 名: f.name || "未命名", 令牌: 可令牌名(f.name || "未命名"), 字节数: f.size, ...(p ? { 源路径: p } : { file: f }) }
-    })
-    设待发文件((前) => [...前, ...新的])
-    插令牌(新的.map((x) => x.令牌))
-  }, [插令牌])
-  const 收源路径们 = useCallback((路径们: readonly string[]) => {
-    const 新的 = 路径们.map((p) => {
-      const 名 = p.split("/").pop() || "未命名"
-      return { 名, 令牌: 可令牌名(名), 字节数: 0, 源路径: p }
-    })
-    设待发文件((前) => [...前, ...新的.filter((x) => !前.some((y) => y.源路径 === x.源路径))])
-    插令牌(新的.map((x) => x.令牌))
-  }, [插令牌])
+  const [待发文件, 设待发文件, 收外部文件, restoreFiles] = useComposerFiles(插令牌)
+  const 收源路径们 = 收外部文件
   const 从uri单收 = useCallback((dt: DataTransfer | null): boolean => {
     const 列 = (dt?.getData("text/uri-list") ?? "")
       .split(/\r?\n/)
@@ -4502,10 +4464,12 @@ export function ConversationView({
     if (输入框.current?.dataset.composing === 'true') return
     const returned = takeFailedDraft(session.sessionId)
     if (!returned) return
-    设待发图(current => [...returned.images, ...current])
-    设待发文件(current => [...returned.files, ...current])
-    补预览(returned.images, 设待发图)
-  }, [session.sessionId])
+    const images = returned.flatMap(value => value.images)
+    const texts = restoreFiles(returned)
+    setDraft(session.sessionId, [...texts, draftOf(session.sessionId)].filter(value => value.trim()).join("\n\n"))
+    设待发图(current => [...images, ...current])
+    补预览(images, 设待发图)
+  }, [session.sessionId, restoreFiles])
   useEffect(() => { if (failedDraft) restoreFailures() }, [failedDraft, restoreFailures])
   const [艾特选中, 设艾特选中] = useState(0)
   const [艾特关了, 设艾特关了] = useState(false)
@@ -5022,7 +4986,7 @@ export function ConversationView({
   const suggestionTurnId = lastTurn?.type === "turn" && lastTurn.who === "agent" && lastTurn.final ? lastTurn.id : ""
   const nextPrompt = useNextPrompt(
     `${session.sessionId}:${suggestionTurnId}:${model?.provider ?? ""}:${model?.model ?? ""}`,
-    session.kind === "native" && !busy && !disabled && !pendingPlan && pendingQuestions.length === 0 && !待答权限 && !plotAttachment && draft === "" && 待发图.length === 0 && 待发文件.length === 0,
+    session.kind === "native" && !busy && !disabled && !pendingPlan && pendingQuestions.length === 0 && !待答权限 && !plotAttachment && draft === "" && 待发图.length === 0,
     onSuggestNextPrompt,
     suggestionTurnId,
   )
@@ -5444,7 +5408,7 @@ export function ConversationView({
            * 「看看这张图」这种意图，人常常懒得打字——
            * 拦下来的话表现是「按了发送什么都没发生」。
            */
-          if (!plotAttachment && !text && 待发图.length === 0 && 待发文件.length === 0 && selectionQuotes.length === 0) return
+          if (!plotAttachment && !text && 待发图.length === 0 && selectionQuotes.length === 0) return
           /**
            * **`/plan`（先出方案，2026-09-27，D4）**：界面拦下来切开关，**不把 `/plan` 送给模型**。
            * `/plan 问题` = 打开开关 + 发「问题」；只打 `/plan` = 只打开开关。
@@ -5462,7 +5426,7 @@ export function ConversationView({
               return
             }
             text = 去掉方案前缀(text)
-            if (!text && 待发图.length === 0 && 待发文件.length === 0) {
+            if (!text && 待发图.length === 0) {
               clearDraft(session.sessionId)
               设发送出错(undefined)
               void onSetPlan(true).catch((e: unknown) => {
@@ -5478,7 +5442,7 @@ export function ConversationView({
            * 失败（这一轮还在跑、写权不在）照「乐观清空、失败还回去」那一套：话放回框里，原因写在框下。
            */
           // `/plan /compact x`：`/plan` 已经被剥掉，余下的是**方案期里的一个问题**，不再当斜杠命令拦（否则开关没开、倒去压缩了）
-          const 压缩令 = !先开方案 && onCompact && selectionQuotes.length === 0 && 待发图.length === 0 && 待发文件.length === 0 ? 是压缩命令(text) : undefined
+          const 压缩令 = !先开方案 && onCompact && selectionQuotes.length === 0 && 待发图.length === 0 ? 是压缩命令(text) : undefined
           if (压缩令 && onCompact) {
             clearDraft(session.sessionId)
             设发送出错(undefined)
@@ -5540,7 +5504,7 @@ export function ConversationView({
           const 这次的引用 = takeSelectionQuotes(session.sessionId)
           const 这次的图 = plotAttachment?.image ? [...待发图, plotAttachment.image] : 待发图
           if (plotAttachment) setPlotAttachment(session.sessionId)
-          const 这次的文件 = 待发文件
+          const 这次的文件 = activeFiles(preparedScript?.instruction ?? text, 待发文件)
           设待发图([])
           设待发文件([])
           设附过文件(false)
@@ -5574,30 +5538,7 @@ export function ConversationView({
             // 先切好开关再发：这一句要在方案期里被模型读到。切不成就整句不发（下面 catch 把原话还回去）
             if (先开方案) await onSetPlan!(true)
             let 终文 = preparedScript?.instruction ?? text
-            // **令牌还在草稿里的才落盘**：引用栏 ×掉的（令牌被抠掉）就当没发生过——磁盘无痕
-            const 活的 = 这次的文件.filter((f) => 终文.includes(`@${f.令牌}`))
-            if (活的.length > 0) {
-              const save = window.dawn?.attachSave
-              if (!save) throw new Error("这个环境里没有落盘通道，外部文件发不出去")
-              if (!workspace) throw new Error("这段对话没有工作目录，外部文件没处放——先选择工作目录")
-              const 存 = await save(
-                workspace,
-                session.sessionId,
-                await Promise.all(
-                  活的.map(async (f) => ({
-                    名: f.名,
-                    ...(f.源路径 ? { 源路径: f.源路径 } : { 字节: new Uint8Array(await f.file!.arrayBuffer()) }),
-                  })),
-                ),
-              )
-              // 逐个把 `@令牌` 换写成落盘后的 `@相对路径`（同名多份时按插入顺序对上第一个未换的）
-              // **替换值走函数**（审查 debug J16）：`.replace(串, 串)` 里第二个参数是**替换模式**——
-              // 路径含 `$`（`report$1.csv` → `@uploads/report$1.csv`）会被当成 `$1` 捕获组引用而被吃掉/变形。
-              // 函数返回值不做任何 `$` 解释，原样写入。
-              活的.forEach((f, i) => {
-                终文 = 终文.replace(`@${f.令牌}`, () => `@${存.相对路径们[i]!}`)
-              })
-            }
+            if (这次的文件.length) 终文 = await saveComposerFiles(终文, 这次的文件, workspace, session.sessionId)
             /**
              * **不忙时一个多余的参数都不传。**「空数组」「不给」在协议上同义，
              * 在调用点上不是：多一个 `undefined` 会让所有
@@ -5983,7 +5924,7 @@ export function ConversationView({
                 void onSetPlan(on).catch((e: unknown) => 设发送出错(e instanceof Error ? e.message : String(e)))
               } : undefined } } : {})}
               {...(workspace ? { workspace } : {})}
-              ready={待发图.length > 0 || 附过文件 || 待发文件.some((f) => draft.includes(`@${f.令牌}`))}
+              ready={待发图.length > 0 || 附过文件 || activeFiles(draft, 待发文件).length > 0}
               /* 草稿住在 `$drafts` 里、按会话分家——不是组件里的一个 useState */
               onInsert={(文本) => {
                 setDraft(session.sessionId, draft ? `${draft} ${文本}` : 文本)
@@ -7333,15 +7274,22 @@ export function EmptyConversation({
    */
   const [空态图, 设空态图] = useState<待发的图[]>([])
   /** 空态排队的外部文件（2026-08-25 作者实测在空态粘 / 拖没反应——原来的「空态不收」边界撤了） */
-  const [空态文件, 设空态文件] = useState<排队的外部文件[]>([])
+  const 空插令牌 = useCallback((令牌们: readonly string[]) => {
+    if (令牌们.length === 0) return
+    // 尾随一个空格：插完光标若正停在令牌末尾，会被 `在打艾特` 当成「正在打的 @」——菜单弹开、chip 不进栏（2026-08-25 作者截图）
+    const 添 = 令牌们.map((t) => `@${t}`).join(" ") + " "
+    设草稿((前) => (前 ? (/\s$/.test(前) ? `${前}${添}` : `${前} ${添}`) : 添))
+  }, [])
+  const [空态文件, 设空态文件, 空收, restoreWelcomeFiles] = useComposerFiles(空插令牌)
+  const 空源收 = 空收
   const welcomeRecoveries = useRef<{ text?: string | undefined; images: readonly 待发的图[]; files: readonly 排队的外部文件[] }[]>([])
   const flushWelcomeRecoveries = () => {
     if (输入框.current?.dataset.composing === 'true' || !welcomeRecoveries.current.length) return
     const returned = welcomeRecoveries.current
     welcomeRecoveries.current = []
-    设草稿(current => [...returned.map(value => value.text ?? ''), current].filter(value => value.trim()).join("\n\n"))
+    const texts = restoreWelcomeFiles(returned)
+    设草稿(current => [...texts, current].filter(value => value.trim()).join("\n\n"))
     设空态图(current => [...returned.flatMap(value => value.images), ...current])
-    设空态文件(current => [...returned.flatMap(value => value.files), ...current])
   }
   const recoverWelcome = (text: string | undefined, images: readonly 待发的图[], files: readonly 排队的外部文件[]) => {
     welcomeRecoveries.current.push({ text, images, files })
@@ -7349,29 +7297,6 @@ export function EmptyConversation({
   }
   const [空看大图, 设空看大图] = useState<待发的图 | undefined>(undefined)
   const [空高亮滚, 设空高亮滚] = useState(0)
-  const 空插令牌 = useCallback((令牌们: readonly string[]) => {
-    if (令牌们.length === 0) return
-    // 尾随一个空格：插完光标若正停在令牌末尾，会被 `在打艾特` 当成「正在打的 @」——菜单弹开、chip 不进栏（2026-08-25 作者截图）
-    const 添 = 令牌们.map((t) => `@${t}`).join(" ") + " "
-    设草稿((前) => (前 ? (/\s$/.test(前) ? `${前}${添}` : `${前} ${添}`) : 添))
-  }, [])
-  const 空收 = useCallback((files: readonly File[]) => {
-    if (files.length === 0) return
-    const 新的 = files.map((f) => {
-      const p = window.dawn?.pathForFile?.(f) ?? ""
-      return { 名: f.name || "未命名", 令牌: 可令牌名(f.name || "未命名"), 字节数: f.size, ...(p ? { 源路径: p } : { file: f }) }
-    })
-    设空态文件((前) => [...前, ...新的])
-    空插令牌(新的.map((x) => x.令牌))
-  }, [空插令牌])
-  const 空源收 = useCallback((路径们: readonly string[]) => {
-    const 新的 = 路径们.map((p) => {
-      const 名 = p.split("/").pop() || "未命名"
-      return { 名, 令牌: 可令牌名(名), 字节数: 0, 源路径: p }
-    })
-    设空态文件((前) => [...前, ...新的.filter((x) => !前.some((y) => y.源路径 === x.源路径))])
-    空插令牌(新的.map((x) => x.令牌))
-  }, [空插令牌])
   const { pasteFilename, pasteImageText } = useComposerPaste("welcome", (value, caret) => {
     设草稿(value)
     设光标(caret)
@@ -7427,7 +7352,10 @@ export function EmptyConversation({
    */
   const 提交开场 = useComposerCallback((agent: string, 文本: string | undefined) => {
     const 这次的图 = 空态图
-    const 这次的文件 = 空态文件
+    const 这次的文件 = activeFiles(草稿, 空态文件)
+    if (文本 && 文本 !== 草稿.trim() && 这次的文件.length) {
+      文本 += " " + 这次的文件.map(f => `@${f.令牌}`).join(" ")
+    }
     设空态图([])
     设空态文件([])
     设空态附过(false)
@@ -7530,7 +7458,7 @@ export function EmptyConversation({
               let t = (输入框.current?.value ?? 草稿).trim()
               const 原话 = t
               // **只有图、没有字也算一句话**（与对话里那一份同一条）
-              if (!t && 空态图.length === 0 && 空态文件.length === 0) return
+              if (!t && 空态图.length === 0) return
               /**
                * `/plan`（先出方案，2026-09-27）：与对话里那一份同一条——界面拦下、切开关、余下的照常发。
                * （这一段里 `t` 盖住了 i18n 的 `t`，不许调 `t()`；原因句由 App 译好了给进来。）
@@ -7542,7 +7470,7 @@ export function EmptyConversation({
                 }
                 先出方案.onToggle(true)
                 t = 去掉方案前缀(t)
-                if (!t && 空态图.length === 0 && 空态文件.length === 0) {
+                if (!t && 空态图.length === 0) {
                   设草稿("")
                   return
                 }
@@ -7560,7 +7488,7 @@ export function EmptyConversation({
                * 「字和图一起消失，屏幕上什么都没有」。
                */
               const 这次的图 = 空态图
-              const 这次的文件 = 空态文件
+              const 这次的文件 = activeFiles(t, 空态文件)
               设空态图([])
               设空态文件([])
               设空态附过(false)
@@ -7731,7 +7659,7 @@ export function EmptyConversation({
 
                   {...(先出方案 ? { plan: { on: 先出方案.on, reason: 先出方案.不能的原因, onToggle: 先出方案.onToggle } } : {})}
                   {...(工作目录 ? { workspace: 工作目录 } : {})}
-                  ready={空态图.length > 0 || 空态附过 || 空态文件.some((f) => 草稿.includes(`@${f.令牌}`))}
+                  ready={空态图.length > 0 || 空态附过 || activeFiles(草稿, 空态文件).length > 0}
                   onInsert={(文本) => {
                     设草稿((前) => (前 ? `${前} ${文本}` : 文本))
                     设空态附过(true)

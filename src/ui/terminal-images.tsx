@@ -112,6 +112,7 @@ export function TerminalImageShell({ client, terminalId, state, chunks, onInput,
     catch (e) { if (active.current && gen === generation.current) setError(e instanceof Error ? e.message : String(e)) }
   }
   return <div className="terminal-image-shell" ref={root}
+    data-file-drop-target={state.mode === 'dawn' && state.sessionId ? 'terminal-conversation' : undefined}
     onPasteCapture={event => {
       const files = pictureFiles(event.clipboardData)
       if (!files.length) return
@@ -121,8 +122,9 @@ export function TerminalImageShell({ client, terminalId, state, chunks, onInput,
     onDragOverCapture={event => { if (Array.from(event.dataTransfer.items ?? []).some(i => i.kind === 'file')) event.preventDefault() }}
     onDropCapture={event => {
       const files = pictureFiles(event.dataTransfer)
-      if (!files.length) return
+      if (!files.length && !event.dataTransfer.files.length) return
       event.preventDefault(); event.stopPropagation()
+      if (!files.length) return
       if (state.mode === 'dawn') void add(files)
     }}
     onKeyDownCapture={event => { if ((busy.current || quoteBusy.current) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation() } }}>

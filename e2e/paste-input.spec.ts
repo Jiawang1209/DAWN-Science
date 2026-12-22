@@ -63,7 +63,9 @@ test("**拖拽外部文件也进 @**；概览里能看到用量并两步清理",
   await page.evaluate(() => {
     const dt = new DataTransfer()
     dt.items.add(new File([new TextEncoder().encode("x1")], "拖来.txt", { type: "text/plain" }))
-    document.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }))
+    document.querySelector("main .conversation .turns")!.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+    )
   })
   await expect(page.locator(".at-rail-row")).toHaveCount(1)
   const 框 = page.locator(".composer-box textarea")

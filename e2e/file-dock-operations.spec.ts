@@ -467,6 +467,18 @@ test("外部拖入可在坞底取消，离开取消区可继续导入或拖到�
   await expect(zone).toBeHidden()
   await expect(panel.locator(".file-drop-layer")).toBeHidden()
   await expect(composer).toHaveValue("")
+  // A drag can cross the file dock without being dropped in a conversation.
+  for (const selector of ["aside.sidebar", ".topbar-conversation", ".right-dock .dock-tabs-row"]) {
+    const outside = page.locator(selector)
+    await drag("dragEnter", target)
+    await drag("dragOver", target)
+    await expect(zone).toBeVisible()
+    await drag("dragOver", outside)
+    await expect(zone).toBeHidden()
+    await drag("drop", outside)
+    await expect(composer).toHaveValue("", { timeout: 1500 })
+    await expect(page.locator(".at-rail-row")).toHaveCount(0)
+  }
   await drag("dragEnter", target)
   await drag("dragOver", zone)
   await expect(zone).toHaveAttribute("data-active", "")

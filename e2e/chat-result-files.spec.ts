@@ -133,7 +133,7 @@ test("结果只向外拖出副本，取消和拖回不添加附件，外部同�
   }
   await drop(staged)
   await expect(input).toHaveValue("")
-  // Drops on the window chrome also reach the document-level attachment handler.
+  // Window chrome must reject drops even when a conversation is open.
   await drop(staged, page.locator("main.main"))
   await expect(input).toHaveValue("", { timeout: 1500 })
   const external = join(dir, workbook)

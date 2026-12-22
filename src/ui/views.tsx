@@ -958,10 +958,29 @@ function externalDropFile(file: File) {
   return !window.dawn?.isDragExport?.(file)
 }
 
-function droppedAttachments(e: DragEvent) {
-  const files = Array.from(e.dataTransfer?.files ?? [])
-  if (files.length) e.preventDefault()
-  return files.filter(externalDropFile)
+// 主区、开场页和侧边对话各自接收落在本会话内的文件。React 的浮层
+// 也会沿组件树冒泡，要按实际 DOM 落点排除挂在会话外的菜单、弹窗。
+function conversationFileDrop(
+  attach: (files: readonly File[]) => void,
+  images?: (files: readonly File[]) => void,
+) {
+  const accepts = (e: React.DragEvent<HTMLDivElement>) =>
+    e.target instanceof Node && e.currentTarget.contains(e.target) && e.dataTransfer.types.includes("Files")
+  return {
+    "data-file-drop-target": "conversation",
+    onDragOver(e: React.DragEvent<HTMLDivElement>) {
+      if (!accepts(e)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = "copy"
+    },
+    onDrop(e: React.DragEvent<HTMLDivElement>) {
+      if (e.defaultPrevented || !accepts(e)) return
+      e.preventDefault()
+      const files = Array.from(e.dataTransfer.files)
+      if (images) images(捡出图片文件(e.dataTransfer).filter(externalDropFile))
+      attach(files.filter(file => (!images || !file.type.startsWith("image/")) && externalDropFile(file)))
+    },
+  }
 }
 
 /** 一次拖拽/粘贴里所有的图片文件。**`items` 与 `files` 都要看**，见下 */
@@ -3984,7 +4003,7 @@ export function ConversationView({
   待发?: readonly QueuedMessage[] | undefined
   /**
    * 坞里那一段（侧边对话 2026-09-24）。它管两件事：
-   * - 文件拖放 / 粘贴按「落在坞格里的归坞里」分家（见下面 `归我`）；
+   * - 文件拖放按实际会话落点接收，粘贴按侧边和主区区分；
    * - 标题不画 `h1.conv-title`，换成 `坞头.标题`——`.conv-title` 是「主区那段」的判据（e2e 夹具就等它），
    *   一页两个就指向两处。
    *
@@ -4347,32 +4366,8 @@ export function ConversationView({
   /** 上一次发送为什么没成。**摆在输入卡旁边**，不是丢进某个角落的提示 */
   const [发送出错, 设发送出错] = useState<string | undefined>(undefined)
   const { receive, deferSend } = useComposerImages(session.sessionId, 输入框, 设待发图, 设发送出错)
-  /** 整页拖拽（学它的 page-level drop）：图走「随轮送字节」的老路，其余进外部文件队列 */
   useEffect(() => {
-    const onDragover = (e: DragEvent) => {
-      if ([...(e.dataTransfer?.items ?? [])].some((it) => it.kind === "file")) e.preventDefault()
-    }
-    /**
-     * **两段对话同时在屏上时，页面级的拖放 / 粘贴只归一段**（侧边对话，2026-09-24）：
-     * 落在坞格（`.side-chat`）里的归坞里那段，其余归主区那段。不分的话一次拖放进两个输入框。
-     */
     const 归我 = (e: Event) => (e.target instanceof Element && !!e.target.closest(".side-chat")) === !!紧凑
-    const onDrop = (e: DragEvent) => {
-      // 卡上已有自己的 onDrop（拖图那条老路）：它接住的（preventDefault 过）这里不再收，收两次 = 两个 chip
-      if (e.defaultPrevented) return
-      if (!归我(e)) return
-      const files = droppedAttachments(e)
-      if (files.length === 0) return
-      const 图 = files.filter((f) => f.type.startsWith("image/"))
-      const 其余 = files.filter((f) => !f.type.startsWith("image/"))
-      if (图.length > 0 && session.kind === "native") {
-        receive(图)
-        收外部文件(其余)
-      } else {
-        // 非 native 会话收不下图片字节——图也按外部文件落盘走 @ 引用
-        收外部文件(files)
-      }
-    }
     /**
      * 粘贴也在**页面级**听（2026-08-25 作者实测「粘贴没效果」——光标不在输入框里时，
      * 挂在 textarea 上的 onPaste 根本不会响；dsh-paste-input 原版就是 document 级）。
@@ -4405,12 +4400,8 @@ export function ConversationView({
         收外部文件(files)
       }
     }
-    document.addEventListener("dragover", onDragover)
-    document.addEventListener("drop", onDrop)
     document.addEventListener("paste", onPaste)
     return () => {
-      document.removeEventListener("dragover", onDragover)
-      document.removeEventListener("drop", onDrop)
       document.removeEventListener("paste", onPaste)
     }
   }, [收外部文件, session.kind, 紧凑, pasteImageText, receive])
@@ -5146,7 +5137,8 @@ export function ConversationView({
   )
 
   return (
-    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}>
+    <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}
+      {...(!folderNotice && conversationFileDrop(收外部文件, session.kind === "native" ? receive : undefined))}>
       <ButtonHintLayer root={对话根} className="conversation" />
       {!disabled ? <SelectionActions root={对话根} sessionId={session.sessionId} onAdd={quote => { addSelectionQuote(session.sessionId, quote); 对话根.current?.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus() }} onSideAsk={onSelectionSideAsk} /> : null}
       {/* agent 名与 kind 已经搬到 composer 的 pill 里——**一个事实只显示一次**。
@@ -5360,16 +5352,7 @@ export function ConversationView({
 
       {folderNotice ?? <form
         className={`composer${拖着 ? " dropping" : ""}`}
-        /**
-         * **拖一张图进来，和粘贴、和 `＋` 是同一件事**（2026-08-13，作者要的）。
-         *
-         * `onDragOver` 必须 `preventDefault`——**不拦，浏览器就不认这里能放东西**，
-         * 而且松手时它会把整个窗口导航到那张图上（那时对话就没了）。
-         *
-         * 挂在整张 `form` 上而不是 textarea 上：**人是往「输入卡」上拖的**，
-         * 而不是往那个精确的文字区域。命中区小一圈的表现是
-         * 「有时候能放、有时候放不进去」。
-         */
+        /* 输入卡只维护拖入高亮，文件统一交给所在的会话处理。 */
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("Files")) return
           e.preventDefault()
@@ -5379,13 +5362,7 @@ export function ConversationView({
           // **只有真的离开这张卡才收**：拖过内部的按钮也会冒出 dragleave
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) 设拖着(false)
         }}
-        onDrop={(e) => {
-          const 图们 = 捡出图片文件(e.dataTransfer).filter(externalDropFile)
-          设拖着(false)
-          if (图们.length === 0) return // 拖的不是图：交给浏览器，我们不掺和
-          e.preventDefault()
-          receive(图们)
-        }}
+        onDrop={() => 设拖着(false)}
         onSubmit={(e) => {
           e.preventDefault()
           /**
@@ -7405,19 +7382,6 @@ export function EmptyConversation({
     }).catch(() => {})
   }, [空源收])
   useEffect(() => {
-    const onDragover = (e: DragEvent) => {
-      if ([...(e.dataTransfer?.items ?? [])].some((it) => it.kind === "file")) e.preventDefault()
-    }
-    const onDrop = (e: DragEvent) => {
-      if (e.defaultPrevented) return
-      // 落在坞里那段对话上的归它（侧边对话，2026-09-24）
-      if (e.target instanceof Element && e.target.closest(".side-chat")) return
-      const files = droppedAttachments(e)
-      if (files.length === 0) return
-      const 图 = files.filter((f) => f.type.startsWith("image/"))
-      receive(图)
-      空收(files.filter((f) => !f.type.startsWith("image/")))
-    }
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented) return
       if (e.target instanceof Element && e.target.closest(".composer-box, input, textarea, [contenteditable=true]")) return
@@ -7438,12 +7402,8 @@ export function EmptyConversation({
       receive(图)
       空收(files.filter((f) => !f.type.startsWith("image/")))
     }
-    document.addEventListener("dragover", onDragover)
-    document.addEventListener("drop", onDrop)
     document.addEventListener("paste", onPaste)
     return () => {
-      document.removeEventListener("dragover", onDragover)
-      document.removeEventListener("drop", onDrop)
       document.removeEventListener("paste", onPaste)
     }
   }, [空收, 空uri收, 空系统收, pasteImageText, receive])
@@ -7478,7 +7438,7 @@ export function EmptyConversation({
     if (!deferSend(() => 提交开场(agent, 文本))) 提交开场(agent, 文本)
   }
   return (
-    <div className="conversation empty-conv">
+    <div className="conversation empty-conv" {...(first && conversationFileDrop(空收, receive))}>
       {first ? (
         <div className="welcome">
           <img className="welcome-mark" src={rpIcon} alt="" aria-hidden="true" />
@@ -7540,13 +7500,7 @@ export function EmptyConversation({
             onDragLeave={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) 设空态拖着(false)
             }}
-            onDrop={(e) => {
-              const 图们 = 捡出图片文件(e.dataTransfer).filter(externalDropFile)
-              设空态拖着(false)
-              if (图们.length === 0) return
-              e.preventDefault()
-              receive(图们)
-            }}
+            onDrop={() => 设空态拖着(false)}
             onSubmit={(e) => {
               e.preventDefault()
               const form = e.currentTarget

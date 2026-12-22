@@ -489,3 +489,45 @@ for (const [宽, 高] of [[1280, 900], [1920, 1080]] as const) {
     await test.info().attach("aligned-composers", { body: await page.screenshot(), contentType: "image/png" })
   })
 }
+
+test("拖放只给落点所在的会话添加附件，其他区域取消", async ({ dawn }) => {
+  const { page } = dawn
+  await 主区(page).locator(".composer-card").waitFor()
+  await 坞里另开一段(page)
+  const cdp = await page.context().newCDPSession(page)
+  const image = join(dawn.dir, "图.png")
+  writeFileSync(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))
+  const drop = async (selector: string, name: string) => {
+    const file = join(dawn.dir, name)
+    writeFileSync(file, "id,value\nA,1")
+    const box = (await page.locator(selector).boundingBox())!
+    const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2)
+    const effect = await page.evaluateHandle(() => {
+      const result = { value: "" }
+      document.addEventListener("dragover", e => {
+        queueMicrotask(() => { result.value = e.dataTransfer!.dropEffect })
+      }, { once: true, capture: true })
+      return result
+    })
+    for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+      await cdp.send("Input.dispatchDragEvent", { type, x, y,
+        data: { items: [], files: [file, image], dragOperationsMask: 1 },
+      })
+    }
+    return (await effect.jsonValue()).value
+  }
+  expect(await drop(".sidebar", "忽略.csv")).toBe("none")
+  expect(await drop(".right-dock .dock-tabs-row", "页签.csv")).toBe("none")
+  await expect(page.locator(".at-rail-row")).toHaveCount(0, { timeout: 1500 })
+  await expect(page.locator(".attached-one")).toHaveCount(0)
+  expect(await drop(".side-chat .conversation .turns", "侧边.csv")).toBe("copy")
+  await expect(坞(page).locator(".attached-one")).toHaveCount(1)
+  await expect(主区(page).locator(".attached-one")).toHaveCount(0)
+  await expect(框(坞(page))).toHaveValue("@侧边.csv ")
+  await expect(主区(page).locator("textarea.composer-field")).toHaveValue("")
+  await drop("main .empty-conv .composer", "开场.csv")
+  await expect(主区(page).locator(".attached-one")).toHaveCount(1)
+  await expect(坞(page).locator(".attached-one")).toHaveCount(1)
+  await expect(主区(page).locator("textarea.composer-field")).toHaveValue("@开场.csv ")
+  await expect(框(坞(page))).toHaveValue("@侧边.csv ")
+})

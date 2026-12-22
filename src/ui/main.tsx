@@ -75,6 +75,18 @@ loadLang()
  */
 装上补丢掉的抬起()
 
+// 在页签排序、编辑器等组件处理事件前拦截落错位置的文件。
+// 纯文本拖放和应用内排序不带 Files，继续交给原来的组件。
+function cancelOutsideFileDrop(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes("Files")) return
+  if (event.target instanceof Element && event.target.closest("[data-file-drop-target]")) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.dataTransfer.dropEffect = "none"
+}
+document.addEventListener("dragover", cancelOutsideFileDrop, true)
+document.addEventListener("drop", cancelOutsideFileDrop, true)
+
 /**
  * 输入法诊断（2026-09-08）——**默认不装**，见 `ime-trace.ts` 的文件头。
  * 开：控制台里 `localStorage.setItem("dawn.debug.ime","1")` 再刷新。

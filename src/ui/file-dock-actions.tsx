@@ -293,6 +293,7 @@ export function useDockActions({
     revealCurrent: !remote && current && parentFilePath(current) ? () => perform({ action: "reveal", source: current }) : undefined,
     pending: pending ? t("正在处理文件…") : undefined,
     handlers: {
+      "data-file-drop-target": "files",
       onPointerDown: pointerDown,
       onKeyDown: keyDown,
       onDragEnterCapture: external,

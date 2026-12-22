@@ -2405,7 +2405,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * `openFile` 走主区那条连接是对的，只换根。**连接对不上**（切地方那一拍，坞还没跟上）：不给源——
    * 菜单会说「没有可引用的文件」，好过拿另一台机器上的目录冒充。
    */
-  const 坞里那段所在 = (侧边id ? [...sessions, ...tempSessions].find((x) => x.sessionId === 侧边id) : undefined)?.remote
+  const 侧边会话 = 侧边id ? [...sessions, ...tempSessions].find((x) => x.sessionId === 侧边id) : undefined
+  const 坞里那段所在 = 侧边会话?.remote
+  const splitChat = rightDockOpen && rightDockTenant === "chat" && !!侧边会话
   // A previously docked conversation may have been filed under another project.
   useEffect(() => {
     if (坞里那段所在 && 坞的地方 && $侧边地方.get() === 坞的地方 && $侧边会话id.get() === 侧边id &&
@@ -6240,6 +6242,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         * 那样 0.25s 的收合动画没有中间态，一下就没了。
         */}
       <div
+        data-split-chat={splitChat || undefined}
         className={`body${sidebarCollapsed ? " side-collapsed" : ""}`}
         style={
           {
@@ -6608,6 +6611,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               <CodeEditingContext.Provider value={codeEditing}>
               <ResultPreviews.Provider value={resultPreviews}>
               <ConversationView
+                splitChat={splitChat}
                 headerTarget={conversationHeaderTarget}
                 headerHasTabs={Boolean(会话页签)}
                 key={session.sessionId}
@@ -6683,6 +6687,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             </>
           ) : (
             currentIssue?<div className="conversation empty-conv">{noticeFor(currentIssue)}</div>:<EmptyConversation
+              splitChat={splitChat}
               workspaceIntent={homeWorkspaceIntent}
               agents={remoteDraft ? 远端能用的agentIds : agentIds}
               agentLabel={agentLabel}
@@ -7259,7 +7264,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 * 挂谁、拿下、对调都在这儿做，叶子只发回调。
                 */
               (() => {
-                const 挂着的 = 侧边id ? [...sessions, ...tempSessions].find((x) => x.sessionId === 侧边id) : undefined
+                const 挂着的 = 侧边会话
                 // 同一个地方的其他会话：不含主区那段、不含已挂着的、不含已归档；终端不是对话，不列
                 // 本机临时会话那一处（`t:`）列的是侧栏「会话」那一组（2026-09-25），挑哪拨见 `同处的会话`
                 const 同处 = !坞的地方
@@ -7303,7 +7308,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                       setView("conversation")
                     }}
                     onTakeOut={() => 从坞拿下()}
-                    conversation={挂着的 ? (现) => 对话回调(挂着的, 侧槽, 现) : undefined}
+                    conversation={挂着的 ? (现) => ({ ...对话回调(挂着的, 侧槽, 现), splitChat }) : undefined}
                   />
                 )
               })()

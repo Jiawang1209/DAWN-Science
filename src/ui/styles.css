@@ -2462,6 +2462,102 @@ textarea[data-moving-text] { cursor: move; }
   padding-left: 0;
   padding-right: 0;
 }
+.welcome-intro, .composer-attachments { display: contents; }
+
+/* 双对话时只有欢迎内容居中。短窗口里建议卡片独立滚动，两张输入卡始终贴底。 */
+.body[data-split-chat] {
+  & .empty-conv > .welcome {
+    height: 100%;
+    min-height: 0;
+    padding-block: 0;
+  }
+  & .welcome-intro {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: inherit;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--dawn-space-2);
+  }
+  & .welcome-intro > *, & .welcome > .composer { flex: none; }
+  /* 不让短窗或主区任务进度条单独压缩其中一边。 */
+  & :is(.main, .side-chat) .conversation .composer { --dawn-composer-field-h: inherit; }
+  @media (max-height: 620px) {
+    & .side-chat .conv-head { padding-block: var(--dawn-space-1); }
+    & .conversation .turns { padding-block: 0; }
+    & .conversation .composer { gap: var(--dawn-space-1); padding-block: var(--dawn-space-1); }
+  }
+  @container (max-width: 350px) {
+    /* 最窄的侧栏先截断模型名称，保留发送键与工具栏的位置。 */
+    & .side-chat .composer-footer:not(:has(.config-pill, .composer-status:not(:empty))) .composer-controls {
+      min-width: 0;
+      flex-basis: 0;
+    }
+  }
+
+  /* 附件在卡片上方独立占位，既不挤占正文的三行，也不覆盖会话消息。 */
+  & .composer > .composer-attachments:not(:empty) {
+    --attachment-row: 36px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: var(--attachment-row);
+    max-height: calc(2 * var(--attachment-row) + 2px);
+    border: 1px solid var(--dawn-stroke-4);
+    border-radius: var(--dawn-radius-md);
+    background: var(--dawn-surface-input);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    text-align: start;
+  }
+  @media (max-height: 590px) {
+    & .composer > .composer-attachments:not(:empty) { max-height: calc(var(--attachment-row) + 2px); }
+  }
+  & .composer-attachments > ul { display: contents; }
+  & .composer-attachments :is(.attached-one, .at-rail-row) {
+    justify-content: space-between;
+    width: auto;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    padding-inline: var(--dawn-space-2);
+    box-shadow: inset 0 -1px var(--dawn-stroke-4);
+  }
+  & .composer-attachments :is(.attached-open, .at-rail-path) {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    justify-content: flex-start;
+    gap: var(--dawn-space-2);
+    padding: 0;
+    color: var(--dawn-text-2);
+    font: var(--dawn-fs-meta) var(--dawn-font-mono);
+  }
+  & .composer-attachments :is(.attached-thumb, .at-rail-path > .icon) {
+    flex: none;
+    margin: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--dawn-radius-xs);
+  }
+  & .attached-open > .attached-name { display: block; padding: 0; color: inherit; font: inherit; }
+  & .composer-attachments .attached-x .icon { width: 16px; height: 16px; }
+  & .composer-attachments :is(.attached-x, .at-rail-x) {
+    color: var(--dawn-text-3);
+    position: static;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+}
 
 .welcome-mark {
   display: block;

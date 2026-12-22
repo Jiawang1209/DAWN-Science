@@ -423,10 +423,10 @@ for (const [宽, 高] of [[1280, 900], [1920, 1080]] as const) {
         输入高度固定: pair.every((card, i) => card.fieldHeight === initial[i]!.fieldHeight && card.bodyHeight === initial[i]!.bodyHeight)
           && 主.fieldHeight === 侧.fieldHeight && 主.bodyHeight === 侧.bodyHeight,
         底栏合规: pair.every(card => card.contained && card.naturalFooter && (card.rows === 1 || (card.mayWrap && card.rows === 2))),
-        常规宽整卡同高: 主.mayWrap || 侧.mayWrap || Math.round(Math.abs(主.height - 侧.height)) === 0,
+        整卡同高: Math.round(Math.abs(主.height - 侧.height)) === 0,
       }
     }
-    const expectedGeometry = { 主体高差: 0, 底差: 0, 输入高度固定: true, 底栏合规: true, 常规宽整卡同高: true }
+    const expectedGeometry = { 主体高差: 0, 底差: 0, 输入高度固定: true, 底栏合规: true, 整卡同高: true }
     await expect.poll(量, { timeout: 10_000 }).toEqual(expectedGeometry)
     const input = 框(坞(page))
     const 空高 = await input.evaluate(el => el.getBoundingClientRect().height)
@@ -490,10 +490,22 @@ for (const [宽, 高] of [[1280, 900], [1920, 1080]] as const) {
   })
 }
 
-test("拖放只给落点所在的会话添加附件，其他区域取消", async ({ dawn }) => {
+test("拖放只给落点所在的会话添加附件，其他区域取消，双栏输入卡始终对齐", async ({ dawn }) => {
   const { page } = dawn
+  await page.setViewportSize({ width: 1280, height: 808 })
   await 主区(page).locator(".composer-card").waitFor()
   await 坞里另开一段(page)
+  const cards = page.locator(".composer-card")
+  const geometry = () => cards.evaluateAll(nodes => nodes.map(node => {
+    const { top, height, bottom } = node.getBoundingClientRect()
+    const footer = node.querySelector(".composer-footer")!.getBoundingClientRect()
+    const field = node.querySelector("textarea.composer-field")!.getBoundingClientRect()
+    return { top, height, bottom, footerTop: footer.top, fieldTop: field.top, fieldHeight: field.height }
+  }))
+  const initial = (await geometry())[1]!
+  expect(initial.fieldHeight).toBeGreaterThanOrEqual(await 框(坞(page)).evaluate(el => 3 * parseFloat(getComputedStyle(el).lineHeight)))
+  const aligned = () => expect.poll(geometry, { timeout: 5_000 }).toEqual([initial, initial])
+  await aligned()
   const cdp = await page.context().newCDPSession(page)
   const image = join(dawn.dir, "图.png")
   writeFileSync(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))
@@ -525,9 +537,70 @@ test("拖放只给落点所在的会话添加附件，其他区域取消", async
   await expect(主区(page).locator(".attached-one")).toHaveCount(0)
   await expect(框(坞(page))).toHaveValue("@侧边.csv ")
   await expect(主区(page).locator("textarea.composer-field")).toHaveValue("")
+  await aligned()
+  const rail = 坞(page).locator(".composer-attachments")
+  const stacked = () => rail.evaluate(el => {
+    const card = el.closest("form")!.querySelector(".composer-card")!.getBoundingClientRect()
+    const rows = Array.from(el.querySelectorAll("li"), item => item.getBoundingClientRect())
+    return rows.length >= 2 && rows.every((row, index) =>
+      row.left === rows[0]!.left && (!index || row.top >= rows[index - 1]!.bottom))
+      && rows[1]!.bottom <= el.getBoundingClientRect().bottom
+      && el.getBoundingClientRect().bottom <= card.top
+      && el.scrollWidth <= el.clientWidth
+  })
+  await expect.poll(stacked).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 530 })
+  const [shortMain, shortSide] = await geometry()
+  expect(shortSide).toEqual(shortMain)
+  expect(shortSide?.fieldHeight).toBe(initial.fieldHeight)
+  expect(shortSide!.bottom).toBeLessThanOrEqual(await 坞(page).locator(".conversation").evaluate(el => el.getBoundingClientRect().bottom))
+  await page.setViewportSize({ width: 1280, height: 808 })
+  await aligned()
+  await 坞(page).getByRole("button", { name: "看大图：图.png" }).click()
+  const preview = page.getByRole("dialog", { name: "图.png" })
+  await expect(preview).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(preview).toHaveCount(0)
+
+  const side = 框(坞(page))
+  await side.fill("@侧边.csv " + "仅在侧边填写很长的分析要求，检查自动换行。".repeat(30))
+  await aligned()
+  await side.evaluate(el => { el.scrollTop = 0 })
+  await side.hover()
+  await page.mouse.wheel(0, 160)
+  await expect.poll(() => side.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await aligned()
+  await side.fill(Array.from({ length: 12 }, (_, i) => `@样地记录${i}.xlsx `).join(""))
+  await expect(rail.locator(".at-rail-row")).toHaveCount(12)
+  await expect.poll(stacked).toBe(true)
+  await rail.hover()
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => rail.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await aligned()
+
+  await side.fill("@侧边.csv ")
   await drop("main .empty-conv .composer", "开场.csv")
   await expect(主区(page).locator(".attached-one")).toHaveCount(1)
   await expect(坞(page).locator(".attached-one")).toHaveCount(1)
   await expect(主区(page).locator("textarea.composer-field")).toHaveValue("@开场.csv ")
   await expect(框(坞(page))).toHaveValue("@侧边.csv ")
+  await aligned()
+
+  await 坞(page).getByRole("button", { name: "不发这张：图.png" }).click()
+  await aligned()
+  await 坞(page).getByRole("button", { name: "不引用 侧边.csv" }).click()
+  await expect(rail).toBeEmpty()
+  await aligned()
+
+  await page.setViewportSize({ width: 1280, height: 530 })
+  const [mainCard, sideCard] = await geometry()
+  expect(mainCard).toEqual(sideCard)
+  expect(mainCard?.height).toBe(initial.height)
+
+  // 回到单栏，附件回到原卡，开场草稿和图片都还在。
+  await page.setViewportSize({ width: 1280, height: 808 })
+  await 坞(page).getByRole("button", { name: "从坞里拿下" }).click()
+  await expect(主区(page).locator(".composer-box .attached-one")).toHaveCount(1)
+  await expect(主区(page).locator(".composer-box .at-rail-row")).toHaveCount(1)
+  await expect(框(主区(page))).toHaveValue("@开场.csv ")
 })

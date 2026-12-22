@@ -1026,6 +1026,46 @@ export function 引用高亮层({ text, 滚 }: { text: string; 滚: number }) {
   return <ComposerHighlight text={text} scrollTop={滚} />
 }
 
+/** 欢迎页和会话共享附件栏。图片没拿到缩略图时仍显示文件名并允许移除。 */
+function ComposerAttachments({ images, splitChat, onOpen, onRemove, children }: {
+  splitChat: boolean
+  images: readonly 待发的图[]
+  onOpen: (image: 待发的图) => void
+  onRemove: (index: number) => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="composer-attachments">
+      {images.length > 0 ? (
+        <ul className="attached">
+          {images.map((图, i) => (
+            <li key={`${图.名}-${i}`} className="attached-one">
+              {图.预览 ? (
+                <Button variant="ghost" size="inline" className="attached-open" aria-label={tf("看大图：{0}", 图.名)} onClick={() => onOpen(图)}>
+                  <img className="attached-thumb" src={图.预览} alt={图.名} />
+                  {splitChat ? <span className="attached-name">{图.名}</span> : null}
+                </Button>
+              ) : (
+                <span className="attached-name">{图.名}</span>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="attached-x"
+                aria-label={tf("不发这张：{0}", 图.名)}
+                onClick={() => onRemove(i)}
+              >
+                {splitChat ? <关闭图标 /> : <删除图标 />}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {children}
+    </div>
+  )
+}
+
 /**
  * 点开附件缩略图看大图（2026-08-25，作者要的，学 Codex）：对话窗口里一层浅罩 + 原图，
  * 点罩或 Esc 关。带路径的用 `file://` 取原图（缩略图是缩过的）；字节的直接用手上的 dataURL。
@@ -3986,6 +4026,7 @@ export function ConversationView({
   onOpenSettings,
   待发: 传进来的待发,
   紧凑,
+  splitChat = false,
   坞头,
   headerTarget,
   headerHasTabs,
@@ -4011,6 +4052,7 @@ export function ConversationView({
    * 阈值与理由在 styles.css「坞里的对话」那一节。
    */
   紧凑?: boolean | undefined
+  splitChat?: boolean
   /**
    * 坞里那一段的头（2026-09-25）：与主区**同一条** `.conv-head`——标题 + 用量两行，右边是动作——
    * 而不是坞格自己再起一行标题（此前两行头：坞格一行「标题 · 换到主区 · ×」，下面对话自己一行用量）。
@@ -5136,6 +5178,16 @@ export function ConversationView({
       </header>
   )
 
+  const attachments = (
+    <ComposerAttachments
+      splitChat={splitChat}
+      images={待发图}
+      onOpen={设看大图}
+      onRemove={i => 设待发图(前 => 前.filter((_, j) => j !== i))}
+    >
+      <AtRail draft={draft} 正在打={艾特位?.start} onOpen={onOpenReference} onRemove={(p, kind) => setDraft(session.sessionId, 抠掉引用(draft, p, kind))} />
+    </ComposerAttachments>
+  )
   return (
     <div className="conversation" ref={对话根} data-quote-session-id={session.sessionId}
       {...(!folderNotice && conversationFileDrop(收外部文件, session.kind === "native" ? receive : undefined))}>
@@ -5589,6 +5641,7 @@ export function ConversationView({
         {onAnswerQuestion ? pendingQuestions.map((record) => <QuestionCard key={record.requestId} sessionId={session.sessionId} record={record}
           onStep={onStepQuestion && ((id, action) => onStepQuestion(record.requestId, id, action))}
           onAnswer={(answer) => onAnswerQuestion(record.requestId, answer)} />) : null}
+        {splitChat && !questionTakeover ? attachments : null}
         <div className="composer-card" hidden={questionTakeover}>
         <SelectionQuoteCards quotes={selectionQuotes} onRemove={id => removeSelectionQuote(session.sessionId, id)} />
         <ComposerEnvironment remote={session.remote}>
@@ -5622,18 +5675,6 @@ export function ConversationView({
           </div>
         ) : null}
         <div className="composer-box">
-          {/**
-            * 待发的图片（协议 4.12，2026-08-13）。
-            *
-            * **在输入卡里面，不在它上面**（2026-08-13 挪的，作者要的，
-            * 也是他那张 Codex 截图的样子）。浮在卡外面时它是**另一个盒子**——
-            * 而「这几张图属于我正在写的这句话」这层关系，
-            * 只能靠「它们在同一张卡里」来表达。
-            *
-            * **挑完到发出去之间必须看得见**——否则人不知道自己到底附上没有，
-            * 而「附了图它却说没看见」正是这条路上最难查的那种错。
-            * 每一张都能单独摘掉：挑错一张不该逼人把三张全清了重来。
-            */}
           {plotAttachment ? <div className="plot-attachment">
             {plotAttachment.image ? <Button type="button" variant="ghost" size="inline" onClick={() => 设看大图(plotAttachment.image)}>
               <img src={plotAttachment.image.预览} alt={t("当前图形")} />
@@ -5644,40 +5685,7 @@ export function ConversationView({
             </details>
             <Button type="button" variant="ghost" size="icon" aria-label={plotAttachment.kind === 'selection' ? t("移除代码引用") : t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><关闭图标 /></Button>
           </div> : null}
-          {待发图.length > 0 ? (
-            <ul className="attached">
-              {待发图.map((图, i) => (
-                <li key={`${图.名}-${i}`} className="attached-one">
-                  {/**
-                    * **画图本身，不画文件名**（2026-08-13，作者给了一张 Codex 的截图）。
-                    *
-                    * 一行文件名回答不了「我挑对了吗」——同一个目录里
-                    * `截图 2026-08-13 上午11.02.31.png` 有七张，名字长得一模一样。
-                    * **缩略图是唯一能一眼确认的东西。**
-                    *
-                    * 拿不到预览时退回名字：**缩略图出不来只是看不见，
-                    * 图本身还是好的**，不该因此把这一项整个藏起来。
-                    */}
-                  {图.预览 ? (
-                    <Button variant="ghost" size="inline" className="attached-open" aria-label={tf("看大图：{0}", 图.名)} onClick={() => 设看大图(图)}>
-                      <img className="attached-thumb" src={图.预览} alt={图.名} />
-                    </Button>
-                  ) : (
-                    <span className="attached-name">{图.名}</span>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="attached-x"
-                    aria-label={tf("不发这张：{0}", 图.名)}
-                    onClick={() => 设待发图((前) => 前.filter((_, j) => j !== i))}
-                  >
-                    <删除图标 />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {!splitChat ? attachments : null}
           {看大图 ? <附图大图 src={大图来源(看大图) ?? ""} 名={看大图.名} onClose={() => 设看大图(undefined)} /> : null}
           {在打斜杠(draft) && !斜杠关了 ? (
             <SlashMenu items={斜杠单} draft={draft} selected={斜杠选中} onHover={设斜杠选中} onPick={(x) => { setDraft(session.sessionId, 斜杠选完(x, draft)); 设斜杠选中(0) }} />
@@ -5685,7 +5693,6 @@ export function ConversationView({
           {艾特位 ? (
             <AtMenu 态={艾特态} selected={艾特选中} 有源={Boolean(引用文件)} onHover={设艾特选中} onPick={(x) => 写回(艾特选完(draft, 艾特位, x.path, x.kind))} />
           ) : null}
-          <AtRail draft={draft} 正在打={艾特位?.start} onOpen={onOpenReference} onRemove={(p, kind) => setDraft(session.sessionId, 抠掉引用(draft, p, kind))} />
           <ComposerInputSurface
             fingerprint={[
               session.sessionId,
@@ -7201,6 +7208,7 @@ const OPENERS: readonly { 标题: string; 说明: string; 发出去的话: strin
 
 /** 还没有任何会话时的主区域。**给出下一步动作，而不是一片空白。** */
 export function EmptyConversation({
+  splitChat = false,
   workspaceIntent,
   agents,
   agentLabel,
@@ -7221,6 +7229,7 @@ export function EmptyConversation({
   workspaceMenu,
   先出方案,
 }: {
+  splitChat?: boolean
   workspaceIntent?: { path: string | undefined; remote?: SessionSummary["remote"] } | undefined
   agents: readonly string[]
   /** agent id → 该怎么称呼（`ds-chat` → `DeepSeek`）。缺省时用 id */
@@ -7437,42 +7446,54 @@ export function EmptyConversation({
   const 开场 = (agent: string, 文本: string | undefined) => {
     if (!deferSend(() => 提交开场(agent, 文本))) 提交开场(agent, 文本)
   }
+  const attachments = (
+    <ComposerAttachments
+      splitChat={splitChat}
+      images={空态图}
+      onOpen={设空看大图}
+      onRemove={i => 设空态图(前 => 前.filter((_, j) => j !== i))}
+    >
+      <AtRail draft={草稿} 正在打={艾特位?.start} onOpen={onOpenReference} onRemove={(p, kind) => 设草稿(抠掉引用(草稿, p, kind))} />
+    </ComposerAttachments>
+  )
   return (
     <div className="conversation empty-conv" {...(first && conversationFileDrop(空收, receive))}>
       {first ? (
         <div className="welcome">
-          <img className="welcome-mark" src={rpIcon} alt="" aria-hidden="true" />
-          <h2 className="welcome-title">{t("今天想分析什么？")}</h2>
-          <p className="welcome-sub">{remote ? t("发送第一条消息后，将在此服务器项目中创建会话。") : t("直接输入问题，按需选择本机文件夹。")}</p>
+          <div className="welcome-intro">
+            <img className="welcome-mark" src={rpIcon} alt="" aria-hidden="true" />
+            <h2 className="welcome-title">{t("今天想分析什么？")}</h2>
+            <p className="welcome-sub">{remote ? t("发送第一条消息后，将在此服务器项目中创建会话。") : t("直接输入问题，按需选择本机文件夹。")}</p>
 
-          {/**
-           * 建议卡片。**点了要真的发生事情**——建会话，并把这句话发出去。
-           * 只把文字填进输入框是做不到的：空态根本没有输入框。
-           *
-           * **工作目录必须跟着走**（2026-08-13 修，作者报的）：
-           * *「这四个，无论你是否选择文件夹，都会进入到会话里面。」*
-           *
-           * 这一行此前只传两个参数，第三个（`工作目录`）漏了。
-           * 于是「选了文件夹 → 归项目」这条规则**只对手打的那句话成立**，
-           * 对这四张卡不成立——而它们恰恰是这一屏最显眼的四个入口。
-           *
-           * 归类的判据一共只有一处（`onStart` 的第三个参数给没给），
-           * **调用点漏传就等于悄悄改了规则**，而且不报错。
-           */}
-          <ul className="openers">
-            {OPENERS.map((o) => (
-              <li key={o.标题}>
-                <Button
-                  variant="outline"
-                  size="card-compact"
-                  onClick={() => 开场(first, t(o.发出去的话))}
-                >
-                  <span className="opener-title">{t(o.标题)}</span>
-                  <span className="opener-sub">{t(o.说明)}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
+            {/**
+             * 建议卡片。**点了要真的发生事情**——建会话，并把这句话发出去。
+             * 只把文字填进输入框是做不到的：空态根本没有输入框。
+             *
+             * **工作目录必须跟着走**（2026-08-13 修，作者报的）：
+             * *「这四个，无论你是否选择文件夹，都会进入到会话里面。」*
+             *
+             * 这一行此前只传两个参数，第三个（`工作目录`）漏了。
+             * 于是「选了文件夹 → 归项目」这条规则**只对手打的那句话成立**，
+             * 对这四张卡不成立——而它们恰恰是这一屏最显眼的四个入口。
+             *
+             * 归类的判据一共只有一处（`onStart` 的第三个参数给没给），
+             * **调用点漏传就等于悄悄改了规则**，而且不报错。
+             */}
+            <ul className="openers">
+              {OPENERS.map((o) => (
+                <li key={o.标题}>
+                  <Button
+                    variant="outline"
+                    size="card-compact"
+                    onClick={() => 开场(first, t(o.发出去的话))}
+                  >
+                    <span className="opener-title">{t(o.标题)}</span>
+                    <span className="opener-sub">{t(o.说明)}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
 
           {/**
             * **空态也是一个对话窗口**（2026-08-12，作者提）。
@@ -7560,6 +7581,7 @@ export function EmptyConversation({
               })
             }}
           >
+            {splitChat ? attachments : null}
             <div className="composer-card">
             <ComposerEnvironment remote={remote}>
                 {remote ? <WorkspaceEntry workspace={remote.cwd} /> : onPickDirectory ? (
@@ -7582,34 +7604,7 @@ export function EmptyConversation({
             </ComposerEnvironment>
             {先出方案?.on && !先出方案.不能的原因 ? <p className="plan-band" role="status">{t("先出方案 · 这一段只看不改，方案批了才动手（再按一下「先出方案」退出）")}</p> : null}
             <div className="composer-box">
-              {/**
-                * 待发的图（2026-08-13）。**与对话里那一份共用同一套类名**——
-                * 它们是同一个东西，长得不一样只会让人以为是两回事。
-                */}
-              {空态图.length > 0 ? (
-                <ul className="attached">
-                  {空态图.map((图, i) => (
-                    <li key={`${图.名}-${i}`} className="attached-one">
-                      {图.预览 ? (
-                        <Button variant="ghost" size="inline" className="attached-open" aria-label={tf("看大图：{0}", 图.名)} onClick={() => 设空看大图(图)}>
-                          <img className="attached-thumb" src={图.预览} alt={图.名} />
-                        </Button>
-                      ) : (
-                        <span className="attached-name">{图.名}</span>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="attached-x"
-                        aria-label={tf("不发这张：{0}", 图.名)}
-                        onClick={() => 设空态图((前) => 前.filter((_, j) => j !== i))}
-                      >
-                        <删除图标 />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              {!splitChat ? attachments : null}
               {空看大图 ? <附图大图 src={大图来源(空看大图) ?? ""} 名={空看大图.名} onClose={() => 设空看大图(undefined)} /> : null}
               {在打斜杠(草稿) && !斜杠关了 ? (
                 <SlashMenu items={斜杠单} draft={草稿} selected={斜杠选中} onHover={设斜杠选中} onPick={(x) => { 设草稿(斜杠选完(x, 草稿)); 设斜杠选中(0) }} />
@@ -7617,7 +7612,6 @@ export function EmptyConversation({
               {艾特位 ? (
                 <AtMenu 态={艾特态} selected={艾特选中} 有源={Boolean(引用文件)} onHover={设艾特选中} onPick={(x) => 写回(艾特选完(草稿, 艾特位, x.path, x.kind))} />
               ) : null}
-              <AtRail draft={草稿} 正在打={艾特位?.start} onOpen={onOpenReference} onRemove={(p, kind) => 设草稿(抠掉引用(草稿, p, kind))} />
               <div className="composer-input-wrap">
               <引用高亮层 text={草稿} 滚={空高亮滚} />
               <草稿输入框

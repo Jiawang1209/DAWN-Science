@@ -16,7 +16,7 @@ for (const [i, color] of [rgb(0, .55, .4), rgb(.1, .35, .8)].entries()) {
 const data = Buffer.from(await pdf.save()).toString('base64')
 test.describe('参考图：图表预览', () => {
   test.use({ dawnOptions: { toolCall: { toolName: 'bash', args: { command: `mkdir -p figures; printf '%s' '${data}' | base64 --decode > figures/fitting.pdf` } } } })
-  test('PDF 真正绘制为简洁图表卡，支持翻页、放大及恢复焦点', async ({ dawn }) => {
+  test('PDF 真正绘制为简洁图表卡，支持翻页、放大及恢复焦点', async ({ dawn }, info) => {
     const { page } = dawn
     const violations: string[] = []
     page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text()) })
@@ -26,7 +26,7 @@ test.describe('参考图：图表预览', () => {
     await page.locator('main.main textarea').press('Enter')
     const group = page.getByRole('group', { name: '本轮生成的文件' }).last()
     await expect(group).toContainText('已生成 1 个文件', { timeout: 60_000 })
-    await group.getByRole('button', { name: '查看产物', exact: true }).click()
+    await group.getByRole('button', { name: /^打开产物 / }).click()
     const preview = page.locator('.visual-preview')
     await expect(preview.locator('.preview-head .name')).toHaveText('fitting.pdf')
     await expect(page.locator('embed, iframe')).toHaveCount(0)
@@ -55,11 +55,11 @@ test.describe('参考图：图表预览', () => {
     await page.keyboard.press('Escape')
     await expect(expanded).toHaveCount(0)
     await expect(expand).toBeFocused()
-    await page.screenshot({ path: 'tmp/ui-refresh-verification/after/pdf-card-1440.png', animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: info.outputPath('pdf-card-1440.png'), animations: 'disabled', caret: 'hide' })
     await page.setViewportSize({ width: 1080, height: 808 })
     await expect(canvas).toHaveAttribute('data-rendered', 'true')
     expect(await preview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-    await page.screenshot({ path: 'tmp/ui-refresh-verification/after/pdf-card-1080.png', animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: info.outputPath('pdf-card-1080.png'), animations: 'disabled', caret: 'hide' })
     expect(violations).toEqual([])
     await preview.getByRole('button', { name: '回到清单', exact: true }).click()
     await expect(page.locator('.artifacts-list')).toBeVisible()

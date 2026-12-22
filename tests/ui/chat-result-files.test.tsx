@@ -13,7 +13,7 @@ const menu = (name: string) => screen.getByRole("menuitem", { name })
 it("图片在当前位置执行操作，普通点击仍按原始路径打开预览", () => {
   const api = actions(), open = vi.fn()
   render(<ChatResultFiles actions={api}>
-    <ResultPreviews.Provider value={{ open: false, load: async () => undefined, showAll: vi.fn(),
+    <ResultPreviews.Provider value={{ open: false, load: async () => undefined,
       display: file => ({ ...file, path: "new/图.png", recordedPath: file.path }) }}>
       <GeneratedStrip 产物={{ kind: "some", artifacts: [{ path: "old.png", kind: "image" }], unknownCount: 0 }} onOpen={open} />
     </ResultPreviews.Provider>
@@ -31,7 +31,7 @@ it("图片在当前位置执行操作，普通点击仍按原始路径打开预�
   expect(api.insert).toHaveBeenCalledWith("/project/new/图.png")
   expect(open).not.toHaveBeenCalled()
   fireEvent.click(thumb)
-  expect(open).toHaveBeenCalledWith("old.png")
+  expect(open).toHaveBeenCalledWith("old.png", { paths: ["old.png"], unknownCount: 0 })
 })
 
 it("缺失文件和工作区外路径没有操作入口", () => {

@@ -33,7 +33,7 @@ test.describe("产物：对话里的 GENERATED 条与坞的「产物」格", () 
     const 条 = page.getByRole("group", { name: "本轮生成的文件" })
     await expect(条).toBeVisible({ timeout: 60_000 })
     await expect(条.getByText("已生成 1 个文件")).toBeVisible()
-    await 条.getByRole("button", { name: "查看产物", exact: true }).click()
+    await 条.getByRole("button", { name: "打开产物 outputs/volcano_data.csv", exact: true }).click()
 
     await expect(page.getByRole("tab", { name: "分析结果", exact: true })).toHaveAttribute("aria-selected", "true")
     await expect(page.locator(".preview")).toBeVisible()
@@ -77,7 +77,7 @@ test.describe("临时会话（非 git）：同样出 GENERATED 条", () => {
     await expect(条).toBeVisible({ timeout: 60_000 })
     await expect(条.getByText("已生成 1 个文件")).toBeVisible()
     await expect(page.getByText("本轮产出未知")).toHaveCount(0)
-    await 条.getByRole("button", { name: "查看产物", exact: true }).click()
+    await 条.getByRole("button", { name: "打开产物 outputs/volcano_data.csv", exact: true }).click()
 
     await expect(page.getByRole("tab", { name: "分析结果", exact: true })).toHaveAttribute("aria-selected", "true")
     await expect(page.locator(".preview")).toBeVisible()
@@ -153,7 +153,7 @@ test.describe("外部 CLI 会话：本轮产出未知，不列 agent 声称的�
 
 test.describe("页面迭代：长结果清单", () => {
   test.use({ dawnOptions: { toolCall: { toolName: "bash", args: { command: "mkdir -p outputs; for n in {1..60}; do printf 'UI fixture\\n' > outputs/result_$n.txt; done" } } } })
-  test("完整清单可以滚到末尾，回到清单后仍可打开文件", async ({ dawn }) => {
+  test("完整清单可以滚到末尾，回到清单后仍可打开文件", async ({ dawn }, info) => {
     const { page } = dawn
     await page.setViewportSize({ width: 1280, height: 800 })
     await 在项目里开会话(page)
@@ -181,7 +181,7 @@ test.describe("页面迭代：长结果清单", () => {
     await page.locator(".dock-body").hover()
     await page.mouse.wheel(0, 5000)
     await expect(last).toBeInViewport()
-    await page.screenshot({ path: "tmp/ui-refresh-verification/after/long-result-list.png", animations: "disabled", caret: "hide" })
+    await page.screenshot({ path: info.outputPath("long-result-list.png"), animations: "disabled", caret: "hide" })
   })
 })
 
@@ -247,5 +247,61 @@ test.describe("Git 工作区的本轮修改", () => {
     await expect(dialog).toContainText("保留手工编辑")
     await expect(dialog).toContainText("+本轮补充")
     await expect(dialog).not.toContainText("# e2e 工作区")
+  })
+})
+
+test.describe("分轮查看产物", () => {
+  test.use({ dawnOptions: { toolCall: [
+    { when: "准备数据", toolName: "write", args: { path: "data/input.csv", content: "id,value\n1,5\n" } },
+    { when: "比较模型", toolName: "bash", args: { command: [
+      "mkdir -p analysis/scripts results/tables results/figures",
+      "echo 'print(42)' > analysis/scripts/03_nested_cv_model_comparison.py",
+      "for n in {1..8}; do printf 'model,score\\nA,0.82\\n' > results/tables/model_$n.csv; done",
+      "for n in {1..3}; do cp chart.svg results/figures/comparison_$n.svg; done",
+    ].join("; ") } },
+  ], reply: "已生成示例文件。"} })
+  test("查看产物只列本轮 12 个文件，预览后可返回或切换全部产物", async ({ dawn }, info) => {
+    const { page, workspace } = dawn
+    writeFileSync(resolve(workspace, "chart.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><path d="M10 60L40 30L80 45L110 10" fill="none" stroke="teal"/></svg>')
+    await page.setViewportSize({ width: 1480, height: 1000 })
+    await 在项目里开会话(page)
+    const input = page.locator("main textarea.composer-field")
+    const cards = page.locator(".generated-card")
+    await input.fill("准备数据，生成输入表")
+    await input.press("Enter")
+    await expect(cards.first()).toContainText("已生成 1 个文件")
+    await input.fill("比较模型，生成脚本、图和统计表")
+    await input.press("Enter")
+    await expect(cards.last()).toContainText("已生成 12 个文件")
+    const openList = (i: number) => cards.nth(i).getByRole("button", {name:"查看产物", exact:true}).click()
+    const dock = page.locator(".right-dock")
+    const rows = dock.locator(".turn-artifacts .artifact-open")
+    await openList(1)
+    await expect(rows).toHaveCount(12)
+    await expect(dock.locator(".artifacts-preview")).toHaveCount(0)
+    await expect(dock.getByText("本轮产物 · 12")).toBeVisible()
+    await expect(dock.getByText("input.csv")).toHaveCount(0)
+    await page.mouse.move(10,10)
+    await page.screenshot({path:info.outputPath("turn-list.png"), scale:"css", animations:"disabled"})
+    const script = dock.getByRole("button",{name:"analysis/scripts/03_nested_cv_model_comparison.py",exact:true})
+    await script.click()
+    await expect(dock.locator(".preview-code")).toContainText("print(42)")
+    await expect(dock.getByRole("button",{name:"保存当前版本",exact:true})).toBeEnabled()
+    await page.screenshot({path:info.outputPath("turn-preview.png"), scale:"css", animations:"disabled"})
+    await dock.getByRole("button",{name:"回到清单",exact:true}).click()
+    await expect(script).toBeFocused()
+    await expect(rows).toHaveCount(12)
+    await script.click()
+    await openList(0)
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toHaveAttribute("aria-label","data/input.csv")
+    await expect(dock.locator(".artifacts-preview")).toHaveCount(0)
+    await dock.getByRole("button",{name:"全部产物",exact:true}).click()
+    await expect(dock.getByRole("button",{name:"按分析步骤"})).toBeVisible()
+    await dock.getByRole("button",{name:"详细列表"}).click()
+    await expect(dock.locator(".result-files-open")).toHaveCount(13)
+    await openList(1)
+    await expect(rows).toHaveCount(12)
+    await expect(dock.locator(".artifacts-preview")).toHaveCount(0)
   })
 })

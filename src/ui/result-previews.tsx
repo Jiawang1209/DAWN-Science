@@ -8,7 +8,6 @@ export type ChatResultFile = ResultFileRef & { recordedPath?: string }
 export const ResultPreviews = createContext<{
   open: boolean
   load: LoadThumb
-  showAll: () => void
   display?: (file: ResultFileRef) => ChatResultFile
 } | undefined>(undefined)
 

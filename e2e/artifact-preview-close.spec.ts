@@ -17,7 +17,7 @@ test("长Markdown产物只滚动正文，收起入口固定且返回原清单", 
   await box.fill("生成预览验收文本")
   await box.press("Enter")
   const strip = page.getByRole("group", { name: "本轮生成的文件" })
-  await strip.getByRole("button", { name: "查看产物", exact: true }).click()
+  await strip.getByRole("button", { name: /^打开产物 / }).click()
   const pane = page.locator(".artifacts-preview")
   await expect(pane.getByRole("heading", { name: "科研审查记录", exact: true })).toBeVisible()
   const card = pane.locator(".preview-document")

@@ -11752,6 +11752,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .result-file-icon svg { width: 1em; height: 1em; }
 .result-step > .btn { align-self: flex-start; }
 .result-step .artifacts-list,.result-report .artifacts-list { gap: 0; }
+.turn-artifacts .artifacts-list { gap: 0; }
+.turn-artifacts .artifact-row { border: 0; border-bottom: 1px solid var(--dawn-stroke-3); border-radius: 0; padding: var(--dawn-space-2) 0; }
+.turn-artifacts .artifact-open { padding: var(--dawn-space-1); }
+.turn-artifacts .artifact-open .name { text-align: start; }
 .result-step .artifact-row,.result-report .artifact-row { border: 0; padding: 2px 4px; }
 .result-catalog .artifact-open { flex: 1; text-align: left; justify-content: flex-start; }
 .result-catalog .artifact-open .kind-tag { margin-inline-start: auto; }

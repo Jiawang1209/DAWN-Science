@@ -11,14 +11,14 @@ import { ResultSteps, ResultReport, ResultViewButtons, type ResultView } from ".
 import type { ResultLinks } from "./science-results.js"
 import { useFigureMenu, type FigureMenuProps } from "./figure-menu.js"
 import { ResultThumbnail } from "./result-previews.js"
-import { categories, resultCategory, resultSource, resultStage, type ResultCategory } from "./result-model.js"
+import { fileRef, categories, resultCategory, resultSource, resultStage, type ResultCategory } from "./result-model.js"
 import {TaskArtifactVersions,type CheckTaskArtifact} from './task-artifacts.js'
 /**
  * 坞的「产物」格（spec 2026-08-26-产物 §5）：本会话生成了什么，实时列出来，点一个能看。
  * 保留清单和预览；保留/来源控件由父级注入，不替换结果预览。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { artifactEntries, type DisplayedArtifact } from "./artifact-list.js"
+import { artifactEntries, type ArtifactTurn, type DisplayedArtifact } from "./artifact-list.js"
 import type { ArtifactList } from "./state/catalog.js"
 import { Button, EmptyState, Loader } from "./primitives.js"
 import { canExpandFilePreview, FilePreview, 类型图标, type FileContent } from "./files.js"
@@ -102,7 +102,7 @@ export function ArtifactsPanel({
    * `nonce` 每次点击都要变——同一个 path 从「回到清单」再点回来也得能重新打开，
    * 光看 `path` 没变不会触发（effect 只挂在 `nonce` 上）。
    */
-  focus?: { path: string; nonce: number } | undefined
+  focus?: { path: string; nonce: number; turn?: ArtifactTurn | undefined } | undefined
   /** 重读已登记的产物清单，不扫描工作区中未登记的文件。 */
   onReload?: (() => void | Promise<void>) | undefined
   refreshToken?: number | undefined
@@ -198,8 +198,10 @@ export function ArtifactsPanel({
     readFileRef.current = readFile
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focus) {
+      scrollPosition.current = 0
+      returnFocusPath.current = undefined
       setFromChat(Boolean(focus.path))
       setCategory(undefined)
       setStage("")
@@ -233,9 +235,17 @@ export function ArtifactsPanel({
     else closePreview()
   })
   const refreshStatus = <>{figureMenu.menu}{fileMenu.overlays}{attachError && <p role="alert" className="caveat">{attachError}</p>}{refreshNotice ? <p className="caveat" role="alert">{refreshNotice}</p> : null}{catalog?.taskArtifactsIssue?<p className="hint" role="status" data-authored="1">{catalog.taskArtifactsIssue}</p>:null}</>
-  const entries = useMemo(()=>artifactEntries(catalog),[catalog])
+  const turn = focus?.turn
+  const unknownCount = turn?.unknownCount ?? catalog?.unknown.length ?? 0
+  const entries = useMemo(() => {
+    const all = artifactEntries(catalog)
+    if (!turn) return all
+    const byPath = new Map(all.map(file => [file.path, file]))
+    // A modified file on a mixed card may have no separate creation record.
+    return turn.paths.map(path => byPath.get(path) ?? fileRef(path))
+  }, [catalog, turn])
   const metadata = useResultMetadata(entries, fileActions?.root,
-    view==="details" && !disconnected ? fileActions?.directory : undefined, refreshVersion)
+    !turn && view==="details" && !disconnected ? fileActions?.directory : undefined, refreshVersion)
   const language = $lang.get()
   const progress = useMemo(()=>resultProgress(catalog?.analysisSteps ?? [], {
     items:activityItems, session:sessionProgress, workingStepId, awaitingInput, route, disconnected,
@@ -302,7 +312,7 @@ export function ArtifactsPanel({
   const defaultCategory = kernelPlotCount || images.length ? "figures" : "all"
   const selected = category && (category==="all" || (category==="figures" && kernelPlotCount) ||
     entries.some(file=>resultCategory(file)===category)) ? category : defaultCategory
-  const tabs = view==="types" && (entries.length || kernelPlotCount) ? <nav className="result-tabs" aria-label={t("结果类型")}>
+  const tabs = !turn && view==="types" && (entries.length || kernelPlotCount) ? <nav className="result-tabs" aria-label={t("结果类型")}>
     {(Object.entries(categories()) as [ResultCategory,string][]).map(([key,label])=>{
       const count = key==="all" ? entries.length : key==="figures" ? images.length + kernelPlotCount
         : entries.filter(f=>resultCategory(f)===key).length
@@ -353,7 +363,7 @@ export function ArtifactsPanel({
         </div>}
         <TaskArtifactVersions artifacts={catalog.taskArtifacts?.filter(a=>a.path===看的)??[]} check={checkTaskArtifact}/>
         {index < 0 && renderPreviewActions?.(看的)}
-        {fromChat || index>=0 ? null : <ul className="artifacts-compact" aria-label={t("产物")} hidden={readingExpanded}>
+        {fromChat || turn || index>=0 ? null : <ul className="artifacts-compact" aria-label={t("产物")} hidden={readingExpanded}>
           {entries.map(a => <li key={a.path} className={a.path === 看的 ? "current" : undefined}>
             <Button variant="ghost" size="sm" {...figureProps(a)} aria-label={a.path} aria-pressed={a.path === 看的} disabled={a.exists === false} onClick={() => 设看的(a.path)}>
               <span className="artifact-row-icon"><类型图标 类={文件类按名字(a.path, "file")} /></span>
@@ -413,7 +423,7 @@ export function ArtifactsPanel({
           </div>
         </>}
         {index >= 0 && renderPreviewActions?.(看的)}
-        {catalog.unknown.length > 0 ? <p className="caveat">{tf("另有 {0} 次运行产出未知", catalog.unknown.length)}</p> : null}
+        {unknownCount > 0 ? <p className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</p> : null}
       </div>
     )
   }
@@ -456,6 +466,14 @@ export function ArtifactsPanel({
       ))}
     </ul>
   ) : null
+  if (turn) return (
+    <div className="artifacts-pane result-catalog turn-artifacts" ref={listRoot}>
+      {refreshAction}{refreshStatus}{offline}
+      <ButtonHintLayer root={listRoot} className="result-catalog" />
+      {rows(entries, "")}
+      {unknownCount > 0 && <p className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</p>}
+    </div>
+  )
   const shared = {sections,galleryFor,kernelPlotCount,thumbnails,rows,onRevealRun}
   const header = <>
     {refreshAction}{refreshStatus}{offline}
@@ -466,7 +484,7 @@ export function ArtifactsPanel({
       showListTop()
     }}/>
     {progressStrip}
-    {catalog.unknown.length>0 && <p className="caveat">{tf("另有 {0} 次运行产出未知",catalog.unknown.length)}</p>}
+    {unknownCount>0 && <p className="caveat">{tf("另有 {0} 次运行产出未知",unknownCount)}</p>}
   </>
   if (view==="icons" || view==="details") return (
     <div className="artifacts-pane result-catalog" ref={listRoot}>

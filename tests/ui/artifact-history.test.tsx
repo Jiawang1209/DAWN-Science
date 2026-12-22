@@ -106,9 +106,11 @@ describe("simple artifact retention", () => {
     const f = fixture()
     render(<ArtifactHistoryPanel {...f.props} />)
     const keep = await screen.findByRole("button", {
-      name: "保留当前结果",
+      name: "保存当前版本",
     })
     await waitFor(() => expect(keep.hasAttribute("disabled")).toBe(false))
+    expect(screen.getByText(/在历史中留一份副本，工作区文件不变/)).toBeTruthy()
+    expect(f.get.mock.calls.some(([op]) => op === "retainArtifactResults")).toBe(false)
     expect(screen.queryByRole("textbox", { name: "留存名称" })).toBeNull()
     expect(screen.queryByText("print(1)")).toBeNull()
     expect(screen.queryByText(observation.sha256)).toBeNull()
@@ -123,7 +125,7 @@ describe("simple artifact retention", () => {
         }),
       ),
     )
-    await screen.findByText("已保留", { exact: true })
+    await screen.findByText("版本已保存", { exact: true })
     expect(
       f.get.mock.calls.some(([op]) => op === "captureAndRetainCurrent"),
     ).toBe(false)
@@ -131,11 +133,11 @@ describe("simple artifact retention", () => {
   it("reveals source and optional group fields only on request", async () => {
     const f = fixture()
     render(<ArtifactHistoryPanel {...f.props} />)
-    await screen.findByRole("button", { name: "保留当前结果" })
+    await screen.findByRole("button", { name: "保存当前版本" })
     fireEvent.click(screen.getByText("详细来源", { exact: true }))
     await screen.findByText("print(1)")
     expect(screen.getByText("变量状态未捕获")).toBeTruthy()
-    fireEvent.click(screen.getByText("更多保留选项", { exact: true }))
+    fireEvent.click(screen.getByText("更多版本选项", { exact: true }))
     await screen.findByRole("textbox", { name: "留存名称" })
   })
   it("lists only saved versions and opens old bytes directly without raw JSON", async () => {
@@ -163,7 +165,7 @@ describe("simple artifact retention", () => {
     })
     render(<ArtifactHistoryPanel {...f.props} />)
     const keep = await screen.findByRole("button", {
-      name: "保留当前结果",
+      name: "保存当前版本",
     })
     await waitFor(() => expect(keep.hasAttribute("disabled")).toBe(false))
     fireEvent.click(keep)
@@ -171,7 +173,7 @@ describe("simple artifact retention", () => {
     expect(
       f.get.mock.calls.some(([op]) => op === "captureAndRetainCurrent"),
     ).toBe(false)
-    expect(screen.queryByText("已保留", { exact: true })).toBeNull()
+    expect(screen.queryByText("版本已保存", { exact: true })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "保留更新内容" }))
     await waitFor(() =>
       expect(f.get).toHaveBeenCalledWith(
@@ -216,9 +218,9 @@ describe("simple artifact retention", () => {
         : base(op, args),
     )
     render(<ArtifactHistoryPanel {...f.props} />)
-    const keep = await screen.findByRole("button", { name: "保留当前结果" })
+    const keep = await screen.findByRole("button", { name: "保存当前版本" })
     await waitFor(() => expect(keep.hasAttribute("disabled")).toBe(false))
-    expect(screen.queryByText("已保留", { exact: true })).toBeNull()
+    expect(screen.queryByText("版本已保存", { exact: true })).toBeNull()
     fireEvent.click(keep)
     await waitFor(() =>
       expect(f.get).toHaveBeenCalledWith(
@@ -240,7 +242,7 @@ describe("simple artifact retention", () => {
     })
     render(<ArtifactHistoryPanel {...f.props} readOnly />)
     await screen.findByText("此执行位置尚未接入自动来源记录")
-    expect(screen.queryByRole("button", { name: "保留当前结果" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "保存当前版本" })).toBeNull()
   })
 })
 it('reports an empty filtered history rather than a blank panel when only other files have retained versions',async()=>{

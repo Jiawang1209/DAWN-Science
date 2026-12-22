@@ -41,6 +41,7 @@ import { $workspaceFolders, addWorkspaceFolder, removeWorkspaceFolder, relocateW
 import type { TerminalAgentState } from '../protocol/terminal.js'
 import { DownloadConfirmationDetails, TransferConfirmationDetails } from "./transfer-confirmation.js"
 import { TransferBatchesPanel } from "./transfer-batches.js"
+import type { ArtifactTurn } from "./artifact-list.js"
 import { 本轮产物 } from "./generated-strip.js"
 import { FileTurnContext } from "./change-hover.js"
 import {AnalysisDeliveryPanel} from './analysis-delivery.js'
@@ -1431,7 +1432,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
    * 晚于那次重挂的首次渲染——光靠「切会话时清零」，上一段的焦点会在新会话的
    * 面板上重放一次（打开一个新会话根本没有的路径）。传下去之前先对一遍会话。
    */
-  const [产物焦点, 设产物焦点] = useState<{ sessionId: string; path: string; nonce: number } | undefined>(undefined)
+  const [产物焦点, 设产物焦点] = useState<{ sessionId: string; path: string; nonce: number; turn?: ArtifactTurn | undefined } | undefined>(undefined)
   /** 焦点带一个递增计数：同一条产物再点一次也要重新进预览（同 path 的 state 不会触发更新） */
   const 产物焦点计数 = useRef(0)
   useEffect(() => {
@@ -1440,10 +1441,10 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     setArtifacts(undefined)
   }, [sessionId])
   const 重拉产物 = useCallback(() => loadArtifacts(client, sessionId), [client, sessionId])
-  const openArtifact = useCallback((path: string) => {
+  const openArtifact = useCallback((path: string, turn?: ArtifactTurn) => {
     const sid = $activeSessionId.get()
     if (!sid) return
-    设产物焦点({ sessionId: sid, path, nonce: ++产物焦点计数.current })
+    设产物焦点({ sessionId: sid, path, turn, nonce: ++产物焦点计数.current })
     // 设置栏开着时这一列归设置——不先让它让开，坞就只在状态里开着（2026-09-16）
     坞上位()
     setRightDockTenant("artifacts")
@@ -4212,10 +4213,18 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const browserWorkspaceRelative = (path: string) => browserWorkspacePath(browserProjectPath, ownerWorkspacePath, currentWorkspace ?? "", path)
   const browserCanModify = (path: string) => !currentIssue && (!!文件所在 || (!!projectId && browserWorkspaceRelative(path) !== undefined))
   const resultLocations = useResultLocations(JSON.stringify([sessionId, 文件面板身份]), browserProjectPath, artifacts)
+  const artifactFocus = useMemo(() => {
+    if (!产物焦点 || 产物焦点.sessionId !== sessionId) return undefined
+    const { path, nonce, turn } = 产物焦点
+    return {
+      path: resultLocations.resolve(path), nonce,
+      turn: turn && { ...turn, paths: [...new Set(turn.paths.map(resultLocations.resolve))] },
+    }
+  }, [产物焦点, sessionId, resultLocations.resolve])
   const resultPreviews = useMemo(()=>({
     open:rightDockOpen && rightDockTenant==="artifacts" && !设置栏开着,
-    load:读产物缩略, display:resultLocations.display, showAll:()=>openArtifact(""),
-  }),[rightDockOpen,rightDockTenant,设置栏开着,读产物缩略,openArtifact,resultLocations.display])
+    load:读产物缩略, display:resultLocations.display,
+  }),[rightDockOpen,rightDockTenant,设置栏开着,读产物缩略,resultLocations.display])
   const afterRemoval = (path:string, done?:()=>void) => {
     resultLocations.record(path)
     const copied = $fileClipboard.get()
@@ -7148,7 +7157,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 data={resultLocations.catalog}
                 fileActions={resultFileActions}
                 checkTaskArtifact={artifact=>client.get("checkTaskArtifact",{sessionId,artifact})}
-                focus={产物焦点 && 产物焦点.sessionId === sessionId ? { path: resultLocations.resolve(产物焦点.path), nonce: 产物焦点.nonce } : undefined}
+                focus={artifactFocus}
+                onShowAll={() => openArtifact("")}
                 readFile={读产物}
                 loadThumb={读产物缩略}
                 onOpenInFiles={path=>openFile(resultPath(path))}

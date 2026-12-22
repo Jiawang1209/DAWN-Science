@@ -246,18 +246,17 @@ function ResultControls(p: Props & { path: string }) {
               : history?.observations.length
                 ? artifactSourceSummary(source)
                 : history
-                  ? t("生成过程未记录，保留时只保存当前文件")
+                  ? t("未记录生成过程，只能保存当前文件的副本")
                   : t("正在读取来源记录"))}
         </p>
         {!p.readOnly && (!history || !reason) ? (
           <Button
             variant="primary"
             size="sm"
-            aria-label={t("保留当前结果")}
             disabled={!ready || busy || alreadySaved}
             onClick={() => void save()}
           >
-            {busy ? t("正在保留…") : alreadySaved ? t("已保留") : t("保留")}
+            {busy ? t("正在保存…") : alreadySaved ? t("版本已保存") : t("保存当前版本")}
           </Button>
         ) : null}
         {requestId ? (
@@ -270,6 +269,8 @@ function ResultControls(p: Props & { path: string }) {
         <p role="status" className="hint">
           {t("副本已保存，可在历史中打开")}
         </p>
+      ) : !p.readOnly && ready ? (
+        <p className="hint">{t("保存版本会在历史中留一份副本，工作区文件不变。")}</p>
       ) : null}
       {error ? (
         <div role="alert" className="field-error">
@@ -388,7 +389,7 @@ function ResultControls(p: Props & { path: string }) {
           ) : null}
         </ArtifactDisclosure>
         {!p.readOnly && ready ? (
-          <ArtifactDisclosure label={t("更多保留选项")}>
+          <ArtifactDisclosure label={t("更多版本选项")}>
             <div className="artifact-retain-form">
               <label>
                 {t("留存名称")}
@@ -534,12 +535,12 @@ function RetainedHistory(p: Props) {
   const member = preview?.group.members.find((m) => m.id === preview.memberId)
   const filteredGroups=groups?.filter(group=>!p.filterPath||group.members.some(m=>m.observation.path===p.filterPath))
   return (
-    <section className="artifact-history-panel" aria-label={t("已保留版本")}>
+    <section className="artifact-history-panel" aria-label={t("已保存的版本")}>
       <header className="artifact-evidence-toolbar">
         <Button variant="ghost" size="sm" onClick={p.onClose}>
           {t("回到产物")}
         </Button>
-        <strong>{t("已保留版本")}</strong>
+        <strong>{t("已保存的版本")}</strong>
       </header>
       {error ? (
         <p role="alert" className="field-error">
@@ -584,7 +585,7 @@ function RetainedHistory(p: Props) {
         <>
           {!groups && !error ? <Loader label={t("正在读取来源记录")} /> : null}
           {filteredGroups?.length === 0 ? (
-            <p className="hint">{p.filterPath?t("当前已读取的留存中没有此文件"):t("还没有保留的版本，打开结果后点击保留")}</p>
+            <p className="hint">{p.filterPath?t("当前已读取的留存中没有此文件"):t("暂无已保存的版本。打开文件后，点击“保存当前版本”。")}</p>
           ) : null}
           <div className="artifact-retained-groups">
             {filteredGroups?.map((group) => (

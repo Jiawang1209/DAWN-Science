@@ -40,6 +40,7 @@ import { 刷新图标 } from "./icons.js";
 type Props = ComponentProps<typeof ArtifactsPanel> & {
   sessionId: string;
   scopeKey: string;
+  onShowAll?: () => void;
   client: WorkbenchClient;
   readOnly?: boolean | undefined;
 };
@@ -209,13 +210,13 @@ export function AnalysisDeliveryPanel(p: Props) {
   const refreshAction = <Button variant="ghost" size="sm" aria-label={t("刷新产物")} aria-busy={refreshing} disabled={refreshing} onClick={() => void refresh()}>
     <刷新图标 />{refreshing ? t("正在刷新") : t("刷新")}
   </Button>;
-  useEffect(() => {
-    if (p.focus) { setEvidenceView(undefined); update({ page: "files", file: undefined }); }
+  useLayoutEffect(() => {
+    if (p.focus) { setEvidenceView(undefined); setMoreOpen(false); update({ page: "files", file: undefined }); }
   }, [p.focus?.nonce]);
   useLayoutEffect(() => {
     const body = root.current?.querySelector(".delivery-body");
     if (body) body.scrollTop = 0;
-  }, [view.page, view.recordId]);
+  }, [view.page, view.recordId, p.focus?.nonce]);
   useLayoutEffect(() => {
     if (!view.file && restore.current) {
       const buttons = root.current?.querySelectorAll<HTMLButtonElement>(
@@ -363,10 +364,14 @@ export function AnalysisDeliveryPanel(p: Props) {
       <header className="delivery-header">
         {view.page === "files" ? (
           <>
-            <strong>{t("本会话结果")}</strong>
+            <strong>{evidenceView ? t("历史") : p.focus?.turn
+              ? tf("本轮产物 · {0}", p.focus.turn.paths.length) : t("全部产物")}</strong>
             <div className="artifact-page-actions">
+              {p.focus?.turn && p.onShowAll && <Button variant="text" size="sm" onClick={p.onShowAll}>
+                {t("全部产物")}
+              </Button>}
               {refreshAction}
-              <Button variant="ghost" size="sm" aria-label={t("历史")} aria-pressed={Boolean(evidenceView)} onClick={()=>setEvidenceView({})}>{t("历史")}</Button>
+              {!evidenceView && <Button variant="ghost" size="sm" onClick={()=>setEvidenceView({})}>{t("历史")}</Button>}
               <details className="artifact-more-menu" open={moreOpen} onToggle={e=>setMoreOpen(e.currentTarget.open)}>
                 <summary aria-label={t("产物操作菜单")}>{t("更多")}</summary>
                 {moreOpen ? <div className="artifact-more-menu-body">
@@ -469,7 +474,7 @@ export function AnalysisDeliveryPanel(p: Props) {
           <>
             {evidenceView ? <ArtifactHistoryPanel key={p.scopeKey} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} readOnly={p.readOnly} onClose={()=>setEvidenceView(undefined)} onUseForDelivery={group=>{beginDelivery(p.scopeKey,group.members.map(m=>m.observation.path));update({name:group.name,retained:group.members.map(m=>({path:m.observation.path,retainedId:group.id,memberId:m.id,sha256:m.sha256}))});setEvidenceView(undefined)}} /> : <ArtifactsPanel {...p} key={p.scopeKey}
               activityItems={active ? activityItems : undefined} sessionProgress={active ? sessionProgress : undefined}
-              initialView={view.resultView} onViewChange={resultView => update({resultView})} hideRefreshAction refreshToken={refreshVersion} renderPreviewActions={p.onDownload ? undefined : path=><ArtifactHistoryPanel key={`${p.scopeKey}:${path}`} sessionId={p.sessionId} client={p.client} paths={artifactEntries(p.data).map(a=>a.path)} path={path} readOnly={p.readOnly} onClose={()=>{}}/>} />}
+              initialView={view.resultView} onViewChange={resultView => update({resultView})} hideRefreshAction refreshToken={refreshVersion} renderPreviewActions={p.onDownload ? undefined : path=><ArtifactHistoryPanel key={`${p.scopeKey}:${path}`} sessionId={p.sessionId} client={p.client} paths={p.focus?.turn?.paths ?? artifactEntries(p.data).map(a=>a.path)} path={path} readOnly={p.readOnly} onClose={()=>{}}/>} />}
           </>
         ) : view.page === "select" ? (
           <>

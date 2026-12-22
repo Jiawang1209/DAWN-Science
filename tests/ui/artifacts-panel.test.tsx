@@ -340,3 +340,31 @@ it("preserves the last valid preview and its scroll when the same file fails to 
   expect(screen.queryByText("hi")).toBeNull()
   expect(screen.queryByRole("alert")).toBeNull()
 })
+
+it("本轮清单只读取选中的文件，返回时保留本轮顺序、缺失标记和未知次数", async () => {
+  const readFile = vi.fn().mockResolvedValue({ kind: "text", text: "example", bytes: 7 })
+  const turn = { paths: ["b.csv", "gone.csv", "a.csv"], unknownCount: 1 }
+  const data = {
+    artifacts: [art("old.csv"), art("a.csv"), art("gone.csv", false), art("b.csv")],
+    unknown: [{ runId: "r1" }, { runId: "r2" }],
+  }
+  const panel = (nonce: number) => <ArtifactsPanel {...noop} data={data} readFile={readFile}
+    focus={{ path: "", nonce, turn }} initialView="report" />
+  const { container, rerender } = render(panel(1))
+  const list = () => [...container.querySelectorAll(".artifact-open")].map(b => b.getAttribute("aria-label"))
+  expect(list()).toEqual(turn.paths)
+  expect(screen.getByText("另有 1 次运行产出未知")).toBeTruthy()
+  expect(screen.getByRole("button", {name:"gone.csv"})).toHaveProperty("disabled", true)
+  expect(readFile).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("button", {name:"a.csv"}))
+  await screen.findByText("example")
+  expect(readFile).toHaveBeenCalledExactlyOnceWith("a.csv")
+  expect(screen.queryByText("另有 2 次运行产出未知")).toBeNull()
+  fireEvent.click(screen.getByRole("button", {name:"回到清单"}))
+  expect(list()).toEqual(turn.paths)
+  fireEvent.click(screen.getByRole("button", {name:"b.csv"}))
+  rerender(panel(2))
+  await act(async () => {})
+  expect(list()).toEqual(turn.paths)
+  expect(container.querySelector(".artifacts-preview")).toBeNull()
+})

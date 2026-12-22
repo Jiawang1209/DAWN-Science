@@ -19,7 +19,7 @@ import { ServiceMark } from "./service-mark.js"
 import { WorkspaceMenu, type WorkspaceMenuData } from "./workspace-menu.js"
 import { AnalysisRouteSummary } from "./analysis-route.js"
 import type { KernelState } from '../protocol/index.js'
-import { artifactEntries } from "./artifact-list.js"
+import { artifactEntries, type OpenArtifact } from "./artifact-list.js"
 import { displayRouteMessage } from "./state/analysis-route.js"
 import type { AnalysisRoute } from "../protocol/analysis-route.js"
 import { $待回答的会话 } from "./state/catalog.js"
@@ -4040,7 +4040,7 @@ export function ConversationView({
   坞头?: { 标题: React.ReactNode; 动作: React.ReactNode; 注?: React.ReactNode } | undefined
   /** 这段会话的产物清单（2026-08-26）。**缺省 = 不画产物条**，两条一起给才画 */
   artifacts?: ArtifactList | undefined
-  onOpenArtifact?: ((path: string) => void) | undefined
+  onOpenArtifact?: OpenArtifact | undefined
   chatFileActions?: ChatFileActions | undefined
   turnReview?: import("./turn-changes.js").TurnReview | undefined
   /** 案例卡片的封面源（7.34）：主进程从本机地址取图 → data URL；失败回 undefined */
@@ -6291,7 +6291,7 @@ function TranscriptRowImpl({
   onPickCase?: ((text: string) => void) | undefined
   /** 这一轮的产物（2026-08-26）：只有说完的 agent 轮才有；两个一起给才画产物条 */
   generated?: 轮产物 | undefined
-  onOpenArtifact?: ((path: string) => void) | undefined
+  onOpenArtifact?: OpenArtifact | undefined
   turnReview?: import("./turn-changes.js").TurnReview | undefined
   /**
    * provider id → 该怎么称呼（`deepseek` → `DeepSeek`）。

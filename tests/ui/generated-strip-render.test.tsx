@@ -28,7 +28,7 @@ describe("GeneratedStrip", () => {
     const chip = screen.getByRole("button", { name: "打开产物 outputs/a.csv" })
     expect(screen.queryByRole("button", { name: "outputs/a.csv" })).toBeNull()
     chip.click()
-    expect(onOpen).toHaveBeenCalledWith("outputs/a.csv")
+    expect(onOpen).toHaveBeenCalledWith("outputs/a.csv", expect.objectContaining({ paths: expect.arrayContaining(["outputs/a.csv"]) }))
   })
 
   it("chip 按生成先后排，不按字母序（b 先建就 b 在前）", () => {
@@ -48,7 +48,7 @@ describe("GeneratedStrip", () => {
     fireEvent.mouseEnter(row)
     expect(onOpen).not.toHaveBeenCalled()
     fireEvent.click(row)
-    expect(onOpen).toHaveBeenCalledWith("figures/p.png")
+    expect(onOpen).toHaveBeenCalledWith("figures/p.png", expect.objectContaining({ paths: expect.arrayContaining(["figures/p.png"]) }))
   })
 
   it("已不存在的图片保留文件名和状态，禁止打开", () => {
@@ -58,7 +58,7 @@ describe("GeneratedStrip", () => {
   })
 })
 
-it("短清单直接显示，已删除的文件不可点，查看产物跳过已删除的文件", () => {
+it("短清单直接显示，已删除的文件不可点，查看产物传递整轮清单且不预选文件", () => {
   const onOpen = vi.fn()
   render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 1, artifacts: [
     art("old/a.csv", "table", false), art("out/a.xlsx"), art("raw/a.xlsx"), art("plots/b.png", "image"),
@@ -71,9 +71,11 @@ it("短清单直接显示，已删除的文件不可点，查看产物跳过已�
   expect(screen.queryByRole("button", { name: "展开文件列表" })).toBeNull()
   expect(screen.getByRole("button", { name: "打开产物 old/a.csv" })).toHaveProperty("disabled", true)
   fireEvent.click(screen.getByRole("button", { name: "查看产物" }))
-  expect(onOpen).toHaveBeenCalledWith("out/a.xlsx")
+  expect(onOpen).toHaveBeenCalledWith("", {
+    paths: ["old/a.csv", "out/a.xlsx", "raw/a.xlsx", "plots/b.png"], unknownCount: 1,
+  })
   fireEvent.click(screen.getByRole("button", { name: "打开产物 raw/a.xlsx" }))
-  expect(onOpen).toHaveBeenLastCalledWith("raw/a.xlsx")
+  expect(onOpen).toHaveBeenLastCalledWith("raw/a.xlsx", expect.objectContaining({ paths: expect.arrayContaining(["raw/a.xlsx"]) }))
 })
 
 it("默认列前四个，展开后能打开第十个文件，收起后保留前四个", () => {
@@ -81,13 +83,15 @@ it("默认列前四个，展开后能打开第十个文件，收起后保留前�
   const artifacts = [...Array.from({ length: 9 }, (_, i) => art(`out/${i}.csv`)), art("figures/last.png", "image")]
   render(<GeneratedStrip 产物={{ kind: "some", unknownCount: 0, artifacts }} onOpen={onOpen} />)
   expect(screen.getAllByRole("listitem")).toHaveLength(4)
+  fireEvent.click(screen.getByRole("button", {name:"查看产物"}))
+  expect(onOpen).toHaveBeenCalledWith("", { paths: artifacts.map(file => file.path), unknownCount: 0 })
   const toggle = screen.getByRole("button", { name: "展开文件列表", expanded: false })
   expect(toggle.textContent).toContain("全部 10 个文件")
   fireEvent.click(toggle)
   expect(screen.getAllByRole("listitem")).toHaveLength(10)
   expect(screen.getByRole("list").querySelector("img")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "打开产物 figures/last.png" }))
-  expect(onOpen).toHaveBeenCalledWith("figures/last.png")
+  expect(onOpen).toHaveBeenCalledWith("figures/last.png", expect.objectContaining({ paths: expect.arrayContaining(["figures/last.png"]) }))
   fireEvent.click(screen.getByRole("button", { name: "收起文件列表", expanded: true }))
   expect(screen.getAllByRole("listitem")).toHaveLength(4)
 })

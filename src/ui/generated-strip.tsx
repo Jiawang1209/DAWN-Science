@@ -17,6 +17,7 @@
  * 一次工具调用，也就没法挂到某一条 agent 回复上——本组件对它们保持沉默，
  * 是设计如此，不是遗漏。它们只在坞「产物」格的会话级清单里露面（Task 11/12）。
  */
+import type { OpenArtifact } from "./artifact-list.js"
 import { useChatResultFile } from "./chat-result-files.js"
 import { ResultPreviews, ResultThumbnail, type ChatResultFile, type LoadThumb } from "./result-previews.js"
 import { fileRef, representativeFigures, type ResultFileRef } from "./result-model.js"
@@ -156,7 +157,7 @@ function GeneratedChip({ a, onOpen }: { a: ChatResultFile; onOpen: (path: string
   )
 }
 
-export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: (path: string) => void }) {
+export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview | undefined; 产物: 轮产物; onOpen: OpenArtifact }) {
   const previews = useContext(ResultPreviews)
   const [expanded, setExpanded] = useState(false)
   if (产物.kind === "none") return null
@@ -186,11 +187,15 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
     : count === 1 ? t("已生成 1 个文件") : tf("已生成 {0} 个文件", count)
   const figures = previews ? representativeFigures<ChatResultFile>([...artifacts, ...edits.filter(e=>e.stats.kind==="image").map(e=>fileRef(e.path))]) : []
   const compact = figures.length > 0 && edits.length === 0 && !previews?.open
-  const firstAvailable = artifacts.find(a => a.exists !== false)
   const summary = !edits.length && 分类摘要(artifacts)
   // 两类都有时，前四行给修改留两个位置。展开后前面几行保持原位。
   const first = 折叠阈值 - Math.min(2, edits.length)
   const rows = mixed ? [...artifacts.slice(0, first), ...edits, ...artifacts.slice(first)] : edits.length ? edits : artifacts
+  // The header opens the entire turn, including rows hidden by the four-file limit.
+  const openTurn = (path = "") => onOpen(path, {
+    paths: rows.map(file => "stats" in file ? file.path : file.recordedPath ?? file.path),
+    unknownCount,
+  })
   const visibleRows = expanded ? rows : compact ? [] : rows.slice(0, 折叠阈值)
   const listed = new Set(visibleRows.map(file => file.path))
   return (
@@ -206,15 +211,16 @@ export function GeneratedStrip({ 产物, onOpen, review }: { review?: TurnReview
           </div> : null}
           {unknownCount > 0 ? <span className="caveat">{tf("另有 {0} 次运行产出未知", unknownCount)}</span> : null}
         </div>
-        {compact && previews && count>1 ? <Button variant="text" size="inline" onClick={previews.showAll}>{t("查看全部")}</Button> : firstAvailable ? <Button variant="text" size="inline" onClick={() => onOpen(firstAvailable.recordedPath ?? firstAvailable.path)}>{t("查看产物")}</Button> : null}
+        {artifacts.some(a => a.exists !== false) &&
+          <Button variant="text" size="inline" onClick={() => openTurn()}>{t("查看产物")}</Button>}
       </div>
       {previews && !previews.open && figures.length>0 && <div className="result-strip" data-count={figures.length}>
-        {figures.map(file => <GeneratedFigure key={file.path} file={file} load={previews.load} onOpen={onOpen} listed={listed.has(file.path)} />)}
+        {figures.map(file => <GeneratedFigure key={file.path} file={file} load={previews.load} onOpen={openTurn} listed={listed.has(file.path)} />)}
       </div>}
       {visibleRows.length > 0 && <ul className="generated-chips">
         {visibleRows.map(file => {
           if ("stats" in file) return review && <ChangedFile key={file.path} file={file} review={review} />
-          return <GeneratedChip key={file.path} a={file} onOpen={onOpen} />
+          return <GeneratedChip key={file.path} a={file} onOpen={openTurn} />
         })}
       </ul>}
       {(compact ? count > 1 : count > 折叠阈值) ? (

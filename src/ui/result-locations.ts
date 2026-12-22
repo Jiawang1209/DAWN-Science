@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { absoluteFilePath, relativeFilePath, isAbsoluteFilePath } from "./file-navigation.js"
 import { artifactEntries } from "./artifact-list.js"
 import { fileRef, type ResultFileRef } from "./result-model.js"
@@ -130,5 +130,6 @@ export function useResultLocations(scope: string, root: string, data: ArtifactLi
       setLast({ key, data, locations: next })
     }
   }
-  return { catalog, display, record, resolve: (path: string) => locations.get(path)?.path ?? path }
+  const resolve = useCallback((path: string) => locations.get(path)?.path ?? path, [locations])
+  return { catalog, display, record, resolve }
 }

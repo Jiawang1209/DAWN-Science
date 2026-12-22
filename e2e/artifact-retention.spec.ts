@@ -26,6 +26,8 @@ test.describe("automatic artifact sources and explicit result retention", () => 
     await generated
       .getByRole("button", { name: "查看产物", exact: true })
       .click()
+    await expect(page.locator(".artifacts-preview")).toHaveCount(0)
+    await page.locator(".right-dock").getByRole("button", { name: "outputs/retained.csv", exact: true }).click()
     const controls = page.getByRole("region", {
       name: "结果保留与来源",
       exact: true,
@@ -41,9 +43,9 @@ test.describe("automatic artifact sources and explicit result retention", () => 
       panel.getByRole("button", { name: "整理交付", exact: true }),
     ).toHaveCount(0)
     await controls
-      .getByRole("button", { name: "保留当前结果", exact: true })
+      .getByRole("button", { name: "保存当前版本", exact: true })
       .click()
-    await expect(controls.getByText("已保留", { exact: true })).toBeVisible()
+    await expect(controls.getByText("版本已保存", { exact: true })).toBeVisible()
     await expect(panel.locator(".artifacts-preview")).toBeVisible()
     await controls.getByText("详细来源", { exact: true }).click()
     await expect(
@@ -59,7 +61,7 @@ test.describe("automatic artifact sources and explicit result retention", () => 
     )
     await panel.getByRole("button", { name: "历史", exact: true }).click()
     const history = page.getByRole("region", {
-      name: "已保留版本",
+      name: "已保存的版本",
       exact: true,
     })
     await history
@@ -101,14 +103,16 @@ test.describe("automatic artifact sources and explicit result retention", () => 
     await page
       .getByRole("button", { name: "View artifacts", exact: true })
       .click()
+    await expect(page.locator(".artifacts-preview")).toHaveCount(0)
+    await page.locator(".right-dock").getByRole("button", { name: "outputs/retained.csv", exact: true }).click()
     const controls = page.getByRole("region", {
       name: "Result retention and source",
       exact: true,
     })
     await controls
-      .getByRole("button", { name: "Retain current result", exact: true })
+      .getByRole("button", { name: "Keep current version", exact: true })
       .click()
-    await expect(controls.getByText("Saved", { exact: true })).toBeVisible()
+    await expect(controls.getByText("Version saved", { exact: true })).toBeVisible()
     expect(await controls.innerText()).not.toMatch(/[一-鿿]/)
     expect(
       await page.locator(".delivery-header > strong").evaluate((el) => {

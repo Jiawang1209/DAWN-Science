@@ -11,7 +11,21 @@ const content = (file) => readFileSync(file, "utf8");
 const read = (name) => content(resolve(dist, name));
 const files = readdirSync(dist, { recursive: true }).filter((f) => statSync(resolve(dist, f)).isFile());
 const pages = files.filter((f) => f.endsWith(".html"));
-const version = JSON.parse(content(resolve(root, "../package.json"))).version;
+const version = content(resolve(root, "VERSION")).trim();
+
+test("READMEs and handbook copy match the pinned website version", () => {
+  const label = "v" + version;
+  for (const name of ["../README.md", "../README.zh-CN.md"]) {
+    const heading = content(resolve(root, name)).match(/^# .+$/m)?.[0];
+    assert.equal(heading, "# DAWN Science " + label, name);
+  }
+  for (const name of ["index", "start", "quickstart-en", "faq"]) {
+    const file = "guide/" + name + ".md";
+    const versions = content(resolve(root, file)).match(/v\d+\.\d+\.\d+(?:-[\w.-]+)?/g);
+    assert.deepEqual(versions, [label], file);
+  }
+  assert.ok(read("index.html").includes(`<span>${label}</span>`));
+});
 
 function checkLink(source, link) {
   if (link.startsWith("https://")) {

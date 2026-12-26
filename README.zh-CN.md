@@ -2,7 +2,7 @@
 
 <img src="packaging/icon.png" width="82" alt="DAWN Science">
 
-# DAWN Science
+# DAWN Science v1.1.20
 
 **面向科研的开源桌面工作台，支持 R、Python 和多智能体协作。**
 
@@ -37,7 +37,7 @@ A 组有 2 条有效记录，均值为 **15 g/m²**。B 组有 4 条，均值为
 | [交付可复查的结果](website/guide/results.md) | 查看执行记录，保留文件版本，整理分析脚本、图表和说明。 |
 | [使用服务器计算](website/guide/remote.md) | 打开 SSH 项目，选择远端解释器，让计算在数据所在的服务器上运行。 |
 
-**v1.1.19 四角色科研协作**　Planner 根据依赖安排一条或两条分支。用户批准后，Orchestrator 调度 Worker，Reviewer 分支审阅并可要求返工。各角色默认沿用当前会话的模型，也可以单独指定。此流程中的隔离代码执行目前依赖 macOS 进程沙箱。
+**四角色科研协作**　Planner 根据依赖安排一条或两条分支。用户批准后，Orchestrator 调度 Worker，Reviewer 分支审阅并可要求返工。各角色默认沿用当前会话的模型，也可以单独指定。此流程中的隔离代码执行目前依赖 macOS 进程沙箱。
 
 ## 运行环境和数据
 

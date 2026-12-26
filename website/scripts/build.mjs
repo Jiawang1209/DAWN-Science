@@ -8,7 +8,9 @@ import { icon } from "../src/icons.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const read = (name) => readFileSync(resolve(root, name), "utf8");
-const { version } = JSON.parse(read("../package.json"));
+// The handbook may be prepared before the desktop release is tagged.
+const version = read("VERSION").trim();
+if (!/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(version)) throw new Error("Invalid website/VERSION");
 const dist = resolve(root, "dist");
 const put = (name, data) => {
   const out = resolve(dist, name);

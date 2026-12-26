@@ -9,7 +9,7 @@ Run a small analysis with a known answer before you bring your own data. This ex
 3. Choose the Python and R installations you want to use. For notebooks and the editor’s Run commands, the selected environments need `ipykernel` and `IRkernel` respectively. You can configure them later.
 4. Check tool permissions before running commands. External providers may receive messages, attachment contents and tool results. Keep credentials and restricted data out of the project.
 
-The macOS package for v1.1.19 is ad hoc signed and has no Apple notarization. Windows x64 packages are unsigned. Check the download source and follow your institution’s installation requirements. The portable Windows and Linux deb packages need manual updates.
+The v1.1.20 build configuration uses ad hoc signing without Apple notarization on macOS and produces unsigned Windows x64 packages. Check the download source and follow your institution’s installation requirements. The portable Windows and Linux deb packages need manual updates.
 
 ## Open a sample project
 

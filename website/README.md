@@ -2,7 +2,7 @@
 
 [中文使用手册](guide/index.md) · [英文快速开始](guide/quickstart-en.md) · [样地练习](examples/biomass/)
 
-官网、手册与桌面端共享版本号。网站独立构建，只需要 Node.js 22.22.2 或兼容的较新版本及 npm。阅读网站无需启动 Electron，也不需要模型密钥。
+官网和手册按 [VERSION](VERSION) 中指定的桌面版本编写，可以在发布前预览。网站独立构建，只需要 Node.js 22.22.2 或兼容的较新版本及 npm。阅读网站无需启动 Electron，也不需要模型密钥。
 
 ## 在本机预览
 
@@ -29,7 +29,8 @@ npm --prefix website run test:browser
 - 截图放在 `assets/`，使用隔离的演示项目和合成数据。检查项目名、用户名、会话文本、终端路径和凭据。新增文件需显式列入 `scripts/build.mjs`。
 - 官网示例使用 [两组模拟样地数据](examples/biomass/)。改动数据时同步修订教学简报、参考表、示例算式、正文和首页交互。使用练习目录的副本运行参考脚本。
 - 模板放在 `src/`，站内路径相对于当前页面。`npm --prefix website run build` 会重建 `website/dist/`。不要在生成目录里手改内容。
-- 页面版本来自根目录 `package.json`。发布桌面端新版本后，核对平台、签名、模型配置与团队执行限制，再更新相关说明。下载按钮始终指向正式发行页。
+- 准备新版文档时，将 `website/VERSION` 写成不带 `v` 的版本号，同步更新根目录中英文 README 标题、手册目录、快速开始和常见问题。运行 `npm --prefix website test` 核对版本。桌面端的 `release:tag` 命令只更新应用清单与锁文件、提交并打标签，不改动文档版本。
+- 发布前核对平台、签名、模型配置与团队执行限制。下载按钮始终指向正式发行页。
 
 ## 用现有 GitHub 仓库发布
 

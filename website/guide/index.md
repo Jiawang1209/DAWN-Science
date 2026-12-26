@@ -33,4 +33,4 @@ DAWN 把研究会话、代码、文献和结果文件放在同一个项目中。
 - [Skills 与 MCP](extensions.md) — 复用分析方法并连接工具。
 - [常见问题](faq.md) — 排查模型、环境和运行问题。
 
-本手册对应当前源码。不同平台和安装版的功能可能有差异，请同时查看[发行说明](https://github.com/Jiawang1209/DAWN-Science/releases)。
+本手册对应 DAWN Science v1.1.20。不同平台和安装版的功能可能有差异，请同时查看[发行说明](https://github.com/Jiawang1209/DAWN-Science/releases)。

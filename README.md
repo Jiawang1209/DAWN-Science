@@ -2,7 +2,7 @@
 
 <img src="packaging/icon.png" width="82" alt="DAWN Science">
 
-# DAWN Science
+# DAWN Science v1.1.20
 
 **An open-source research workbench for R, Python and AI agents.**
 
@@ -37,7 +37,7 @@ Group A has **2 valid observations and a mean of 15 g/m²**. Group B has **4 val
 | [Keep a result](website/guide/results.md) | Inspect recorded inputs and execution details, save a file version and assemble scripts, figures and tables for handoff. |
 | [Use a server](website/guide/remote.md) | Open an SSH project and use the interpreters and dependencies installed there. |
 
-**Four-role research in v1.1.19.** The Planner proposes one or two branches. The Orchestrator dispatches approved work. A Reviewer can return a branch to its Worker for revision. Roles can use the conversation model or different configured models. Isolated code execution for this workflow currently requires the macOS process sandbox.
+**Four-role research.** The Planner proposes one or two branches. The Orchestrator dispatches approved work. A Reviewer can return a branch to its Worker for revision. Roles can use the conversation model or different configured models. Isolated code execution for this workflow currently requires the macOS process sandbox.
 
 ## Setup and data handling
 

@@ -11,6 +11,7 @@ out/
 
 # Electron 打包
 release/
+!scripts/release/
 *.dmg
 *.exe
 *.AppImage

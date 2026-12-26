@@ -1,0 +1,50 @@
+name: Verify and backfill release
+on:
+  workflow_call:
+    inputs:
+      round: { type: number, required: true }
+    outputs:
+      next:
+        value: ${{ jobs.reconcile.outputs.next }}
+
+permissions: { contents: write, actions: read, checks: read }
+jobs:
+  reconcile:
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-22.04
+    concurrency:
+      group: dawn-release-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      next: ${{ steps.plan.outputs.next }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Only this run's artifacts. Per-round directories prevent overwrites.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dawn-installer-a*-r*-*
+          path: downloads
+          merge-multiple: false
+          digest-mismatch: error
+      - run: node scripts/release/inventory.mjs
+      - name: Publish available files and verify the tag's remote inventory
+        id: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish.mjs
+      - name: Review failed jobs and wait before the next attempt
+        id: plan
+        if: steps.assets.outputs.complete == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAWN_ROUND: ${{ inputs.round }}
+          DAWN_MISSING: ${{ steps.assets.outputs.missing }}
+          DAWN_RETRY_UPLOAD: ${{ steps.assets.outputs.retry_upload }}
+        run: node scripts/release/plan.mjs

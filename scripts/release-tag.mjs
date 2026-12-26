@@ -65,5 +65,5 @@ console.log(`已打 tag ${tag}（指向 ${sh("git", ["rev-parse", "--short", "HE
     git push origin main
     git push origin ${tag}
 
-之后去 Actions 看 package 那条。跑完 Releases 里**直接就是正式的一版**（release.yml 里 draft: false）；
-某个平台打挂了照发其余的，缺谁会写在 Release 说明第一行。`)
+之后在 Actions 查看 package。已收到的安装包会先公开，临时故障会在 5、15、30 分钟后依次重试。
+请查看最后一轮核对摘要和 Release 的附件，确认 10 个文件齐全。`)

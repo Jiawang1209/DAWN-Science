@@ -17,6 +17,7 @@ import {assertFileVersions,versionInputReceipt,finalizeTaskVersions,validateVers
  */
 import {acceptTaskResult,taskInputReceipt,taskPrompt,TaskSettingsSchema,type TaskSettings} from "../orchestration/task-contract.js"
 import {prepareWorkerWorkspace} from './worker-workspace.js'
+import {isolatedChecksumTools} from "../subagent/isolated-execution.js"
 import {isolatedWorkerReservation,taskOutputReservation} from "../bot/output-locks.js"
 import {reportExecutionStage} from '../orchestration/execution-context.js'
 import {advanceScienceBatch,recoverScienceBatch} from './science-batch.js'
@@ -430,7 +431,9 @@ export class 团队调度器 {
               definition: def,
               memberName: member,
               teamId,
-              prompt: privateRoot ? prompt + '\n本轮在独立工作目录中运行。只使用当前目录的相对路径，输入为只读副本。返工时已复制被退回的产物。临时文件仅写入本轮 TMPDIR，不使用固定 /tmp 路径，不访问父目录、其他项目或网络。仅声明的产物会交回，运行脚本后回读并简明提交统计值和局限。' : prompt,
+              prompt: privateRoot ? prompt + '\n本轮在独立工作目录中运行。只使用当前目录的相对路径，输入为只读副本。返工时已复制被退回的产物。临时文件仅写入本轮 TMPDIR，不使用固定 /tmp 路径，不访问父目录、其他项目或网络。仅声明的产物会交回。产物父目录已就绪。首次原样复制文本脚本时可用 cat 源 > 目标，避免 cp 继承只读权限。返工请修改被退回的副本。' +
+                '需要核对字节一致时用 cmp -s。可用摘要命令：' + (isolatedChecksumTools().join('、') || '无，使用 cmp 比较文件') +
+                '。搜索文本用 grep。相关命令尽量用 && 在一次 bash 中完成，运行成功后并列回读产物并简明提交统计值和局限。' : prompt,
               systemPrompt: 成员人设(def.systemPrompt, team, m),
               sessionDir: 成员目录,
               // A review reads the current evidence in a fresh context, even during re-review.

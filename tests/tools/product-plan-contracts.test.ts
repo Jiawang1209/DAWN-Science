@@ -41,3 +41,23 @@ it('keeps the original complete-contract path when no product source exists',asy
  expect((await tool.execute('p',{...假方案,arrangement:proposal(context)})).isError).toBeUndefined()
  expect(publish).toHaveBeenCalledOnce()
 })
+it('only omits empty optional values and rechecks the live catalog at execution', async () => {
+ const prior=buildPlanningContractContext(source()),publish=vi.fn(()=>({version:1}))
+ let current:typeof prior|undefined
+ const tool=createProposePlanTool({planningContext:()=>current,交:publish})
+ const params={...假方案,arrangement:proposal(prior)}
+ for(const catalogFingerprint of ['',null]){
+  current=undefined
+  const prepared=tool.prepareArguments({...params,catalogFingerprint})
+  expect(prepared).toEqual(params)
+  current=prior
+  expect((await tool.execute('p',prepared as typeof params)).isError).toBe(true)
+ }
+ current=undefined
+ for(const catalogFingerprint of [prior.fingerprint,' ', 'unknown',false,0]){
+  const stale={...params,catalogFingerprint}
+  expect(tool.prepareArguments(stale)).toEqual(stale)
+  expect((await tool.execute('p',stale)).isError).toBe(true)
+ }
+ expect(publish).not.toHaveBeenCalled()
+})

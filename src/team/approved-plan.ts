@@ -107,8 +107,8 @@ export function materializeApprovedTeam(input:ApprovedPlanExecution,owner:string
   task.settings=structuredClone(t.settings)
   if(b.reviewCycle){
    const guidance=t.settings.contract?.resultType==='review'
-    ? '独立审阅。逐个 read 当前声明产物并引用本轮调用。通过填 pass。原范围内可修复的实现问题填 revise，写清 findings 和 revisionInstructions。需要更改方法、单位、输入或权限时填 blocked，交还用户确认。'
-    : t.settings.contract?.resultType==='data-summary'?'只读核查输入、字段和单位。未解决的阻塞项填 issues。':'按批准方法执行。只提交本轮实际生成的产物和证据，等待独立审阅。'
+    ? '独立审阅。逐个 read 当前声明产物并引用本轮调用。可同轮并列读取小文件和必要的对照输入。已取得完整内容无需再次搜索。通过填 pass。原范围内可修复的实现问题填 revise，写清 findings 和 revisionInstructions。需要更改方法、单位、输入或权限时填 blocked，交还用户确认。'
+    : t.settings.contract?.resultType==='data-summary'?'只读核查输入、字段和单位。首轮并列 read 本阶段各输入，小文件内容齐全后无需再搜索。不要读取尚未生成的下游产物。未解决的阻塞项填 issues。':'按批准方法执行。只提交本轮实际生成的产物和证据，等待独立审阅。'
    task.description=`${task.description}\n${guidance}\n修正轮次 0/${b.reviewCycle.maxRevisions}`
   }
  }

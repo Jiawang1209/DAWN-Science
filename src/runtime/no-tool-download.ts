@@ -7,11 +7,11 @@
  *
  * 两道闸，谁都不替谁：
  *   1. `关掉pi自己下载()`：进程里设 `PI_OFFLINE=1`——pi 自己的开关（`isOfflineModeEnabled`，执行时读 env）。
- *      子进程（子 agent 那个 pi）继承它：它用的是 pi 原装的 grep，没有下面那层包装。
+ *      子进程也继承离线设置，即使未经过包装也不会主动下载。
  *      同一个变量还让 pi 的 `ModelRuntime` 不去网上刷模型目录（`modelNetworkEnabled`）——我们本来就不叫它刷
  *      （全仓没有 `allowModelNetwork` / `refresh()` 调用），pi 自己的几处刷新也都显式 `allowNetwork: false`。
  *   2. `不自己下载(定义, 工具)`：执行前我们先照 pi 的 `getToolPath` 同一套找法看一眼；找不到就**不进 pi**，
- *      直接回一条说人话的错（pi 那句是英文的 “could not be downloaded”，而且 env 被人改回 0 时它就真去下了）。
+ *      改用工作区离线搜索，未提供离线实现时才报错（pi 那句是英文的 “could not be downloaded”，而且 env 被人改回 0 时它就真去下了）。
  *
  * `ls` 不经这里——它不调外部程序。
  */
@@ -53,15 +53,16 @@ export function 没装的话(工具: 外部搜索工具): string {
 }
 
 /**
- * 包一件 pi 的 `grep` / `find` 定义：程序不在就回 isError（**不抛**——抛异常会被当成这一轮出事，模型学不到「换条路」），
+ * 包一件 pi 的 `grep` / `find` 定义：程序不在就调用离线搜索，缺省回 isError（**不抛**——抛异常会被当成这一轮出事，模型学不到「换条路」），
  * 在就原样交给 pi。名字、说明、参数 schema 一字不动。
  */
-export function 不自己下载<T extends { execute: (...a: never[]) => unknown }>(定义: T, 工具: 外部搜索工具): T {
+export function 不自己下载<T extends { execute: (...a: never[]) => unknown }>(定义: T, 工具: 外部搜索工具, fallback?: T['execute']): T {
   const 原来的 = 定义.execute.bind(定义) as (...a: unknown[]) => unknown
   return {
     ...定义,
     execute: (...a: unknown[]) => {
       if (!找得到(工具)) {
+        if (fallback) return (fallback as (...args: unknown[]) => unknown)(...a)
         return Promise.resolve({ content: [{ type: "text" as const, text: 没装的话(工具) }], isError: true, details: undefined })
       }
       return 原来的(...a)

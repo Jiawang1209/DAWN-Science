@@ -12,11 +12,11 @@ export function createGetPlanContractsTool(opts:{isPlanning:()=>boolean;context:
    if(!opts.isPlanning())return text({available:false,reason:'目录查询只在只读方案期可用'},true)
    try{
     const context=opts.context()
-    if(!context)return text({available:false,reason:'尚无用户确认的科研约束；普通任务沿用完整contract，不猜测目录引用。'})
+    if(!context)return text({available:false,reason:'尚无用户确认的科研约束。',instruction:'无需重复查询。用 execution={agent,contract} 提交完整契约。省略顶层 catalogFingerprint 和每项 contractRef，不传空字符串或 null。'})
     const s=context.source
     return text({available:true,revision:context.revision,fingerprint:context.fingerprint,template:s.template,instructions:context.instructions,independentReview:s.independentReview,catalog:context.catalog,
      confirmedFacts:{method:s.template.method,units:s.template.unitStatus==='missing'?null:s.template.units,missingValues:s.template.missingValues,inputs:s.inputs,outputRoot:s.outputRoot,independentReview:s.independentReview},missingFacts:s.template.unitStatus==='missing'?['units']:[],clarificationPolicy:planningClarificationGuidance,
-     instruction:'目录不是任务数或执行批准。依据实际任务选择；保留已确认科学约束。提交propose_plan时带上catalogFingerprint=fingerprint核对来源；使用完整引用，不同时提交contract。'})
+     instruction:'将本次 fingerprint 原样填入 propose_plan 顶层 catalogFingerprint。每项 execution={agent,contractRef}，将对应 catalog[].reference 完整复制到 contractRef（含 @ 后缀），不同时提交 contract。按任务选用目录，保留已确认科学约束。目录不是任务数或执行批准。'})
    }catch(error){return text({available:false,reason:(error instanceof Error?error.message:String(error)).slice(0,2000)},true)}
   },
  }

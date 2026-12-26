@@ -3,7 +3,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSyn
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createTaskTools, resolveTaskSettings } from '../../src/subagent/task-tools.js'
-import { IsolatedExecution } from '../../src/subagent/isolated-execution.js'
+import { IsolatedExecution, isolatedChecksumTools } from '../../src/subagent/isolated-execution.js'
 import { TaskContractSchema, TaskSettingsSchema } from '../../src/protocol/task-contract.js'
 import { probeScienceEnvironment } from '../../src/team/science-environment.js'
 
@@ -40,6 +40,45 @@ it.runIf(process.platform !== 'darwin')('does not fall back to an ordinary shell
 })
 
 describe.runIf(process.platform === 'darwin')('isolated Worker on macOS', () => {
+  it('copies read-only sources to writable outputs and checks the bytes without a separate checksum command', async () => {
+    const { cwd } = setup()
+    writeFileSync(join(cwd, 'archive.R'), 'print(1)\n', { mode: 0o400 })
+    const box = new IsolatedExecution(cwd, ['archive.R'])
+    const copy = await box.bash({ command: 'cat archive.R > copy.R && cmp -s archive.R copy.R && echo ok' })
+    expect(copy).toMatchObject({ isError: false, content: [{ text: 'ok\n' }] })
+    const changed = await box.bash({ command: 'echo different >> copy.R && cmp -s archive.R copy.R' })
+    expect(changed.isError).toBe(true)
+    expect(readFileSync(join(cwd, 'copy.R'), 'utf8')).toContain('different')
+    expect(readFileSync(join(cwd, 'archive.R'), 'utf8')).toBe('print(1)\n')
+  })
+
+  it('exposes only the installed system checksums without opening /sbin or inheriting the host PATH', async () => {
+    const { cwd, outside } = setup()
+    vi.stubEnv('PATH', cwd)
+    writeFileSync(join(cwd, 'abc.txt'), 'abc')
+    const expected = {
+      md5sum: '900150983cd24fb0d6963f7d28e17f72',
+      sha256sum: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    }
+    const box = new IsolatedExecution(cwd, ['abc.txt'])
+    expect(isolatedChecksumTools()).toEqual(Object.keys(expected).filter(tool => existsSync('/sbin/' + tool)))
+    for (const [tool, digest] of Object.entries(expected)) {
+      writeFileSync(join(cwd, tool), '#!/bin/sh\necho wrong-tool\n', { mode: 0o700 })
+      const result = await box.bash({ command: `command -v ${tool} && ${tool} abc.txt` })
+      if (!existsSync('/sbin/' + tool)) {
+        expect(result.isError).toBe(true)
+        continue
+      }
+      expect(result.isError, result.content[0]!.text).toBe(false)
+      expect(result.content[0]!.text).toContain('/sbin/' + tool + '\n' + digest)
+      expect((await box.bash({ command: `${tool} "${outside}"` })).isError).toBe(true)
+    }
+    // Darwin may implement several sums as hard links to the same binary.
+    for (const command of ['ls /sbin', '/sbin/sha1sum abc.txt', 'test -x /sbin/ifconfig']) {
+      expect((await box.bash({ command })).isError, command).toBe(true)
+    }
+  })
+
   it('denies absolute writes, deletion, reads, descendants, links and input changes even with the allow-all tier', async () => {
     const { cwd, outside } = setup()
     const box = new IsolatedExecution(cwd, ['samples.csv'])

@@ -87,8 +87,8 @@ export function createProposePlanTool(opts: {
       "先出方案时，把分析方案交给用户审。用户批了才开始执行。" +
       `plan 是 markdown，必须有五个二级标题：${必填小节.join("、")}；「产物」一节里每个产物的路径写在反引号里。`,
     promptSnippet: "propose_plan：先出方案时把分析方案交给用户审",
-    promptGuidelines: [...方案期指引,...(opts.planningContext?['如用户已确认科研约束，先用 get_plan_contracts 只读查询当前目录。available=true 时提交 catalogFingerprint 核对来源，并使用完整 contractRef；目录不是固定任务数，不能降低科学验收或扩大权限。available=false 且无来源时才沿用普通完整contract；来源异常须交还用户重新确认。']:opts.contracts?['宿主契约目录：'+JSON.stringify(planContractCatalog(opts.contracts())),'已有精确契约时使用 execution={agent,contractRef} 选择目录引用，宿主将展开完整冻结字段；不要同时提供contract，也不要猜测引用。没有目录契约时沿用完整contract。']:[]),...(opts.executionAgents?[
-      '自动安排应使用 dispatch="team-v1"，每项 execution={agent,contract}，存在宿主目录时也可用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
+    promptGuidelines: [...方案期指引,...(opts.planningContext?['如用户已确认科研约束，先用 get_plan_contracts 只读查询当前目录。available=true 时将 fingerprint 原样填入顶层 catalogFingerprint，按任务选取完整 catalog[].reference 填入 contractRef，不能降低科学验收或扩大权限。available=false 且无来源时用完整 contract，省略 catalogFingerprint 和 contractRef，不传空值。来源异常须交还用户重新确认。']:opts.contracts?['宿主契约目录：'+JSON.stringify(planContractCatalog(opts.contracts())),'已有精确契约时使用 execution={agent,contractRef} 选择目录引用，宿主将展开完整冻结字段；不要同时提供contract，也不要猜测引用。没有目录契约时沿用完整contract。']:[]),...(opts.executionAgents?[
+      '自动安排应使用 dispatch="team-v1"，无目录时每项 execution={agent,contract}，有宿主目录时使用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
       '四角色科研协作用 mode="science"。根据目标安排一组或两组独立三阶段任务，不要用 mode="parallel" 表示带组内依赖的任务。每组 3 个独立 ID（例如 a_check、a_analyze、a_review），核查无依赖，分析仅依赖本组核查，审阅仅依赖本组分析。可以共享只读输入，不能共写或跨组依赖。各组独立计算返工轮次，共用方案中的 maxRevisions 上限。有确认目录时只安排原目录授权的单组。',
       '可用执行者：'+JSON.stringify(opts.executionAgents()),
       '无目录时 execution 的结构示例（替换为名册 name 和实际路径）："execution":{"agent":"成员名","contract":{"version":1,"submission":"tool","resultType":"data-summary","access":"read-only","inputs":["data.csv"],"outputs":[],"requireExecution":false,"requireReview":true}}。不要把 contract 字段平铺到 execution。任务本身也要填相同的 inputs、outputs；任务 acceptance 为单行文字，不能复制到 contract.acceptance。',
@@ -98,8 +98,16 @@ export function createProposePlanTool(opts: {
       title: Type.String({ description: "一句话标题，会成为存档文件名的一部分" }),
       plan: Type.String({ description: "方案全文（markdown，五个必填二级标题）" }),
       arrangement: Type.Optional(Type.Unsafe<TaskArrangementInput>(z.toJSONSchema(opts.contracts||opts.planningContext?TaskArrangementInputSchema:TaskArrangementSchema))),
-      ...(opts.planningContext?{catalogFingerprint:Type.Optional(Type.String({pattern:'^[a-f0-9]{64}$',description:'当前get_plan_contracts返回的fingerprint；仅核对来源，不授予权限。'}))}:{}),
+      ...(opts.planningContext?{catalogFingerprint:Type.Optional(Type.String({pattern:'^[a-f0-9]{64}$',description:'仅在 get_plan_contracts 返回 available=true 时原样复制 fingerprint。无目录时省略本字段，不传空字符串或 null。仅核对来源，不授予权限。'}))}:{}),
     }),
+    // Pi validates before execute. Treat only an empty optional field as omitted.
+    // A confirmed source still requires an exact fingerprint at submission time.
+    prepareArguments(input: unknown) {
+      if (!opts.planningContext || !input || typeof input !== 'object' || Array.isArray(input) || !('catalogFingerprint' in input)) return input
+      if (input.catalogFingerprint !== '' && input.catalogFingerprint !== null) return input
+      const { catalogFingerprint, ...rest } = input
+      return rest
+    },
     async execute(toolCallId: string, params: { title?: unknown; plan?: unknown; arrangement?:unknown;catalogFingerprint?:unknown }, signal?: AbortSignal): Promise<ToolResult> {
       if(signal?.aborted)return text('本轮已停止，方案未提交。',true)
       let context:PlanningContractContext|undefined

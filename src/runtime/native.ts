@@ -90,8 +90,6 @@ import {
   createBashToolDefinition,
   createLocalBashOperations,
   createEditToolDefinition,
-  createFindToolDefinition,
-  createGrepToolDefinition,
   createLsToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
@@ -157,7 +155,8 @@ import { 描述图片 } from "./vision.js"
 import { createMcpTools, MCP只读标记 } from "../tools/mcp-tool.js"
 import { createProposePlanTool } from "../tools/propose-plan.js"
 import { createInspectDataTool } from "../tools/inspect-data.js"
-import { 关掉pi自己下载, 不自己下载 } from "./no-tool-download.js"
+import { 关掉pi自己下载 } from "./no-tool-download.js"
+import { localSearchTools } from "./local-search.js"
 import { 方案期判, 方案指纹, 方案存档名, 存档方案, 核对方案, 核对并恢复, type 已批准存档 } from "../policy/plan-mode.js"
 import { 方案簿, 方案簿文件名, 写方案文件, 删方案文件, 方案存档正文 } from "./plan-book.js"
 import { 出方案工具名, 看数据工具名, 方案文件名,科研契约目录工具名 } from "../protocol/plan.js"
@@ -1603,7 +1602,7 @@ export class NativeRuntime implements AgentRuntime {
        * 装上就是在本机的同名路径上搜——静默错位。远端的方案期因此只有 `read` 与 `inspect_data`（spec §0 2026-09-28 那条注）。
        */
       // grep / find 没有 rg / fd 时不让 pi 自己去 GitHub 下（2026-09-28，见 `no-tool-download.ts`）
-      ...(remote ? [] : [createLsToolDefinition(cwd), 不自己下载(createGrepToolDefinition(cwd), "rg"), 不自己下载(createFindToolDefinition(cwd), "fd")]),
+      ...(remote ? [] : [createLsToolDefinition(cwd), ...localSearchTools(cwd)]),
     ] as unknown as (Record<string, unknown> & {
       name: string
       execute: (...a: unknown[]) => Promise<unknown>

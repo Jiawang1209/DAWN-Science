@@ -3,10 +3,10 @@ import {IsolatedExecution} from './isolated-execution.js'
 /** Frozen child capabilities. Only isolatedExecution confines arbitrary shell commands. */
 import {realpathSync,statSync} from 'node:fs'
 import {resolve,relative,isAbsolute,sep} from 'node:path'
-import {createReadToolDefinition,createWriteToolDefinition,createEditToolDefinition,createBashToolDefinition,createLocalBashOperations,createLsToolDefinition,createGrepToolDefinition,createFindToolDefinition} from '@earendil-works/pi-coding-agent'
+import {createReadToolDefinition,createWriteToolDefinition,createEditToolDefinition,createBashToolDefinition,createLocalBashOperations,createLsToolDefinition} from '@earendil-works/pi-coding-agent'
 import {看风险,照这一档,type 权限档} from '../policy/permissions.js'
 import {canonicalOutputPaths} from '../bot/output-locks.js'
-import {不自己下载} from '../runtime/no-tool-download.js'
+import {localSearchTools} from '../runtime/local-search.js'
 import type {TaskContract,TaskSettings,TaskScope} from '../orchestration/task-contract.js'
 import type {RouteToolEvidence} from '../runtime/analysis-route-evidence.js'
 import {TaskSubmission,appendTaskEvidence} from '../orchestration/task-submission.js'
@@ -58,7 +58,7 @@ export function createTaskTools(cwd:string,settings:TaskSettings,authorize?:(nam
  // rg/fd would otherwise run as unconfined helpers and follow external ignore configuration.
  const files=isolated?{operations:isolated.files}:undefined
  const definitions=[createReadToolDefinition(cwd,files),createWriteToolDefinition(cwd,files),createEditToolDefinition(cwd,files),createBashToolDefinition(cwd,{exposeSessionEnvironment:false}),createLsToolDefinition(cwd),
-  ...(!isolated?[不自己下载(createGrepToolDefinition(cwd),'rg'),不自己下载(createFindToolDefinition(cwd),'fd')]:[])] as TaskTool[]
+  ...(isolated?[]:localSearchTools(cwd))] as TaskTool[]
  const wrap=(def:TaskTool,observe=true):TaskTool=>({...def,async execute(id:string,params:Record<string,unknown>,signal?:AbortSignal,onUpdate?:unknown,ctx?:unknown){
   let release=()=>{}
   try{if(submission)release=submission.enter()}catch(error){return{content:[{type:'text',text:String(error)}],isError:true}}

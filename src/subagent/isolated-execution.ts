@@ -16,6 +16,20 @@ const developer = '/Library/Developer/CommandLineTools'
 // Darwin <sys/fcntl.h>. Node exposes O_NOFOLLOW for only the last component.
 const O_NOFOLLOW_ANY = 0x20000000
 
+// macOS ships these under /sbin on some versions. Never resolve them via a
+// user-controlled PATH. The prompt and sandbox must agree on availability.
+export function isolatedChecksumTools(): string[] {
+  if (process.platform !== 'darwin') return []
+  return ['md5sum', 'sha256sum'].filter(tool => {
+    try {
+      const stat = lstatSync('/sbin/' + tool)
+      return stat.isFile() && stat.uid === 0 && (stat.mode & 0o022) === 0 && (stat.mode & 0o001) !== 0
+    } catch {
+      return false
+    }
+  })
+}
+
 // No default allow, mach service access, process inspection, or inherited
 // descriptors besides standard streams. Do not interpolate paths into SBPL.
 const profile = `(version 1)
@@ -81,6 +95,13 @@ export class IsolatedExecution {
     const bind = (key: string, value: string) => this.parameters.push('-D', key + '=' + value)
     bind('ROOT', this.root)
     let policy = profile
+    // PATH allows lookup by name, while SBPL permits only these exact files,
+    // including on systems where other /sbin tools share the same inode.
+    const sums = isolatedChecksumTools()
+    for (const [i, tool] of sums.entries()) {
+      bind('SUM' + i, '/sbin/' + tool)
+      policy += `(allow process-exec file-read* file-map-executable (literal (param "SUM${i}")))\n`
+    }
     for (const [i, input] of inputs.entries()) {
       const path = this.checkPath(input)
       bind('INPUT' + i, path)
@@ -112,7 +133,7 @@ export class IsolatedExecution {
     }
     this.parameters.push('-p', policy)
     this.env = {
-      PATH: developer + '/usr/bin:/usr/bin:/bin:/usr/local/bin',
+      PATH: developer + '/usr/bin:/usr/bin:/bin:/usr/local/bin' + (sums.length ? ':/sbin' : ''),
       DEVELOPER_DIR: developer, LANG: 'en_US.UTF-8', HOME: this.root,
       // R rejects temporary paths containing spaces, even a valid private cwd.
       TMPDIR: this.root.includes(' ') ? '.' : this.root,

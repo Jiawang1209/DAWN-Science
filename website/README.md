@@ -1,0 +1,43 @@
+# DAWN Science 官网与手册
+
+[中文使用手册](guide/index.md) · [英文快速开始](guide/quickstart-en.md) · [样地练习](examples/biomass/)
+
+官网、手册与桌面端共享版本号。网站独立构建，只需要 Node.js 22.22.2 或兼容的较新版本及 npm。阅读网站无需启动 Electron，也不需要模型密钥。
+
+## 在本机预览
+
+在仓库根目录运行以下命令。
+
+```sh
+npm --prefix website ci --ignore-scripts
+npm --prefix website test
+npm --prefix website run preview
+```
+
+浏览器打开 `http://127.0.0.1:4173/DAWN-Science/`。预览服务只监听本机，按 Ctrl+C 退出。需要换端口时设置 `PORT`。直接打开构建后的 `website/dist/index.html` 也可以离线阅读、搜索和下载练习包。外部发行页和代码仓库需要联网。
+
+浏览器回归测试复用仓库根目录的 Playwright。开发环境已在根目录安装依赖后，运行以下命令。
+
+```sh
+npx playwright install chromium
+npm --prefix website run test:browser
+```
+
+## 更新内容
+
+- 修改 `guide/` 中的 Markdown。新增中文章节时，在 [目录](guide/index.md) 的分组中加入相对链接，并在 `src/icons.mjs` 添加同名导航图标。网站导航、上一篇与下一篇、章节搜索索引据此生成。
+- 截图放在 `assets/`，使用隔离的演示项目和合成数据。检查项目名、用户名、会话文本、终端路径和凭据。新增文件需显式列入 `scripts/build.mjs`。
+- 官网示例使用 [两组模拟样地数据](examples/biomass/)。改动数据时同步修订教学简报、参考表、示例算式、正文和首页交互。使用练习目录的副本运行参考脚本。
+- 模板放在 `src/`，站内路径相对于当前页面。`npm --prefix website run build` 会重建 `website/dist/`。不要在生成目录里手改内容。
+- 页面版本来自根目录 `package.json`。发布桌面端新版本后，核对平台、签名、模型配置与团队执行限制，再更新相关说明。下载按钮始终指向正式发行页。
+
+## 用现有 GitHub 仓库发布
+
+1. 在确认内容可以公开后，将网站源文件及 [工作流](../.github/workflows/pages.yml) 合入并推送到 `main`。
+2. 在仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。检查 `github-pages` 环境的部署规则，限制为 `main`。
+3. 在 **Actions → DAWN Science Pages → Run workflow** 选择 `main` 并手动运行。检查通过后，工作流只上传 `website/dist/`。拉取请求只运行检查，不会发布。桌面应用的发布工作流独立运行。
+4. 首次发布后，按工作流返回的网址核验首页、手册搜索、下载链接及练习包。没有自定义域名时，预计入口为 `https://jiawang1209.github.io/DAWN-Science/`。确认可访问后，再将正式网址加到仓库 About 和两个 README 的导航中。
+
+之后更新时重复手动发布步骤。需要回退时，在 `main` 恢复上一版站点源文件并重新执行工作流。
+
+[GitHub Pages 项目网站](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [自定义发布工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)

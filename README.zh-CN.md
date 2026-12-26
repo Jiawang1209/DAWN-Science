@@ -1,0 +1,65 @@
+<div align="center">
+
+<img src="packaging/icon.png" width="82" alt="DAWN Science">
+
+# DAWN Science
+
+**面向科研的开源桌面工作台，支持 R、Python 和多智能体协作。**
+
+在同一个项目中阅读论文、运行脚本、审阅结果，从一张图追溯到生成它的代码与数据。
+
+[English](README.md) · [下载桌面版](https://github.com/Jiawang1209/DAWN-Science/releases) · [快速开始](website/guide/start.md) · [使用手册](website/guide/index.md) · [科研示例](website/guide/biomass.md)
+
+</div>
+
+![DAWN Science 实机界面，左侧为项目，中间为研究会话，右侧为文件和图表预览](website/assets/workbench.png)
+
+*工作台实机截图。土壤 pH 与微生物多样性图使用模拟数据。*
+
+## 第一次使用，先核对一个算得清的结果
+
+1. [安装桌面版](https://github.com/Jiawang1209/DAWN-Science/releases)，通过首次引导或「设置 → 模型服务」连接模型。
+2. 将[练习目录](website/examples/biomass/)中的两个 CSV 复制到新文件夹。在首页选择「打开项目」，选中这个文件夹。
+3. 检查工作目录、工具权限和解释器，在会话中发送以下任务。
+
+> 用 Python 读取 plots-a.csv，用 R 读取 plots-b.csv。分别统计 biomass 列的有效数、缺失数和平均生物量，单位为 g/m²。跳过 NA，保留真实零值。原表保持不变，另存两份脚本和结果表。
+
+A 组有 2 条有效记录，均值为 **15 g/m²**。B 组有 4 条，均值为 **21 g/m²**。如果 A 组算出 10，先看缺失值有没有计入分母。[查看计算过程和参考脚本](website/guide/biomass.md)
+
+## 按研究任务使用 DAWN
+
+| 你想做什么 | 在工作台里怎么做 |
+| --- | --- |
+| [跟踪多步研究任务](website/guide/goals.md) | 在会话中核对任务清单，用 `/goal` 写清交付物和验收条件，暂停后可继续。 |
+| [检查一段分析代码](website/guide/ide.md) | 从会话打开脚本，修改并运行选区。内核运行期间，可以在[笔记本](website/guide/notebook.md)里继续检查变量。 |
+| [核对一条文献引用](website/guide/reading.md) | 选中 PDF 原文，把引文和页码带回会话，再回到原页核对数字、单位和研究条件。 |
+| [安排多位成员协作](website/guide/team.md) | 在「团队」坞生成安排，回到会话的方案卡批准。跟踪并行执行、退回和复审，在原会话查看汇总。 |
+| [交付可复查的结果](website/guide/results.md) | 查看执行记录，保留文件版本，整理分析脚本、图表和说明。 |
+| [使用服务器计算](website/guide/remote.md) | 打开 SSH 项目，选择远端解释器，让计算在数据所在的服务器上运行。 |
+
+**v1.1.19 四角色科研协作**　Planner 根据依赖安排一条或两条分支。用户批准后，Orchestrator 调度 Worker，Reviewer 分支审阅并可要求返工。各角色默认沿用当前会话的模型，也可以单独指定。此流程中的隔离代码执行目前依赖 macOS 进程沙箱。
+
+## 运行环境和数据
+
+- 桌面版无需单独安装 Node.js。按[发行页](https://github.com/Jiawang1209/DAWN-Science/releases)列出的系统、处理器架构和签名说明选择安装包。
+- 使用笔记本或从编辑器运行代码时，在对应环境安装 `ipykernel` 或 `IRkernel`。远端计算需要在服务器上准备相应环境。
+- 本地项目的文件保存在本机。使用外部模型和在线工具时，消息、附件内容或工具结果可能发给相关服务。处理受限数据前，先检查[模型与权限](website/guide/models.md)。
+
+## 参与开发
+
+使用 Node.js 22.22.2 及以上的 22.x、24.15.0 及以上的 24.x，或 26 及以上版本。
+
+```sh
+git clone https://github.com/Jiawang1209/DAWN-Science.git
+cd DAWN-Science
+npm ci
+npm run app
+```
+
+用 `npm run dev:mock` 启动隔离的模拟模型会话，用 `npm test` 运行自动化测试，用 `npm run test:e2e` 验证桌面流程。
+
+[官网与手册源码](website/README.md) · [终端与 CLI](docs/CLI.md) · [Skills](docs/skills.md) · [MCP](docs/mcp.md) · [反馈问题](https://github.com/Jiawang1209/DAWN-Science/issues)
+
+DAWN 取自 **Data Agent Workbench with Notebooks**。项目采用 Electron、React、TypeScript 和 [pi](https://github.com/earendil-works/pi) 智能体工具包。
+
+Copyright © 2026 DAWN Science contributors · [AGPL-3.0-or-later](LICENSE)

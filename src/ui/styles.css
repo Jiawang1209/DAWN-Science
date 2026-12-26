@@ -4730,6 +4730,8 @@ pre[data-wrap="true"] .dawn-code-line::before {
 }
 /* 动作行一行放不下时（坞里那段）折下去的那颗也靠右，与气泡的右缘同一条线 */
 .turn.user .turn-body > .turn-actions { justify-content: flex-end; }
+/* 回复的复制和分支按钮自身已有内边距，点击区域直接相接。 */
+.turn.agent .turn-actions { column-gap: 0; }
 /* 两颗图标同样大小：一个 ⧉ 一个 ✎，大小不一样会像是两种东西 */
 .turn-actions .branch-btn { color: var(--dawn-text-3); }
 .turn-actions .branch-btn:hover, .turn-actions .branch-btn:focus-visible { color: var(--dawn-text-1); }
@@ -4982,11 +4984,9 @@ pre[data-wrap="true"] .dawn-code-line::before {
  * 上一版用 `margin-left: auto` 把它甩到行尾——那是「靠边站的脚注」的位置，
  * 而实际后果是**一行里两头各一堆东西、中间一片空**，眼睛要横跨整列才读得到。
  *
- * 它那儿是一排连着排：图标们 → `共消耗 ◇4.43` → `Auto (GLM-5.2)`，
- * 统一 `gap: 12px`、统一 `rgba(0,0,0,.7)`、**统一 15px（不缩小）**。
- * 「这一句花了多少、谁答的」与「对这一句能做什么」是同一件事的两半。
+ * 仅在图标组与用量文字之间留出 12px。
  */
-.turn-actions .turn-usage { margin: 0; color: var(--dawn-text-3); font-size: .8em; }
+.turn-actions .turn-usage { margin: 0; margin-inline-start: var(--dawn-space-3); color: var(--dawn-text-3); font-size: .8em; }
 
 /* 正文与容器边缘的距离（2026-08-12）。
    量来的：WorkBuddy `padding: 32px 48px`。我们取上下 24 / 左右 32——

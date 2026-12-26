@@ -1,4 +1,32 @@
-import { test, expect, CANNED_REPLY, 开一段临时会话, 在项目里开会话 } from "./fixtures.js"
+import { test, expect, CANNED_REPLY, 开一段临时会话, 在项目里开会话, 进坞 } from "./fixtures.js"
+
+test("主会话和坞内回复的复制与分支按钮紧邻，点击区域互不重叠", async ({ dawn }, info) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  for (const side of [false, true]) {
+    const panel = page.locator(side ? "aside.right-dock" : "main.main")
+    if (side) {
+      await 进坞(page, "对话")
+      await panel.getByRole("button", { name: "另开一段", exact: true }).click()
+      await panel.locator(".side-chat-head").waitFor()
+    }
+    const input = panel.getByPlaceholder(/输入问题/)
+    await input.fill("核对样地分组")
+    await input.press("Enter")
+    const row = panel.locator(".turn.agent .turn-actions").last()
+    const copy = row.getByRole("button", { name: "复制这段回答" })
+    const branch = row.getByRole("button", { name: "分支到新聊天" })
+    await expect(branch).toBeVisible()
+    await page.mouse.move(0, 0)
+    await row.screenshot({ path: info.outputPath(side ? "dock.png" : "main.png") })
+    const a = (await copy.boundingBox())!
+    const b = (await branch.boundingBox())!
+    expect(a.width).toBeGreaterThanOrEqual(26)
+    expect(b.width).toBe(a.width)
+    expect(b.y).toBe(a.y)
+    expect.soft(b.x - a.x - a.width).toBeCloseTo(0, 1)
+  }
+})
 
 test("从相同回答中的第二条分支，模型只收到前两轮，原会话和草稿保留", async ({ dawn }, info) => {
   const { page } = dawn

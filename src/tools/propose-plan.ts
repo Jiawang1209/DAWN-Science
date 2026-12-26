@@ -32,6 +32,64 @@ const text = (s: string, isError = false): ToolResult => ({
 
 type ExecutionAgent = {name:string; description:string; tools?:string[]}
 
+const record = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+// File lists can be supplied once, in a full contract. Never derive contract
+// permissions or paths from a task description, or replace an explicit list.
+const taskWire = TaskArrangementInputSchema.shape.tasks.element
+const { questions, ...arrangementFields } = TaskArrangementInputSchema.shape
+const compactArrangement = z.object({
+  questions, ...arrangementFields,
+  tasks: z.array(taskWire.partial({inputs:true, outputs:true})).min(1).max(12),
+}).strict()
+
+const tailFields = ['inputs','outputs','dependencies','acceptance','review','execution'] as const
+function prepareProposal(raw: Record<string, unknown>): Record<string, unknown> {
+  const arrangement = raw.arrangement
+  if (!record(arrangement) || !Array.isArray(arrangement.tasks) || arrangement.tasks.length > 12) return raw
+  const proposal = {...raw}
+  const tasks = arrangement.tasks.map(task => {
+    if (!record(task) || !record(task.execution) || !record(task.execution.contract) || 'contractRef' in task.execution) return task
+    const contract = task.execution.contract
+    const copy = {...task}
+    for (const key of ['inputs','outputs'] as const)
+      if (!(key in copy) && Array.isArray(contract[key])) copy[key] = [...contract[key]]
+    return copy
+  })
+  const value: Record<string, unknown> = {...arrangement, tasks}
+  // A misplaced clarification must never disappear into optional metadata.
+  if ('questions' in proposal && !('questions' in value)) {
+    value.questions = proposal.questions
+    delete proposal.questions
+  }
+  const missingQuestions = !('questions' in value)
+  const displaced = tailFields.some(key => key in proposal)
+  if (displaced) {
+    // A model sometimes closes the last object after its role. Only a whole
+    // suffix and a single unambiguous destination can be reattached.
+    const last = tasks.at(-1)
+    if (!record(last) || !tailFields.every(key => key in proposal && !(key in last))) return raw
+    const restored = {...last}
+    for (const key of tailFields) {
+      restored[key] = proposal[key]
+      delete proposal[key]
+    }
+    tasks[tasks.length - 1] = restored
+  }
+  if (missingQuestions || displaced) {
+    // Omitted questions are only recoverable for an otherwise complete set
+    // of scientific triples. Live source, clarification and approval gates
+    // are still mandatory in execute and in the host.
+    if (missingQuestions) value.questions = []
+    const parsed = TaskArrangementSchema.safeParse(value)
+    if (!parsed.success || !scientificStages(parsed.data) ||
+        parsed.data.tasks.some(t => t.execution?.contract.acceptance?.unitStatus === 'missing')) return raw
+    try { validateExecutableArrangement(parsed.data) } catch { return raw }
+  }
+  return {...proposal, arrangement:value}
+}
+
 /** Fail while the Planner can still correct an impossible assignment. The
  * approved definition and the actual tools are frozen separately at approval. */
 function checkScienceAgents(plan:TaskArrangement, roster:ExecutionAgent[]) {
@@ -67,8 +125,8 @@ export const 方案期指引 = [
   '要了解数据，用 read 看小文本文件。仅当工具列表有 inspect_data 时可用它查看表格结构，示例 {"language":"R","path":"data.csv","rows":5}。language 只用 "R" 或 "python"，path 和 variable 二选一。不做相关、不拟合模型。',
   `想清楚之后调用 propose_plan 交方案。方案是 markdown，必须有这五个二级标题：${必填小节.map((h) => `「## ${h}」`).join("")}。`,
   `「## 产物」下每行一个产物，路径写在反引号里。优先沿用已有目录和项目约定。默认图 ${图目录}/（旧项目已有 ${旧图目录}/ 时沿用）、表 ${表目录}/、模型 results/models/、报告 results/reports/、脚本 ${脚本目录}/。`,
-  "用户要求自动安排时，根据具体任务、数据、输出和依赖自主决定任务块数与角色，使用 arrangement 提交结构。普通自动安排的简单任务可以一块，不得固定拆成三块。四角色科研协作按每组核查、分析和审阅三阶段规划。每块说明目标、输入、输出、依赖与验收，并行必须独立且不能共写目标，审阅必须单列不同角色。缺信息写 questions 等用户补充。任务数不是 Agent 数。",
-  'propose_plan 参数是一个 JSON 对象。title 和 plan 为字符串。自动安排时另传嵌套对象 arrangement，不能序列化为字符串或写进 Markdown。arrangement.questions 必填，无问题写 "questions":[]，有问题写 "questions":["需确认的具体问题"]。tasks、inputs、outputs、dependencies 都是数组，review 与 independentReview 是布尔值。字段错误时按反馈修正并重新提交完整参数。',
+  "自动安排用 arrangement。按目标和依赖分工，普通简单任务可用一块。四角色科研协作每组均含核查、分析和独立审阅。每项写清目标、输入输出、依赖与验收，禁止并行共写。",
+  'propose_plan 的 title、plan 是字符串，arrangement 为嵌套对象。先填 arrangement.questions，无问题写 []，有疑问写 ["需确认的具体问题"]。任务只写在 arrangement.tasks 数组中，勿在 plan 中重复分工。各任务必须写 dependencies 数组与 review 布尔值。',
   "交完方案这一轮就结束了，等用户看。用户说要改，就改完再交一版。",
 ]
 
@@ -88,24 +146,25 @@ export function createProposePlanTool(opts: {
       `plan 是 markdown，必须有五个二级标题：${必填小节.join("、")}；「产物」一节里每个产物的路径写在反引号里。`,
     promptSnippet: "propose_plan：先出方案时把分析方案交给用户审",
     promptGuidelines: [...方案期指引,...(opts.planningContext?['如用户已确认科研约束，先用 get_plan_contracts 只读查询当前目录。available=true 时将 fingerprint 原样填入顶层 catalogFingerprint，按任务选取完整 catalog[].reference 填入 contractRef，不能降低科学验收或扩大权限。available=false 且无来源时用完整 contract，省略 catalogFingerprint 和 contractRef，不传空值。来源异常须交还用户重新确认。']:opts.contracts?['宿主契约目录：'+JSON.stringify(planContractCatalog(opts.contracts())),'已有精确契约时使用 execution={agent,contractRef} 选择目录引用，宿主将展开完整冻结字段；不要同时提供contract，也不要猜测引用。没有目录契约时沿用完整contract。']:[]),...(opts.executionAgents?[
-      '自动安排应使用 dispatch="team-v1"，无目录时每项 execution={agent,contract}，有宿主目录时使用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
-      '四角色科研协作用 mode="science"。根据目标安排一组或两组独立三阶段任务，不要用 mode="parallel" 表示带组内依赖的任务。每组 3 个独立 ID（例如 a_check、a_analyze、a_review），核查无依赖，分析仅依赖本组核查，审阅仅依赖本组分析。可以共享只读输入，不能共写或跨组依赖。各组独立计算返工轮次，共用方案中的 maxRevisions 上限。有确认目录时只安排原目录授权的单组。',
+      '自动安排应使用 dispatch="team-v1"，无目录时每项 execution={agent,contract}，有宿主目录时使用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；contract.submission="tool"。用完整 contract 时只在 contract 内写 inputs 和 outputs，宿主会自动复制到任务。使用 contractRef 时须在任务填入目录中的 inputs 和 outputs。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
+      '四角色科研协作用 mode="science"。核查和分析任务填 review=false，只有独立审阅任务填 review=true。contract.requireReview 是证据要求，不能照抄到任务的 review。根据目标安排一组或两组独立三阶段任务，不要用 mode="parallel" 表示带组内依赖的任务。每组 3 个独立 ID（例如 a_check、a_analyze、a_review），核查无依赖，分析仅依赖本组核查，审阅仅依赖本组分析。可以共享只读输入，不能共写或跨组依赖。各组独立计算返工轮次，共用方案中的 maxRevisions 上限。有确认目录时只安排原目录授权的单组。',
       '可用执行者：'+JSON.stringify(opts.executionAgents()),
-      '无目录时 execution 的结构示例（替换为名册 name 和实际路径）："execution":{"agent":"成员名","contract":{"version":1,"submission":"tool","resultType":"data-summary","access":"read-only","inputs":["data.csv"],"outputs":[],"requireExecution":false,"requireReview":true}}。不要把 contract 字段平铺到 execution。任务本身也要填相同的 inputs、outputs；任务 acceptance 为单行文字，不能复制到 contract.acceptance。',
+      '无目录时 execution 的结构示例（替换为名册 name 和实际路径）："execution":{"agent":"成员名","contract":{"version":1,"submission":"tool","resultType":"data-summary","access":"read-only","inputs":["data.csv"],"outputs":[],"requireExecution":false,"requireReview":true}}。不要把 contract 字段平铺到 execution。任务 acceptance 为单行文字，勿复制到 contract.acceptance。',
       '核查与审阅只安排有 read 的成员静态读文件，无输出。由有 bash 的分析 Worker 直接运行，除明确要求外，不把环境预检列入步骤或验收条件。实际运行时 contract 内填 "resultType":"model-metrics","access":"workspace-exec","requireExecution":true。指定的解释器路径和参数保留在分析目标中，不能当作输入文件。',
     ]:[])],
     parameters: Type.Object({
       title: Type.String({ description: "一句话标题，会成为存档文件名的一部分" }),
       plan: Type.String({ description: "方案全文（markdown，五个必填二级标题）" }),
-      arrangement: Type.Optional(Type.Unsafe<TaskArrangementInput>(z.toJSONSchema(opts.contracts||opts.planningContext?TaskArrangementInputSchema:TaskArrangementSchema))),
+      arrangement: Type.Optional(Type.Unsafe<TaskArrangementInput>(z.toJSONSchema(opts.contracts||opts.planningContext?compactArrangement:TaskArrangementSchema))),
       ...(opts.planningContext?{catalogFingerprint:Type.Optional(Type.String({pattern:'^[a-f0-9]{64}$',description:'仅在 get_plan_contracts 返回 available=true 时原样复制 fingerprint。无目录时省略本字段，不传空字符串或 null。仅核对来源，不授予权限。'}))}:{}),
-    }),
+    }, {additionalProperties:false}),
     // Pi validates before execute. Treat only an empty optional field as omitted.
     // A confirmed source still requires an exact fingerprint at submission time.
     prepareArguments(input: unknown) {
-      if (!opts.planningContext || !input || typeof input !== 'object' || Array.isArray(input) || !('catalogFingerprint' in input)) return input
-      if (input.catalogFingerprint !== '' && input.catalogFingerprint !== null) return input
-      const { catalogFingerprint, ...rest } = input
+      if (!record(input)) return input
+      const proposal = prepareProposal(input)
+      if (!opts.planningContext || (proposal.catalogFingerprint !== '' && proposal.catalogFingerprint !== null)) return proposal
+      const { catalogFingerprint, ...rest } = proposal
       return rest
     },
     async execute(toolCallId: string, params: { title?: unknown; plan?: unknown; arrangement?:unknown;catalogFingerprint?:unknown }, signal?: AbortSignal): Promise<ToolResult> {

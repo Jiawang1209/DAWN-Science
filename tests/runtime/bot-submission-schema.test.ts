@@ -53,6 +53,17 @@ it('restores generic Bot schemas after failed work and does not persist a previo
   await runtime.start(spec(root));let session=sessionOf(runtime)
   const original=session.getToolDefinition('submit_task_result')!.parameters
   const originalActive=session.agent.state.tools.find(t=>t.name==='submit_task_result')!.parameters
+  const prepare=(input:unknown)=>session.agent.state.tools.find(t=>t.name==='submit_task_result')!.prepareArguments?.(input)
+  const compact={summary:'inspect',blockers:[],data:{verdict:'pass',findings:[]}}
+  expect(prepare(compact)).toBe(compact)
+  const formal=resolveTaskSettings(TaskContractSchema.parse({submission:'tool',resultType:'review',inputs:['a.csv']}),'allow-all')
+  await runtime.runWithTaskScope('bot',formal,async()=>{
+   const fields=prepare(compact)
+   expect(fields).toMatchObject({data:{kind:'review'},execution:{state:'not_run'},deliverables:[]})
+   expect(fields).not.toHaveProperty('data.reviewedPaths')
+   return{ok:false,output:'no evidence'}
+  })
+  expect(prepare(compact)).toBe(compact)
   const settings=resolveTaskSettings(TaskContractSchema.parse({resultType:'review',inputs:['a.csv']}),'allow-all')
   await expect(runtime.runWithTaskScope('bot',settings,async()=>{throw new DOMException('cancelled','AbortError')})).rejects.toThrow('cancelled')
   expect(session.getToolDefinition('submit_task_result')!.parameters).toBe(original)

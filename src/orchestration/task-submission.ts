@@ -1,4 +1,5 @@
 /** One turn's terminal result ownership, shared by Pi children and managed Bots. */
+import {prepareSubmissionInput} from './submission-input.js'
 import {positiveReferenceKinds} from '../runtime/route-evidence-rules.js'
 import {finalizeTaskVersions} from '../artifacts/task-versions.js'
 import type {TaskSettings} from '../protocol/task-contract.js'
@@ -66,6 +67,10 @@ export class TaskSubmission {
   const denial=this.denial();if(denial)throw new Error(denial)
   this.active++;let released=false
   return()=>{if(!released){released=true;this.active--}}
+ }
+ prepareArguments(value:unknown) {
+  if (this.active || this.validating || this.committed) return value
+  return prepareSubmissionInput(value, this.contract, this.workspace, this.evidence())
  }
  async submit(value:unknown,signal?:AbortSignal){
   this.attempts++
@@ -161,5 +166,17 @@ export class TaskSubmission {
  receipt():TaskReceipt|undefined{return this.committed?structuredClone(this.committed.receipt):undefined}
  sealedEvidence():RouteToolEvidence[]|undefined{return this.proof?structuredClone(this.proof):undefined}
  observation(){return{submissionAttempts:this.attempts,invalidSubmissions:this.invalid}}
- tool(){return{name:'submit_task_result',label:'submit_task_result',description:'正式提交本轮最终任务结果。toolCallIds 优先填写本轮 task_tool_evidence 标签中的 shortRef（如有），否则逐字引用完整 toolCallId；参数错误可当轮修正。成功提交（含 blocked）后冻结后续工具，不能追加写入、执行或委派。',parameters:taskResultParameters(this.contract),execute:async(_id:string,params:unknown,signal?:AbortSignal)=>this.submit(params,signal)}}
+ tool(){
+  const refs=this.contract.submission==='tool' && this.contract.access==='read-only' && this.contract.inputs.length &&
+   (this.contract.resultType==='review' || this.contract.resultType==='data-summary')
+   ? '完整核读后省略 toolCallIds，宿主绑定本轮 read。不要按调用顺序自行编号，grep 不算核读。'
+   : 'toolCallIds 优先填写本轮 task_tool_evidence 标签中的 shortRef（如有），否则逐字引用完整 toolCallId。'
+  return {
+   name:'submit_task_result', label:'submit_task_result',
+   description:'正式提交本轮最终任务结果。'+refs+'参数错误可当轮修正。成功提交（含 blocked）后冻结后续工具，不能追加写入、执行或委派。',
+   parameters:taskResultParameters(this.contract),
+   prepareArguments:(input:unknown)=>this.prepareArguments(input),
+   execute:async(_id:string,params:unknown,signal?:AbortSignal)=>this.submit(params,signal),
+  }
+ }
 }

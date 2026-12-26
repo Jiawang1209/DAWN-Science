@@ -1908,7 +1908,9 @@ export class NativeRuntime implements AgentRuntime {
           return {content: [{type: "text" as const, text: JSON.stringify({exchangeId: exchange.id, status: exchange.status, notice: "请求已记录。结束本轮等待；队友的实际回应会自动返回，再继续原任务。"})}], details: undefined}
         }},
       ] : []
-      const submissionTools=bot?.member?[{name:'submit_task_result',label:'submit_task_result',description:'正式提交当前任务契约结果；错误可当轮修正，成功（含 blocked）后冻结后续工具。',parameters:TaskResultParameters,execute:async(_id:string,args:unknown,signal?:AbortSignal)=>{
+      const submissionTools=bot?.member?[{name:'submit_task_result',label:'submit_task_result',description:'正式提交当前任务契约结果；错误可当轮修正，成功（含 blocked）后冻结后续工具。',parameters:TaskResultParameters,
+        prepareArguments:(input:unknown)=>this.taskScopes.get(spec.sessionId)?.submission?.prepareArguments(input)??input,
+        execute:async(_id:string,args:unknown,signal?:AbortSignal)=>{
         const submission=this.taskScopes.get(spec.sessionId)?.submission
         return submission?submission.submit(args,signal):{content:[{type:'text' as const,text:'当前轮次没有可提交的任务契约'}],isError:true,details:undefined}
       }}]:[]

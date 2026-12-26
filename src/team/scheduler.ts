@@ -783,7 +783,7 @@ function 派单文本(team: 团队, taskId: string): string {
 /** 成员人设 = 名册里那份 + 团队规则（照 dsh-agent-teams 的 memberPersona 写） */
 export function 成员人设(定义提示: string, team: 团队, m: 成员, submission?: 'tool'): string {
   const delivery = submission === 'tool'
-    ? '按契约调用 submit_task_result 交付。先填必填字段 summary，简述结论、产物与局限，再填 blockers、deliverables、execution、verification 及契约要求的 data。发现只列关键依据，无需逐行复述文件。成功后结束本轮，无需再发文字报告。'
+    ? '按本轮契约用 submit_task_result 交付。先填写必填 summary 和 blockers，再按本角色要求填写 data 和证据。结论与发现简明扼要，勿逐行复述文件。工具成功后结束本轮，无需再发文字报告。'
     : '派给你的任务做完之后，最后一条回复就是任务的结果（会原样记录，下游任务靠它）——写清做了什么、关键结论、产物在哪。**哪怕全文已经写进了文件，最后也必须回一段要点**：文件路径 + 三五条结论；什么都不说会被记成「没有文字结果」。'
 
   return `${定义提示}

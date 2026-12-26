@@ -148,9 +148,12 @@ function scienceScenario(plots: readonly Sample[], request: string) {
       const { input, output, script, language, expectedN, expectedMean } = plot
       const missing = contract.inputs.find(path => !readCall(path))
       if (missing) return { toolName: 'read', args: { path: missing } }
+      // Exercise pre-validation expansion across the real child boundary.
+      // Non-parallel fixtures keep exercising the original full wire format.
       const base = {
-        summary: '核对冻结输入', blockers: [], deliverables: [], execution: { state: 'not_run', note: '只读' },
-        verification: { state: 'reviewed', note: '已读取全部声明输入', toolCallIds: reads.map(c => c.id) },
+        summary: '核对冻结输入', blockers: [],
+        ...(!parallel && { deliverables: [], execution: { state: 'not_run', note: '只读' } }),
+        verification: { state: 'reviewed', note: '已读取全部声明输入', ...(!parallel && {toolCallIds: reads.map(c => c.id)}) },
       }
       if (contract.resultType === 'data-summary') {
         const csv = result(readCall(input)!).split('[task_tool_evidence]')[0]!.trim()
@@ -168,7 +171,8 @@ function scienceScenario(plots: readonly Sample[], request: string) {
         return { toolName: 'submit_task_result', argumentsDelayMs: parallel ? 2_000 : 0, args: {
           ...base, summary: pass ? `已复核脚本和结果，${expectedN} 个有效样方的均值为 ${expectedMean} g/m²。` : '缺失样方被计入了均值分母。',
           verification: { ...base.verification, state: pass ? 'reviewed' : 'issues' },
-          data: { kind: 'review', verdict: pass ? 'pass' : 'revise', reviewedPaths: contract.inputs,
+          data: { ...(!parallel && {kind: 'review', reviewedPaths: contract.inputs}), verdict: pass ? 'pass' : 'revise',
+            ...(parallel && pass && {revisionInstructions: ''}),
             findings: pass ? [] : [finding], ...(!pass && { revisionInstructions: '排除缺失样方后重新计算分母。' }) },
         } }
       }

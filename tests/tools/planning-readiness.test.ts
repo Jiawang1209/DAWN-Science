@@ -50,6 +50,70 @@ function scientificPlan():TaskArrangement {
   })}
 }
 
+it('recovers an unambiguous misplaced last-task suffix without inventing tasks or replacing conflicts',async()=>{
+ const store=vi.fn((_id:string,_p:{title:string;plan:string})=>({version:1}))
+ const tool=createProposePlanTool({交:store,planningContext:()=>undefined})
+ const {tasks,questions,...fields}=scientificPlan()
+ const {id,title,goal,role,...suffix}=tasks[2]!
+ const partial={id,title,goal,role}
+ const raw={title:'test',plan,arrangement:{...fields,tasks:[...tasks.slice(0,2),partial]},...suffix}
+ const prepared=tool.prepareArguments(raw)
+ expect(prepared).toEqual({title:'test',plan,arrangement:scientificPlan()})
+ expect(raw.arrangement.tasks[2]).not.toHaveProperty('execution')
+ expect((await tool.execute('p',prepared as {arrangement:unknown})).terminate).toBe(true)
+ expect(store.mock.calls[0]![1].plan).toContain('自动修正上限：1')
+ for(const bad of [
+  {...raw,arrangement:{...raw.arrangement,tasks:[...tasks.slice(0,2),{...partial,dependencies:[]}]}},
+  {...raw,arrangement:{...raw.arrangement,tasks:[tasks[0],partial]}},
+  {...raw,inputs:['wrong.csv']},
+  {...raw,dependencies:[]},
+ ]){
+  expect(tool.prepareArguments(bad)).toEqual(bad)
+ }
+})
+
+it('preserves clarifications, explicit path conflicts and incomplete proposals before Pi validates them',async()=>{
+ const store=vi.fn(()=>({version:1}))
+ const tool=createProposePlanTool({交:store,planningContext:()=>undefined})
+ const {questions,tasks,...fields}=scientificPlan()
+ const raw={title:'test',plan,arrangement:{...fields,tasks}}
+ const pending=['缺失值的口径需要确认']
+ expect(tool.prepareArguments({...raw,questions:pending})).toEqual({...raw,arrangement:{...raw.arrangement,questions:pending}})
+ for(const questions of [pending,null,'[]',{}]){
+  const explicit={...raw,arrangement:{...raw.arrangement,questions}}
+  expect(tool.prepareArguments(explicit)).toEqual(explicit)
+ }
+ const conflict=scientificPlan()
+ conflict.tasks[1]!.inputs=['not-declared.csv']
+ const prepared=tool.prepareArguments({...raw,arrangement:conflict})
+ expect((await tool.execute('p',prepared as {arrangement:unknown})).isError).toBe(true)
+ const {dependencies,...incomplete}=tasks[1]!
+ const bad={...raw,arrangement:{...fields,tasks:[tasks[0],incomplete,tasks[2]]}}
+ expect(tool.prepareArguments(bad)).toEqual(bad)
+ expect(store).not.toHaveBeenCalled()
+})
+
+it('cannot omit questions when confirmed sources explicitly lack units',async()=>{
+ const context=buildPlanningContractContext(ConfirmedPlanningSourceSchema.parse({
+  version:1,ownerSessionId:'owner',revision:1,confirmedAt:1,
+  template:{id:'tabular-ecology',version:1,language:'python',method:'mean',units:'',unitStatus:'missing',missingValues:'block'},
+  inputs:['data.csv'],outputRoot:'results',requireExecution:true,independentReview:true,
+ }))
+ const store=vi.fn(()=>({version:1}))
+ const tool=createProposePlanTool({交:store,planningContext:()=>context})
+ const {questions,tasks,...fields}=scientificPlan()
+ for(const [i,stage] of (['check','analyze','review'] as const).entries()){
+  const contract=context.contracts[stage]
+  Object.assign(tasks[i]!,{inputs:contract.inputs,outputs:contract.outputs,execution:{agent:stage,contract}})
+ }
+ const raw={title:'study',plan,catalogFingerprint:context.fingerprint,arrangement:{...fields,tasks}}
+ expect(tool.prepareArguments(raw)).toEqual(raw)
+ expect((await tool.execute('missing',raw)).isError).toBe(true)
+ expect((await tool.execute('empty',{...raw,arrangement:{...raw.arrangement,questions:[]}})).isError).toBe(true)
+ expect(store).not.toHaveBeenCalled()
+ expect((await tool.execute('ask',{...raw,arrangement:{...raw.arrangement,questions:['确认单位']}})).terminate).toBe(true)
+})
+
 it('pinpoints a flat execution contract or malformed questions without coercing either into an approved proposal',async()=>{
  const store=vi.fn(()=>({version:1}))
  const tool=createProposePlanTool({交:store,planningContext:()=>undefined})

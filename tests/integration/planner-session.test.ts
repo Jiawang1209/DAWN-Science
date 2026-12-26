@@ -139,6 +139,30 @@ it.each(["", null])("submits a four-role plan without another turn for an empty 
   expect(proposals[0]?.planner?.reads.map(read => read.tool)).toEqual(["read"])
 })
 
+it("accepts a complete science proposal with single-source file lists in the same Pi turn", async () => {
+  const base = pythonScienceScenario()
+  const { runtime, spec, send, proposals, requests } = await fixture({
+    scenario: {
+      ...base,
+      toolCall(body: Parameters<typeof base.toolCall>[0]) {
+        const call = base.toolCall(body)
+        if (call?.toolName !== "propose_plan" || !("arrangement" in call.args)) return call
+        const { questions, tasks, ...arrangement } = call.args.arrangement!
+        return { ...call, args: { ...call.args, arrangement: {
+          ...arrangement, tasks: tasks.map(({ inputs, outputs, ...task }) => task),
+        } } }
+      },
+    },
+  })
+  writeFileSync(join(spec.workspace, input), raw)
+  await runtime.setConfigOption(spec.sessionId, "dawn.plan", "1")
+  await send(autoArrangementPrompt(scienceTask, "", "four-role"))
+  expect(requests).toHaveLength(2)
+  expect(proposals).toHaveLength(1)
+  expect(proposals[0]?.markdown).toContain("- 输入：" + input)
+  expect(proposals[0]?.status).toBe("proposed")
+})
+
 it("keeps explicit four-role planning through restart and freezes three built-in members on one model", async () => {
   const { runtime, spec, send, proposals, requests } = await fixture({ scenario: pythonScienceScenario() })
   const id = spec.sessionId
@@ -150,7 +174,7 @@ it("keeps explicit four-role planning through restart and freezes three built-in
   const roster = JSON.stringify(requests[0]!.body.messages)
   const members = ["data-auditor", "ecological-statistician", "reproducibility-reviewer"]
   for (const member of members) expect(roster).toContain(member)
-  for (const rule of ["核查员用 read 读已声明数据", "需要定位时可用已提供的 grep", "禁止把检查运行环境", "环境未验证不等于数据缺陷", "代码 Worker 按批准命令实际运行", "不额外安排目录、版本或解释器可用性预检", "不把环境预检列入步骤或验收条件",
+  for (const rule of ["核查和分析任务填 review=false", "只有独立审阅任务填 review=true", "核查员用 read 读已声明数据", "需要定位时可用已提供的 grep", "禁止把检查运行环境", "环境未验证不等于数据缺陷", "代码 Worker 按批准命令实际运行", "不额外安排目录、版本或解释器可用性预检", "不把环境预检列入步骤或验收条件",
     "可并行安排", "宿主分配的临时目录", "主要统计量", "不要把 contract 字段平铺到 execution"]) {
     expect(roster).toContain(rule)
   }

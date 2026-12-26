@@ -115,7 +115,15 @@ test('a Python correction and re-review open in the Team panel of the same conve
     await expect(file).toContainText(sha256(read(path)).slice(0, 12))
   }
 
+  const summary = page.locator('main.main [data-research-summary]')
+  await expect(summary).toHaveCount(1)
+  await expect(summary).toContainText('第 1 次复审通过')
   const checklist = page.locator('main.main .session-progress')
+  // Delivery folds the checklist to make room for the main conversation summary.
+  const heading = checklist.getByRole('button', { name: /协作任务/ })
+  await expect(heading).toHaveAttribute('aria-expanded', 'false')
+  await heading.click()
+  await expect(heading).toHaveAttribute('aria-expanded', 'true')
   // The checklist shows the latest attempt per stage. Discussion preserves all five turns.
   const rows = checklist.locator('li[data-state="completed"]')
   await expect(rows).toHaveCount(3)

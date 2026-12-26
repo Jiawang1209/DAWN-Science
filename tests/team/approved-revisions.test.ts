@@ -501,6 +501,41 @@ it('does not hide a second interrupted review behind a first blocked verdict on 
   expect(team.tasks).toHaveLength(6)
 })
 
+it.each(['failed check', 'cancelled correction'])('releases the unreachable single-branch review only after a %s drains', async reason => {
+  const team = await fixture(1)
+  if (reason === 'cancelled correction') {
+    await submitRound(team, 'revise')
+    advanceApprovedReview(team, Date.now())
+  }
+  const task = team.tasks.find(t => t.status === 'pending')!, review = team.tasks.at(-1)!
+  const service = new OrchestrationService(new OrchestrationStore(workspace, owner), 4)
+  try {
+    service.configureBudget({ maxRuns: 3, reserveReviewRuns: true }, 0)
+    prepareApprovedReviewReservations(team, service)
+    const key = approvedReviewAdmission(team, review.id, service)!.key
+    const child = service.register('team', [team.id, task.assignee!, '1'], task.assignee!)
+    const {attemptId} = 领取(team, task.id, task.assignee!)
+    开始做(team, task.id, attemptId)
+    let heldDuringRun: number | undefined
+    await service.run(child.id, async () => {
+      if (reason === 'failed check') 结算(team, task.id, attemptId, {ok:false, output:reason})
+      else teamState.取消任务(team, task.id)
+      releaseApprovedReviewReservations(team, service)
+      heldDuringRun = service.budgetSnapshot().reviewReservedRuns
+      return {ok:false, output:reason}
+    }, undefined, {teamId:team.id, taskId:task.id, attempt:task.attempt, attemptId})
+    expect(heldDuringRun).toBe(1)
+    releaseApprovedReviewReservations(team, service)
+    expect(service.budgetSnapshot()).toMatchObject({reviewReservedRuns:0, consumedRuns:1, ordinaryRemainingRuns:2})
+    resumeApprovedReviewReservations(team, service)
+    prepareApprovedReviewReservations(team, service)
+    expect(service.budgetSnapshot().reviewReservations?.find(r => r.key === key)?.phase).toBe('released')
+    expect(() => approvedReviewAdmission(team, review.id, service)).toThrow(/已结束/)
+    expect(review).toMatchObject({status:'pending', attempt:0})
+    expect(needsApprovedReconciliation(team)).toBe(true)
+  } finally { await service.close() }
+})
+
 it('lets the independent branch correct and re-review within six real charges after a failed check', async () => {
   const team = await dualTeam()
   const service = new OrchestrationService(new OrchestrationStore(workspace,owner),4)

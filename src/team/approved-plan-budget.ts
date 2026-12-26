@@ -21,7 +21,7 @@ function identity(team:团队,service:OrchestrationService,taskId:string){
 function unreachablePending(team:团队,service:OrchestrationService){
  const excluded=new Set<string>()
  const binding=team.approvedPlan
- if(!binding?.reviewCycle?.additional)return excluded
+ if(!binding?.reviewCycle)return excluded
  for(const branch of reviewBranches(binding)){
   const {tasks}=branchTeam(team,branch)
   const dead=new Set(tasks.filter(t=>t.status==='failed'||t.status==='cancelled').map(t=>t.id))
@@ -68,7 +68,7 @@ export function resumeApprovedReviewReservations(team:团队,service:Orchestrati
 }
 export function releaseApprovedReviewReservations(team:团队,service:OrchestrationService):void{
  if(!team.approvedPlan)return
- if(team.approvedPlan.reviewCycle?.additional&&validCycleHistory(team))unreachablePending(team,service)
+ if(team.approvedPlan.reviewCycle&&validCycleHistory(team))unreachablePending(team,service)
  if(service.hasTaskWork(team.id,team.tasks.map(t=>t.id)))return
  for(const task of reviewTasks(team)){
   if(!task||!team.finishedAt&&!['completed','failed','cancelled'].includes(task.status))continue

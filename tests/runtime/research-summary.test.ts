@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { SessionManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RunOverviewSchema } from '../../src/protocol/run-overview.js'
@@ -86,8 +86,8 @@ function planMessage(manager: SessionManager) {
 }
 const live = (team: 团队) => RunOverviewSchema.parse({ source: 'live', ownerSessionId: owner, runs: [], team: taskTeamSnapshot(team) })
 
-it('persists one final summary through native team settlement, live updates and a Pi history reload without starting another turn', async () => {
-  const { frozen, markdown, team, finish } = await fixture(true)
+async function startScenario(parallel: boolean) {
+  const { frozen, markdown, team, finish } = await fixture(parallel)
   const sessionDir = join(root, 'session')
   const book = new 方案簿(join(sessionDir, 方案簿文件名))
   book.收('p', 'table', markdown)
@@ -99,15 +99,44 @@ it('persists one final summary through native team settlement, live updates and 
   const runtime = new NativeRuntime({ credentials, subagentChildEntry: '/unused.js' })
   const spec = { sessionId: owner, workspace: root, sessionDir, native: { provider: 'deepseek', model: 'deepseek-flash' } }
   await runtime.start(spec)
+  const internals = runtime as unknown as {
+    sessions: Map<string, { sessionManager: SessionManager; session: AgentSession }>
+    botTeams: Map<string, { scheduler: 团队调度器; current: { id: string | undefined } }>
+  }
+  const { sessionManager: manager, session } = internals.sessions.get(owner)!
+  const control = internals.botTeams.get(owner)!
+  control.current.id = team.id
+  return { runtime, sessionDir, spec, manager, session, control, team, finish, fetch }
+}
+
+it.each([false, true])('keeps approved results out of model requests after rewinding before the proposal (parallel %s)', async parallel => {
+  const { runtime, sessionDir, manager, session, team, finish, fetch } = await startScenario(parallel)
   try {
-    const internals = runtime as unknown as {
-      sessions: Map<string, { sessionManager: SessionManager }>
-      botTeams: Map<string, { scheduler: 团队调度器; current: { id: string | undefined } }>
-    }
-    const manager = internals.sessions.get(owner)!.sessionManager
+    manager.appendMessage({ role: 'user', content: '核对样地', timestamp: 1 })
     planMessage(manager)
-    const control = internals.botTeams.get(owner)!
-    control.current.id = team.id
+    finish()
+    写团队(团队目录(sessionDir, team.id), team)
+    const next = async () => JSON.stringify(await session.agent.transformContext!([
+      { role: 'user', content: '追问', timestamp: 2 },
+    ]))
+    expect(await next()).toContain('mean.csv')
+    const result = await runtime.rewind(owner, { 倒数第几句: 1, 文: '核对样地' }, 'conversation', [])
+    expect(result.conversationError).toBeUndefined()
+    expect(runtime.runOverview(owner)?.team?.id).toBe(team.id)
+    const request = await next()
+    expect(request).toContain('追问')
+    expect(request).not.toContain(team.id)
+    expect(request).not.toContain('mean.csv')
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    await runtime.stop(owner)
+  }
+})
+
+it('persists one final summary through native team settlement, live updates and a Pi history reload without starting another turn', async () => {
+  const { runtime, sessionDir, spec, manager, control, team, finish, fetch } = await startScenario(true)
+  try {
+    planMessage(manager)
     const transcript = new SessionTranscripts({ terminalMaxChars: 1000 })
     transcript.track(owner, 'native')
     transcript.subscribe(owner)

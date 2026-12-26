@@ -96,6 +96,20 @@ it.each(['working copy','project input','existing result','cancel','after instal
   expect(read(project,outputs[1]!)).toBe(reason==='existing result'?'user edit':'initial')
 })
 
+it('restores a user save made between the version check and the first install', async () => {
+  put(project, 'initial')
+  const worker = await spawn(true)
+  put(worker.root, 'replacement')
+  const versions = await captureFileVersions(worker.root, outputs)
+  let checks = 0
+  await expect(worker.publish(versions, () => {
+    if (++checks === 2) writeFileSync(join(project, outputs[0]!), 'my edit')
+    return true
+  })).rejects.toThrow()
+  expect(read(project, outputs[0]!)).toBe('my edit')
+  expect(read(project, outputs[1]!)).toBe('initial')
+})
+
 it('refuses aliases, escape through output directories, hard links and internal files', async () => {
   const a = await spawn()
   linkSync(join(a.root,'x.csv'),join(a.root,outputs[0]!))

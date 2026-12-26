@@ -44,7 +44,12 @@ it('updates both actual Bot declarations and cached SDK validation for successiv
    session.setActiveToolsByName(session.getActiveToolNames())
    expect(active().parameters).toBe(originalActive)
   }
- }finally{await runtime.stop('bot');await server.close();rmSync(root,{recursive:true,force:true})}
+ }finally{
+  await runtime.stop('bot')
+  await server.close()
+  // The last asynchronous response-timings append can race removal of session/.
+  rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:50})
+ }
 },15000)
 it('restores generic Bot schemas after failed work and does not persist a previous task on reopen',async()=>{
  const root=mkdtempSync(join(tmpdir(),'dawn-bot-schema-reopen-'));writeFileSync(join(root,'a.csv'),'x\n1\n')

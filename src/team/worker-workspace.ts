@@ -131,6 +131,13 @@ export async function prepareWorkerWorkspace(
           unlinkSync(join(entry.dir, 'next'))
         }
         await assertFileVersions(project, [...inputs, ...accepted], signal)
+        // A save can land after the preflight hash, before rename. Check the
+        // files actually displaced while the whole batch can still roll back.
+        for (const entry of staged) {
+          if (!entry.previous) continue
+          const original = previous.find(file => file.path === entry.path)!
+          await assertFileVersions(entry.dir, [{ ...original, path: 'previous' }], signal)
+        }
         signal.throwIfAborted()
         if (!stillCurrent()) throw Error('任务已停止，撤销本轮交付')
       } catch (error) {

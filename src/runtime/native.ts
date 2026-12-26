@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util'
 import {reviewHandoff} from './review-handoff.js'
 import {appendResearchSummary} from './research-summary.js'
 import { projectResearchContext } from '../protocol/research-context.js'
@@ -2652,8 +2653,17 @@ export class NativeRuntime implements AgentRuntime {
         originalTransform ? await originalTransform(messages, signal) : messages,
       ).slice()
       const currentTeam = this.botTeams.get(spec.sessionId)?.current.id
-      if (!terminalReply && currentTeam?.startsWith('plan_') && this.sessions.get(spec.sessionId)?.session === session) {
-        const handoff = reviewHandoff(this.runOverview(spec.sessionId))
+      const owner = this.sessions.get(spec.sessionId)
+      if (!terminalReply && currentTeam?.startsWith('plan_') && owner?.session === session) {
+        const overview = this.runOverview(spec.sessionId)
+        const binding = overview?.team?.approvedPlan
+        // Rewinding keeps the team's files and history, but drops its proposal from the active branch.
+        let approved = false
+        if (binding?.reviewCycle && this.分支上的方案调用(owner).has(binding.planId)) {
+          try { approved = isDeepStrictEqual(簿.执行快照(binding.planId).binding, binding) }
+          catch { /* A detached or unreadable approval must not prevent ordinary messages. */ }
+        }
+        const handoff = approved ? reviewHandoff(overview) : undefined
         const index = transformed.findLastIndex(m => m.role === 'user')
         const user = transformed[index]
         if (handoff && user?.role === 'user') {

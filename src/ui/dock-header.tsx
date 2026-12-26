@@ -112,7 +112,16 @@ export function DockHeader({ tenant, floating, onPick, onClose }: {
       </Button>
       {open && <div id={menuId} className="dock-more-menu" role="menu" aria-label={t("全部面板")}
         onMouseDown={e => { if (!(e.target as Element).closest("button")) e.preventDefault() }}
-        onKeyDown={e => moveFocus(e, true)}>
+        onKeyDown={e => {
+          // 返回按钮时焦点仍在 .dock-more 内，外层 onBlur 不会关闭菜单。
+          if (e.key === "Tab" && e.shiftKey) {
+            e.preventDefault()
+            e.stopPropagation()
+            dismiss()
+            return
+          }
+          moveFocus(e, true)
+        }}>
         {dockGroups.map(group => <div key={group.id} role="group" className="dock-menu-group" data-dock-group={group.id} aria-label={t(group.label)}>
           <div className="dock-menu-heading" aria-hidden="true">{t(group.label)}</div>
           {group.panels.map(who => {

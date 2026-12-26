@@ -270,7 +270,7 @@ pre {
 .app-home-actions .icon { width: 20px; height: 20px; }
 .app-home-section-heading { display: flex; align-items: center; gap: var(--dawn-space-2); }
 .app-home-section-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--dawn-radius-md); background: var(--dawn-accent-soft); color: var(--dawn-accent); flex-shrink: 0; }
-.app-home-count { margin-left: auto; padding-inline: var(--dawn-space-2); border-radius: var(--dawn-radius-full); background: var(--dawn-fill-3); color: var(--dawn-muted); font-variant-numeric: tabular-nums; font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); font-variant-numeric: tabular-nums; }
+.app-home-count { margin-left: auto; padding-inline: var(--dawn-space-2); border-radius: var(--dawn-radius-full); background: var(--dawn-fill-3); color: var(--dawn-muted); font-size: var(--dawn-fs-meta); font-weight: var(--dawn-weight-medium); font-variant-numeric: tabular-nums; }
 .app-home-columns > section { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); padding-top: var(--dawn-space-4); }
 .app-home h3 { display: flex; align-items: center; gap: var(--dawn-space-2); }
 .app-home h3::after { content: ''; height: var(--dawn-hairline); flex: 1; background: var(--dawn-stroke-3); }
@@ -8960,6 +8960,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .right-dock .dock-body:has(> .side-chat:not(.side-chat-empty)) {
   padding: 0;
   overflow: hidden;
+  /* 满铺的对话底色止于面板圆角，外层仍允许拖拽把手伸进栏间距。 */
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
   display: flex;
   flex-direction: column;
 }

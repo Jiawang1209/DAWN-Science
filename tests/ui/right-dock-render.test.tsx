@@ -47,6 +47,21 @@ it("浮动坞中方向键只移动焦点，Esc 先退回四宫格，再关闭坞
   expect(onClose).toHaveBeenCalledOnce()
 })
 
+it("Shift+Tab 从分类菜单返回按钮后，可以用下方向键再次进入当前面板", () => {
+  const onPick = vi.fn()
+  render(<RightDock tenant="team" width={300} onWidth={vi.fn()} onPick={onPick} onClose={vi.fn()}><div>团队内容</div></RightDock>)
+  const trigger = screen.getByRole("button", { name: "全部面板" })
+  fireEvent.click(trigger)
+  const current = screen.getByRole("menuitem", { name: "团队协作" })
+  expect(document.activeElement).toBe(current)
+  fireEvent.keyDown(current, { key: "Tab", shiftKey: true })
+  expect(screen.queryByRole("menu")).toBeNull()
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.keyDown(trigger, { key: "ArrowDown" })
+  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "团队协作" }))
+  expect(onPick).not.toHaveBeenCalled()
+})
+
 it("代码编辑器使用独立标题栏", () => {
   render(<RightDock tenant="code" width={480} onWidth={vi.fn()} onPick={vi.fn()} onClose={vi.fn()}><div>代码内容</div></RightDock>)
   expect(screen.queryByRole("tablist")).toBeNull()

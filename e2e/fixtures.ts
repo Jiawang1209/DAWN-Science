@@ -228,21 +228,35 @@ export async function 开坞(page: Page): Promise<void> {
   if ((await 颗.getAttribute("aria-expanded")) !== "true") await 颗.click()
 }
 
-/** 进坞里的某一格。**走标签条**——切换器已经从顶右角的菜单搬到坞头部了 */
-export async function 进坞(page: Page, 房客: string): Promise<void> {
+/** 标签保留短名，全部面板按完整名称查找。独立于渲染端的文案，防止同一处改错后两边一起通过。 */
+export const 坞面板 = {
+  文件: { id: "files", name: "文件" },
+  笔记本: { id: "notebook", name: "笔记本" },
+  路线: { id: "route", name: "分析路线" },
+  分析结果: { id: "artifacts", name: "分析结果" },
+  对话: { id: "chat", name: "对话" },
+  团队: { id: "team", name: "团队协作" },
+  "子 agent": { id: "subagent", name: "子任务" },
+  Bot: { id: "bot", name: "助手库" },
+  概览: { id: "overview", name: "项目概览" },
+  审阅: { id: "review", name: "文件变更" },
+  网页: { id: "web", name: "网页" },
+} as const
+
+export async function 进坞(page: Page, 房客: keyof typeof 坞面板): Promise<void> {
   await 开坞(page)
-  // 入口数量随真实宽度变化：等既有展开动画及宽度观察完成，再选择标签或更多。
+  // 等展开动画及宽度观察完成，再选择可见标签或全部面板。
   await page.locator(".body").evaluate(async el => {
     await Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {})))
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   })
-  const label = 房客
-  // A tenant can itself contain a tab named 产物. Only the dock header switches panels.
-  const tab = page.locator(".dock-tabs-row").getByRole("tab", { name: label, exact: true })
+  const dock = page.locator(".right-dock")
+  const tab = dock.locator(".dock-tabs-row").getByRole("tab", { name: 房客, exact: true })
   if (await tab.count()) await tab.click()
   else {
-    await page.getByRole("button", { name: "更多面板", exact: true }).click()
-    await page.getByRole("menuitem", { name: label, exact: true }).click()
+    await dock.getByRole("button", { name: "全部面板", exact: true }).click()
+    const menu = dock.getByRole("menu", { name: "全部面板", exact: true })
+    await menu.getByRole("menuitem", { name: 坞面板[房客].name, exact: true }).click()
   }
 }
 

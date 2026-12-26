@@ -20,7 +20,7 @@ import { ServiceMark } from "./service-mark.js"
 import { WorkspaceMenu, type WorkspaceMenuData } from "./workspace-menu.js"
 import { AnalysisRouteSummary } from "./analysis-route.js"
 import type { KernelState } from '../protocol/index.js'
-import { artifactEntries, type OpenArtifact } from "./artifact-list.js"
+import type { OpenArtifact } from "./artifact-list.js"
 import { displayRouteMessage } from "./state/analysis-route.js"
 import type { AnalysisRoute } from "../protocol/analysis-route.js"
 import { $待回答的会话 } from "./state/catalog.js"
@@ -39,7 +39,8 @@ import type { QuestionAction, QuestionAnswer } from "../protocol/index.js"
  */
 import { Fragment, useImperativeHandle, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { dockTabOrder, useDockTabs } from "./dock-tabs.js"
+import { dockLabel, 房客名 } from "./dock-tabs.js"
+import { DockHeader } from "./dock-header.js"
 import rpIcon from "../../packaging/icon.svg"
 import { buildServerGroups } from "./server-navigation.js"
 import { ServerSidebar, type ServerSidebarProps } from "./server-sidebar.js"
@@ -94,7 +95,7 @@ import { ConversationActions } from "./conversation-actions.js"
 import { SessionMenu, SessionMenuItems, SessionRenameInput, type 会话额外动作 } from "./session-menu-items.js"
 import { 能进坞 } from "./state/side-chat.js"
 export type { 会话额外动作 } from "./session-menu-items.js"
-import { $待批准的会话, $跑着的会话, $未读, $artifacts, $cellCount, $projects, 是散的任务 } from "./state/catalog.js"
+import { $待批准的会话, $跑着的会话, $未读, $projects, 是散的任务 } from "./state/catalog.js"
 import { 读收起的组, 记收起的组, 读项目展开, 记项目展开 } from "./state/sidebar.js"
 import { ProjectNotes } from './project-notes.js'
 import { AgentMarkdown, ChatResultImages } from "./markdown.js"
@@ -1187,14 +1188,7 @@ function 相对于(路径: string, 根?: string): string {
 /** 搬去了 `sash.tsx`（2026-08-21）；这里转发，调用点一个字不改 */
 export { SideSash }
 
-/**
- * 房客的名字。**菜单、标题、快捷键提示共用这一份**——
- * 抄成两份，改一个名字就会有一处忘了改，而那时它们指的是同一个东西。
- */
-export function 房客名(who: 坞房客): string {
-  if (who === 'code') return t("代码编辑")
-  return who === "route" ? t("路线") : who === "bot" ? "Bot" : who === "review" ? t("审阅") : who === "artifacts" ? t("分析结果") : who === "notebook" ? t("笔记本") : who === "web" ? t("网页") : who === "overview" ? t("概览") : who === "subagent" ? t("子 agent") : who === "team" ? t("团队") : who === "chat" ? t("对话") : t("文件")
-}
+export { 房客名 }
 
 /** Mac 用 ⌘，其余用 Ctrl。**打包成三平台的软件，符号不能写死** */
 const 是Mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent)
@@ -1236,16 +1230,8 @@ export function DockSwitch({
   /**
    * **它只管开合，不再是一个切换器**（2026-08-18，作者定的）。
    *
-   * ## 为什么把菜单摘掉
-   *
-   * 坞里现在有三个房客，而**其中两个只能靠拉开一个下拉菜单才发现**。
-   * 这个项目为「看不见的能力等于不存在」栽过两次（没有标签的 `＋`、
-   * `opacity: 0` 的 `×`），**两次作者的反馈都是「没有这个功能」**。
-   *
-   * 身份交给坞头部那条标签条——**三个名字一直摆在那儿**。
-   * 这颗按钮因此只剩一件事：开，或者收起。
-   *
-   * ## 文案恒定，开合由 `aria-expanded` 说
+   * 面板切换集中在右侧坞头部的图标栏和「全部面板」菜单。
+   * 顶部按钮显示当前面板的全名，开合由 aria-expanded 表明。
    *
    * 想过让它开着时改叫「收起面板」——**那个名字已经被底部终端那颗占着了**
    * （`dock.tsx`），两颗同名按钮会同时在屏幕上，而这个项目
@@ -1288,7 +1274,7 @@ export function DockSwitch({
         aria-expanded={open && tenant !== 'code'}
         onClick={onToggle}
       >
-        {open && tenant !== "code" ? tf("面板：{0}", 房客名(tenant)) : t("面板")}
+        {open && tenant !== "code" ? tf("面板：{0}", dockLabel(tenant)) : t("面板")}
       </Button>
     </div>
   )
@@ -1324,35 +1310,6 @@ export function RightDock({
   onPick: (who: 坞房客) => void
   children: React.ReactNode
 }) {
-  const 产物数 = artifactEntries(useStore($artifacts)).length
-  const cell数 = useStore($cellCount)
-  const [more, setMore] = useState(false)
-  const moreBox = useRef<HTMLDivElement>(null)
-  const moreTrigger = useRef<HTMLButtonElement>(null)
-  const head = useRef<HTMLElement>(null)
-  useLayoutEffect(() => {
-    if (floating) head.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({preventScroll:true})
-  }, [floating])
-  const visible = useDockTabs(tenant, head)
-  const overflow = dockTabOrder.filter(who => !visible.includes(who))
-  const overflowKey = overflow.join(",")
-  useLayoutEffect(() => {
-    if (overflow.length || !more) return
-    setMore(false)
-    if (moreBox.current?.contains(document.activeElement) || document.activeElement === moreTrigger.current) {
-      head.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
-    }
-  }, [overflow.length, more])
-  useEffect(() => {
-    if (!more) return
-    // 调宽后聚焦项可能升入标签条；只有原焦点已离开菜单时才回收到剩余项。
-    const menu = moreBox.current?.querySelector('[role="menu"]')
-    const focused = document.activeElement
-    if (focused === document.body || focused === moreTrigger.current) menu?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
-    const close = (e: PointerEvent) => { if (!moreBox.current?.contains(e.target as Node) && !moreTrigger.current?.contains(e.target as Node)) setMore(false) }
-    document.addEventListener("pointerdown", close)
-    return () => document.removeEventListener("pointerdown", close)
-  }, [more, overflowKey])
   return (
     /**
       * **宽度是那一列给的，不在这儿写死**（2026-08-21 作者截图抓到的：窗口没最大化时
@@ -1363,7 +1320,7 @@ export function RightDock({
       */
     <aside className={floating ? "right-dock ide-floating" : "right-dock"} aria-label={房客名(tenant)}
       onKeyDown={event => {
-        if (floating && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && !more &&
+        if (floating && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing &&
             !(event.target as Element).closest?.('[role="dialog"], [role="menu"], .term-host')) {
           event.stopPropagation()
           onClose()
@@ -1380,57 +1337,7 @@ export function RightDock({
         label={t("调整面板宽度")}
         onReset={onResetWidth}
       />}
-      {/* 只调整入口数量；所有标签保留真实尺寸用于测量，溢出项由更多菜单承接。 */}
-      {tenant !== 'code' ? <header ref={head} className="dock-head">
-        <div className="dock-tabs-row" role="tablist" aria-label={t("面板")}>
-          {dockTabOrder.map((who) => (
-            <Button
-              key={who}
-              variant="ghost"
-              size="sm"
-              role="tab"
-              aria-selected={tenant === who}
-              data-dock-tab={who}
-              data-overflow={!visible.includes(who) || undefined}
-              aria-hidden={!visible.includes(who) || undefined}
-              tabIndex={visible.includes(who) ? 0 : -1}
-              /* 可访问名固定为房客名：日后按钮里再塞计数徽章，`getByRole("tab", { name, exact })` 也不动 */
-              aria-label={房客名(who)}
-              className={`dock-tab-btn${tenant === who ? " current" : ""}`}
-              onClick={() => onPick(who)}
-            >
-              {房客名(who)}
-              {/* 产物格的角标 `产物 (N)`（spec §5）：可访问名钉在 aria-label 上，角标只是看得见的计数 */}
-              {who === "artifacts" && 产物数 > 0 ? <span className="dock-tab-badge">{产物数}</span> : null}
-              {/* 笔记本格的角标：本会话 cell 数，同一条路（App 灌 `$cellCount`） */}
-              {who === "notebook" && cell数 > 0 ? <span className="dock-tab-badge">{cell数}</span> : null}
-            </Button>
-          ))}
-        </div>
-        <div className="dock-more" ref={moreBox} data-overflow={!overflow.length || undefined} aria-hidden={!overflow.length || undefined}>
-          <Button ref={moreTrigger} tabIndex={overflow.length ? 0 : -1} variant="ghost" size="icon" aria-label={t("更多面板")} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}>⋯</Button>
-          {more ? <div className="dock-more-menu" role="menu" aria-label={t("更多面板")} onKeyDown={e => {
-            if (e.key === "Escape") { setMore(false); moreTrigger.current?.focus() }
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault()
-              const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-              const index = items.indexOf(document.activeElement as HTMLButtonElement)
-              items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus()
-            }
-          }}>
-            {overflow.map(who => <Button key={who} variant="ghost" size="sm" role="menuitem" onClick={() => { setMore(false); onPick(who); moreTrigger.current?.focus() }}>{房客名(who)}</Button>)}
-          </div> : null}
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="dock-close"
-          aria-label={t("关闭面板")}
-          onClick={onClose}
-        >
-          <关闭图标 />
-        </Button>
-      </header> : null}
+      {tenant !== "code" && <DockHeader tenant={tenant} floating={floating} onPick={onPick} onClose={onClose} />}
       {/* 一格一个的边界，按房客给 key：切走再切回来就是一次重试（dock-polish ⑥） */}
       <div className="dock-body">
         <PaneBoundary key={tenant} 名={房客名(tenant)}>
@@ -2840,11 +2747,7 @@ export function SessionSidebar({
         {/**
           * **「项目概览」那一行 2026-08-20 摘掉了**（作者定的：
           * *「左边侧边栏的项目概览，对于整个 DAWN 来说应该没有任何意义了。」*）。
-          * 概览搬进了右侧坞（第三个页签）——坞的标签条常驻，
-          * 不违反「看不见的能力等于不存在」。
-          *
-          * 「文件」那一格更早（2026-08-18）就是同一个理由摘的：
-          * 坞的标签条已经把名字一直摆在那儿，侧栏再放一份就是第二个入口。
+          * 「项目概览」与「文件」都从右侧坞访问，侧栏不再重复入口。
           */}
       {/**
         * **设置常驻，不跟着项目走**（2026-08-12 挪出那个条件，T3-a 顺手修的）。

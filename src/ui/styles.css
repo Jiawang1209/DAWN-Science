@@ -6563,38 +6563,155 @@ textarea[data-moving-text] { cursor: move; }
   border-left: none;
   box-shadow: var(--dawn-shadow-float);
 }
+/* 四宫格和关闭始终占位，只有中间的图标数量随可用宽度变化。 */
 .right-dock .dock-head {
+  --dock-hit: 32px;
+  --dock-head-h: calc(var(--dawn-space-10) + var(--dawn-space-4));
+  display: flex;
+  flex: 0 0 var(--dock-head-h);
+  align-items: center;
+  gap: 1px;
+  padding-inline: var(--dawn-space-2);
+  border-bottom: var(--dawn-hairline) solid var(--dawn-rule);
+}
+.right-dock .dock-tabs-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--dawn-space-2);
-  /* 左右 space-2（原 space-3）：第九格「子 agent」进来之后省下这 8px，默认宽度下九格才放得下（2026-09-27） */
-  padding: var(--dawn-space-2);
-  border-bottom: var(--dawn-hairline) solid var(--dawn-stroke-4);
-  /** 标题不换行——侧栏那一整条纪律在这儿同样成立 */
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 544px;
+  flex: 1;
+  gap: 1px;
+  margin-right: auto;
+  overflow: clip;
 }
-/** 关闭那颗。**图标按钮也要有名字**——`aria-label` 在组件里给了 */
-.right-dock .dock-close { color: var(--dawn-text-3); flex: 0 0 auto; }
-.right-dock .dock-close:hover { color: var(--dawn-text-1); }
-/* 标签按实测宽度分配；不压缩字号、内距或操作按钮。 */
-.right-dock .dock-tabs-row { display: flex; align-items: center; gap: 0; min-width: 0; flex: 1 1 auto; overflow: hidden; }
-.right-dock .dock-tab-btn { color: var(--dawn-text-3); white-space: nowrap; flex: 0 0 auto; padding-left: 3px; padding-right: 3px; border-radius: var(--dawn-radius-md); }
-/* 不占布局，但保留固有宽度供 ResizeObserver 测量；同时从焦点与可访问树移除。 */
-.right-dock [data-overflow="true"] { position: absolute; visibility: hidden; pointer-events: none; width: max-content; }
-.right-dock .dock-tab-btn:hover { color: var(--dawn-text-1); }
-/** 产物格的计数角标 `产物 (N)`（spec 2026-08-26-产物 §5）：只在有产物时画，可访问名不受它影响 */
-.right-dock .dock-tab-badge { margin-left: 4px; font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
-/**
- * 选中那一格：**字变实 + 一条底线**。
- * 只靠颜色的话，色觉差异的人读不出「现在在哪一格」——
- * 与 `.review-status` 那条「状态用词不用颜色」同一个理由。
- */
-.right-dock .dock-tab-btn.current {
+.dock-tool-divider {
+  width: 7px;
+  height: var(--dawn-space-4);
+  flex: none;
+  display: grid;
+  justify-content: center;
+}
+.dock-tool-divider::before { content: ""; border-left: 1px solid var(--dawn-rule); }
+.right-dock .dock-more { display: flex; flex: none; }
+.right-dock .dock-head .btn-icon {
+  flex: none;
+  width: var(--dock-hit);
+  height: var(--dawn-space-10);
+  padding: 0;
+  font-size: var(--dawn-fs-sub);
+  color: var(--dawn-muted);
+  border-radius: var(--dawn-radius-md);
+  outline-offset: -2px;
+}
+.right-dock .dock-head .btn-icon > .icon { width: 17px; height: 17px; }
+.right-dock .dock-head .btn-icon:hover { color: var(--dawn-accent-ink); background: var(--dawn-tint); }
+.right-dock .dock-head .dock-tab-btn { position: relative; }
+.right-dock .dock-head .dock-tab-btn.current {
   color: var(--dawn-accent-ink);
   background: var(--dawn-tint);
-  font-weight: var(--dawn-weight-semibold);
-  box-shadow: inset 0 -2px 0 0 var(--dawn-accent);
+  box-shadow: inset 0 -2px var(--dawn-accent);
+}
+.right-dock .dock-more > .btn[aria-expanded="true"] {
+  color: var(--dawn-ink);
+  background: var(--dawn-fill-4);
+  border-color: var(--dawn-rule);
+}
+.right-dock .dock-tab-badge {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  min-width: 14px;
+  padding-inline: 2px;
+  background: var(--dawn-accent-solid);
+  color: var(--dawn-on-accent);
+  border-radius: var(--dawn-radius-full);
+  font-size: var(--dawn-fs-badge);
+  font-weight: var(--dawn-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  pointer-events: none;
+}
+/* 菜单相对整列定位，不改变正文宽高，短窗口内独立滚动。 */
+.right-dock .dock-more-menu {
+  position: absolute;
+  z-index: var(--z-tooltip);
+  inset-inline: 0;
+  top: var(--dock-head-h);
+  max-height: calc(100% - var(--dock-head-h));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: dock-picker / inline-size;
+  padding: var(--dawn-space-3) var(--dawn-space-4) var(--dawn-space-4);
+  background: var(--dawn-surface-panel);
+  border-radius: 0 0 var(--dawn-radius-lg) var(--dawn-radius-lg);
+  box-shadow: var(--dawn-shadow-md);
+}
+/* 选择面板时保留原内容和滚动位置，点下方空白只收起菜单。 */
+.right-dock .dock-head:has(.dock-more-menu) + .dock-body {
+  opacity: .24;
+  pointer-events: none;
+}
+.dock-menu-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dawn-space-1) var(--dawn-space-2);
+}
+.dock-menu-group + .dock-menu-group { margin-top: var(--dawn-space-3); }
+.dock-menu-heading {
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: var(--dawn-space-3);
+  color: var(--dawn-muted);
+  padding-inline: var(--dawn-space-1);
+  font-size: var(--dawn-fs-meta);
+  font-weight: var(--dawn-weight-medium);
+}
+.dock-menu-heading::after { content: ""; flex: 1; border-top: 1px solid var(--dawn-stroke-3); }
+.dock-menu-group .dock-menu-entry {
+  min-width: 0;
+  min-height: 50px;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 6px var(--dawn-space-2);
+  gap: 10px;
+  white-space: normal;
+  color: var(--dawn-ink);
+}
+.dock-menu-group .dock-menu-entry:hover { background: var(--dawn-fill-5); }
+.dock-menu-group .dock-menu-entry[aria-current] {
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-tint);
+  border-color: color-mix(in srgb, var(--dawn-accent) 23%, transparent);
+}
+.dock-menu-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-tint);
+  border-radius: var(--dawn-radius-md);
+}
+.dock-menu-entry[aria-current] .dock-menu-icon { background: var(--dawn-surface-panel); }
+.dock-menu-copy { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.dock-menu-name { display: block; font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); }
+.dock-menu-detail, .dock-entry-count { color: var(--dawn-muted); font-size: var(--dawn-fs-meta); font-weight: normal; }
+.dock-entry-count { margin-inline-start: var(--dawn-space-1); font-variant-numeric: tabular-nums; }
+.dock-menu-check { margin-inline-start: auto; flex: none; width: 14px; height: 14px; }
+@container dock-picker (max-width: 365px) {
+  .dock-menu-group { column-gap: var(--dawn-space-1); }
+  .dock-menu-group .dock-menu-entry { gap: 6px; min-height: 44px; padding-inline: var(--dawn-space-1); }
+  .dock-menu-name { font-size: var(--dawn-fs-meta); }
+  .dock-menu-detail { display: none; }
+  .dock-menu-icon { width: 24px; height: 24px; }
+  .dock-menu-check { width: 12px; height: 12px; }
+}
+@media (pointer: coarse) {
+  .right-dock .dock-head { --dock-hit: 44px; }
+  .right-dock .dock-head .btn-icon { height: var(--dock-hit); }
 }
 .right-dock .dock-title {
   margin: 0;
@@ -6633,6 +6750,7 @@ textarea[data-moving-text] { cursor: move; }
  * 组件那边才不是几个裸摆着、没有 flex 的子元素（Task 5 审查时补的）。
  */
 .settings-column .dock-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9326,11 +9444,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .side-divider { opacity: 0; margin-block: var(--dawn-space-1); }
 .recent-list .row.active { background: transparent; color: var(--dawn-accent); }
 
-/* 同一工作面的三项常用面板，低频面板仍完整可达。 */
-.dock-more { position: relative; flex: 0 0 auto; }
-.dock-more-menu { position: absolute; top: 100%; right: 0; z-index: var(--z-tooltip); display: flex; flex-direction: column; min-width: 148px; padding: var(--dawn-space-1); background: var(--dawn-surface-elevated); border-radius: var(--dawn-radius-md); border: var(--dawn-hairline) solid var(--dawn-stroke-float); box-shadow: var(--dawn-shadow-float); }
-.dock-head { position: relative; }
-.dock-tabs-row { flex: 1; min-width: 0; }
 .artifacts-compact { flex: 0 1 auto; max-height: 32%; min-height: 40px; overflow-y: auto; list-style: none; padding: var(--dawn-space-2); margin: 0; border: 1px solid var(--dawn-accent); border-radius: var(--dawn-radius-sm); }
 .artifacts-compact li { display: flex; }
 .artifacts-compact .btn { display: flex; width: 100%; min-height: 44px; justify-content: space-between; gap: var(--dawn-space-3); font-size: var(--dawn-fs-sub); }
@@ -9498,9 +9611,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .turn.agent .turn-body { padding-left: calc(var(--dawn-chat-size) * 2 + var(--dawn-space-2)); }
 /* Process rows share the tool card's inset, rather than the answer avatar's indent. */
 .turn.agent .thought { margin-left: calc(-1 * (var(--dawn-chat-size) * 2 + var(--dawn-space-2))); padding-left: calc(var(--dawn-space-3) + 1px); }
-.right-dock .dock-head { padding: var(--dawn-space-2) var(--dawn-space-3); }
-.right-dock .dock-tab-btn, .dock-switch-trigger { min-height: var(--dawn-space-10); padding-inline: var(--dawn-space-3); font-size: var(--dawn-fs-sub); }
-.dock-switch-trigger[aria-expanded="true"] { color: var(--dawn-accent); font-weight: var(--dawn-weight-semibold); }
+.dock-switch-trigger { min-height: var(--dawn-space-10); padding-inline: var(--dawn-space-3); font-size: var(--dawn-fs-sub); }
+.dock-switch-trigger[aria-expanded="true"] { color: var(--dawn-accent-ink); font-weight: var(--dawn-weight-semibold); }
 .artifacts-preview .preview-img { display: block; width: 100%; }
 .artifacts-head .name { color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
 .artifacts-compact { margin-top: var(--dawn-space-3); }

@@ -1,52 +1,84 @@
 import { useLayoutEffect, useState, type RefObject } from "react"
-import { 全部房客, 常用房客, type 坞房客 } from "./state/right-dock.js"
+import { msgid, t } from "./i18n/index.js"
+import type { 坞房客 } from "./state/right-dock.js"
 
-/** 保留常用入口优先级；展开、收回和切换时都沿用同一顺序。 */
-export const dockTabOrder: readonly 坞房客[] = [...常用房客, ...全部房客.filter(who => !常用房客.includes(who) && who !== "artifacts"), "artifacts"]
+export type DockPanel = Exclude<坞房客, "code">
 
-/** available 已扣除头部内距、关闭按钮及其间隙；仅在溢出时为更多留位。 */
-export function fitDockTabs(widths: ReadonlyMap<坞房客, number>, available: number, moreWidth: number, gap: number, current: 坞房客): 坞房客[] {
-  const total = dockTabOrder.reduce((sum, who) => sum + (widths.get(who) ?? 0), 0) + gap * (dockTabOrder.length - 1)
-  if (total <= available) return [...dockTabOrder]
-  let used = widths.get(current) ?? 0
-  const picked = new Set<坞房客>([current])
-  for (const who of dockTabOrder) {
-    if (who === current) continue
-    const next = used + gap + (widths.get(who) ?? 0)
-    if (next <= available - moreWidth) { picked.add(who); used = next }
-  }
-  return dockTabOrder.filter(who => picked.has(who))
+/** 标签、分类菜单共用展示顺序。与偏好存储使用的面板 ID 分开。 */
+export const dockGroups: readonly { label: string; panels: readonly DockPanel[] }[] = [
+  { label: msgid("研究工作"), panels: ["files", "notebook", "route", "artifacts"] },
+  { label: msgid("对话与协作"), panels: ["chat", "team", "subagent", "bot"] },
+  { label: msgid("项目与参考"), panels: ["overview", "review", "web"] },
+]
+export const dockTabOrder = dockGroups.flatMap(group => group.panels)
+
+// 保留原有面板短名与无障碍入口。分类菜单和悬停提示给出完整用途。
+export const dockPanels: Record<DockPanel, { name: string; full?: string; detail: string }> = {
+  files: { name: msgid("文件"), detail: msgid("浏览工作目录") },
+  notebook: { name: msgid("笔记本"), detail: msgid("运行 R 与 Python") },
+  route: { name: msgid("路线"), full: msgid("分析路线"), detail: msgid("查看步骤与依赖") },
+  artifacts: { name: msgid("分析结果"), detail: msgid("图表、脚本与文档") },
+  chat: { name: msgid("对话"), detail: msgid("打开侧边会话") },
+  team: { name: msgid("团队"), full: msgid("团队协作"), detail: msgid("多智能体编排与复审") },
+  subagent: { name: msgid("子 agent"), full: msgid("子任务"), detail: msgid("跟踪已委派的任务") },
+  bot: { name: "Bot", full: msgid("助手库"), detail: msgid("配置与使用助手") },
+  overview: { name: msgid("概览"), full: msgid("项目概览"), detail: msgid("浏览项目与会话") },
+  review: { name: msgid("审阅"), full: msgid("文件变更"), detail: msgid("核对文件差异") },
+  web: { name: msgid("网页"), detail: msgid("查看网页资料") },
 }
 
-export function useDockTabs(current: 坞房客, head: RefObject<HTMLElement | null>): 坞房客[] {
-  const [visible, setVisible] = useState<坞房客[]>(() => dockTabOrder.filter(who => 常用房客.includes(who) || who === current))
+export function 房客名(who: 坞房客): string {
+  if (who === "code") return t("代码编辑")
+  return who === "bot" ? "Bot" : t(dockPanels[who].name)
+}
+
+export function dockLabel(who: DockPanel): string {
+  return t(dockPanels[who].full ?? dockPanels[who].name)
+}
+
+// 窄坞先保证每组有一个入口。选择收起的项时，只替换同组最低优先级的图标。
+const priority: readonly DockPanel[] = [
+  "files", "team", "overview", "notebook", "artifacts", "chat",
+  "route", "review", "bot", "subagent", "web",
+]
+
+export function fitDockTabs(capacity: number, current: DockPanel): DockPanel[] {
+  const picked = priority.slice(0, Math.max(1, capacity))
+  if (!picked.includes(current)) {
+    const group = dockGroups.find(g => g.panels.includes(current))!
+    const replace = picked.findLastIndex(who => group.panels.includes(who))
+    picked[replace === -1 ? picked.length - 1 : replace] = current
+  }
+  return dockTabOrder.filter(who => picked.includes(who))
+}
+
+/** 由实际网格列宽决定容量，四宫格和关闭按钮已在标签条外占位。 */
+export function useDockTabs(current: DockPanel, head: RefObject<HTMLElement | null>) {
+  const [capacity, setCapacity] = useState(dockTabOrder.length)
   useLayoutEffect(() => {
     const header = head.current
     if (!header) return
     const row = header.querySelector<HTMLElement>(".dock-tabs-row")!
-    const tabs = [...row.querySelectorAll<HTMLButtonElement>("[data-dock-tab]")]
-    const more = header.querySelector<HTMLButtonElement>(".dock-more > button")!
-    const close = header.querySelector<HTMLButtonElement>(".dock-close")!
+    const tool = header.querySelector<HTMLButtonElement>(".dock-more > button")!
+    const divider = header.querySelector<HTMLElement>(":scope > .dock-tool-divider")!
     const measure = () => {
-      const headWidth = header.getBoundingClientRect().width
-      if (!headWidth) return // 尚未布局时不以零宽度覆盖初始入口。
-      const style = getComputedStyle(header)
-      const gap = parseFloat(style.columnGap) || 0
-      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
-      const widths = new Map(tabs.map(tab => [tab.dataset.dockTab as 坞房客, tab.getBoundingClientRect().width]))
-      const next = fitDockTabs(widths, headWidth - padding - close.getBoundingClientRect().width - gap, more.getBoundingClientRect().width + gap, parseFloat(getComputedStyle(row).columnGap) || 0, current)
+      const width = row.getBoundingClientRect().width
+      const icon = tool.getBoundingClientRect().width
+      if (!width || !icon) return
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      const separators = (dockGroups.length - 1) * (divider.getBoundingClientRect().width + gap)
+      const count = Math.floor((width + gap - separators) / (icon + gap))
       const focused = document.activeElement as HTMLElement | null
-      const focusedTab = focused?.dataset.dockTab as 坞房客 | undefined
-      if ((focusedTab && !next.includes(focusedTab)) || (next.length === dockTabOrder.length && focused && header.querySelector(".dock-more")?.contains(focused))) {
-        tabs.find(tab => tab.dataset.dockTab === current)?.focus({ preventScroll: true })
+      const tab = focused?.dataset.dockTab as DockPanel | undefined
+      if (tab && row.contains(focused) && !fitDockTabs(count, current).includes(tab)) {
+        row.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
       }
-      setVisible(previous => previous.length === next.length && previous.every((who, i) => who === next[i]) ? previous : next)
+      setCapacity(count)
     }
     measure()
     const observer = new ResizeObserver(measure)
-    for (const el of [header, ...tabs, more, close]) observer.observe(el)
+    for (const element of [row, tool, divider]) observer.observe(element)
     return () => observer.disconnect()
   }, [current, head])
-  // 切换的同一帧就显示当前标签，随后在 layout effect 中按真实尺寸收回其他项。
-  return dockTabOrder.filter(who => visible.includes(who) || who === current)
+  return fitDockTabs(capacity, current)
 }

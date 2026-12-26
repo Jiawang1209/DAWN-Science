@@ -6,7 +6,7 @@
  * **可访问名不带计数**——`getByRole("tab", { name: "笔记本" })` 装了角标也得找得到。
  */
 import { afterEach, describe, expect, it } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { RightDock } from "../../src/ui/views.js"
 import { $cellCount, setCellCount } from "../../src/ui/state/catalog.js"
 import { RIGHT_DOCK_DEFAULT } from "../../src/ui/state/right-dock.js"
@@ -36,5 +36,16 @@ describe("笔记本角标", () => {
     画()
     const tab = screen.getByRole("tab", { name: "笔记本" })
     expect(tab.querySelector(".dock-tab-badge")?.textContent).toBe("3")
+  })
+
+  it("大计数不挤占图标栏空间，提示和菜单显示完整数值", () => {
+    setCellCount(132)
+    画()
+    const tab = screen.getByRole("tab", { name: "笔记本" })
+    expect(tab.querySelector(".dock-tab-badge")?.textContent).toBe("9+")
+    expect(tab.getAttribute("data-tooltip")).toBe("笔记本 · 132")
+    fireEvent.click(screen.getByRole("button", { name: "全部面板" }))
+    expect(screen.getByRole("menuitem", { name: "笔记本" }).getAttribute("aria-description")).toContain("132")
+    expect(screen.getByRole("menuitem", { name: "笔记本" }).textContent).toContain("132")
   })
 })

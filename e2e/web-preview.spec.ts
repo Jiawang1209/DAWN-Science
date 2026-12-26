@@ -119,11 +119,21 @@ test("**它的位置跟着坞走** —— 拖宽之后那块网页也得跟着�
 
 test("**有浮层挡着就藏起来** —— 它的 z-index 对命令面板无效", async ({ dawn }) => {
   const { app, page } = dawn
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 980))
   await 开一段临时会话(page)
   await 进网页(page)
   await page.getByRole("textbox", { name: "网址" }).fill(地址)
   await page.getByRole("textbox", { name: "网址" }).press("Enter")
   await expect.poll(async () => (await 视图(app))?.visible, { timeout: 30_000 }).toBe(true)
+
+  // 高窗口下菜单只覆盖网页上部，原生视图仍应让出位置，关闭后回到原页。
+  await page.getByRole("button", { name: "全部面板", exact: true }).click()
+  await expect.poll(async () => (await 视图(app))?.visible).toBe(false)
+  await page.getByRole("menu").locator(".dock-menu-heading").first().click()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu")).toHaveCount(0)
+  await expect.poll(async () => (await 视图(app))?.visible).toBe(true)
+  await expect.poll(async () => (await 视图(app))?.title).toBe("本机页")
 
   /**
    * 命令面板是 HTML，而那个 view 浮在所有 HTML 之上——**不藏的话，

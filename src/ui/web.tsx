@@ -191,10 +191,15 @@ export function WebPanel({
     对齐()
     const ro = new ResizeObserver(对齐)
     if (占位.current) ro.observe(占位.current)
+    // 四宫格覆盖网页时占位尺寸不变。立即更新原生视图，避免它在下一次轮询前挡住菜单。
+    const trigger = 占位.current?.closest(".right-dock")?.querySelector(".dock-more > button")
+    const menuObserver = new MutationObserver(对齐)
+    if (trigger) menuObserver.observe(trigger, { attributes: true, attributeFilter: ["aria-expanded"] })
     window.addEventListener("resize", 对齐)
     const 计时 = setInterval(对齐, 命中间隔毫秒)
     return () => {
       ro.disconnect()
+      menuObserver.disconnect()
       window.removeEventListener("resize", 对齐)
       clearInterval(计时)
       /**

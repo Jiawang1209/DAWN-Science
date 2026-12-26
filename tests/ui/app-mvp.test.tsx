@@ -18,7 +18,7 @@
  *     我按对象数组写了
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { act, render, screen, waitFor, fireEvent } from "@testing-library/react"
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react"
 import { App } from "../../src/ui/App.js"
 import { createClient, type RawResponse } from "../../src/ui/client.js"
 import { OPERATIONS, WORKBENCH_PROTOCOL_VERSION } from "../../src/protocol/index.js"
@@ -527,6 +527,15 @@ describe("MVP 主路径 · 说一句话，看见回复", () => {
 })
 
 describe("MVP 主路径 · 看见它改了什么、花了多少", () => {
+  function 打开账本面板(name: "文件变更" | "项目概览") {
+    fireEvent.click(screen.getByRole("button", { name: /^面板/ }))
+    fireEvent.click(screen.getByRole("button", { name: "全部面板" }))
+    const menu = screen.getByRole("menu", { name: "全部面板" })
+    fireEvent.click(within(menu).getByRole("menuitem", { name }))
+    expect(screen.queryByRole("menu", { name: "全部面板" })).toBeNull()
+    expect(screen.getByRole("tab", { name: name === "文件变更" ? "审阅" : "概览", selected: true })).toBeDefined()
+  }
+
   it("产出栏显示的是 client 返回的数据，不是写死的字面量", async () => {
     // 上一版这里是 `facts={undefined}`，于是永远显示「无法确定」，
     // 三条硬要求里的第一条在真实界面上永远不会出现
@@ -539,13 +548,7 @@ describe("MVP 主路径 · 看见它改了什么、花了多少", () => {
      * 两处显示同一件事，人就没法判断该信哪一个。
      * 所以这条用例也跟着走：它验的是「事实来自 client」，不是「它长在哪一屏」。
      */
-    /**
-     * **切换器从顶右角的菜单搬到坞头部的标签条了**（2026-08-18）：
-     * 顶右角那颗只管开合，三个房客的名字一直摆在坞的头上。
-     */
-    fireEvent.click(screen.getByRole("button", { name: /^面板/ }))
-    fireEvent.click(screen.getByRole("button", { name: "更多面板" }))
-    fireEvent.click(screen.getByRole("menuitem", { name: "审阅" }))
+    打开账本面板("文件变更")
 
     expect(await screen.findByText("src/model.py")).toBeDefined()
     expect(screen.getByText(/可能包含你自己的修改/)).toBeDefined()
@@ -562,12 +565,7 @@ describe("MVP 主路径 · 看见它改了什么、花了多少", () => {
   it("成本栏显示真实数字", async () => {
     const h = harness({ runs: [{ ...RUN, cost: COST }], projects: [proj("/w/proj")] })
     await openAndStart(h)
-    /**
-     * **概览 2026-08-20 搬进坞**：入口是坞头部的标签条，不再是侧栏一行。
-     */
-    fireEvent.click(screen.getByRole("button", { name: /^面板/ }))
-    fireEvent.click(screen.getByRole("button", { name: "更多面板" }))
-    fireEvent.click(screen.getByRole("menuitem", { name: "概览" }))
+    打开账本面板("项目概览")
     /**
      * 2026-08-11：1200 现在写作 `1.2k`（作者：*「token 的消耗，
      * 变换一下单位 k tokens」*）。**断言的意图没变**——
@@ -598,14 +596,7 @@ describe("MVP 主路径 · 看见它改了什么、花了多少", () => {
   it("**窗口重新获得焦点时重取账本** —— 产出栏是现算的，切出去再回来它已经旧了", async () => {
     const h = harness({ runs: [RUN], projects: [proj("/w/proj")] })
     await openAndStart(h)
-    // 概览 2026-08-20 搬进坞：先开坞，再点标签
-    fireEvent.click(screen.getByRole("button", { name: /^面板/ }))
-    const overview = screen.queryByRole("tab", { name: "概览" })
-    if (overview) fireEvent.click(overview)
-    else {
-      fireEvent.click(screen.getByRole("button", { name: "更多面板" }))
-      fireEvent.click(screen.getByRole("menuitem", { name: "概览" }))
-    }
+    打开账本面板("项目概览")
     await waitFor(() => expect(h.calls.some((c) => c.op === "getRun")).toBe(true))
 
     const before = h.calls.filter((c) => c.op === "listRuns").length

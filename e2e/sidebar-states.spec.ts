@@ -142,18 +142,20 @@ test("坞开得起来也收得回去，**对话全程都在**；那颗按钮两�
   await 颗.click()
   await expect(page.locator(".right-dock")).toBeVisible()
   await expect(颗).toHaveText(/^面板：/)
-  // 常用三项常驻；其余入口收进更多，但仍可达。
+  // 常用三项在默认宽度下直接可见，也保留在全部面板里。
   for (const 名 of ["文件", "对话", "笔记本"]) {
     await expect(page.getByRole("tab", { name: 名, exact: true })).toBeVisible()
   }
-  await page.getByRole("button", { name: "更多面板", exact: true }).click()
-  for (const 名 of ["分析结果", "审阅", "概览", "网页"]) {
-    // 自适应标签可能将当前面板升为常驻；所有入口仍须在标签或更多中可见。
-    const tab = page.getByRole("tab", { name: 名, exact: true })
-    if (await tab.count()) await expect(tab).toBeVisible()
-    else await expect(page.getByRole("menuitem", { name: 名, exact: true })).toBeVisible()
+  const trigger = page.getByRole("button", { name: "全部面板", exact: true })
+  await trigger.click()
+  const menu = page.getByRole("menu", { name: "全部面板", exact: true })
+  await expect(menu.getByRole("menuitem")).toHaveCount(11)
+  for (const 名 of ["文件", "对话", "笔记本", "分析结果", "文件变更", "项目概览", "网页"]) {
+    await expect(menu.getByRole("menuitem", { name: 名, exact: true })).toBeVisible()
   }
   await page.keyboard.press("Escape")
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
   await page.getByRole("tab", { name: "文件", exact: true }).click()
   await expect(page.locator(".right-dock .files-view")).toBeVisible()
   await expect(颗, "开着时名字要跟着房客走").toHaveText("面板：文件")

@@ -11,7 +11,7 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Locator, Page } from "@playwright/test"
-import { test, expect, CANNED_REPLY, 在项目里开会话, 开一段临时会话, 进坞 } from "./fixtures.js"
+import { test, expect, CANNED_REPLY, 在项目里开会话, 开一段临时会话, 坞面板, 进坞 } from "./fixtures.js"
 
 const 发 = async (page: Page, 话: string) => {
   await page.getByPlaceholder(/输入问题/).fill(话)
@@ -121,7 +121,7 @@ test.describe("子 agent 看得见", () => {
     await expect(格.locator(".subagent-result")).toContainText(CANNED_REPLY)
   })
 
-  test("看得见：chip、「接着问」、回清单都不是悬停才出现的；坞标签与更多菜单完整可达", async ({ dawn }) => {
+  test("看得见：chip、「接着问」、回清单都不是悬停才出现的；坞标签与全部面板完整可达", async ({ dawn }) => {
     const { page, workspace } = dawn
     writeFileSync(join(workspace, "README.md"), "# 一个测试仓库\n")
     await 在项目里开会话(page)
@@ -144,11 +144,13 @@ test.describe("子 agent 看得见", () => {
     await 清单项.first().click()
     await expect(page.locator(".subagent-pane .subagent-result")).toBeVisible()
 
-    // 2026-10-11：按实际宽度收纳标签；当前子agent仍可见，其他入口从更多到达。
+    // 标签按实际宽度收纳，当前子 agent 仍可见，全部面板也保留它。
     const 条 = 坞(page).locator(".dock-tabs-row")
     const 格们 = 条.getByRole("tab")
     const visibleNames = await 格们.evaluateAll(els => els.map(el => el.getAttribute("aria-label")))
     expect(visibleNames.length).toBeGreaterThan(0)
+    expect(new Set(visibleNames).size).toBe(visibleNames.length)
+    expect(Object.keys(坞面板)).toEqual(expect.arrayContaining(visibleNames))
     await expect(条.getByRole("tab", { name: "子 agent", exact: true })).toHaveAttribute("aria-selected", "true")
     const 条框 = (await 条.boundingBox())!
     for (let i = 0; i < visibleNames.length; i++) {
@@ -157,14 +159,19 @@ test.describe("子 agent 看得见", () => {
       expect(框.x + 框.width, `「${visibleNames[i]}」右缘在标签条外`).toBeLessThanOrEqual(条框.x + 条框.width + 0.5)
     }
     expect(await 条.evaluate(el => el.scrollWidth - el.clientWidth), "默认宽度下标签条不该需要横滚").toBeLessThanOrEqual(0)
-    const more = 坞(page).getByRole("button", { name: "更多面板", exact: true })
-    await more.click()
-    const menu = 坞(page).getByRole("menu", { name: "更多面板", exact: true })
-    const hiddenNames = await menu.getByRole("menuitem").allTextContents()
-    expect([...visibleNames, ...hiddenNames].sort()).toEqual(["文件", "分析结果", "笔记本", "路线", "审阅", "概览", "网页", "子 agent", "团队", "对话", "Bot"].sort())
-    await menu.press("Escape")
+    const trigger = 坞(page).getByRole("button", { name: "全部面板", exact: true })
+    await trigger.click()
+    const menu = 坞(page).getByRole("menu", { name: "全部面板", exact: true })
+    await expect(menu.getByRole("menuitem")).toHaveCount(11)
+    for (const { name } of Object.values(坞面板)) {
+      await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible()
+    }
+    const current = menu.getByRole("menuitem", { name: "子任务", exact: true })
+    await expect(current).toHaveAttribute("aria-current", "true")
+    await expect(current).toBeFocused()
+    await page.keyboard.press("Escape")
     await expect(menu).toHaveCount(0)
-    await expect(more).toBeFocused()
+    await expect(trigger).toBeFocused()
     // 同一个入口能到实际面板，再返回原子agent，读回内容不丢。
     await 进坞(page, "对话")
     await expect(坞(page).getByRole("tab", { name: "对话", exact: true })).toHaveAttribute("aria-selected", "true")

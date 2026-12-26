@@ -73,16 +73,19 @@ test("查找导出直接属于主对话内容区，与面板分行，键盘返�
     for (const button of [find, download]) {
       const bounds = (await button.boundingBox())!
       expect.soft(bounds.x + bounds.width).toBeLessThanOrEqual(railLeft - 8)
-      const expectedBackground = await button.evaluate(el => {
+      const [normal, hover] = await button.evaluate(el => {
         const probe = document.createElement("span")
-        probe.style.backgroundColor = "var(--dawn-accent-soft)"
         el.append(probe)
-        const color = getComputedStyle(probe).backgroundColor
+        probe.style.backgroundColor = "var(--dawn-surface-panel)"
+        const normal = getComputedStyle(probe).backgroundColor
+        probe.style.backgroundColor = "var(--dawn-tint)"
+        const hover = getComputedStyle(probe).backgroundColor
         probe.remove()
-        return color
+        return [normal, hover] as const
       })
-      await expect.poll(() => button.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(expectedBackground)
+      await expect(button).toHaveCSS("background-color", normal)
       await button.hover()
+      await expect(button).toHaveCSS("background-color", hover)
       const tip = (await main.getByRole("tooltip").boundingBox())!
       expect.soft(tip.x + tip.width).toBeLessThanOrEqual(railLeft - 8)
       await page.mouse.move(0, 0)

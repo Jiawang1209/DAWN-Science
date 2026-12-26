@@ -51,8 +51,6 @@ export type 坞房客 = "route" | "review" | "files" | "artifacts" | "notebook" 
  * 「对话」2026-09-24 加（spec `2026-09-24-侧边对话`）：坞里跑第二段对话，与文件一起常驻。
  * 「子 agent」2026-09-27 加（spec `2026-09-27-子agent看得见`），排在「团队」前——两者都是「谁在替主 agent 干活」。
  */
-export const 常用房客: readonly 坞房客[] = ["files", "chat", "notebook"]
-
 export const 全部房客: readonly 坞房客[] = ["route", "review", "files", "artifacts", "notebook", "overview", "web", "subagent", "team", "chat", "bot"]
 
 export const RIGHT_DOCK_TENANT_KEY = "dawn.global.right-dock-tenant"

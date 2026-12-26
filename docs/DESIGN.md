@@ -690,3 +690,9 @@ R 和 Python 提供计算结果。总报告根据研究目的、步骤依赖、�
 ### PDF 阅读内容（2026-12-07）
 
 PDF 页面始终使用 --dawn-pdf-paper / --dawn-pdf-ink，不随应用暗色反转。PDF.js 文字层的 font-size 根据文件字形坐标和页面缩放计算，不采用 UI 字号；styles.css 中两个具名 .pdf-text-layer 规则保留其引擎变量（--font-height 等），design-contract 仅对此精确内容规则豁免字号扫描，其他文字仍使用现有令牌。标注叠加层不触发页面画布重绘。
+
+### 四角色编排
+
+编排图随浅色和深色主题切换，使用 `--dawn-signal-bg` 作为绘图底色，`--dawn-signal-ink`、`--dawn-signal-mute` 区分主次文字。
+`--dawn-signal-flow` 表示正常交接，`--dawn-signal-return` 表示退回，`--dawn-signal-fix` 表示修正，`--dawn-signal-stop` 表示阻断。
+`--dawn-signal-analysis` 用于分析成员图标，`--dawn-signal-glow` 用于汇聚区背景。交接文字始终保留方向与结论，启用减少动态效果后不播放光点。

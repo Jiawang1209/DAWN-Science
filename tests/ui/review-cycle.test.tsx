@@ -8,6 +8,7 @@ import {ApprovedPlanProgress} from '../../src/ui/approved-plan-progress.js'
 import {collaborationTaskKey} from '../../src/ui/collaboration-model.js'
 import {CollaborationOutcomePanel} from '../../src/ui/collaboration-outcome-panel.js'
 import {selectCollaborationOutcome} from '../../src/ui/collaboration-outcome.js'
+import {projectRoleDiscussion} from '../../src/ui/session-discussion-model.js'
 import {SessionProgressDock} from '../../src/ui/session-progress-dock.js'
 import type {WorkbenchClient} from '../../src/ui/client.js'
 import {$团队, setItems} from '../../src/ui/state/transcript.js'
@@ -217,6 +218,59 @@ function discussionFixture() {
   return {team,proposal,client}
 }
 
+it('projects directed role handoffs without confusing system assignments with member replies', () => {
+  const {team,proposal} = discussionFixture()
+  const snapshot = {ownerSessionId:'p',source:'live' as const,runs:[],team}
+  const outcome = selectCollaborationOutcome(snapshot)
+  const {rows,shared} = projectRoleDiscussion(snapshot,team,outcome,proposal)
+  expect(shared).toBe('deepseek / deepseek-chat')
+  expect(rows.map(row=>[row.kind,row.source,row.target,row.origin])).toEqual([
+    ['plan','Planner','Orchestrator','member'],
+    ['assign','Orchestrator','Worker','system'],
+    ['submit','Worker','Orchestrator','member'],
+    ['assign','Orchestrator','Worker','system'],
+    ['submit','Worker','Orchestrator','member'],
+    ['review','Worker','Reviewer','system'],
+    ['revise','Reviewer','Worker','member'],
+    ['assign','Orchestrator','Worker','system'],
+    ['repair','Worker','Orchestrator','member'],
+    ['review','Worker','Reviewer','system'],
+    ['pass','Reviewer','Orchestrator','member'],
+    ['deliver','Orchestrator','User','system'],
+  ])
+  expect(rows.every(row=>row.active===false)).toBe(true)
+  expect(rows[0]!.at).toBe(proposal.planner.submittedAt)
+  expect(rows[1]!.at).toBeUndefined()
+  expect(projectRoleDiscussion({...snapshot,ownerSessionId:'other'},team,outcome,proposal).rows).toEqual([])
+  expect(projectRoleDiscussion(snapshot,team,outcome,{...proposal,executionTeamId:'other'}).rows[0]!.kind).toBe('assign')
+})
+
+it('returns an exhausted change request to the orchestrator without suggesting a worker is running', () => {
+  const {team,proposal} = discussionFixture()
+  team.tasks.splice(3)
+  team.approvedPlan!.reviewCycle!.maxRevisions=0
+  const snapshot = {ownerSessionId:'p',source:'live' as const,runs:[],team}
+  const {rows} = projectRoleDiscussion(snapshot,team,selectCollaborationOutcome(snapshot),proposal)
+  expect(rows.at(-1)).toMatchObject({kind:'revise',source:'Reviewer',target:'Orchestrator',active:false})
+})
+
+it('matches only the live attempt timestamp for an active re-review and shows no active edges on disk', () => {
+  const {team,proposal} = discussionFixture()
+  const review = team.tasks[4]!
+  review.status='in_progress'
+  const binding = {teamId:team.id,taskId:review.id,attempt:review.attempt,attemptId:review.attemptId!}
+  const history = {truncated:false,events:[
+    {seq:1,at:7,type:'started' as const,taskAttempt:{...binding,attemptId:'stale'}},
+    {seq:2,at:12,type:'started' as const,taskAttempt:binding},
+  ]}
+  const snapshot = {ownerSessionId:'p',source:'live' as const,runs:[],team,history}
+  const {rows} = projectRoleDiscussion(snapshot,team,selectCollaborationOutcome(snapshot),proposal)
+  expect(rows.filter(row=>row.active)).toHaveLength(1)
+  expect(rows.at(-1)).toMatchObject({kind:'review',source:'Worker',target:'Reviewer',active:true,at:12,task:review})
+  const disk = {...snapshot,source:'disk' as const}
+  expect(projectRoleDiscussion(disk,team,selectCollaborationOutcome(disk),proposal).rows.some(row=>row.active)).toBe(false)
+})
+
 it('links one conversation update to the existing dock with real handoffs and a shared model', async () => {
   const {team,client} = discussionFixture()
   const open = vi.fn()
@@ -239,8 +293,8 @@ it('links one conversation update to the existing dock with real handoffs and a 
   ])
   expect(handoffs[0]!.textContent).toContain('Planner → Orchestrator')
   expect(handoffs[1]!.textContent).toContain('系统派单')
-  expect(handoffs[5]!.textContent).toContain('Worker → Reviewer')
-  expect(handoffs[6]!.textContent).toContain('Reviewer → Worker')
+  expect(handoffs[5]!.textContent).toContain('Worker 02 → Reviewer')
+  expect(handoffs[6]!.textContent).toContain('Reviewer → Worker 02')
   expect(handoffs[6]!.textContent).toContain('成员提交')
   expect(handoffs[6]!.textContent).toContain('Exclude missing observations')
   expect(handoffs[8]!.textContent).toContain('analyze_r1')
@@ -258,7 +312,7 @@ it('shows the active repair, keeps model identities distinct and ignores another
   team.tasks[3]!.status='in_progress'
   team.tasks[4]!.status='pending'
   const view = render(<SessionProgressDock owner="p" client={client()} onChange={vi.fn()} onTeam={vi.fn()}/>)
-  await screen.findByText('Orchestrator → Worker · 第 1 次返工 · 进行中')
+  await screen.findByText('Orchestrator → Worker 02 · 第 1 次返工 · 进行中')
   expect(view.container.querySelector('.session-discussion-log')).toBeNull()
   const details = render(panel(team)).container.querySelector('.session-discussion')!
   expect(details.textContent).toContain('deepseek / review-model')

@@ -45,6 +45,16 @@
  */
 
 :root {
+  /* Research workflow canvas and its signal colors. */
+  --dawn-signal-bg: light-dark(#ffffff, #101b2a);
+  --dawn-signal-ink: light-dark(#101c33, #edf7ff);
+  --dawn-signal-mute: light-dark(#536580, #a4b4ca);
+  --dawn-signal-flow: light-dark(#236dff, #83adff);
+  --dawn-signal-return: light-dark(#c96307, #ffbd73);
+  --dawn-signal-fix: light-dark(#008979, #5ce1c8);
+  --dawn-signal-stop: light-dark(#ce4050, #ff8899);
+  --dawn-signal-analysis: #7955e8;
+  --dawn-signal-glow: light-dark(#d9edff, #1a3457);
   --dawn-pdf-chat-width: 100vw;
   --dawn-pdf-paper: #ffffff;
   --dawn-pdf-ink: #000000;

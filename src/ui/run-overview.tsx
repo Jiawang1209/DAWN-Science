@@ -7,6 +7,8 @@ import {rememberCollaborationReturn} from './state/collaboration-return.js'
 import {exactTaskObservationRun} from './agent-observation.js'
 import {OrchestrationAdvisor} from './orchestration-advisor.js'
 import {AgentObservation} from './agent-observation-view.js'
+import {BatchLiveGraph} from './batch-live-graph.js'
+import {RoleSignal} from './role-signal.js'
 import {CollaborationOutcomePanel} from './collaboration-outcome-panel.js'
 import {selectCollaborationOutcome,type OutcomeAction} from './collaboration-outcome.js'
 import {CollaborationEvidence} from './collaboration-evidence.js'
@@ -15,7 +17,7 @@ import type {RunOverview as Snapshot} from '../protocol/run-overview.js'
 import type {WorkbenchClient} from './client.js'
 import {t,tf} from './i18n/index.js'
 import {Button} from './primitives.js'
-import {关闭图标} from './icons.js'
+import {关闭图标,下拉图标} from './icons.js'
 import {RunHistory} from './run-explanation.js'
 import {RunBudgetPanel} from './run-budget.js'
 import {CollaborationHandoff} from './collaboration-handoff.js'
@@ -102,11 +104,22 @@ export function RunOverview({client,sessionId,onView,team,onPrepare,onBot,autoAr
  const emptyWork=!runs.length&&!ownedTeam?.tasks.length
  const live=current?.source==='live'
  const count=current?collaborationCounts(current):undefined
- const content=<section ref={sectionRef} className="run-overview collaboration-panel" data-expanded={expanded} data-inspecting={inspecting} aria-label={t("运行总览")}>
-  <header className="collaboration-heading"><div><span className="collaboration-eyebrow">{t("对话协作台")}</span><h3>{expanded?t("流程工作台"):t("协作")}</h3></div><div className="collaboration-heading-actions"><Button ref={topExpandTrigger} variant="outline" size="sm" disabled={!sessionId} aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回 DAWN 对话"):t("编排视图")}</Button><Button variant="ghost" size="sm" onClick={refresh}>{t("刷新运行记录")}</Button></div></header>
+ const roleView=!!(expanded&&ownedTeam?.approvedPlan?.reviewCycle&&outcomeSnapshot&&outcome)
+ const batchView=!!(expanded&&ownedTeam?.scienceBatch?.concurrency===2&&ownedTeam.scienceBatch.taskIds?.length&&outcomeSnapshot)
+ const [detailsTeam,setDetailsTeam]=useState<string>()
+ useEffect(()=>{setDetailsTeam(undefined)},[sessionId,expanded,ownedTeam?.id])
+ const canFold=(roleView||batchView)&&!current?.teamIssue&&!current?.observationIssue&&(outcome?.state==='accepted'||outcome?.state==='history')
+ const folded=canFold&&!inspecting&&detailsTeam!==ownedTeam?.id
+ const content=<section data-role-view={roleView} ref={sectionRef} className="run-overview collaboration-panel" data-expanded={expanded} data-inspecting={inspecting} aria-label={t("运行总览")}>
+  <header className="collaboration-heading"><div><span className="collaboration-eyebrow">{t("对话协作台")}</span><h3>{roleView?t("四角色编排"):expanded?t("流程工作台"):t("协作")}</h3></div><div className="collaboration-heading-actions"><Button ref={topExpandTrigger} variant="outline" size="sm" disabled={!sessionId} aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回 DAWN 对话"):t("编排视图")}</Button><Button variant="ghost" size="sm" onClick={refresh}>{t("刷新运行记录")}</Button></div></header>
   {!sessionId?<p className="hint">{t("开始任务后查看运行记录")}</p>:error?<p role="alert">{error}</p>:!current?<p className="hint">{t("正在读取运行记录")}</p>:<>
    {!expanded&&(emptyWork||awaitingInformation)?automatic:null}
-   {outcome&&outcomeSnapshot?<CollaborationOutcomePanel deliveryNotice={taskDeliveryNotice(outcomeSnapshot,outcome?.actionTarget?.selectionKey)} snapshot={outcomeSnapshot} outcome={outcome} compact={expanded} onInspect={navigateOutcome}><Button ref={expandTrigger} variant="outline" size="sm" aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=false;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回对话协作台"):t("展开流程工作台")}</Button></CollaborationOutcomePanel>:null}
+   {batchView&&ownedTeam&&outcomeSnapshot?<BatchLiveGraph team={ownedTeam} snapshot={outcomeSnapshot}/>:null}
+   {roleView&&ownedTeam&&outcome&&outcomeSnapshot?<RoleSignal snapshot={outcomeSnapshot} team={ownedTeam} outcome={outcome}/>:null}
+   {canFold?<Button className="signal-disclosure" variant="ghost" size="sm" aria-expanded={!folded} onClick={()=>{setInspection(undefined);setDetailsTeam(folded?ownedTeam?.id:undefined)}}>
+     <下拉图标/>{folded?t("展开讨论、任务与证据"):t("收起讨论、任务与证据")}
+   </Button>:null}
+   {!folded?<>{outcome&&outcomeSnapshot?<CollaborationOutcomePanel deliveryNotice={taskDeliveryNotice(outcomeSnapshot,outcome?.actionTarget?.selectionKey)} snapshot={outcomeSnapshot} outcome={outcome} compact={expanded} onInspect={navigateOutcome}>{!roleView&&!batchView?<Button ref={expandTrigger} variant="outline" size="sm" aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=false;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回对话协作台"):t("展开流程工作台")}</Button>:null}</CollaborationOutcomePanel>:null}
    <p className="hint collaboration-source">{live?(current.team===undefined&&ownedTeam?t("团队单独读取；并非同一快照"):t("来自当前会话的统一编排；每两秒刷新")):t("磁盘记录只读；查看不会启动或恢复任务")}</p>
    {current.teamIssue?<p role="alert" data-authored="1">{current.teamIssue}</p>:null}
    {current.observationIssue?<p role="alert" data-authored="1">{current.observationIssue}</p>:null}
@@ -166,7 +179,7 @@ export function RunOverview({client,sessionId,onView,team,onPrepare,onBot,autoAr
    <footer className="collaboration-footer">
     {current.budget&&sessionId?<details><summary>{t("查看额度")}</summary><RunBudgetPanel key={sessionId} client={client} sessionId={sessionId} budget={current.budget} live={live} onSaved={refresh}/></details>:null}
     <details ref={historyRef}><summary>{t("会话完整执行记录")}</summary><RunHistory snapshot={current}/></details>
-   </footer>
+   </footer></>:null}
   </>}
  </section>
  return expanded?<CollaborationExpanded key={sessionId} onClose={()=>update({expanded:false})} onRestoreFocus={()=>(openedFromTop.current?topExpandTrigger.current:expandTrigger.current)?.focus({preventScroll:true})}>{content}</CollaborationExpanded>:content

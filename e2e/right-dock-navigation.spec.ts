@@ -1,5 +1,46 @@
 import { test, expect, 在项目里开会话, 坞面板, 进坞 } from "./fixtures.js"
 
+test("浅色和深色下工具栏与菜单同组同色，切换面板时只有当前项使用主题强调色", async ({ dawn }) => {
+  const { page, app } = dawn
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900))
+  await 在项目里开会话(page)
+  await 进坞(page, "文件")
+  const header = page.locator(".right-dock .dock-head")
+  await expect(header.getByRole("tab")).toHaveCount(11)
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(theme => {
+      document.documentElement.classList.remove("dawn-light", "dawn-dark")
+      document.documentElement.classList.add("dawn-" + theme)
+    }, theme)
+    for (const panel of ["files", "team", "overview"]) {
+      await header.locator(`[data-dock-tab="${panel}"]`).click()
+      await header.getByRole("button", { name: "全部面板" }).click()
+      await expect(header.locator(`[data-dock-entry="${panel}"]`)).toHaveAttribute("aria-current", "true")
+      const accent = await page.locator(".dock-switch-trigger").evaluate(el => getComputedStyle(el).color)
+      const palette = await header.getByRole("group").evaluateAll(groups => groups.map(group =>
+        Array.from(group.querySelectorAll<HTMLElement>("[data-dock-entry]"), entry => ({
+          id: entry.dataset.dockEntry,
+          menu: getComputedStyle(entry.querySelector(".dock-menu-icon svg")!).color,
+          tab: getComputedStyle(document.querySelector(`[data-dock-tab="${entry.dataset.dockEntry}"] svg`)!).color,
+        })),
+      ))
+      const colors = new Set<string>()
+      for (const group of palette) {
+        const inks = new Set(group.filter(item => item.id !== panel).map(item => item.menu))
+        expect(inks.size).toBe(1)
+        for (const item of group) {
+          expect(item.tab, item.id).toBe(item.menu)
+          if (item.id === panel) expect(item.tab).toBe(accent)
+          else colors.add(item.tab)
+        }
+      }
+      expect(colors.size).toBe(3)
+      expect(colors.has(accent)).toBe(false)
+      await page.keyboard.press("Escape")
+    }
+  }
+})
+
 test("全部面板按用途分组，切换后高亮对应图标，关闭重开保留当前面板", async ({ dawn }) => {
   const { page } = dawn
   await 在项目里开会话(page)

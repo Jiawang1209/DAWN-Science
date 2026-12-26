@@ -82,13 +82,13 @@ export function DockHeader({ tenant, floating, onPick, onClose }: {
       {dockGroups.map((group, i) => {
         const tabs = group.panels.filter(who => visible.includes(who))
         if (!tabs.length) return null
-        return <Fragment key={group.label}>
+        return <Fragment key={group.id}>
           {i > 0 && <span aria-hidden="true" className="dock-tool-divider" />}
           {tabs.map(who => {
             const count = counts[who] ?? 0
             const selected = tenant === who
             const label = dockLabel(who)
-            return <Button key={who} variant="ghost" size="icon" role="tab" data-dock-tab={who}
+            return <Button key={who} variant="ghost" size="icon" role="tab" data-dock-tab={who} data-dock-group={group.id}
               className={selected ? "dock-tab-btn current" : "dock-tab-btn"}
               aria-selected={selected} tabIndex={selected ? 0 : -1} aria-label={房客名(who)}
               aria-description={count ? label + " · " + count : t(dockPanels[who].detail)}
@@ -113,7 +113,7 @@ export function DockHeader({ tenant, floating, onPick, onClose }: {
       {open && <div id={menuId} className="dock-more-menu" role="menu" aria-label={t("全部面板")}
         onMouseDown={e => { if (!(e.target as Element).closest("button")) e.preventDefault() }}
         onKeyDown={e => moveFocus(e, true)}>
-        {dockGroups.map(group => <div key={group.label} role="group" className="dock-menu-group" aria-label={t(group.label)}>
+        {dockGroups.map(group => <div key={group.id} role="group" className="dock-menu-group" data-dock-group={group.id} aria-label={t(group.label)}>
           <div className="dock-menu-heading" aria-hidden="true">{t(group.label)}</div>
           {group.panels.map(who => {
             const label = dockLabel(who)

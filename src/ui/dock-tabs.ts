@@ -5,10 +5,10 @@ import type { 坞房客 } from "./state/right-dock.js"
 export type DockPanel = Exclude<坞房客, "code">
 
 /** 标签、分类菜单共用展示顺序。与偏好存储使用的面板 ID 分开。 */
-export const dockGroups: readonly { label: string; panels: readonly DockPanel[] }[] = [
-  { label: msgid("研究工作"), panels: ["files", "notebook", "route", "artifacts"] },
-  { label: msgid("对话与协作"), panels: ["chat", "team", "subagent", "bot"] },
-  { label: msgid("项目与参考"), panels: ["overview", "review", "web"] },
+export const dockGroups: readonly { id: string; label: string; panels: readonly DockPanel[] }[] = [
+  { id: "research", label: msgid("研究工作"), panels: ["files", "notebook", "route", "artifacts"] },
+  { id: "collaboration", label: msgid("对话与协作"), panels: ["chat", "team", "subagent", "bot"] },
+  { id: "reference", label: msgid("项目与参考"), panels: ["overview", "review", "web"] },
 ]
 export const dockTabOrder = dockGroups.flatMap(group => group.panels)
 

@@ -212,6 +212,11 @@
     oklch(from var(--dawn-accent) max(l, 0.78) min(c, 0.14) h)
   );
 
+  /* 右侧坞的分类图标。当前项始终沿用工作台强调色。 */
+  --dawn-dock-research: light-dark(#356caa, #8bbafd);
+  --dawn-dock-collaboration: light-dark(#7a55ad, #c4a9f8);
+  --dawn-dock-reference: light-dark(#9a6528, #e7b27b);
+
   /* Script syntax has its own semantic palette, independent of user accent. */
   --theme-code-keyword: #7b2fa1;
   --theme-code-string: #216c43;

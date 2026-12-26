@@ -6606,7 +6606,19 @@ textarea[data-moving-text] { cursor: move; }
 }
 .right-dock .dock-head .btn-icon > .icon { width: 17px; height: 17px; }
 .right-dock .dock-head .btn-icon:hover { color: var(--dawn-accent-ink); background: var(--dawn-tint); }
-.right-dock .dock-head .dock-tab-btn { position: relative; }
+/* 图标栏和菜单按同一个分组 ID 取色，收窄或切换语言后归属不变。 */
+[data-dock-group="research"] { --dock-category: var(--dawn-dock-research); }
+[data-dock-group="collaboration"] { --dock-category: var(--dawn-dock-collaboration); }
+[data-dock-group="reference"] { --dock-category: var(--dawn-dock-reference); }
+[data-dock-group] { --dock-icon-ink: color-mix(in srgb, var(--dock-category) 78%, var(--dawn-muted)); }
+.right-dock .dock-head .dock-tab-btn {
+  position: relative;
+  color: var(--dock-icon-ink);
+}
+.right-dock .dock-head .dock-tab-btn:not(.current):is(:hover, :focus-visible) {
+  color: var(--dock-category);
+  background: color-mix(in srgb, var(--dock-category) 10%, var(--dawn-surface-panel));
+}
 .right-dock .dock-head .dock-tab-btn.current {
   color: var(--dawn-accent-ink);
   background: var(--dawn-tint);
@@ -6691,11 +6703,11 @@ textarea[data-moving-text] { cursor: move; }
   place-items: center;
   width: 30px;
   height: 30px;
-  color: var(--dawn-accent-ink);
-  background: var(--dawn-tint);
+  color: var(--dock-icon-ink);
+  background: color-mix(in srgb, currentColor 9%, var(--dawn-surface-panel));
   border-radius: var(--dawn-radius-md);
 }
-.dock-menu-entry[aria-current] .dock-menu-icon { background: var(--dawn-surface-panel); }
+.dock-menu-entry[aria-current] .dock-menu-icon { color: inherit; background: var(--dawn-surface-panel); }
 .dock-menu-copy { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .dock-menu-name { display: block; font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); }
 .dock-menu-detail, .dock-entry-count { color: var(--dawn-muted); font-size: var(--dawn-fs-meta); font-weight: normal; }

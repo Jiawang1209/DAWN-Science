@@ -115,6 +115,18 @@ describe("侧边团队随坞里那段走", () => {
 })
 
 describe("团队格画的是那一份", () => {
+  it("结束后仍有未交付任务，进度与队长都不再显示正在等待", () => {
+    $团队.set({ ...队("tm", "任务组"), finishedAt: 4, tasks: [
+      { id: "t1", status: "completed", dependencies: [], attempt: 1, subject: "分析", createdAt: 1, updatedAt: 2 },
+      { id: "t2", status: "failed", dependencies: ["t1"], attempt: 1, subject: "检查", createdAt: 1, updatedAt: 3 },
+    ] })
+    const { container } = render(<TeamPanel />)
+    expect(screen.getByRole("progressbar", { name: "任务进度" }).getAttribute("aria-valuenow")).toBe("1")
+    expect(container.querySelector(".team-progress")?.getAttribute("data-state")).toBe("dead")
+    expect(container.querySelector(".team-progress")?.textContent).toContain("未交付")
+    expect(container.querySelector(".team-captain-state")?.textContent).toBe("已结束")
+    expect(screen.queryByText("等队长安排")).toBeNull()
+  })
   it("坞里那段的团队：画它的名字，并说一句出处", () => {
     $activeSessionId.set("m")
     $侧边会话id.set("s")

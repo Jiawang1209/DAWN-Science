@@ -1,0 +1,277 @@
+/* Research controls follow the workbench palette. Keep the PDF paper,
+   xterm background, CodeMirror gutters and notebook line numbers independent. */
+.pdf-reader-toolbar,
+.nb-head,
+.code-editor-header,
+.terminal-workspace .dock-tabs {
+  background: color-mix(in srgb, var(--dawn-accent) 4%, var(--dawn-surface-panel));
+  border-bottom-color: var(--dawn-rule);
+}
+.pdf-reader-toolbar .btn:is([aria-expanded=true], [aria-pressed=true]),
+.pdf-options-actions .btn[aria-pressed=true],
+.pdf-panel-actions .btn[aria-pressed=true],
+.pdf-outline .btn[aria-current],
+.code-editor-panel :is(.btn[aria-pressed=true], .editor-menu[open] > summary),
+.terminal-workspace .dock-tab.current,
+.terminal-mode-options .btn[aria-pressed=true] {
+  color: var(--dawn-accent-ink);
+  background-color: var(--dawn-accent-soft);
+  font-weight: var(--dawn-weight-semibold);
+}
+:is(.pdf-reader, .nb, .code-editor-panel) summary {
+  cursor: pointer;
+  border-radius: var(--dawn-radius-sm);
+}
+:is(.pdf-reader, .nb, .code-editor-panel) summary:focus-visible,
+.pdf-reader-viewport:focus-visible {
+  outline: 2px solid var(--dawn-accent);
+  outline-offset: -2px;
+}
+:is(.environment-tabs, .studio-list, .editor-options, .dock-terminal-tabs, .pdf-thumbnail-list) .btn:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Reader. Wrap a complete tool group only if it cannot fit alongside the
+   page selector. Panels anchor to the remaining paper area, below search. */
+.pdf-reading-expanded > .visual-preview-head { padding-inline: var(--dawn-space-3) var(--dawn-space-1); }
+.pdf-reader-toolbar {
+  flex-wrap: wrap;
+  font-size: var(--dawn-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+.pdf-reader-toolbar .pdf-page-input {
+  width: max(36px, 4.75ch);
+  color: var(--dawn-accent-ink);
+  font-weight: var(--dawn-weight-semibold);
+}
+.pdf-page-input::-webkit-inner-spin-button { appearance: none; }
+@container pdf-reading (width < 310px) {
+  .pdf-page-navigation, .pdf-reader-actions { gap: 0; }
+}
+.pdf-reader-toolbar .hint { color: var(--dawn-muted); }
+.pdf-reader-toolbar .pdf-page-navigation .btn[data-tooltip]::after { left: 0; right: auto; }
+/* In a dock the delegated hint already renders outside the scroll container.
+   Detached and expanded readers still need their local hints. */
+:is(.files-view, .conversation) .pdf-reader :is(.pdf-reader-toolbar, .pdf-selection-tools) .btn[data-tooltip]::after {
+  content: none;
+}
+.pdf-reader-body { position: relative; }
+.pdf-reader-body > :is(.pdf-navigation-overlay, .pdf-library-overlay) {
+  inset-block: var(--dawn-space-1);
+  border-color: var(--dawn-rule);
+  border-radius: var(--dawn-radius-lg);
+}
+.pdf-navigation-overlay > .pdf-outline { max-width: none; min-width: 0; border: none; }
+.pdf-navigation-overlay > .btn { color: var(--dawn-accent-ink); margin: var(--dawn-space-1); }
+.pdf-search {
+  background: var(--dawn-fill-5);
+  gap: var(--dawn-space-1);
+  padding: var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+}
+.pdf-search .control { min-width: min(100%, 8rem); }
+.pdf-reading-status {
+  color: var(--dawn-muted);
+  border-top: 1px solid var(--dawn-rule);
+}
+.pdf-reading-status [role=status] { color: var(--dawn-accent-ink); }
+.pdf-outline, .pdf-annotations, .pdf-translation-panel, .pdf-library-panel {
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.pdf-annotations { font-size: var(--dawn-fs-meta); }
+.pdf-annotation-note blockquote {
+  margin-block: var(--dawn-space-2);
+  padding-inline-start: var(--dawn-space-2);
+  border-inline-start: 2px solid var(--dawn-dock-reference);
+  color: var(--dawn-text-2);
+}
+.pdf-note-actions .btn:last-child { margin-inline-start: auto; color: var(--dawn-danger); }
+@container pdf-reading (width < 700px) {
+  .pdf-reader-body:has(.pdf-translation-panel) .pdf-annotations {
+    flex: 0 1 30%;
+    min-height: 0;
+    min-width: 0;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid var(--dawn-rule);
+  }
+  .pdf-reader-body .pdf-translation-panel { min-height: 0; }
+}
+/* A 320px expanded reader still has room for side-by-side notes. Keeping
+   that split means closing the notes returns the page to its full scale. */
+@container pdf-reading (width < 320px) {
+  .pdf-reader-body:has(.pdf-annotations) { flex-direction: column; }
+  .pdf-reader-body .pdf-annotations {
+    min-height: 0;
+    min-width: 0;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid var(--dawn-rule);
+  }
+}
+
+/* Collections. Keep the close action reachable beyond the first 50 entries. */
+:is(.pdf-library-panel, .pdf-translation-panel) {
+  min-width: 0;
+  scroll-padding-block-start: 3.5rem;
+}
+:is(.pdf-library-panel, .pdf-translation-panel) > .pdf-panel-actions:first-child {
+  position: sticky;
+  top: calc(-1 * var(--dawn-space-3));
+  z-index: var(--z-sibling-lift);
+  margin: calc(-1 * var(--dawn-space-3)) calc(-1 * var(--dawn-space-3)) var(--dawn-space-2);
+  padding: var(--dawn-space-2) var(--dawn-space-3);
+  border-bottom: 1px solid var(--dawn-rule);
+  background: color-mix(in srgb, var(--dawn-dock-reference) 6%, var(--dawn-surface-panel));
+  font-size: var(--dawn-fs-sub);
+}
+.pdf-library-panel > .pdf-panel-actions { gap: var(--dawn-space-2); margin-block: var(--dawn-space-2); }
+.pdf-library-panel > form.pdf-panel-actions,
+.literature-import-preview {
+  background: var(--dawn-tint);
+  padding: var(--dawn-space-2);
+  border-radius: var(--dawn-radius-md);
+}
+.pdf-library-panel .pdf-panel-actions > .control { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+.literature-library-manager .pdf-panel-actions input[type=checkbox] { min-width: 0; }
+.literature-library-manager input[type=checkbox] {
+  width: 1.1em;
+  height: 1.1em;
+  margin: 0 var(--dawn-space-1) 0 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.pdf-library-panel textarea { resize: vertical; }
+.pdf-library-panel select { text-overflow: ellipsis; }
+.pdf-library-panel :is(summary, .pdf-library-entry > .btn:first-child) {
+  text-align: start;
+  font-size: var(--dawn-fs-sub);
+  font-weight: var(--dawn-weight-semibold);
+  color: var(--dawn-accent-ink);
+}
+.pdf-library-panel :is(.hint, [role=status]) { margin-block: var(--dawn-space-2); line-height: 1.5; }
+.pdf-library-panel > .hint { text-wrap: pretty; }
+.pdf-library-panel [role=alert] { color: var(--dawn-danger); white-space: pre-wrap; }
+.literature-paper:has([type=checkbox]:checked) {
+  margin-inline: calc(-1 * var(--dawn-space-3));
+  padding-inline: var(--dawn-space-3);
+  background: var(--dawn-tint);
+}
+
+/* Notebook. Keep the execution state and interrupt button readable even
+   when a remote server has a long, unbroken label. */
+.nb { min-width: 0; overflow: auto; }
+.nb-head { border-radius: var(--dawn-radius-md) var(--dawn-radius-md) 0 0; }
+.nb-head strong { font-size: var(--dawn-fs-sub); color: var(--dawn-ink); }
+.nb-pill { max-width: 100%; background: var(--dawn-surface-panel); border-radius: var(--dawn-radius-md); }
+.nb-pill-idle { background: var(--dawn-tint); color: var(--dawn-accent-ink); }
+.nb-pill-label { white-space: normal; overflow-wrap: anywhere; }
+.nb-pill .btn { flex: none; }
+.nb-head .nb-export { flex-wrap: wrap; max-width: 100%; }
+.nb-cells:has(.nb-cell) { min-height: 6rem; }
+.nb-cells-inner:has(> .state-block) { min-height: 100%; }
+.nb-cells .state-block:has(> .state-symbol) {
+  margin: auto;
+  text-align: center;
+  border: 0;
+  background: none;
+  padding-inline: 0;
+}
+.nb-cell { grid-template-columns: minmax(4ch, max-content) minmax(0, 1fr); }
+.nb-cell + .nb-cell { border-top: 1px solid var(--dawn-stroke-4); padding-top: var(--dawn-space-3); }
+.nb-meta, .nb-composer-row { flex-wrap: wrap; }
+.nb-meta { row-gap: var(--dawn-space-1); }
+.nb-lang-python, .nb-lang-R { color: var(--dawn-ink); }
+.nb-lang-python { background: color-mix(in srgb, var(--dawn-lang-py-accent) 24%, var(--dawn-surface-panel)); }
+.nb-lang-R { background: color-mix(in srgb, var(--dawn-lang-r) 15%, var(--dawn-surface-panel)); }
+.nb-code { border: 1px solid var(--dawn-rule); background: var(--dawn-fill-5); }
+.nb-composer {
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--dawn-dock-research) 4%, var(--dawn-surface-panel));
+}
+.nb-composer-row kbd {
+  margin-inline-start: auto;
+  color: var(--dawn-muted);
+  font: var(--dawn-fs-meta) var(--dawn-font-sans);
+}
+.nb-composer-row .btn { margin-inline-start: 0; }
+.nb-composer .field-error, .nb-remote-other { overflow-wrap: anywhere; }
+.nb-composer details { font-size: var(--dawn-fs-meta); color: var(--dawn-text-2); }
+.nb-composer details textarea { margin-top: var(--dawn-space-2); resize: vertical; }
+.nb-composer .hint { margin-block: var(--dawn-space-1); }
+
+/* IDE. The save path needs usable space even when Run changes to Run selection. */
+.code-editor-actions { flex-wrap: wrap; max-width: 100%; margin-inline-start: auto; }
+.code-editor-header:has(.code-editor-name > .control) { flex-wrap: wrap; }
+/* 预留本地化后的选区标签宽度，避免选中文字时工具栏换行并挤动编辑器。 */
+.code-editor-name:has(> .control) { flex: 1 1 6.5rem; }
+.code-editor-actions .code-editor-run { display: inline-grid; white-space: nowrap; }
+.code-editor-run > span, .code-editor-run::before { grid-area: 1 / 1; }
+.code-editor-run::before { content: attr(data-selection-label); visibility: hidden; }
+.code-editor-panel .editor-options { border-color: var(--dawn-rule); }
+.code-editor-panel .editor-tool-group > span {
+  margin-block: var(--dawn-space-1);
+  color: var(--dawn-muted);
+  font-weight: var(--dawn-weight-medium);
+}
+.code-editor-panel .studio-tools[role=group] {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--dawn-space-1);
+  border-bottom: 1px solid var(--dawn-rule);
+}
+.studio-tools[role=group] > .studio-list { max-height: none; min-height: 0; }
+.studio-tools[role=group] .studio-list .btn { flex-shrink: 0; }
+.studio-tools[role=group]:has(.control:focus) .studio-list .btn:first-child,
+.studio-tools[role=group] .studio-list .btn:focus-visible {
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-tint);
+}
+.code-editor-panel .studio-row > .control { max-width: 100%; }
+.code-editor-panel .studio-split { flex-wrap: wrap; white-space: normal; }
+.code-editor-panel .studio-split .control { min-width: 0; text-overflow: ellipsis; }
+.code-editor-panel .environment-bar, .code-editor-footer { background: var(--dawn-fill-5); }
+.code-editor-footer { font-variant-numeric: tabular-nums; }
+.code-editor-footer [role=status] { color: var(--dawn-accent-ink); overflow-wrap: anywhere; white-space: normal; }
+@container (width < 390px) {
+  .inventory-search { flex-wrap: wrap; }
+  .inventory-search .control { flex-basis: 7rem; }
+}
+
+/* Terminal. Only the chrome changes. Its canvas and cell geometry are managed by xterm. */
+.terminal-workspace .dock-tabs { position: relative; }
+.terminal-workspace .dock-terminal-tabs {
+  gap: var(--dawn-space-1);
+  max-width: 40%;
+  scrollbar-width: thin;
+}
+.terminal-workspace .dock-tab.current .btn[aria-current=true] { color: var(--dawn-accent-ink); }
+.terminal-workspace .dock-tab:not(.current):hover { background: var(--dawn-row-hover); }
+.terminal-workspace .dock-remote { min-width: 0; }
+.terminal-workspace :is(.terminal-mode-switch, .terminal-permissions) { position: static; }
+@container (width < 760px) {
+  .terminal-workspace .terminal-permissions .perm-pill { position: static; }
+  .terminal-workspace .terminal-permissions .perm-pill-menu {
+    right: var(--dawn-space-2);
+    max-width: calc(100% - var(--dawn-space-4));
+  }
+}
+.terminal-workspace .terminal-switch-error {
+  right: var(--dawn-space-2);
+  max-width: calc(100% - var(--dawn-space-4));
+  overflow-wrap: anywhere;
+  border-color: color-mix(in srgb, var(--dawn-danger) 36%, transparent);
+  color: var(--dawn-danger);
+}
+.terminal-mode-options .btn { font-size: var(--dawn-fs-meta); color: var(--dawn-muted); }
+.terminal-find { flex-wrap: wrap; font-size: var(--dawn-fs-meta); }
+.terminal-find .control { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
+.terminal-find [role=status] {
+  color: var(--dawn-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.terminal-attachment-tray { max-height: 40%; overflow-y: auto; }

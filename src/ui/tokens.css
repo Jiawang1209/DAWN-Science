@@ -207,6 +207,8 @@
   --dawn-muted: light-dark(#586c7e, #a9bccb);
   --dawn-line-number: light-dark(#657789, #9aafc0);
   --dawn-line-gutter: color-mix(in srgb, var(--dawn-muted) 4%, var(--dawn-surface-panel));
+  --dawn-inset: color-mix(in srgb, var(--dawn-muted) 5%, transparent);
+  --dawn-divider: color-mix(in srgb, var(--dawn-muted) 14%, transparent);
   --dawn-rule: color-mix(in srgb, var(--dawn-muted) 21%, transparent);
   --dawn-tint: color-mix(in srgb, var(--dawn-accent) 7%, transparent);
   --dawn-accent-ink: light-dark(

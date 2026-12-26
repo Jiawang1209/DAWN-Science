@@ -9,6 +9,7 @@
  *
  * **叶子组件只发回调**：挂谁、拿下、对调都由 `App.tsx` 做——与坞里别的格同一条纪律。
  */
+import { DockIcon } from "./dock-icons.js"
 import { useStore } from "@nanostores/react"
 import type { ComponentProps, DragEvent, ClipboardEvent } from "react"
 import type { SessionSummary } from "../protocol/index.js"
@@ -83,7 +84,7 @@ export function SideChat(p: {
     }
     return (
       <div className="side-chat side-chat-empty" {...接住}>
-        <h2 className="side-chat-heading">{t("坞里的对话")}</h2>
+        <h2 className="side-chat-heading"><span className="state-symbol"><DockIcon who="chat" /></span>{t("坞里的对话")}</h2>
         {p.noPlace ? (
           <p className="side-chat-note">{p.noPlace}</p>
         ) : (

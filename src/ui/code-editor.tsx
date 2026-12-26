@@ -567,7 +567,15 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           {scriptContext}
         </EditorMenu>
         <Button size="sm" variant="ghost" aria-label={t("保存脚本")} disabled={doc.saving} onClick={() => void save()}>{doc.saving ? t("保存中…") : t("保存")}</Button>
-        <Button size="sm" variant="primary" aria-label={selected ? t("运行选区") : t("运行脚本")} disabled={!!repairId || !!savingRun || doc.running || !!runReason || !doc.text.trim()} onClick={() => void run()}>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</Button>
+        <Button
+          size="sm" variant="primary" className="code-editor-run"
+          data-selection-label={t("运行选区")}
+          aria-label={selected ? t("运行选区") : t("运行脚本")}
+          disabled={!!repairId || !!savingRun || doc.running || !!runReason || !doc.text.trim()}
+          onClick={() => void run()}
+        >
+          <span>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</span>
+        </Button>
         {!runReason ? <EditorMenu label={t("运行选项")} variant="run">
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
           <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>

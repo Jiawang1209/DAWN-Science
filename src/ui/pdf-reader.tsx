@@ -9,6 +9,7 @@ import type {PdfRegion} from './pdf-region-selector.js'
 import type {PdfAnnotation,PdfRect} from '../protocol/pdf-reading.js'
 import {Button,Loader} from './primitives.js'
 import {t,tf} from './i18n/index.js'
+import {在组词} from './ime.js'
 import {PdfOutline} from './pdf-outline.js'
 import {PdfNavigationHistory} from './pdf-navigation.js'
 import {PdfThumbnails} from './pdf-thumbnails.js'
@@ -28,26 +29,44 @@ import {上箭头图标,下箭头图标,搜索图标,概览图标,铅笔图标,�
 
 const DEFAULT_SIZE:[number,number]=[480,640]
 const EMPTY_MARKS:readonly PdfAnnotation[]=[]
+// All of these occupy the same slot beside the paper. Only the active panel
+// owns focus, document-scanning workers, and any reference or crop that opened it.
+type ReaderPanel =
+ | {kind:'chapters'|'pages'}
+ | {kind:'figures'|'references';number?:string}
+ | {kind:'gallery';region?:PdfRegion}
+ | {kind:'manager'|'library'}
 /** The reader owns navigation; page canvases do not subscribe to chat or annotations. */
 export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContainer=false,onExpandReading}:{base64:string;path:string;range?:PdfRange|undefined;expanded?:boolean;fitContainer?:boolean;onExpandReading?:(()=>void)|undefined}){
  const context=usePdfReadingContext(),jump=useStore($pdfJump)
- const [galleryRegion,setGalleryRegion]=useState<PdfRegion>()
- const [showGallery,setShowGallery]=useState(false)
- const [showManager,setShowManager]=useState(false)
- const [showTranslation,setShowTranslation]=useState(false),[showLibrary,setShowLibrary]=useState(false),[exporting,setExporting]=useState(false)
+ const [panel,setPanel]=useState<ReaderPanel>()
+ const [showTranslation,setShowTranslation]=useState(false),[exporting,setExporting]=useState(false)
  const commitCount=useRef(0)
  useLayoutEffect(()=>{if(reader.current)reader.current.dataset.readerCommits=String(++commitCount.current)})
- const history=useRef(new PdfNavigationHistory()),pageNow=useRef(1),[navigationMode,setNavigationMode]=useState<'chapters'|'pages'|'figures'|'references'>('chapters'),[navigationNumber,setNavigationNumber]=useState<string>()
+ const history=useRef(new PdfNavigationHistory()),pageNow=useRef(1)
  const [doc,setDoc]=useState<PDFDocumentProxy>(),[fingerprint,setFingerprint]=useState(''),[error,setError]=useState('')
  const [page,setPage]=useState(1),[pageInput,setPageInput]=useState('1'),[zoom,setZoom]=useState(1),[fit,setFit]=useState<'width'|'page'>('width'),[continuous,setContinuous]=useState(false)
  pageNow.current=page
- const textNavigate=useCallback((text:string,at:number)=>{const target=pdfTextTarget(text,at);if(target){setNavigationMode(target.kind==='figure'?'figures':'references');setNavigationNumber(target.number);setShowOutline(true)}},[])
+ const textNavigate=useCallback((text:string,at:number)=>{const target=pdfTextTarget(text,at);if(target)setPanel({kind:target.kind==='figure'?'figures':'references',number:target.number})},[])
  const [dimensions,setDimensions]=useState<ReadonlyMap<number,[number,number]>>(new Map()),[box,setBox]=useState({width:400,height:500}),[top,setTop]=useState(0)
- const [selected,setSelected]=useState<PdfTextSelection>(),[crop,setCrop]=useState(false),[region,setRegion]=useState<PdfRegion>(),[regionEvidence,setRegionEvidence]=useState<{page:number;rect:PdfRect}>(),[showOutline,setShowOutline]=useState(false),[showMarks,setShowMarks]=useState(false),[showSearch,setShowSearch]=useState(false)
+ const [selected,setSelected]=useState<PdfTextSelection>(),[crop,setCrop]=useState(false),[region,setRegion]=useState<PdfRegion>(),[regionEvidence,setRegionEvidence]=useState<{page:number;rect:PdfRect}>(),[showMarks,setShowMarks]=useState(false),[showSearch,setShowSearch]=useState(false)
  const [query,setQuery]=useState(''),[searching,setSearching]=useState(false),[searched,setSearched]=useState(0),[matches,setMatches]=useState<number[]>([]),[searchAt,setSearchAt]=useState(0),[hitCount,setHitCount]=useState(0)
  const [notice,setNotice]=useState(''),[evidence,setEvidence]=useState<{page:number;quote:string}>(),[jumpNonce,setJumpNonce]=useState(0)
  const [options,setOptions]=useState<{top:number;left:number}>(),optionsButton=useRef<HTMLButtonElement>(null),reader=useRef<HTMLDivElement>(null),[selectionAt,setSelectionAt]=useState({top:45,left:12}),staging=useRef(false)
  const viewport=useRef<HTMLDivElement>(null),scrollFrame=useRef(0),requestedPage=useRef<number|undefined>(undefined),requestedOffset=useRef(0),searchEpoch=useRef(0)
+ const searchButton=useRef<HTMLButtonElement>(null),chaptersButton=useRef<HTMLButtonElement>(null),panelRoot=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{if(panel)panelRoot.current?.querySelector('button')?.focus({preventScroll:true})},[panel])
+ const closePanel=()=>{
+  setPanel(undefined)
+  const trigger=panel?.kind==='chapters'?chaptersButton:optionsButton
+  trigger.current?.focus()
+ }
+ const closeSearch=()=>{
+  searchEpoch.current++
+  setSearching(false)
+  setShowSearch(false)
+  searchButton.current?.focus()
+ }
  const [ocrPages,setOcrPages]=useState<ReadonlyMap<number,PdfOcrResult>>(new Map()),[ocrBusy,setOcrBusy]=useState(false)
  const ocrJob=useRef<{id:string;controller:AbortController}|undefined>(undefined)
  const cancelOcr=()=>{const job=ocrJob.current;if(job){job.controller.abort();void context?.client.get('cancelPdfOcr',{jobId:job.id}).catch(()=>{});ocrJob.current=undefined}setOcrBusy(false)}
@@ -80,8 +99,8 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
  },[doc])
  useEffect(()=>{
   let alive=true,cleanup:(()=>Promise<void>)|undefined
-  history.current=new PdfNavigationHistory();setShowOutline(false);setNavigationNumber(undefined)
-  setShowTranslation(false);setShowLibrary(false)
+  history.current=new PdfNavigationHistory();setPanel(undefined)
+  setShowTranslation(false);setShowSearch(false);setQuery('');setShowMarks(false);setOptions(undefined)
   intent.current++;setOcrPages(new Map());setOcrBusy(false);setDoc(undefined);setFingerprint('');setError('');setPage(1);setPageInput('1');setDimensions(new Map());setSelected(undefined);setRegion(undefined);setCrop(false);setRegionEvidence(undefined);setEvidence(undefined);setNotice('');setTop(0);textCache.current.clear();setHitCount(0);setSearchAt(0);setSearched(0);searchEpoch.current++;setSearching(false);setMatches([])
   void import('./pdf-engine.js').then(async({loadPdf})=>{
    if(!alive)return
@@ -161,7 +180,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   finally{if(ocrJob.current===job){ocrJob.current=undefined;setOcrBusy(false)}}
  }
  const search=async()=>{
-  if(!doc||!query.trim())return
+  if(!doc||!query.trim()||searching)return
   const epoch=++searchEpoch.current,wanted=query.trim(),found:number[]=[];setSearching(true);setSearched(0);setMatches([]);setSearchAt(0);setHitCount(0)
   try{
    const needle=pdfText(wanted).toLocaleLowerCase()
@@ -192,19 +211,40 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   finally{if(epoch===searchEpoch.current)setSearching(false)}
  }
  const stepSearch=(direction:number)=>{if(!matches.length)return;const next=(searchAt+direction+matches.length)%matches.length;setSearchAt(next);go(matches[next]!,query.trim())}
+ const commitPage=()=>{
+  const n=Math.floor(Number(pageInput))
+  if(!pageInput.trim()||!Number.isFinite(n)||n===page)setPageInput(String(page))
+  else go(n)
+ }
  const pageMarks=useMemo(()=>{const map=new Map<number,PdfAnnotation[]>();for(const mark of reading.record.annotations){const entries=map.get(mark.page)??[];entries.push(mark);map.set(mark.page,entries)}return map},[reading.record.annotations])
- return <div ref={reader} className={`pdf-figure pdf-reader${expanded?' is-expanded':''}`} data-range-length={pdfRange?.length} data-fingerprint={fingerprint} data-page={page} onKeyDown={event=>{if(event.key==='Escape'&&(selected||region||crop)){event.preventDefault();event.stopPropagation();setSelected(undefined);setRegion(undefined);setCrop(false);setRegionEvidence(undefined)}}}>
+ return <div ref={reader} className={`pdf-figure pdf-reader${expanded?' is-expanded':''}`} data-range-length={pdfRange?.length} data-fingerprint={fingerprint} data-page={page} onKeyDown={event=>{
+  if(event.key!=='Escape'||event.defaultPrevented)return
+  if(在组词(event)){event.stopPropagation();return}
+  // A focused editor owns Escape. Unmounting its panel would discard unsaved notes and captions.
+  if(showSearch)closeSearch()
+  else if(panelRoot.current?.contains(event.target as Node)&&(event.target as Element).closest('input, textarea, select, [contenteditable="true"]')){
+   event.stopPropagation();return
+  }
+  else if(panel)closePanel()
+  else if(selected||region||crop){intent.current++;setSelected(undefined);setRegion(undefined);setCrop(false);setRegionEvidence(undefined)}
+  else return
+  event.preventDefault();event.stopPropagation()
+ }}>
   <div className="pdf-reader-toolbar" role="toolbar" aria-label={t("PDF 阅读工具")}>
    <div className="pdf-page-navigation">
     <Button variant="ghost" size="icon" disabled={!doc||page<=1} data-tooltip={t("上一页")} aria-label={t("上一页")} onClick={()=>go(page-1)}><上箭头图标 className="pdf-page-previous"/></Button>
-    <input className="control pdf-page-input" type="number" aria-label={t("PDF 页码")} min={1} max={doc?.numPages??1} value={pageInput} disabled={!doc} onChange={event=>setPageInput(event.currentTarget.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();go(Number(pageInput))}}} onBlur={()=>go(Number(pageInput))}/>
+    <input className="control pdf-page-input" type="number" aria-label={t("PDF 页码")} min={1} max={doc?.numPages??1} value={pageInput} disabled={!doc} onChange={event=>setPageInput(event.currentTarget.value)} onKeyDown={event=>{
+     if(在组词(event))return
+     if(event.key==='Enter'){event.preventDefault();commitPage()}
+     if(event.key==='Escape'&&pageInput!==String(page)){event.preventDefault();event.stopPropagation();setPageInput(String(page))}
+    }} onBlur={commitPage}/>
     <span className="hint" aria-label={t("PDF 翻页")}>/ {doc?.numPages??'…'}</span>
     <Button variant="ghost" size="icon" disabled={!doc||page===doc.numPages} data-tooltip={t("下一页")} aria-label={t("下一页")} onClick={()=>go(page+1)}><下箭头图标 className="pdf-page-next"/></Button>
    </div>
    <Button ref={optionsButton} variant="ghost" size="sm" className="pdf-options-trigger" data-tooltip={t("PDF 阅读选项")} aria-label={t("PDF 阅读选项")} aria-haspopup="menu" aria-expanded={!!options} onClick={event=>{const box=event.currentTarget.getBoundingClientRect();setOptions(options?undefined:{top:box.bottom+4,left:box.left})}}>{Math.round(scaleFor(page)*100)}%⌄</Button>
    <div className="pdf-reader-actions">
-    <Button variant="ghost" size="icon" data-tooltip={t("查找原文")} aria-label={t("查找原文")} aria-expanded={showSearch} onClick={()=>setShowSearch(value=>!value)}><搜索图标/></Button>
-    <Button variant="ghost" size="icon" data-tooltip={t("文献章节")} aria-label={t("文献章节")} aria-expanded={showOutline} onClick={()=>{setNavigationMode('chapters');setShowOutline(value=>!value)}}><概览图标/></Button>
+    <Button ref={searchButton} variant="ghost" size="icon" data-tooltip={t("查找原文")} aria-label={t("查找原文")} aria-expanded={showSearch} disabled={!doc} onClick={()=>showSearch?closeSearch():setShowSearch(true)}><搜索图标/></Button>
+    <Button ref={chaptersButton} variant="ghost" size="icon" data-tooltip={t("文献章节")} aria-label={t("文献章节")} aria-expanded={panel?.kind==='chapters'} disabled={!doc} onClick={()=>setPanel(panel?.kind==='chapters'?undefined:{kind:'chapters'})}><概览图标/></Button>
     <Button variant="ghost" size="icon" data-tooltip={t("标注与笔记")} aria-label={t("标注与笔记")} aria-expanded={showMarks} onClick={()=>setShowMarks(value=>!value)}><铅笔图标/></Button>
     <Button variant="ghost" size="icon" data-tooltip={t("截图提问")} aria-label={t("截图提问")} aria-pressed={crop} disabled={!doc||!context?.sessionId} onClick={()=>{intent.current++;setCrop(value=>!value);setSelected(undefined);setRegion(undefined)}}><图片文件图标/></Button>
    </div>
@@ -217,13 +257,13 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    <Button role="menuitem" variant="ghost" size="sm" aria-pressed={continuous} onClick={()=>{requestedPage.current=page;setContinuous(value=>!value)}}>{t("连续阅读")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!history.current.canBack} onClick={()=>{rememberPosition();const n=history.current.back();if(n)go(n,undefined,false,history.current.offset)}}>{t("回到先前位置")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!history.current.canForward} onClick={()=>{rememberPosition();const n=history.current.forward();if(n)go(n,undefined,false,history.current.offset)}}>{t("前往后续位置")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" onClick={()=>{setNavigationMode('pages');setShowOutline(true)}}>{t("页面缩略图")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" onClick={()=>{setNavigationMode('figures');setShowOutline(true)}}>{t("图表导航")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" onClick={()=>{setNavigationMode('references');setShowOutline(true)}}>{t("参考文献导航")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel?.kind==='pages'} onClick={()=>setPanel({kind:'pages'})}>{t("页面缩略图")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel?.kind==='figures'} onClick={()=>setPanel({kind:'figures'})}>{t("图表导航")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel?.kind==='references'} onClick={()=>setPanel({kind:'references'})}>{t("参考文献导航")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={showTranslation} onClick={()=>{if(!showTranslation&&!expanded)onExpandReading?.();setShowTranslation(value=>!value)}}>{t("全文对照翻译")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} onClick={()=>{setGalleryRegion(undefined);setShowGallery(value=>!value);setShowManager(false);setShowLibrary(false);setShowOutline(false)}}>{t("自动图库")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} onClick={()=>{setShowGallery(false);setShowManager(value=>!value);setShowLibrary(false);setShowOutline(false)}}>{t("文献库管理")}</Button>
-   <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} onClick={()=>{setShowLibrary(value=>!value);setShowOutline(false)}}>{t("项目阅读资料库")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={panel?.kind==='gallery'} onClick={()=>setPanel(panel?.kind==='gallery'?undefined:{kind:'gallery'})}>{t("自动图库")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='manager'} onClick={()=>setPanel(panel?.kind==='manager'?undefined:{kind:'manager'})}>{t("文献库管理")}</Button>
+   <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='library'} onClick={()=>setPanel(panel?.kind==='library'?undefined:{kind:'library'})}>{t("项目阅读资料库")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId||!reading.ready||reading.saving||!!reading.error||exporting} onClick={()=>{if(!document||!context?.sessionId)return;setExporting(true);const current=intent.current;void researchRequest(context.client,'exportPdfReading',{sessionId:context.sessionId,document}).then(value=>{if(intent.current===current)setNotice(tf("阅读成果已保存：{0}",value.paths.join(' · ')))}).catch(reason=>{if(intent.current===current)setNotice(reason instanceof Error?reason.message:String(reason))}).finally(()=>setExporting(false))}}>{t("导出阅读标注")}</Button>
    <hr/>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!context||ocrBusy} onClick={()=>void recognise('system')}>{t("本机 OCR 当前页")}</Button>
@@ -231,7 +271,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    {ocrBusy?<Button role="menuitem" variant="ghost" size="sm" onClick={()=>{cancelOcr();setNotice(t("已停止 OCR"))}}>{t("结束 OCR 识别")}</Button>:null}
   </div></SessionMenu>:null}
   {showSearch?<form className="pdf-search" onSubmit={event=>{event.preventDefault();void search()}}>
-   <input className="control" aria-label={t("PDF 全文查找")} value={query} onChange={event=>{searchEpoch.current++;setSearching(false);setMatches([]);setHitCount(0);setSearched(0);setQuery(event.currentTarget.value)}} maxLength={500}/>
+   <input className="control" autoFocus aria-label={t("PDF 全文查找")} placeholder={t("PDF 全文查找")} value={query} onChange={event=>{searchEpoch.current++;setSearching(false);setMatches([]);setHitCount(0);setSearched(0);setQuery(event.currentTarget.value)}} maxLength={500}/>
    <Button variant="outline" size="sm" disabled={!doc||!query.trim()||searching} type="submit">{t("检索正文")}</Button>
    {searching?<Button variant="ghost" size="sm" onClick={()=>{searchEpoch.current++;setSearching(false)}}>{t("结束查找")}</Button>:null}
    <Button variant="ghost" size="sm" disabled={!matches.length} onClick={()=>stepSearch(-1)}>{t("上一处")}</Button><Button variant="ghost" size="sm" disabled={!matches.length} onClick={()=>stepSearch(1)}>{t("下一处")}</Button>
@@ -239,7 +279,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   </form>:null}
   {selected||region?<div className="pdf-selection-tools" style={selectionAt} role="toolbar" aria-label={t("PDF 选段操作")} onMouseDown={event=>event.preventDefault()}>
    <Button variant="primary" size="sm" disabled={!context?.sessionId} onClick={()=>void stageQuote((selected??region)!)}>{t("向 AI 提问")}</Button>
-   {region?<Button variant="ghost" size="sm" disabled={!context?.sessionId} onClick={()=>{setGalleryRegion(region);setRegion(undefined);setShowGallery(true);setShowManager(false);setShowLibrary(false);setShowOutline(false)}}>{t("将框选区域加入图库")}</Button>:null}
+   {region?<Button variant="ghost" size="sm" disabled={!context?.sessionId} onClick={()=>{setPanel({kind:'gallery',region});setRegion(undefined)}}>{t("将框选区域加入图库")}</Button>:null}
    {selected?<>
     <Button variant="ghost" size="sm" disabled={!context?.sessionId} onClick={()=>void stageQuote(selected,t("请将所选原文翻译成中文，保留数值、单位和术语。"))}>{t("译为中文")}</Button>
     <Button variant="ghost" size="sm" disabled={!context?.sessionId} onClick={()=>void stageQuote(selected,t("请提炼所选原文的要点，并说明这段文字没有交代的信息。"))}>{t("提炼要点")}</Button>
@@ -248,10 +288,15 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    <Button variant="ghost" size="icon" aria-label={t("收起选段操作")} onClick={()=>{intent.current++;setSelected(undefined);setRegion(undefined)}}>×</Button>
   </div>:null}
   <div className="pdf-reader-body">
-   {showGallery&&document&&doc?<div className="pdf-library-overlay"><PdfGallery doc={doc} document={document} initialRegion={galleryRegion} onClose={()=>{setShowGallery(false);setGalleryRegion(undefined)}} isVisible={n=>visible.current.has(n)}/></div>:null}
-   {showManager&&document?<div className="pdf-library-overlay"><LiteratureLibraryPanel document={document} onClose={()=>setShowManager(false)}/></div>:null}
-   {showLibrary&&document?<div className="pdf-library-overlay"><PdfLibraryPanel document={document} onClose={()=>setShowLibrary(false)}/></div>:null}
-   {showOutline&&doc?<div className="pdf-navigation-overlay"><Button size="sm" variant="ghost" onClick={()=>setShowOutline(false)}>{t("关闭阅读导航")}</Button>{navigationMode==='chapters'?<PdfOutline doc={doc} onJump={(n,quote,offset)=>go(n,quote,true,offset)} isVisible={n=>visible.current.has(n)}/>:navigationMode==='pages'?<PdfThumbnails doc={doc} page={page} onJump={go} isVisible={n=>visible.current.has(n)}/>:<PdfContentsNavigation key={navigationMode} doc={doc} mode={navigationMode} number={navigationNumber} onJump={go} isVisible={n=>visible.current.has(n)}/>}</div>:null}
+   {panel?.kind==='gallery'&&document&&doc?<div ref={panelRoot} className="pdf-library-overlay"><PdfGallery doc={doc} document={document} initialRegion={panel.region} onClose={closePanel} isVisible={n=>visible.current.has(n)}/></div>:null}
+   {panel?.kind==='manager'&&document?<div ref={panelRoot} className="pdf-library-overlay"><LiteratureLibraryPanel key={context?.sessionId} document={document} onClose={closePanel}/></div>:null}
+   {panel?.kind==='library'&&document?<div ref={panelRoot} className="pdf-library-overlay"><PdfLibraryPanel document={document} onClose={closePanel}/></div>:null}
+   {panel&&doc&&(panel.kind==='chapters'||panel.kind==='pages'||panel.kind==='figures'||panel.kind==='references')?<div ref={panelRoot} className="pdf-navigation-overlay">
+    <Button size="sm" variant="ghost" onClick={closePanel}>{t("关闭阅读导航")}</Button>
+    {panel.kind==='chapters'?<PdfOutline doc={doc} onJump={(n,quote,offset)=>go(n,quote,true,offset)} isVisible={n=>visible.current.has(n)}/>:null}
+    {panel.kind==='pages'?<PdfThumbnails doc={doc} page={page} onJump={go} isVisible={n=>visible.current.has(n)}/>:null}
+    {panel.kind==='figures'||panel.kind==='references'?<PdfContentsNavigation key={panel.kind} doc={doc} mode={panel.kind} number={panel.number} onJump={go} isVisible={n=>visible.current.has(n)}/>:null}
+   </div>:null}
    <div ref={viewport} className="pdf-reader-viewport" onScroll={scroll} onMouseUp={select} onKeyUp={event=>{if(event.key==='Escape')setSelected(undefined);else select()}} tabIndex={0} aria-label={t("PDF 阅读区域")}>
     {error?<p className="caveat" role="alert">{t("无法预览 PDF，请用系统程序打开。")} · {error}</p>:!doc?<Loader label={tf("预览：{0}",path)}/>:<>
      {continuous?<div aria-hidden="true" style={{height:layout.offsets[range.start]??0}}/>:null}

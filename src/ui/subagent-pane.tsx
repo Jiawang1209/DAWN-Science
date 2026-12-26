@@ -15,6 +15,7 @@ import { AgentMarkdown } from "./markdown.js"
 import { TranscriptRow, ToolRow, CopyButton, ThinkingBlock } from "./views.js"
 import { resourceLabels, subagentAnswerIds, subagentToolSummary } from "./subagent-presentation.js"
 import { 返回图标, 上箭头图标, 三角图标 } from "./icons.js"
+import { DockIcon } from "./dock-icons.js"
 import { 子槽, $子agent信息, $子转录id } from "./state/subagent-view.js"
 import { 主槽 } from "./state/transcript.js"
 import { $侧边会话id, 侧槽 } from "./state/side-chat.js"
@@ -26,13 +27,49 @@ function SubagentLiveControl({invoke}:{invoke:Control}){
   const request=useRef<{id:string;text:string;epoch:number}|undefined>(undefined)
   const expired=!!request.current&&state?.epoch!==undefined&&request.current.epoch!==state.epoch
   const invokeRef=useRef(invoke);invokeRef.current=invoke
+  const controls = useRef({ version: 0, pending: false })
+  const [pollError, setPollError] = useState("")
   useEffect(()=>{
     let alive=true,polling=false
-    const poll=async()=>{if(polling)return;polling=true;try{const next=await invokeRef.current({action:'inspect'});if(alive)setState(next)}catch(e){if(alive)setError(e instanceof Error?e.message:String(e))}finally{polling=false}}
+    const poll = async () => {
+      if (polling || controls.current.pending) return
+      const version = controls.current.version
+      polling = true
+      try {
+        const next = await invokeRef.current({action: "inspect"})
+        if (alive && version === controls.current.version) {
+          setState(next)
+          setPollError("")
+        }
+      } catch (e) {
+        if (alive && version === controls.current.version) setPollError(e instanceof Error ? e.message : String(e))
+      } finally {
+        polling = false
+      }
+    }
     void poll();const timer=setInterval(()=>{void poll()},750)
     return()=>{alive=false;clearInterval(timer)}
   },[])
-  const act=async(action:SubagentControlAction)=>{setBusy(true);setError('');try{setState(await invokeRef.current(action));if(action.action==='steer'){setText('');request.current=undefined}}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}}
+  const act = async (action: SubagentControlAction) => {
+    if (controls.current.pending) return
+    // Discard inspect responses started before an interrupt or correction.
+    controls.current = {version: controls.current.version + 1, pending: true}
+    setBusy(true)
+    setError("")
+    setPollError("")
+    try {
+      setState(await invokeRef.current(action))
+      if (action.action === "steer") {
+        setText("")
+        request.current = undefined
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      controls.current.pending = false
+      setBusy(false)
+    }
+  }
   return <section className="subagent-ask subagent-live-control" aria-label={t("子任务实时控制")}>
     {state?.canSteer&&state.epoch?<form onSubmit={event=>{event.preventDefault();const value=text.trim();if(!value||busy||expired)return;if(!request.current||request.current.text!==value)request.current={id:crypto.randomUUID(),text:value,epoch:state.epoch!};void act({action:'steer',requestId:request.current.id,text:value,expectedEpoch:request.current.epoch})}}>
       <div className="subagent-composer">
@@ -43,7 +80,7 @@ function SubagentLiveControl({invoke}:{invoke:Control}){
     {state?.canInterrupt?<Button size="sm" disabled={busy} onClick={()=>{void act({action:'interrupt'})}}>{t("中止子任务")}</Button>:null}
     {state?.phase==='stopping'?<p className="hint" role="status">{t("停止中，等待工具排空")}</p>:state?.phase==='drained'?<p className="hint" role="status">{t("子任务已结束并排空")}</p>:null}
     {state?.receipts.length?<div aria-live="polite">{state.receipts.slice(-8).map(receipt=><p key={receipt.id} className="hint" data-steering-status={receipt.status}>{receipt.text} · {receipt.status==='applied'?t("已进入模型上下文"):receipt.status==='accepted'?t("已接收，等待进入上下文"):t("已中断，是否生效未确认")} {receipt.reason??''}</p>)}</div>:null}
-    {error?<p className="caveat" role="alert">{error}</p>:null}
+    {error || pollError ? <p className="caveat" role="alert">{error || pollError}</p> : null}
   </section>
 }
 
@@ -61,7 +98,8 @@ function 状态词(s: 状态): string {
  * 原先就是可见文案「✓ explorer」——那是主区 chip「✓ explorer完成」的**子串**，按名字找就同时命中两颗。
  * 带「看」、状态放括号里：两边谁也不是谁的一部分。
  */
-const 看它 = (agent: string, s: 状态) => tf("看 {0}（{1}）", agent, 状态词(s))
+const 看它 = (agent: string, s: 状态, name?: string) =>
+  tf("看 {0}（{1}）", name && name !== agent ? `${name} · ${agent}` : agent, 状态词(s))
 
 /** `askWhy` → 一句话。逐条写成字面量：i18n 扫描只认调用点上的字符串字面量 */
 function 为什么不能问(why: string | undefined): string {
@@ -95,8 +133,8 @@ export function SubagentPane(p: {
   const id = useStore($子转录id)
   const items = useStore(子槽.$items)
   const 信息 = useStore($子agent信息)
-  const [草稿, 设草稿] = useState("")
-  const [在发, 设在发] = useState(false)
+  // 切换同批成员不会卸载本组件。按子转录保存未发完的追问，回执也只更新原来那一份。
+  const [追问, 设追问] = useState<ReadonlyMap<string, { 草稿: string; 在发: boolean }>>(() => new Map())
   const 清单ref = useRef<HTMLDivElement>(null)
   const 回ref = useRef<HTMLButtonElement>(null)
   /**
@@ -112,8 +150,8 @@ export function SubagentPane(p: {
   }, [id])
 
   if (!id) {
-    if (p.groups.length === 0) return <p className="hint subagent-empty">{t("这段对话还没派过子 agent")}</p>
-    return <SubagentList ref={清单ref} groups={p.groups} onPick={p.onPick} />
+    if (p.groups.length === 0) return <p className="hint subagent-empty"><DockIcon who="subagent"/>{t("这段对话还没派过子 agent")}</p>
+    return <SubagentList ref={清单ref} groups={p.groups} agentNames={p.agentNames} onPick={p.onPick} />
   }
 
   const 拆 = 拆子转录id(id)
@@ -122,17 +160,23 @@ export function SubagentPane(p: {
   const 答复们 = subagentAnswerIds(items)
   const 资源名称 = resourceLabels(items)
   const 首句 = items.find(x => x.type === "turn" && x.who === "user")
+  const { 草稿, 在发 } = 追问.get(id) ?? { 草稿: "", 在发: false }
+  const 写追问 = (草稿: string, 在发 = false) => 设追问(previous => {
+    const next = new Map(previous)
+    if (草稿) next.set(id, { 草稿, 在发 })
+    else next.delete(id)
+    return next
+  })
   const 发 = async () => {
     const 句 = 草稿.trim()
-    if (!句) return
-    设在发(true)
+    if (!句 || 在发 || $子转录id.get() !== id) return
+    写追问(草稿, true)
     try {
       await p.onAsk(句)
-      设草稿("")
+      写追问("")
     } catch {
-      // 出声由 `App` 那边做（`fail`）；这里只把草稿留着，人改一改还能再发——吞掉是为了不成一条未处理的拒绝
-    } finally {
-      设在发(false)
+      // App 负责提示失败。
+      写追问(草稿)
     }
   }
 
@@ -154,10 +198,11 @@ export function SubagentPane(p: {
                 className="subagent-sibling"
                 data-status={a.status}
                 aria-pressed={a.index === 拆?.序号}
-                aria-label={看它(a.agent, a.status)}
+                aria-label={看它(a.agent, a.status, p.agentNames?.[a.agent])}
+                aria-description={a.task}
                 onClick={() => p.onPick(拆!.toolCallId, a.index)}
               >
-                {记号[a.status]} {p.agentNames?.[a.agent] ?? a.agent}
+                <span aria-hidden="true">{记号[a.status]}</span><span>{p.agentNames?.[a.agent] ?? a.agent}</span>
               </Button>
             ))}</nav>
           : null}
@@ -203,7 +248,7 @@ export function SubagentPane(p: {
             }}
           >
             <div className="subagent-composer">
-              <textarea className="control subagent-ask-text" aria-label={t("接着问它")} placeholder={t("继续向这位子 Agent 提问…")} value={草稿} onChange={(e) => 设草稿(e.target.value)} rows={2} disabled={在发} />
+              <textarea key={id} className="control subagent-ask-text" aria-label={t("接着问它")} placeholder={t("继续向这位子 Agent 提问…")} value={草稿} onChange={(e) => 写追问(e.target.value)} rows={2} disabled={在发} />
             <div className="subagent-composer-footer"><p className="hint">{t("它的回答不会回到主对话")}</p><Button type="submit" variant="primary" size="sm" className="subagent-ask-send" disabled={在发 || !草稿.trim()}>
               <上箭头图标 />{t("接着问")}
             </Button></div></div>
@@ -223,6 +268,7 @@ export function SubagentPane(p: {
 const SubagentList = memo(function SubagentList(p: {
   ref: Ref<HTMLDivElement>
   groups: readonly 组[]
+  agentNames: Readonly<Record<string, string>> | undefined
   onPick: (toolCallId: string, index: number) => void
 }) {
   useStore($lang)
@@ -237,10 +283,13 @@ const SubagentList = memo(function SubagentList(p: {
               size="sm"
               className="subagent-pick"
               data-status={a.status}
-              aria-label={看它(a.agent, a.status)}
+              aria-label={看它(a.agent, a.status, p.agentNames?.[a.agent])}
+              aria-description={a.task}
               onClick={() => p.onPick(g.id.slice("sub:".length), a.index)}
             >
-              {记号[a.status]} {a.agent}
+              <span className="subagent-pick-name">{p.agentNames?.[a.agent] ?? a.agent}</span>
+              <span className="subagent-status" data-status={a.status}>{状态词(a.status)}</span>
+              <span className="subagent-pick-task" data-authored="1">{a.task}</span>
             </Button>
           ))}
         </section>

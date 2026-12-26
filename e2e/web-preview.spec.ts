@@ -154,6 +154,15 @@ test("**切到「agent 旁观」时它也得藏** —— 切回来还在原页�
   await page.getByRole("textbox", { name: "网址" }).press("Enter")
   await expect.poll(async () => (await 视图(app))?.url ?? "", { timeout: 30_000 }).toContain(地址)
 
+  const browse = page.getByRole("tab", { name: "自己浏览" })
+  const agent = page.getByRole("tab", { name: "agent 旁观" })
+  await browse.press("ArrowRight")
+  await expect(agent).toBeFocused()
+  await expect(agent).toHaveAttribute("aria-selected", "true")
+  await agent.press("Home")
+  await expect(browse).toBeFocused()
+  await expect(browse).toHaveAttribute("aria-selected", "true")
+
   // 那个 view 浮在所有 HTML 之上——不藏的话它会盖在 agent 面上
   await page.getByRole("tab", { name: "agent 旁观" }).click()
   await expect.poll(async () => (await 视图(app))?.visible, { timeout: 15_000 }).toBe(false)

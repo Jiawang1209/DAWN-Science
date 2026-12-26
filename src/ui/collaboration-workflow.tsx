@@ -10,12 +10,20 @@ import type {RunOverview} from '../protocol/run-overview.js'
 import {分列布局,节点宽,节点高,任务的态} from './team-dag.js'
 import {Button} from './primitives.js'
 import {t,tf} from './i18n/index.js'
+import {在组词} from './ime.js'
 import {runStatus,collaborationTaskKey,hasCurrentAcceptance} from './collaboration-model.js'
 export function CollaborationWorkflow({snapshot,team,selected,onSelect}:{snapshot:RunOverview;team?:TeamSnapshot|undefined;selected?:string|undefined;onSelect:(key:string,trigger:HTMLButtonElement)=>void}){
  const[query,setQuery]=useState(''),[filter,setFilter]=useState('all')
  const active=(run:RunOverview['runs'][number])=>snapshot.source==='live'&&(run.phase==='running'||run.phase==='queued'||run.phase==='stopping')
  const presentations=new Map(snapshot.runs.map(run=>[run.id,collaborationMemberPresentation(snapshot,run)]))
- const visible=snapshot.runs.filter(run=>[run.label,presentations.get(run.id)?.title,presentations.get(run.id)?.identity,presentations.get(run.id)?.task].filter(Boolean).join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())&&(filter==='all'||(filter==='active'?active(run):run.phase!=='unknown'&&snapshot.source==='live'&&!active(run)&&['completed','failed','cancelled','interrupted'].includes(run.state))))
+ const search=query.trim().toLocaleLowerCase()
+ const visible=snapshot.runs.filter(run=>{
+  const display=presentations.get(run.id)!
+  if(search&&![run.label,display.title,display.identity,display.task].filter(Boolean).join(' ').toLocaleLowerCase().includes(search))return false
+  if(filter==='all')return true
+  if(filter==='active')return active(run)
+  return run.phase!=='unknown'&&snapshot.source==='live'&&!active(run)&&['completed','failed','cancelled','interrupted'].includes(run.state)
+ })
  const owned=team?.captainSessionId===snapshot.ownerSessionId?team:undefined
  const layout=分列布局(owned?.tasks??[])
  // Title + attempt need the full card height (shared compact cards are at least 64px).
@@ -29,7 +37,13 @@ export function CollaborationWorkflow({snapshot,team,selected,onSelect}:{snapsho
    </section>
    <section className="collaboration-members"><header><h4>{t("编队成员")}</h4><span>{tf("{0} 项任务",snapshot.runs.length)}</span></header>
     <div className="collaboration-member-tools">
-     <input className="control" type="search" aria-label={t("搜索协作成员")} placeholder={t("按名称搜索")} value={query} onChange={event=>setQuery(event.target.value)}/>
+     <input className="control" type="search" aria-label={t("搜索协作成员")} placeholder={t("按名称搜索")} value={query} onChange={event=>setQuery(event.target.value)}
+      onKeyDown={event=>{
+       if(event.key!=='Escape'||!query||在组词(event))return
+       event.preventDefault()
+       event.stopPropagation()
+       setQuery('')
+      }}/>
      <div className="collaboration-filter" role="group" aria-label={t("成员状态筛选")}>
       <Button variant="ghost" size="sm" aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>{t("显示全部成员")}</Button>
       <Button variant="ghost" size="sm" aria-pressed={filter==='active'} onClick={()=>setFilter('active')}>{t("只看活跃成员")}</Button>
@@ -46,7 +60,7 @@ export function CollaborationWorkflow({snapshot,team,selected,onSelect}:{snapsho
       <AgentObservation snapshot={snapshot} run={run} compact/><span className="collaboration-card-foot"><small>{settledDuration(run)}</small><三角图标/></span>
      </Button>})}
     </div>
-    {!visible.length?<p className="hint">{t("暂无匹配成员")}</p>:null}
+    {!visible.length?<p role="status" className="hint">{t("暂无匹配成员")}</p>:null}
    </section>
   </div>
   {owned?.tasks.length?<><h4>{t("任务依赖")}</h4><p className="hint">{t("连线仅表示任务声明的前置关系；成员执行记录不与任务代次混用。")}</p>

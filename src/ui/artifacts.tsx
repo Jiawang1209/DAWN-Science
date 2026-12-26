@@ -1,4 +1,6 @@
 import { ButtonHintLayer } from "./topbar.js"
+import { DockIcon } from "./dock-icons.js"
+import { imageShortcutTarget } from "./image-inspection.js"
 import { ResultFiles, defaultFileLayout, useResultMetadata } from "./result-files.js"
 import { useResultFileMenu, type ResultFileActions } from "./result-file-menu.js"
 import type { Cell } from "../protocol/notebook-cells.js"
@@ -41,7 +43,7 @@ function ArtifactThumb({ a, dir, onOpen, loadThumb, refreshToken, current, menuP
     <li className={`artifact-thumb${a.exists === false ? " gone" : ""}`}>
       <Button variant="ghost" size="inline" className="artifact-thumb-open" {...menuProps} aria-current={current} aria-label={a.path} disabled={a.exists === false} onClick={() => onOpen(a.path)}>
         <ResultThumbnail path={a.path} load={a.exists===false ? undefined : loadThumb} refresh={refreshToken}/>
-        <span className="name">{a.path.slice(dir.length)}</span>
+        <span className="name" title={a.path}>{a.path.slice(dir.length)}</span>
         {'routeId' in a ? <span className="artifact-source">{t("路线登记")}</span> : null}
                     {('target' in a)?<span className="artifact-source">{t("任务验收")}</span>:null}
         {a.exists === false ? <span className="caveat">{t("已不存在")}</span> : null}
@@ -152,6 +154,7 @@ export function ArtifactsPanel({
   const listRoot = useRef<HTMLDivElement>(null)
   const scrollPosition = useRef(0)
   const previewRoot = useRef<HTMLDivElement>(null)
+  const imagePosition = useRef<HTMLSpanElement>(null)
   const focusedClose = useRef<HTMLElement | null>(null)
   const returnFocusPath = useRef<string | undefined>(undefined)
   const [fromChat, setFromChat] = useState(false)
@@ -347,19 +350,34 @@ export function ArtifactsPanel({
     </header> : null
     return (
       <div ref={previewRoot} className="artifacts-pane artifacts-preview" data-from-chat={fromChat || undefined}
+        onKeyDown={event => {
+          if (index < 0 || series.length < 2 || event.shiftKey) return
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+          const target = imageShortcutTarget(event)
+          if (!target || !event.currentTarget.contains(target) ||
+            !target.closest(".result-nav [aria-keyshortcuts], .result-nav [aria-live], .result-neighbours .artifact-thumb-open, .image-zoom")) return
+          const next = series[index + (event.key === "ArrowLeft" ? -1 : 1)]
+          if (!next) return
+          event.preventDefault()
+          event.stopPropagation()
+          // The image button and thumbnails disappear while the next original is loading.
+          imagePosition.current?.focus({ preventScroll: true })
+          设看的(next.path)
+        }}
         onContextMenu={event=>{
           if (!event.defaultPrevented && !window.getSelection()?.toString() && (event.target as Element).closest(".preview"))
             previewProps?.onContextMenu?.(event)
         }}
         onFocusCapture={e => { focusedClose.current = e.target.closest<HTMLElement>('.preview-close-button') }}
         onBlurCapture={e => { if (e.target.isConnected) focusedClose.current = null }}>
+        <ButtonHintLayer root={previewRoot} className="artifacts-preview" />
         {refreshAction}{refreshStatus}{offline}
         {view==="types" && index>=0 && tabs}
         {index>=0 && series.length>1 && <div className="result-nav">
           <span className="name" title={看的}>{label}</span>
-          <Button variant="ghost" size="sm" disabled={!index} onClick={()=>设看的(series[index-1]!.path)}>{t("上一张图")}</Button>
-          <span>{index+1} / {series.length}</span>
-          <Button variant="ghost" size="sm" disabled={index===series.length-1} onClick={()=>设看的(series[index+1]!.path)}>{t("下一张图")}</Button>
+          <Button variant="ghost" size="sm" aria-keyshortcuts="ArrowLeft" disabled={!index} onClick={()=>设看的(series[index-1]!.path)}>{t("上一张图")}</Button>
+          <span ref={imagePosition} aria-live="polite" tabIndex={-1}>{index+1} / {series.length}</span>
+          <Button variant="ghost" size="sm" aria-keyshortcuts="ArrowRight" disabled={index===series.length-1} onClick={()=>设看的(series[index+1]!.path)}>{t("下一张图")}</Button>
         </div>}
         <TaskArtifactVersions artifacts={catalog.taskArtifacts?.filter(a=>a.path===看的)??[]} check={checkTaskArtifact}/>
         {index < 0 && renderPreviewActions?.(看的)}
@@ -429,7 +447,7 @@ export function ArtifactsPanel({
   }
 
   if (entries.length === 0 && !progress.rows.length && !disconnected && catalog.unknown.length === 0 && !kernelGallery && !offline) {
-    return <div className="artifacts-pane">{refreshAction}{refreshStatus}<EmptyState title={t("这段会话还没有生成文件")} description={t("agent 新建的文件会实时出现在这里。")} /></div>
+    return <div className="artifacts-pane">{refreshAction}{refreshStatus}<EmptyState icon={<DockIcon who="artifacts" />} title={t("这段会话还没有生成文件")} description={t("agent 新建的文件会实时出现在这里。")} /></div>
   }
 
   const thumbnails = (files: DisplayedArtifact[]) => files.length ? (

@@ -11,7 +11,7 @@
  * 所以这里有一条测试专门走两遍同一个动作——一遍从面板，一遍从按钮——
  * **断言它们落到同一个地方**。
  */
-import { test, expect } from "./fixtures.js"
+import { test, expect, 在项目里开会话 } from "./fixtures.js"
 
 const K = "ControlOrMeta+k"
 
@@ -60,6 +60,24 @@ test("Esc 关得掉", async ({ dawn }) => {
   await expect(await palette(page)).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog", { name: "命令面板" })).toBeHidden()
+})
+
+test("筛选后选中首个可用结果，取消后可继续编辑原草稿", async ({ dawn }) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  const composer = page.locator("main.main textarea.composer-field")
+  await composer.fill("继续分析")
+  const dialog = await palette(page)
+  await page.keyboard.press("ArrowDown")
+  await box(page).fill("概览")
+  const current = dialog.getByRole("option", { selected: true })
+  await expect(current).toHaveText(/概览/)
+  await expect(box(page)).toHaveAttribute("aria-activedescendant", (await current.getAttribute("id"))!)
+  await page.keyboard.press("Tab")
+  await expect(box(page)).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(composer).toBeFocused()
+  await expect(composer).toHaveValue("继续分析")
 })
 
 test("打字能过滤", async ({ dawn }) => {

@@ -24,6 +24,42 @@ const 看 = (p: Partial<Parameters<typeof SubagentPane>[0]> = {}) =>
   render(<SubagentPane groups={[组]} onPick={() => {}} onBack={() => {}} onAsk={async () => {}} {...p} />)
 
 describe("子 agent 那一格", () => {
+  it("同批同名子任务也分别显示任务摘要与状态，并保留可访问名", () => {
+    const sameName = { ...组, agents: 组.agents.map(a => ({ ...a, agent: "data-auditor" })) }
+    const view = 看({ groups: [sameName], agentNames: { "data-auditor": "数据核查" } })
+    const row = screen.getByRole("button", { name: "看 数据核查 · data-auditor（完成）" })
+    expect(row.getAttribute("aria-description")).toBe("子任务：读 README")
+    expect(row.textContent).toContain("数据核查")
+    expect(row.textContent).toContain("子任务：读 README")
+    expect(row.textContent).toContain("完成")
+    expect(view.container.querySelector('[data-status="running"]')?.textContent).toContain("审一下")
+    act(() => 看子agent("s#sub:c1:0"))
+    const sibling = screen.getByRole("button", { name: "看 数据核查 · data-auditor（运行中）" })
+    expect(sibling.getAttribute("aria-description")).toBe("审一下")
+  })
+  it("续问草稿和提交状态按子转录隔离，迟到的回复不清空另一人的问题", async () => {
+    const pick = (index: number) => act(() => {
+      看子agent("s#sub:c1:" + index)
+      $子agent信息.set({agent: 组.agents[index]!.agent, task: "核查", status: "ok", canAsk: true})
+    })
+    const field = () => screen.getByRole("textbox", { name: "接着问它" }) as HTMLTextAreaElement
+    let finish!: () => void
+    pick(0)
+    看({ onAsk: () => new Promise<void>(resolve => { finish = resolve }) })
+    fireEvent.change(field(), { target: { value: "第一人的问题" } })
+    pick(1)
+    expect(field().value).toBe("")
+    fireEvent.change(field(), { target: { value: "第二人的问题" } })
+    pick(0)
+    expect(field().value).toBe("第一人的问题")
+    fireEvent.click(screen.getByRole("button", { name: "接着问" }))
+    pick(1)
+    expect(field().disabled).toBe(false)
+    await act(async () => finish())
+    expect(field().value).toBe("第二人的问题")
+    pick(0)
+    expect(field().value).toBe("")
+  })
   it("子任务技能读取凭据在工具折叠时仍可见，展开后可查哈希", () => {
     $子转录id.set("s#sub:c1:0")
     子槽.setItems([{type: "tool", id: "skill-read", name: "resource_read", input: {id: "skill:soil"}, status: "ok", skillRead: {...receipt, via: "resource"}}])
@@ -149,6 +185,29 @@ describe("子 agent 那一格", () => {
     看()
     expect(screen.getByText("原始 90000 字节，主 agent 只拿到前 65536 字节")).toBeDefined()
   })
+})
+it("中止已受理时，较早发起的轮询不能恢复可中止按钮", async () => {
+  vi.useFakeTimers()
+  try {
+    $子转录id.set("s#sub:c1:0")
+    $子agent信息.set({ agent: "reader", task: "分析", status: "running", canAsk: false, askWhy: "running" })
+    let release!: () => void
+    let polls = 0
+    看({ onControl: async action => {
+      if (action.action === "interrupt") return { canSteer: false, canInterrupt: false, phase: "stopping", receipts: [] }
+      if (++polls === 2) await new Promise<void>(resolve => { release = resolve })
+      return { canSteer: false, canInterrupt: true, phase: "running", receipts: [] }
+    } })
+    await act(async () => {})
+    await act(async () => { await vi.advanceTimersByTimeAsync(750) })
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "中止子任务" })) })
+    expect(screen.getByText("停止中，等待工具排空")).toBeTruthy()
+    await act(async () => release())
+    expect(screen.queryByRole("button", { name: "中止子任务" })).toBeNull()
+    expect(screen.getByText("停止中，等待工具排空")).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 it('offers capable realtime correction and displays accepted separately from applied',async()=>{
  $子转录id.set('s#sub:c1:0');$子agent信息.set({agent:'reader',task:'t',status:'running',canAsk:false,askWhy:'running'})

@@ -1,0 +1,42 @@
+import { expect, it, vi } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { Commands } from '../../src/ui/code-commands.js'
+
+it('moves between the filter and actions with arrow keys, keeping Escape local', () => {
+  const first = vi.fn(), second = vi.fn(), close = vi.fn(), outer = vi.fn()
+  render(<div onKeyDown={outer}><Commands close={close} items={[['Alpha', first], ['Beta', second]]} /></div>)
+  const filter = screen.getByRole('textbox', { name: '筛选编辑命令' })
+  const alpha = screen.getByRole('button', { name: 'Alpha' })
+  const beta = screen.getByRole('button', { name: 'Beta' })
+  expect(document.activeElement).toBe(filter)
+  fireEvent.keyDown(filter, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(alpha)
+  fireEvent.keyDown(alpha, { key: 'ArrowUp' })
+  expect(document.activeElement).toBe(filter)
+  fireEvent.keyDown(filter, { key: 'ArrowUp' })
+  expect(document.activeElement).toBe(beta)
+  fireEvent.keyDown(beta, { key: 'Escape' })
+  expect(outer).not.toHaveBeenCalled()
+  expect(close).toHaveBeenCalledOnce()
+  expect(first).not.toHaveBeenCalled()
+  expect(second).not.toHaveBeenCalled()
+})
+
+it('announces an empty list and preserves IME input before Enter runs a match', () => {
+  const first = vi.fn(), second = vi.fn(), close = vi.fn()
+  render(<Commands close={close} items={[['Alpha', first], ['Beta', second]]} />)
+  const filter = screen.getByRole('textbox')
+  fireEvent.change(filter, { target: { value: 'missing' } })
+  expect(screen.getByRole('status').textContent).toBe('没有匹配内容')
+  fireEvent.keyDown(filter, { key: 'Enter' })
+  fireEvent.change(filter, { target: { value: 'bet' } })
+  fireEvent.compositionStart(filter)
+  fireEvent.keyDown(filter, { key: 'Enter', keyCode: 229 })
+  fireEvent.compositionEnd(filter)
+  fireEvent.keyDown(filter, { key: 'Enter', isComposing: true })
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.keyDown(filter, { key: 'Enter', keyCode: 229 })
+  expect(close).toHaveBeenCalledOnce()
+  expect(first).not.toHaveBeenCalled()
+  expect(second).toHaveBeenCalledOnce()
+})

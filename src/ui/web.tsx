@@ -28,9 +28,10 @@
  * 坞可以拖宽、窗口可以缩放、可以切房客。`ResizeObserver` 盯住占位块，
  * 变了就把新矩形推给主进程。
  */
+import { DockIcon } from "./dock-icons.js"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { 在组词 } from "./ime.js"
-import { Button } from "./primitives.js"
+import { Button, EmptyState } from "./primitives.js"
 import { 网页图标 } from "./icons.js"
 import { useStore } from "@nanostores/react"
 import { t } from "./i18n/index.js"
@@ -253,12 +254,24 @@ export function WebPanel({
     <div className="webview">
       {/* 一格两子页签（2026-08-25）：「自己浏览」给人，「agent 旁观」看它。
           文案不叫「浏览」——那是「用系统浏览器打开」的子串，契约扫描会抓 */}
-      <div className="web-subtabs" role="tablist" aria-label={t("这一格看谁的")}>
+      <div className="web-subtabs" role="tablist" aria-label={t("这一格看谁的")}
+        onKeyDown={event => {
+          if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
+          const other = 面 === "browse" ? "agent" : "browse"
+          const target = event.key === "Home" ? "browse" : event.key === "End" ? "agent"
+            : event.key === "ArrowLeft" || event.key === "ArrowRight" ? other : undefined
+          if (!target) return
+          event.preventDefault()
+          event.stopPropagation()
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target === "browse" ? 0 : 1]?.focus()
+          if (target !== 面) 切面(target)
+        }}>
         <Button
           variant="ghost"
           size="sm"
           role="tab"
           aria-selected={面 === "browse"}
+          tabIndex={面 === "browse" ? 0 : -1}
           onClick={() => 切面("browse")}
         >
           {t("自己浏览")}
@@ -268,6 +281,7 @@ export function WebPanel({
           size="sm"
           role="tab"
           aria-selected={面 === "agent"}
+          tabIndex={面 === "agent" ? 0 : -1}
           onClick={() => 切面("agent")}
         >
           {t("agent 旁观")}
@@ -338,7 +352,8 @@ export function WebPanel({
         */}
       <div className="webview-slot" ref={占位}>
         {状态.url ? null : (
-          <p className="hint">{t("上面输一个网址，或者点消息里的链接。")}</p>
+          <EmptyState icon={<DockIcon who="web" />} title={t("网页预览")}
+            description={t("上面输一个网址，或者点消息里的链接。")} />
         )}
       </div>
       </div>

@@ -33,6 +33,15 @@ test('word wrap fits long script lines and can be toggled without editing the sc
   await page.setViewportSize({ width: 1080, height: 900 })
   const pane = page.getByRole('region', { name: '代码编辑区', exact: true })
   const editor = pane.getByRole('textbox', { name: '脚本代码编辑器', exact: true })
+  await editor.press(process.platform === 'darwin' ? 'Meta+Shift+p' : 'Control+Shift+p')
+  const filter = pane.getByRole('textbox', {name: '筛选编辑命令'})
+  await expect(filter).toBeFocused()
+  await filter.press('ArrowDown')
+  await expect(pane.getByRole('button', {name: '放大编辑字体'})).toBeFocused()
+  await pane.screenshot({path: info.outputPath('editor-command-focus.png'), scale: 'css', animations: 'disabled'})
+  await page.keyboard.press('Escape')
+  await expect(filter).toBeHidden()
+  await expect(editor).toBeFocused()
   const text = 'label = "' + 'a long scientific plot label '.repeat(15) + '"\n\nprint(label)'
   await editor.fill(text)
   // CodeMirror also keeps a hidden measuring row in its gutter.

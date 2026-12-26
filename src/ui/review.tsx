@@ -14,6 +14,7 @@
  *
  * 混成一张列表也不行：那样人判断不出哪些会进版本库。
  */
+import { DockIcon } from "./dock-icons.js"
 import { useEffect, useMemo, useState } from "react"
 import { Button, EmptyState, Loader } from "./primitives.js"
 import { 拆统一diff } from "./diff.js"
@@ -183,6 +184,7 @@ export function ReviewPanel({
   if (data.baseline === "none") {
     return (
       <EmptyState
+        icon={<DockIcon who="review" />}
         title={t("这个工作区不是 git 仓库")}
         description={t("没有基线，DAWN 不替它猜「改了什么」。下面那半仍然来自账本。")}
       />

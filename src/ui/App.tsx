@@ -1,3 +1,4 @@
+import { DockIcon } from "./dock-icons.js"
 import { activeFiles, saveComposerFiles } from "./composer-files.js"
 import { useResultLocations } from "./result-locations.js"
 import { $fileClipboard } from "./file-operation-items.js"
@@ -6933,7 +6934,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onPick={setRightDockTenant}
           >
             {rightDockTenant === "review" ? (
-              <>
+              <div className="dock-review">
                 {/**
                   * **「跟 git HEAD 比，改了什么」**（2026-08-18）。
                   *
@@ -6954,7 +6955,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   */}
                 <ChangesPanel facts={runDetail?.fileChanges} onOpenFile={openFile} />
                 <ToolChangesPanel runs={runs} onOpenFile={openFile} />
-              </>
+              </div>
             ) : rightDockTenant === "overview" ? (
               /**
                 * **概览**（2026-08-20 从整屏搬进坞，作者定的）。
@@ -6980,7 +6981,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 */}
               {!sessionId ? (
                 // **没选会话就说清楚**，不摆一排空面板——空面板会被读成「什么都没发生」
-                <p className="empty">{t("还没有选中会话。开一段对话，这里就是它的事实面：成本、上下文、变量、环境与账本。")}</p>
+                <EmptyState icon={<DockIcon who="overview" />} title={t("还没有选中会话")}
+                  description={t("选择或开始一段会话，查看上下文、成本、变量、运行环境和历史记录。")} />
               ) : (
                 <>
                   {/* **取最近一条已结束的 `agent_turn`**，不是「最新那条 run」——
@@ -7045,12 +7047,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 return returnToCollaboration('bot',JSON.stringify([target.teamId,target.botId]),target.ownerSessionId)
               }} onPrepareDelivery={prepareAnalysisDelivery} client={client} ownerSessionId={sessionId} ownerScope={botOwnerScope} team={botTeam}
                 readArtifact={readBotArtifact}
-                onViewMember={async botId => {
+                onViewMember={async (botId, isCurrent) => {
                   clearCollaborationReturn()
                   if (!sessionId || !botTeam || botTeam.captainSessionId !== sessionId) return
                   const target = {ownerSessionId: sessionId, teamId: botTeam.id, botId}
                   const r = await client.get<{session: SessionSummary}>("openBotMember", target)
-                  if ($activeSessionId.get() !== target.ownerSessionId || $botOwnerScope.get() !== botOwnerScope) return
+                  if (!isCurrent() || $activeSessionId.get() !== target.ownerSessionId || $botOwnerScope.get() !== botOwnerScope) return
                   $botTask.set(undefined)
                   selectBotSession(r.session, botId)
                   $botMemberView.set(target)
@@ -7105,7 +7107,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 return true
               }} onView={id=>{$rightDockTenant.set("subagent");$rightDockOpen.set(true);看子agent(id)}} />
             ) : rightDockTenant === "route" ? (
-              !session ? <EmptyState title={t("开始任务后查看路线")} description={t("每段会话保留自己的分析步骤和产物记录。")} /> : <AnalysisRoutePanel
+              !session ? <EmptyState icon={<DockIcon who="route" />} title={t("开始任务后查看路线")} description={t("每段会话保留自己的分析步骤和产物记录。")} /> : <AnalysisRoutePanel
                 onPrepareDelivery={prepareAnalysisDelivery}
                 key={JSON.stringify([session.sessionId, session.remote?.connectionId, session.remote?.cwd, 当前工作区路径])}
                 scopeKey={JSON.stringify([session.sessionId, session.remote?.connectionId, session.remote?.cwd, 当前工作区路径])}

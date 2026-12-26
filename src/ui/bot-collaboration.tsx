@@ -9,6 +9,8 @@ import {BotTeamOverview,type BotTaskActions} from "./bot-team-overview.js"
 import {BotAvatar} from "./bot-avatar.js"
 import {Button} from "./primitives.js"
 import {t,tf} from "./i18n/index.js"
+import {在组词} from "./ime.js"
+import {DockIcon} from "./dock-icons.js"
 
 type RoomMessage=NonNullable<TeamSnapshot["conversation"]>[number]
 export type BotTeamInput = BotRoomInput
@@ -41,6 +43,7 @@ function TeamConversation(p:Props) {
   const {draft,busy,error}=room
   const [newMessages,setNewMessages]=useState(false)
   const log=useRef<HTMLOListElement>(null),firstLayout=useRef(true)
+  const composer=useRef<HTMLTextAreaElement>(null)
   const team=p.team?.captainSessionId===p.ownerSessionId?p.team:undefined
   const messages=team?roomMessages(team):[]
   const members=team?.members.filter(m=>m.botId&&m.status!=="removed")??[]
@@ -70,14 +73,14 @@ function TeamConversation(p:Props) {
     }catch(e){updateBotRoom(key,{error:e instanceof Error?e.message:String(e)})}
     finally{updateBotRoom(key,{busy:false})}
   }
-  if(!team)return <p className="hint bot-collaboration-empty">{t("当前对话还没有 Bot 协作记录")}</p>
+  if(!team)return <p className="hint bot-collaboration-empty"><DockIcon who="team"/>{t("当前对话还没有 Bot 协作记录")}</p>
   const working=summarizeBotTeam(team).members.filter(m=>m.state==="working").map(m=>name(m.member.botId,m.member.name))
   return <section className="bot-collaboration" aria-label={t("团队对话")}>
     <header className="bot-room-head">
       {(room.page??"overview")!=="overview"?<Button variant="ghost" size="sm" onClick={()=>updateBotRoom(key,room.file&&summarizeBotTeam(team).files.some(f=>f.path===room.file)?{file:undefined}:{page:room.page==="files"&&room.memberId?"member":"overview",file:undefined})}>{t("返回")}</Button>:<strong>{t("团队协作")}</strong>}
       <Button variant="ghost" size="sm" aria-pressed={room.page==="discussion"} onClick={()=>updateBotRoom(key,{page:room.page==="discussion"?"overview":"discussion",file:undefined})}>{room.page==="discussion"?t("团队总览"):tf("完整讨论 · {0}",String(messages.length))}</Button>
     </header>
-    {room.page!=="discussion"?<BotTeamOverview {...p} team={team} room={room} roomKey={key} name={name} onView={id=>void view(id)} onChoose={choose} canSend={!busy&&!team.finishedAt&&!!p.onSend}/>:null}
+    {room.page!=="discussion"?<BotTeamOverview {...p} team={team} room={room} roomKey={key} name={name} onView={id=>void view(id)} onChoose={id=>{choose(id);composer.current?.focus()}} canSend={!busy&&!team.finishedAt&&!!p.onSend}/>:null}
     <ol hidden={room.page!=="discussion"} ref={log} role="log" aria-label={t("团队消息")} aria-live="polite" onScroll={()=>{if(log.current){const pinned=log.current.scrollHeight-log.current.scrollTop-log.current.clientHeight<64;updateBotRoom(key,{pinned,scrollTop:log.current.scrollTop,messageCount:messages.length});if(pinned)setNewMessages(false)}}}>
       {!messages.length?<li className="hint bot-room-empty">{t("团队发言会连续显示在这里")}</li>:messages.map(m=>{
         const exchange=team.collaboration?.find(x=>x.id===m.exchangeId)
@@ -119,11 +122,11 @@ function TeamConversation(p:Props) {
     {error?<p role="alert" className="bot-error">{error}</p>:null}
     {team.finishedAt?<p className="hint">{t("团队已结束")}</p>:p.onSend?<form className="bot-room-composer" onSubmit={e=>{e.preventDefault();void send()}}>
       {working.length?<p className="hint bot-room-working" role="status">{tf("正在交流：{0}",working.join("、"))}</p>:null}
-      <textarea className="control" aria-label={t("给团队发消息")} placeholder={t("补充要求，或向队友提问…")} value={draft} disabled={busy} rows={2} maxLength={16000} onChange={e=>{updateBotRoom(key,{draft:e.target.value,receipt:undefined})}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
-      {!targetAvailable?<p className="bot-error">{t("所选成员已离队，请重新选择发言对象")}</p>:null}
+      <textarea ref={composer} className="control" aria-label={t("给团队发消息")} placeholder={t("补充要求，或向队友提问…")} value={draft} disabled={busy} rows={2} maxLength={16000} onChange={e=>{updateBotRoom(key,{draft:e.target.value,receipt:undefined})}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!在组词(e)){e.preventDefault();void send()}}}/>
+      {!targetAvailable?<p role="alert" className="bot-error">{t("所选成员已离队，请重新选择发言对象")}</p>:null}
       <div className="bot-room-compose-actions">
         <select className="control" aria-label={t("发言对象")} value={target} disabled={busy} onChange={e=>{choose(e.target.value)}}><option value="">{t("整个团队")}</option>{!targetAvailable?<option value={target} disabled>{t("成员已离队")}</option>:null}{members.map(m=><option key={m.botId} value={m.botId}>{name(m.botId,m.name)}</option>)}</select>
-        <Button variant="outline" size="sm" type="submit" aria-label={t("发表到团队")} disabled={busy||!draft.trim()||!targetAvailable}>{busy?t("正在发送…"):t("发表消息")}</Button>
+        <Button variant="primary" size="sm" type="submit" aria-label={t("发表到团队")} disabled={busy||!draft.trim()||!targetAvailable}>{busy?t("正在发送…"):t("发表消息")}</Button>
       </div>
       <p className="hint bot-room-queue-note">{t("忙碌的队友会在下一轮收到消息")}</p>
     </form>:null}

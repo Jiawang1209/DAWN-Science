@@ -10,7 +10,14 @@ export function CollaborationExpanded({children,onClose,onRestoreFocus}:{childre
  useEffect(()=>{
   const returnTo=document.activeElement instanceof HTMLElement?document.activeElement:undefined
   const dialog=ref.current;dialog?.showModal?.()
-  return()=>{dialog?.close?.();restore.current();if(document.activeElement===document.body&&returnTo?.isConnected)returnTo.focus({preventScroll:true})}
+  return()=>{
+   dialog?.close?.()
+   // The palette or file navigator may already have claimed keyboard focus.
+   // Restore only when closing this dialog actually left focus unassigned.
+   if(document.activeElement!==document.body)return
+   restore.current()
+   if(document.activeElement===document.body&&returnTo?.isConnected)returnTo.focus({preventScroll:true})
+  }
  },[])
  useEffect(()=>{
   // A focused task detail can disappear between polling updates. Catch global navigation

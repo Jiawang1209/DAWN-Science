@@ -53,6 +53,28 @@ function 挂起<T>() {
 const 文本内容 = (): FileContent => ({ kind: "text", mediaType: "text/plain", bytes: 2, text: "hi" })
 
 describe("ArtifactsPanel", () => {
+  it("keeps keyboard focus through image reads and skips missing siblings", async () => {
+    const readFile = vi.fn().mockResolvedValue(图片内容())
+    const data = { artifacts: [imgArt("a.png"), imgArt("b.png", false), imgArt("c.png")], unknown: [] }
+    render(<ArtifactsPanel {...noop} readFile={readFile} data={data}
+      renderPreviewActions={() => <input aria-label="Note" />} />)
+    fireEvent.click(screen.getByRole("button", { name: "a.png" }))
+    const first = await screen.findByRole("button", { name: "放大图片 a.png" })
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Note" }), { key: "ArrowRight" })
+    fireEvent.keyDown(first, { key: "ArrowRight", altKey: true })
+    fireEvent.keyDown(first, { key: "ArrowRight", isComposing: true })
+    expect(readFile).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(first, { key: "ArrowRight" })
+    await screen.findByRole("button", { name: "放大图片 c.png" })
+    const position = screen.getByText("2 / 2")
+    expect(document.activeElement).toBe(position)
+    fireEvent.keyDown(position, { key: "ArrowRight" })
+    fireEvent.keyDown(position, { key: "ArrowLeft" })
+    await screen.findByRole("button", { name: "放大图片 a.png" })
+    expect(document.activeElement).toBe(position)
+    expect(readFile.mock.calls.map(([path]) => path)).toEqual(["a.png", "c.png", "a.png"])
+  })
+
   it("按目录分组、数得出未知次数；已不存在的标出来", () => {
     render(
       <ArtifactsPanel

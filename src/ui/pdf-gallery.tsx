@@ -55,7 +55,7 @@ export function PdfGallery({doc,document,onClose,isVisible,initialRegion}:{doc:P
   </section>:null}
   <div className="pdf-panel-actions">{busy?<Button variant="outline" size="sm" onClick={stop}>{t("结束自动提图")}</Button>:<Button variant="primary" size="sm" disabled={!context?.sessionId} onClick={()=>void scan()}>{t("从当前 PDF 生成图库")}</Button>}</div>
 
-   <input className="control" aria-label={t("筛选图注标签或笔记")} value={filter} onChange={event=>{setFilter(event.currentTarget.value);setCount(30)}}/>
+   <input className="control" aria-label={t("筛选图注标签或笔记")} placeholder={t("筛选图注标签或笔记")} value={filter} onChange={event=>{setFilter(event.currentTarget.value);setCount(30)}}/>
   <p className="hint" role="status">{progress||tf("图库共 {0} 张",matches.length)}</p>{error?<p className="caveat" role="alert">{error}</p>:null}
   {matches.slice(Math.max(0,count-30),count).map(figure=><FigureCard key={figure.id+JSON.stringify([figure.label,figure.caption,figure.tags,figure.note])} figure={figure} onOpen={()=>operate(figure,false)} onAsk={()=>operate(figure,true)} onUpdate={async(value,remove)=>{if(!context?.sessionId)return;await researchRequest(context.client,'editLiteratureFigure',{sessionId:context.sessionId,id:value.id,action:remove?'remove':'update',label:value.label,caption:value.caption,tags:value.tags.filter(Boolean),note:value.note});await refresh()}}/>)}
   {count>30?<Button variant="ghost" size="sm" onClick={()=>setCount(n=>Math.max(30,n-30))}>{t("载入上一组馆藏图")}</Button>:null}

@@ -364,6 +364,7 @@ export const EN: Readonly<Record<string, string>> = {
   "确认所选题录入库": "Import chosen bibliography entries",
   "放弃本次导入预览": "Discard import preview",
   "馆藏全文检索词": "Library full text query",
+  "每次最多移动或复制 {0} 条文献": "Move or copy up to {0} papers at a time.",
   "跨全部文献库": "Across all literature libraries",
   "检索馆藏全文": "Find in library full text",
   "定位馆藏原文": "Locate library passage",
@@ -2495,8 +2496,8 @@ export const EN: Readonly<Record<string, string>> = {
   "项目": "Projects",
   "会话": "Chats",
   "概览": "Overview",
-  "还没有选中会话。开一段对话，这里就是它的事实面：成本、上下文、变量、环境与账本。":
-    "No chat is selected. Start one and this becomes its fact sheet: cost, context, variables, environment and the ledger.",
+  "选择或开始一段会话，查看上下文、成本、变量、运行环境和历史记录。":
+    "Select or start a chat to see context, cost, variables, the runtime environment and history.",
   "文件": "Files",
   "设置": "Settings",
   "设置分类": "Settings sections",
@@ -3712,7 +3713,6 @@ export const EN: Readonly<Record<string, string>> = {
   "中断": "Interrupt",
   "跑": "Execute",
   "运行中…": "Executing…",
-  "在 {0} 内核里跑一句…（⌘↩ 运行）": "Run a line in the {0} kernel… (⌘↩ to run)",
   "会记进对话，agent 下一轮知道": "Recorded in the chat; the agent sees it next turn",
   "变量 →": "Variables →",
   "导出 .ipynb": "Export .ipynb",

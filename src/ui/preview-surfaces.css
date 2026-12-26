@@ -1,0 +1,330 @@
+/* Files. Keep the tree's intrinsic row widths and sticky actions on the same scroll plane. */
+.files-view > .files-where {
+  background: color-mix(in srgb, var(--dawn-accent) 4%, var(--dawn-surface-panel));
+  border-color: var(--dawn-rule);
+}
+.files-view .files-command-group:has(.files-navigation-controls),
+.artifacts-pane .result-view-buttons {
+  background: var(--dawn-surface-panel);
+  border-color: var(--dawn-rule);
+  box-shadow: var(--dawn-shadow-sm);
+}
+.files-view .files-machine,
+.files-view .files-breadcrumbs > svg,
+.files-view .files-command-group .btn[aria-pressed=true],
+.artifacts-pane .result-view-buttons .btn[aria-pressed=true] {
+  color: var(--dawn-accent-ink);
+}
+.files-view .files-machine,
+.files-view .files-command-group .btn[aria-pressed=true] {
+  background: var(--dawn-accent-soft);
+  border-radius: var(--dawn-radius-md);
+}
+.files-view .files-navigation-error,
+.files-view .tree-note,
+.artifacts-pane > .caveat,
+.artifacts-pane .result-source,
+.artifact-history-panel :is(.hint, .field-error) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.files-view .tree-note:not(.caveat) {
+  color: var(--dawn-muted);
+  font-size: var(--dawn-fs-meta);
+  margin-block-start: var(--dawn-space-1);
+}
+.files-view .tree-node > .tree-row,
+.files-view .files-search-results .search-hit {
+  border-radius: var(--dawn-radius-md);
+}
+.files-view .tree-row[data-file-kind=table] .row-icon,
+.files-view .tree-row .tree-caret + .row-icon { color: var(--dawn-accent-ink); }
+.files-view .tree-row:is([data-file-kind=code], [data-file-kind=notebook], [data-file-kind=shell]) .row-icon {
+  color: var(--dawn-dock-collaboration);
+}
+.files-view .tree-row[data-file-kind=image] .row-icon { color: var(--dawn-dock-research); }
+.files-view .tree-row[data-file-kind=pdf] .row-icon { color: var(--dawn-dock-reference); }
+.files-view .tree-row.active,
+.files-view .tree-node > .tree-row.active ~ :is(.row-actions, .tree-browse-button) {
+  background: color-mix(in srgb, var(--dawn-accent) 10%, var(--dawn-surface-panel));
+}
+.files-view .tree-row.active .row-icon,
+.files-view .tree-node > .tree-row.active ~ .row-actions .row-more,
+.files-view .tree-node > .row-actions .row-more[aria-expanded=true] {
+  color: var(--dawn-accent-ink);
+}
+.files-view .tree-row.active { box-shadow: inset 2px 0 var(--dawn-accent); }
+.files-view .tree-row .sub { color: var(--dawn-muted); }
+/* A long name can leave less room for the timestamp even in a wide file tree. */
+@container file-list (width > 380px) {
+  .tree-row[data-dock-kind=file] .sub { container: file-time / inline-size; }
+  @container file-time (width < 25ch) {
+    .tree-row .file-size { display: none; }
+  }
+  @container file-time (width < 17ch) {
+    .tree-row .file-when { display: none; }
+    .tree-row .file-when-short { display: inline; }
+  }
+}
+.files-view .tree-node > .row-actions .row-more[aria-expanded=true] { background: var(--dawn-tint); }
+.files-view .tree-row:focus-visible,
+.tree-row-menu .btn:focus-visible,
+.table-preview .table-scroll:focus-visible,
+.image-preview .image-zoom:focus-visible,
+.image-preview-dialog .visual-preview-stage:focus-visible,
+.kernel-plot-stage:focus-visible,
+.artifacts-pane :is(.artifact-open, .artifact-thumb-open, .result-files-open):focus-visible {
+  outline: 2px solid var(--dawn-accent);
+  outline-offset: -2px;
+}
+
+/* Single-line preview controls leave the entire body to the document or numbered script. */
+.preview-script, .preview-document { container: preview-controls / inline-size; }
+.script-preview-actions > .btn-sm svg { display: none; }
+.preview-head .script-preview-actions { flex-shrink: 0; }
+@container preview-controls (max-width: 340px) {
+  .preview-head .script-preview-actions { gap: 2px; }
+  .preview-head .script-preview-actions > .btn {
+    padding: 4px;
+    width: 26px;
+    min-height: 26px;
+    justify-content: center;
+  }
+  .script-preview-actions > .btn-sm svg { display: block; }
+  .script-preview-actions > .btn-sm span { display: none; }
+}
+:is(.files-view, .artifacts-pane) :is(.preview-script, .preview-document) > .preview-head {
+  color: var(--dawn-ink);
+  border-color: var(--dawn-rule);
+  margin-bottom: var(--dawn-space-2);
+}
+:is(.files-view, .artifacts-pane) .script-preview-actions .btn[aria-expanded=true] {
+  background: var(--dawn-accent-soft);
+  color: var(--dawn-accent-ink);
+}
+:is(.files-view, .artifacts-pane) .preview-other {
+  color: var(--dawn-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The data viewport, rather than an outer document scroll, owns both axes.
+   Leave a small minimum for the body when a long truncation warning wraps. */
+.preview-document .preview-body > .table-preview:has(.table-scroll) {
+  height: 100%;
+  min-height: 9em;
+  display: flex;
+  flex-direction: column;
+}
+.table-preview .table-summary {
+  flex: none;
+  color: var(--dawn-accent-ink);
+  font-size: var(--dawn-fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+.table-preview > .caveat {
+  flex: none;
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+}
+.table-preview .table-scroll {
+  overflow: auto;
+  min-height: 6em;
+  overscroll-behavior-inline: contain;
+  border-color: var(--dawn-rule);
+  box-shadow: var(--dawn-shadow-sm);
+  background: var(--dawn-surface-panel);
+}
+.table-preview .data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--dawn-fs-sub);
+}
+.table-preview .data-table thead th {
+  vertical-align: top;
+  background: color-mix(in srgb, var(--dawn-dock-research) 7%, var(--dawn-surface-panel));
+  border-color: var(--dawn-rule);
+}
+.table-preview .data-table :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--dawn-stroke-4); }
+.table-preview .data-table .col-type { color: var(--dawn-muted); }
+.table-preview .data-table :is(.col-type, .col-missing) {
+  margin-block-start: 2px;
+  font-size: var(--dawn-fs-meta);
+}
+.table-preview .data-table tbody tr:nth-child(even) td { background: var(--dawn-fill-5); }
+.table-preview .data-table tbody tr:hover td { background: var(--dawn-tint); }
+.table-preview .data-table tbody tr:last-child td { border-bottom: 0; }
+.table-preview .data-table td:empty { background: var(--dawn-fill-4); }
+
+/* Results and retained evidence. Make progress, controls and status readable independently. */
+.delivery-header:has(.artifact-page-actions) {
+  border-bottom: 1px solid var(--dawn-rule);
+  padding-block-end: var(--dawn-space-2);
+}
+.delivery-header .artifact-page-actions { gap: var(--dawn-space-1); }
+.artifacts-pane > .state-block:not(:has(.state-symbol)),
+.files-search-results > .state-block,
+.artifacts-pane .result-progress,
+.artifact-history-panel .artifact-retained-group {
+  min-width: 0;
+  background: color-mix(in srgb, var(--dawn-accent) 4%, var(--dawn-surface-panel));
+  border: 1px solid var(--dawn-rule);
+  border-radius: var(--dawn-radius-lg);
+  padding: var(--dawn-space-3);
+  overflow-wrap: anywhere;
+}
+.artifacts-pane > .state-block .state-desc { text-wrap: pretty; }
+.artifacts-pane .result-view-name,
+.artifacts-pane .artifacts-group-title,
+.artifacts-pane .result-step-label,
+.artifacts-pane .state-title {
+  font-weight: var(--dawn-weight-semibold);
+  color: var(--dawn-ink);
+}
+.artifacts-pane .result-current,
+.artifacts-pane .result-step[data-state=running] .result-step-label,
+.artifacts-pane .result-tabs .btn[aria-pressed=true],
+.artifacts-pane .result-files-columns .btn[aria-pressed=true],
+.artifacts-pane .result-file-icon { color: var(--dawn-accent-ink); }
+.artifacts-pane .result-tabs .btn[aria-pressed=true] { background: var(--dawn-tint); }
+.artifacts-pane .result-files-columns {
+  border-color: var(--dawn-rule);
+  background: var(--dawn-fill-4);
+}
+.artifacts-pane .result-step,
+.artifacts-pane .artifacts-group,
+.artifacts-pane .artifact-actions,
+.artifacts-pane .artifact-open,
+.artifacts-pane .artifacts-compact li > .btn,
+.artifacts-pane .result-files-tools,
+.artifact-retain-form :is(input, textarea, label) { min-width: 0; }
+.artifacts-pane :is(.result-step .count, .artifacts-group-title .count, .kind-tag, .artifact-source) {
+  font-size: var(--dawn-fs-badge);
+  color: var(--dawn-muted);
+  background: var(--dawn-fill-3);
+  border-radius: var(--dawn-radius-sm);
+  padding: 2px 5px;
+  font-variant-numeric: tabular-nums;
+}
+.artifacts-pane .artifact-thumb-img {
+  background: var(--dawn-surface-panel);
+  border-color: var(--dawn-rule);
+  border-radius: var(--dawn-radius-md);
+}
+.artifacts-pane .artifact-thumb-open[aria-current=true] {
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-tint);
+}
+.artifacts-pane .result-nav .name {
+  flex: 1 1 6ch;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifacts-pane .result-nav [aria-live] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.artifacts-pane .result-nav [aria-live]:focus-visible {
+  outline: 2px solid var(--dawn-accent);
+  outline-offset: 2px;
+  border-radius: var(--dawn-radius-sm);
+}
+.artifacts-preview:has(> .image-preview) { overflow-y: auto; }
+.artifacts-pane .result-source {
+  font-variant-numeric: tabular-nums;
+  color: var(--dawn-muted);
+  margin: 0;
+  font-size: var(--dawn-fs-meta);
+}
+.artifact-result-controls .artifact-result-actions { flex-wrap: wrap; }
+.artifact-retained-groups { grid-template-columns: minmax(0, 1fr); }
+.artifact-retained-group .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+
+/* Only image previews have these classes. The PDF reader owns its separate page geometry. */
+.image-preview { container: image-preview / inline-size; }
+.image-preview .visual-preview-head { padding-block: 0 var(--dawn-space-2); border-bottom: 1px solid var(--dawn-rule); }
+.image-preview .visual-file-icon { color: var(--dawn-accent-ink); }
+.image-preview .image-zoom {
+  border: 1px solid var(--dawn-rule);
+  background: var(--dawn-surface-panel);
+  box-shadow: var(--dawn-shadow-sm);
+}
+.image-preview .image-zoom:disabled { cursor: default; opacity: 1; }
+.image-preview .image-zoom:enabled:hover { border-color: var(--dawn-accent); }
+@container image-preview (max-width: 360px) {
+  .image-preview .visual-file-icon { display: none; }
+  .image-preview .visual-preview-head, .image-preview .visual-preview-actions { gap: 2px; }
+  .image-preview .visual-preview-actions > .btn,
+  .image-preview .visual-preview-more > .btn,
+  .image-preview .visual-preview-head > .btn { width: 28px; min-width: 28px; min-height: 28px; }
+}
+.kernel-plot-gallery {
+  font-family: var(--dawn-font-sans);
+  border: 1px solid var(--dawn-rule);
+  border-radius: var(--dawn-radius-lg);
+  padding: var(--dawn-space-2);
+  background: var(--dawn-surface-panel);
+  box-shadow: var(--dawn-shadow-sm);
+}
+.kernel-plot-gallery > header {
+  color: var(--dawn-ink);
+  font-weight: var(--dawn-weight-semibold);
+  overflow-wrap: anywhere;
+  gap: var(--dawn-space-1);
+  background: var(--dawn-tint);
+  padding-inline: var(--dawn-space-2) var(--dawn-space-1);
+  border-radius: var(--dawn-radius-md);
+}
+.kernel-plot-gallery .kernel-plot-actions {
+  justify-content: center;
+  gap: var(--dawn-space-1);
+  margin-block-end: var(--dawn-space-2);
+}
+.kernel-plot-gallery .kernel-plot-actions .btn { padding-inline: var(--dawn-space-1); }
+.kernel-plot-gallery .kernel-plot-code { color: var(--dawn-muted); margin-bottom: 0; }
+.kernel-plot-gallery .kernel-plot-code pre { font-family: var(--dawn-font-mono); }
+.kernel-plot-gallery .studio-row { flex-wrap: wrap; }
+.kernel-plot-gallery :is([aria-pressed=true], [aria-expanded=true]) {
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-accent-soft);
+}
+.kernel-plot-count {
+  min-width: 5ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--dawn-muted);
+  text-align: center;
+}
+.kernel-plot-dialog, .image-preview-dialog {
+  background: var(--dawn-surface-panel);
+  font-family: var(--dawn-font-sans);
+  font-size: var(--dawn-fs-sub);
+  border-color: var(--dawn-rule);
+}
+.kernel-plot-dialog::backdrop, .image-preview-dialog::backdrop { background: var(--dawn-scrim); }
+:is(.kernel-plot-dialog, .image-preview-dialog) > header {
+  padding-block-end: var(--dawn-space-2);
+  border-bottom: 1px solid var(--dawn-rule);
+}
+:is(.kernel-plot-dialog, .image-preview-dialog) > header > span {
+  font-weight: var(--dawn-weight-semibold);
+  min-width: 0;
+}
+.kernel-plot-dialog .kernel-plot-navigation { margin-block-start: var(--dawn-space-2); }
+.image-preview-dialog .visual-preview-stage.image-original {
+  display: block;
+  max-height: 76vh;
+  overflow: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.image-preview-dialog .image-original:active { cursor: grabbing; }
+.image-preview-dialog .image-original .preview-img {
+  width: auto;
+  max-width: none;
+  max-height: none;
+  margin-inline: auto;
+}

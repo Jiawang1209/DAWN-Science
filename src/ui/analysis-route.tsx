@@ -1,3 +1,4 @@
+import { DockIcon } from "./dock-icons.js"
 import { useStore } from "@nanostores/react"
 import { $routeViews, emptyRouteView, routeViewKey, setRouteView } from "./state/route-navigation.js"
 import { AnalysisRouteStep } from "./analysis-route-step.js"
@@ -198,13 +199,14 @@ export function AnalysisRoutePanel(props: AnalysisRoutePanelProps) {
   if (!result) return <Loader label={t("正在读取路线")} />
   if (!result.supported)
     return (
-      <EmptyState title={t("此会话不支持分析路线")} description={result.reason ?? t("仅原生 API 主会话支持路线操作")} />
+      <EmptyState icon={<DockIcon who="route" />} title={t("此会话不支持分析路线")} description={result.reason ?? t("仅原生 API 主会话支持路线操作")} />
     )
   if (!result.route)
     return (
       <div className="analysis-route-pane">
         {feedback}
         <EmptyState
+          icon={<DockIcon who="route" />}
           title={t("先描述需求，再建立路线")}
           description={t("说明目标、数据与限制。路线将逐步列出输入、依赖和预期产物，等待你选步。")}
           action={

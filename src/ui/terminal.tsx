@@ -110,6 +110,7 @@ export function TerminalPane({
   const quoteJump = useStore($selectionQuoteJump)
   const quoteJumpRef = useRef(quoteJump); quoteJumpRef.current = quoteJump
   const navigatingQuote = useRef(false)
+  const selectingMatch = useRef(false)
   const selectionRef = useRef({ source: selectionSource, report: onSelection }); selectionRef.current = { source: selectionSource, report: onSelection }
   const theme = useStore($theme)
   inputRef.current = onInput
@@ -190,6 +191,8 @@ export function TerminalPane({
         id => imageRef.current.readImage!(id), image => imageRef.current.onOpenImage?.(image))
       const reportSelection = () => {
         if (navigatingQuote.current) return
+        // SearchAddon selects its current match synchronously. Only manual selections open the quote toolbar.
+        if (selectingMatch.current) { selectionRef.current.report?.(undefined); return }
         const source = selectionRef.current.source, text = instance?.getSelection(), position = instance?.getSelectionPosition()
         if (!source || !text || !position) { selectionRef.current.report?.(undefined); return }
         const screen = instance!.element?.querySelector('.xterm-screen')
@@ -274,9 +277,12 @@ export function TerminalPane({
     const el = host.current
     const accent = el ? getComputedStyle(el).getPropertyValue('--dawn-accent').trim() : ''
     const options = { incremental, decorations: { matchBorder: accent, matchOverviewRuler: accent, activeMatchBorder: accent, activeMatchColorOverviewRuler: accent } }
-    const found = direction > 0 ? search.current?.findNext(text, options) : search.current?.findPrevious(text, options)
-    if (!found) setFindResult({ resultIndex: -1, resultCount: 0 })
-    return Boolean(found)
+    selectingMatch.current = true
+    try {
+      const found = direction > 0 ? search.current?.findNext(text, options) : search.current?.findPrevious(text, options)
+      if (!found) setFindResult({ resultIndex: -1, resultCount: 0 })
+      return Boolean(found)
+    } finally { selectingMatch.current = false }
   }
   function applyQuoteSource() {
     const quote = quoteJumpRef.current?.quote

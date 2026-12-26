@@ -1,6 +1,19 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "./primitives.js"
+
+export function fileMenuKey(event: KeyboardEvent<HTMLDivElement>, close: () => void) {
+  if (event.key === "Tab") return close()
+  if (!["Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.key === "Escape") return close()
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)')]
+  const index = items.indexOf(document.activeElement as HTMLElement)
+  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+    : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+  items[next]?.focus()
+}
 
 /** Portal so the dock's scrolling toolbar doesn't clip its menus. */
 export function FileToolMenu({
@@ -84,22 +97,7 @@ export function FileToolMenu({
               className="menu file-tool-menu"
               role="menu"
               aria-label={menuLabel}
-              onKeyDown={(event) => {
-                if (event.key === "Tab") return close()
-                if (!["Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
-                event.preventDefault()
-                event.stopPropagation()
-                if (event.key === "Escape") return close()
-                const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
-                const index = items.indexOf(document.activeElement as HTMLElement)
-                const next =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? items.length - 1
-                      : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
-                items[next]?.focus()
-              }}
+              onKeyDown={event => fileMenuKey(event, close)}
             >
               {children(close)}
             </div>

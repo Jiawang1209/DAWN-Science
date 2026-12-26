@@ -3,6 +3,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
 import { CodeEditorPanel } from '../../src/ui/code-editor.js'
 import { KernelOutputRow } from '../../src/ui/views.js'
+import { KernelPlotGallery } from '../../src/ui/kernel-plot-gallery.js'
+import { KernelPlotImage } from '../../src/ui/kernel-plot-image.js'
+import { FilePreview } from '../../src/ui/files.js'
 import { createCodeEditorStore, type EditorScope } from '../../src/ui/state/code-editor.js'
 import type { Cell } from '../../src/protocol/notebook-cells.js'
 
@@ -36,6 +39,71 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('kernel image inspection', () => {
+  it.each([
+    // Fit uses the smaller scale of the two axes, including letterboxed images.
+    { source: 'file', natural: 1000, width: 960, height: 370, key: '-', expected: 25 },
+    { source: 'file', natural: 1000, width: 960, height: 370, key: '+', expected: 50 },
+    { source: 'plot', natural: 1000, width: 500, height: 760, key: '-', expected: 25 },
+    { source: 'plot', natural: 1000, width: 500, height: 760, key: '=', expected: 75 },
+    { source: 'file', natural: 200, width: 840, height: 500, key: '+', expected: 275 },
+    { source: 'plot', natural: 1000, width: 250, height: 250, key: '-', expected: 'fit' },
+    { source: 'plot', natural: 1000, width: 120, height: 120, key: '-', expected: 'fit' },
+    { source: 'plot', natural: 1000, width: 120, height: 120, key: '+', expected: 25 },
+    { source: 'file', natural: 100, width: 840, height: 400, key: '+', expected: 'fit' },
+    { source: 'file', natural: 100, width: 840, height: 500, key: '+', expected: 'fit' },
+    { source: 'file', natural: 100, width: 840, height: 500, key: '-', expected: 400 },
+    { source: 'file', natural: 0, width: 840, height: 500, key: '-', expected: 'fit' },
+  ])('steps from the fitted $source ($natural px in $width × $height) with $key to $expected', ({ source, width, height, key, expected, natural }) => {
+    render(source === 'file'
+      ? <FilePreview path="site.png" content={{ kind: 'image', mediaType: 'image/png', bytes: 20, base64: png }} />
+      : <KernelPlotImage mediaType="image/png" data={png} imageId="plot" />)
+    fireEvent.click(screen.getByRole('button', { name: source === 'file' ? '放大图片 site.png' : '放大图形' }))
+    const dialog = screen.getByRole('dialog')
+    const image = within(dialog).getByRole('img')
+    Object.defineProperties(image, { naturalWidth: { value: natural }, naturalHeight: { value: natural } })
+    vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, height))
+    fireEvent.keyDown(dialog, { key })
+    if (expected === 'fit') expect(within(dialog).queryByRole('slider')).toBeNull()
+    else expect(within(dialog).getByRole('slider').getAttribute('aria-valuetext')).toBe(expected + '%')
+    fireEvent.keyDown(dialog, { key: '0' })
+    expect(within(dialog).queryByRole('slider')).toBeNull()
+    expect(image.style.zoom).toBe('')
+  })
+
+  it('inspects file images at their actual size and returns to the trigger that opened the dialog', () => {
+    render(<FilePreview path="site.png" content={{ kind: 'image', mediaType: 'image/png', bytes: 20, base64: png }} />)
+    for (const name of ['放大图片 site.png', '放大预览']) {
+      const trigger = screen.getByRole('button', { name })
+      trigger.focus()
+      fireEvent.click(trigger)
+      const dialog = screen.getByRole('dialog', { name: 'site.png' })
+      expect(within(dialog).queryByRole('slider')).toBeNull()
+      fireEvent.click(within(dialog).getByRole('button', { name: '实际尺寸' }))
+      const slider = within(dialog).getByRole('slider')
+      expect(slider.getAttribute('aria-valuetext')).toBe('100%')
+      fireEvent.keyDown(dialog, { key: '+' })
+      expect(within(dialog).getByRole('img').style.zoom).toBe('1.25')
+      fireEvent.keyDown(dialog, { key: '-', ctrlKey: true })
+      expect(slider.getAttribute('aria-valuetext')).toBe('125%')
+      fireEvent.keyDown(dialog, { key: '0' })
+      expect(within(dialog).getByRole('img').style.zoom).toBe('')
+      fireEvent(dialog, new Event('cancel', { cancelable: true }))
+      expect(document.activeElement).toBe(trigger)
+    }
+  })
+
+  it('disables broken image zoom without blocking other file actions or a refreshed image', () => {
+    const image = { kind: 'image' as const, mediaType: 'image/png', bytes: 20, base64: png }
+    const download = vi.fn()
+    const panel = render(<FilePreview path="site.png" content={image} onDownload={download} />)
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.getByRole('alert').textContent).toBe('图片解码失败')
+    expect(screen.getByRole('button', { name: '放大预览' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '下载' }))
+    expect(download).toHaveBeenCalledWith('site.png')
+    panel.rerender(<FilePreview path="site.png" content={{ ...image }} onDownload={download} />)
+    expect(screen.getByRole('button', { name: '放大预览' }).hasAttribute('disabled')).toBe(false)
+  })
   it('opens a native dialog, toggles original size, and restores image focus on Escape, close, and backdrop', () => {
     render(<KernelOutputRow item={rich('image')} />)
     const trigger = screen.getByRole('button', { name: /^放大图形$/ })
@@ -91,6 +159,44 @@ describe('kernel image inspection', () => {
 })
 
 describe('conversation plot history', () => {
+  it('does not hijack a portalled menu, IME composition or modified shortcuts', () => {
+    const onBrowse = vi.fn()
+    render(<KernelPlotImage mediaType="image/png" data={png} imageId="plot" onAttach={vi.fn()} onBrowse={onBrowse} />)
+    const trigger = screen.getByRole('button', { name: '放大图形' })
+    fireEvent.keyDown(trigger, { key: 'ArrowRight', metaKey: true })
+    fireEvent.keyDown(trigger, { key: 'ArrowRight', shiftKey: true })
+    fireEvent.keyDown(trigger, { key: 'ArrowLeft', isComposing: true })
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog')
+    const stage = within(dialog).getByRole('img').parentElement!
+    fireEvent.keyDown(stage, { key: 'F10', shiftKey: true })
+    const item = within(dialog).getByRole('menuitem')
+    fireEvent.keyDown(item, { key: 'ArrowLeft' })
+    fireEvent.keyDown(item, { key: '+' })
+    expect(within(dialog).queryByRole('slider')).toBeNull()
+    expect(onBrowse).not.toHaveBeenCalled()
+    fireEvent.keyDown(item, { key: 'Escape' })
+    expect(document.activeElement).toBe(stage)
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  it('lets arrow keys browse in the dialog, except when operating zoom or panning the original', () => {
+    render(<KernelPlotGallery cells={[cell('one', 1, [rich('a'), rich('b', 'image/png', 'bmV3')])]} />)
+    fireEvent.click(screen.getByRole('button', { name: '放大图形' }))
+    const dialog = screen.getByRole('dialog')
+    const stage = within(dialog).getByRole('img').parentElement!
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' })
+    expect(within(dialog).getByRole('img').getAttribute('src')).toContain(png)
+    expect(document.activeElement).toBe(stage)
+    fireEvent.click(within(dialog).getByRole('button', { name: '实际尺寸' }))
+    fireEvent.keyDown(within(dialog).getByRole('slider'), { key: 'ArrowRight' })
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    expect(within(dialog).getByRole('img').getAttribute('src')).toContain(png)
+    fireEvent.click(within(dialog).getByRole('button', { name: '适应窗口' }))
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    expect(within(dialog).getByRole('img').getAttribute('src')).toContain('bmV3')
+  })
   it('follows latest, pins an older selection on incoming plots, and resumes follow when latest is chosen', () => {
     const { store, run, save } = setup()
     const first = cell('one', 1, [rich('a'), rich('b', 'image/jpeg', '/9j/AA==')])

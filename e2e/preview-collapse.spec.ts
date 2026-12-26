@@ -190,7 +190,12 @@ test.describe("产物收起", () => {
     const close = dock.getByRole("button", { name: "收起预览", exact: true })
     await expect(close).toBeVisible()
     await close.click()
-    await expect(dock.locator(".artifact-thumb-grid")).toBeVisible()
+    // 从会话打开后回到本轮全部产物，图片与脚本同列。焦点应回到刚收起的图。
+    const restored = dock.locator(".turn-artifacts .artifacts-list")
+    await expect(restored).toBeVisible()
+    await expect(restored.locator(".artifact-open")).toHaveCount(2)
+    await expect(restored.getByRole("button", { name: "outputs/figure.png", exact: true })).toBeFocused()
+    await expect(restored.getByRole("button", { name: "outputs/analysis.py", exact: true })).toBeVisible()
     await dock.getByRole("button", { name: "outputs/figure.png", exact: true }).click()
     await expect(dock.getByRole("button", { name: "回到清单", exact: true })).toBeVisible()
     await close.click()

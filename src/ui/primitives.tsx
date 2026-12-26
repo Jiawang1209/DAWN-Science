@@ -159,16 +159,19 @@ export function Loader({ label, inline }: { label: string; inline?: boolean }) {
  * 而「不知道下一步点哪里」正是本项目被打回三次的那个问题。
  */
 export function EmptyState({
+  icon,
   title,
   description,
   action,
 }: {
+  icon?: ReactNode
   title: string
   description?: string
   action?: ReactNode
 }) {
   return (
     <div className="state-block">
+      {icon && <span className="state-symbol" aria-hidden="true">{icon}</span>}
       <p className="state-title">{title}</p>
       {description ? <p className="state-desc">{description}</p> : null}
       {action ? <div className="state-action">{action}</div> : null}

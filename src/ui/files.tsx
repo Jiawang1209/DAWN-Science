@@ -1,9 +1,11 @@
 import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
+import { DockIcon } from "./dock-icons.js"
 import { FileTurnContext, useChangeHover } from "./change-hover.js"
 import { 行数统计 } from "./review.js"
 import { FileSortMenu, sortedEntries, useFileSort, type FileSort } from "./file-sort.js"
 import { FileMachine, FileToolbar } from "./file-toolbar.js"
+import { fileMenuKey } from "./file-tool-menu.js"
 import { PublishAnalysis, type ReportOptions } from "./conversation-code.js"
 import { FileUploadMenu } from "./file-upload-menu.js"
 import { FileNavigationBar } from "./file-navigation-bar.js"
@@ -24,7 +26,7 @@ import type { DirectoryNavigation } from "./state/file-navigation.js"
  * agent 没碰过的数据文件、上一次会话留下的东西，那些只能靠翻。
  */
 import { CodeEditingContext } from './code-editing-context.js'
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 import { 在组词 } from "./ime.js"
 import type { ResponseOf } from "../protocol/index.js"
@@ -52,6 +54,8 @@ import {
   压缩包文件图标,
   PDF文件图标,
   下载图标,
+  删除图标,
+  放大预览图标,
   返回图标,
   外部打开图标,
 } from "./icons.js"
@@ -149,12 +153,52 @@ export interface 行操作 {
   onNote: (msg: string) => void
 }
 
-type TreeMenuPosition = { top: number; left: number; anchorLeft?: number }
+type TreeMenuPosition = { top: number; left: number; anchorLeft?: number; origin?: HTMLElement }
+
+/** Move between visible rows without opening a file. Tab still reaches the per-row controls. */
+function navigateTree(e: ReactKeyboardEvent<HTMLElement>) {
+  if (e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || 在组词(e)) return
+  const row = e.target as HTMLButtonElement
+  if (!row.matches(".tree-row")) return
+  const node = row.parentElement!
+  if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    const more = node.querySelector<HTMLButtonElement>(":scope > .row-actions .row-more")
+    if (!more) return
+    e.preventDefault()
+    e.stopPropagation()
+    more.click()
+    return
+  }
+  if (e.shiftKey) return
+  let next: HTMLButtonElement | undefined | null
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const open = row.getAttribute("aria-expanded")
+    const forward = e.key === "ArrowRight"
+    if ((forward && open === "false") || (!forward && open === "true")) {
+      e.preventDefault()
+      row.click()
+      return
+    }
+    next = forward ? node.querySelector(":scope > .tree-list > li > .tree-row")
+      : node.parentElement?.closest(".tree-node")?.querySelector(":scope > .tree-row")
+  } else if (["Home", "End", "ArrowDown", "ArrowUp"].includes(e.key)) {
+    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".tree-row")]
+    next = e.key === "Home" ? rows[0] : e.key === "End" ? rows.at(-1)
+      : rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)]
+  }
+  if (next) {
+    e.preventDefault()
+    next.focus()
+  }
+}
 
 function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: string; name: string; kind: "file" | "dir"; 操作: 行操作; 位置: TreeMenuPosition; onClose: () => void }) {
   const menuRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [])
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose() } }
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose() } }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
   }, [onClose])
@@ -189,7 +233,8 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
   return createPortal(
     <>
       <div className="menu-scrim" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
-      <div ref={menuRef} className="row-menu tree-row-menu" role="menu" aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)} style={position}>
+      <div ref={menuRef} className="row-menu tree-row-menu" role="menu" onKeyDown={event => fileMenuKey(event, onClose)}
+        aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)} style={position}>
         {操作.dock?.menu({ path, name, file: kind === "file" }, onClose)}
         {相对 !== undefined ? (
           <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(相对 || ".", tf("已复制相对路径：{0}", 相对 || "."))}>
@@ -236,13 +281,22 @@ function 行操作钮({ path, name, kind, 操作, 菜单, 设菜单 }: { path: s
         size="icon"
         className="row-more"
         ref={按钮}
+        aria-haspopup="menu"
         aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)}
         aria-expanded={Boolean(菜单)}
-        onClick={(e) => 设菜单(菜单 ? undefined : 菜单位置(e, 按钮.current))}
+        onClick={(e) => {
+          const row = e.currentTarget.closest(".tree-node")?.querySelector<HTMLElement>(":scope > .tree-row")
+          const origin = row && row === document.activeElement ? row : e.currentTarget
+          设菜单(菜单 ? undefined : { ...菜单位置(e, 按钮.current), origin })
+        }}
       >
         ⋯
       </Button>
-      {菜单 ? <TreeRowMenu path={path} name={name} kind={kind} 操作={操作} 位置={菜单} onClose={() => 设菜单(undefined)} /> : null}
+      {菜单 ? <TreeRowMenu path={path} name={name} kind={kind} 操作={操作} 位置={菜单} onClose={() => {
+        设菜单(undefined)
+        const origin = 菜单.origin ?? 按钮.current
+        origin?.focus({ preventScroll: true })
+      }} /> : null}
     </span>
   )
 }
@@ -260,6 +314,7 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
   const editing = useContext(CodeEditingContext)
   const turn = useContext(FileTurnContext)
   const change = turn?.files.get(path)
+  const fileKind = 文件类按名字(e.name, "file")
   const hover = useChangeHover(change === "new" ? undefined : change, turn?.review)
   const [菜单, 设菜单] = useState<TreeMenuPosition | undefined>(undefined)
   /**
@@ -281,6 +336,8 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                   <Row
                     className="tree-row"
                     data-dock-path={path} data-dock-kind="file" data-dock-dir={parentFilePath(path) ?? undefined}
+                    data-file-kind={fileKind}
+                    aria-current={selected === path || undefined}
                     active={selected === path}
                     style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth + 1} * var(--dawn-space-3))` }}
                     onClick={() => onSelect(path)}
@@ -291,13 +348,13 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                         ? (ev) => {
                             ev.preventDefault()
                             ev.stopPropagation()
-                            设菜单(菜单位置(ev))
+                            设菜单({ ...菜单位置(ev), origin: ev.currentTarget })
                           }
                         : undefined
                     }
                   >
                     <span className="name">
-                      <类型图标 类={文件类按名字(e.name, "file")} />
+                      <类型图标 类={fileKind} />
                       {e.name}
                     </span>
                     {change ? <span className="file-turn-status">
@@ -343,7 +400,7 @@ function DirNode({
   depth: number
   selected: string | undefined
   onSelect: (path: string) => void
-  load: (path: string) => Promise<Listing>
+  load: (path: string, signal: AbortSignal) => Promise<Listing>
   /** 悬停卡往哪儿报。树根那一行不弹 */
   浮?: ((x: 悬停浮层 | undefined) => void) | undefined
   /** 行上的操作（复制路径、插进输入框、删）。**给了才画那颗「⋯」**；树根那一行不画 */
@@ -383,22 +440,31 @@ function DirNode({
    * **收到过的那个令牌**。用来分辨「第一次读」与「被要求重读」——
    * 后者要清掉上一次的错误（上一次读失败的目录，重读时应当有机会成功）。
    */
-  const 读过的令牌 = useRef<number | undefined>(undefined)
+  const snapshot = useRef<{ path: string; token: number | undefined } | undefined>(undefined)
+  // Callers can pass an inline loader. Only opening or refreshing starts a new read.
+  const loader = useRef(load)
+  useEffect(() => { loader.current = load }, [load])
 
   useEffect(() => {
     if (!open) return
-    const 要重读 = 读过的令牌.current !== undefined && 读过的令牌.current !== 刷新令牌
-    // 已经读到了、也没人要求重读，就不再问
-    if (!要重读 && (listing || error)) return
-    读过的令牌.current = 刷新令牌
-    load(path)
+    if (snapshot.current?.path === path && snapshot.current.token === 刷新令牌) return
+    const controller = new AbortController()
+    const request = { path, token: 刷新令牌 }
+    loader.current(path, controller.signal)
       .then((r) => {
+        if (controller.signal.aborted) return
+        snapshot.current = request
         setListing(r)
         // **重读成功就把上一次的错抹掉**：留着的话人看到的是一段过期的坏消息
         setError(undefined)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-  }, [open, listing, error, load, path, 刷新令牌])
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return
+        snapshot.current = request
+        setError(e instanceof Error ? e.message : String(e))
+      })
+    return () => controller.abort()
+  }, [open, path, 刷新令牌])
 
   return (
     <li
@@ -410,6 +476,7 @@ function DirNode({
       {depth > 0 || !onBrowse || 操作?.onDownloadDir ? <Row
         className="tree-row"
         data-dock-path={path} data-dock-kind="dir" data-dock-dir={path}
+        aria-expanded={open}
         active={focusedDirectory === path}
         /* 缩进量**是数据**（树的层级），不是设计决定——与内核占比条同一条理由 */
         style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth} * var(--dawn-space-3))` }}
@@ -420,7 +487,7 @@ function DirNode({
             ? (e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                设菜单(菜单位置(e))
+                设菜单({ ...菜单位置(e), origin: e.currentTarget })
               }
             : undefined
         }
@@ -455,7 +522,7 @@ function DirNode({
           <Loader label={t("正在读目录")} inline />
         ) : (
           <ul className="tree-list">
-            {projectRoot && !listing.entries.length && !listing.omitted &&
+            {(projectRoot || !listing.ignored) && !listing.entries.length && !listing.omitted &&
               <li className="tree-note hint">{t("暂无可显示的文件")}</li>}
             {entries?.map((e) =>
               e.kind === "dir" ? (
@@ -557,20 +624,22 @@ export function FilePreview({
   onOpenFile?: ((path: string) => void) | undefined
 }) {
   if (!path) {
-    return <EmptyState title={t("选一个文件")} description={t("上面是这台机器上的目录。")} />
+    return <EmptyState icon={<DockIcon who="files" />} title={t("选一个文件")} description={t("上面是这台机器上的目录。")} />
   }
   if (!content) return <Loader label={t("正在读文件")} />
   if (content.kind === "pdf" || content.kind === "image") return <VisualFilePreview path={path} content={content} onOpenExternally={onOpenExternally} onDownload={onDownload} onDelete={onDelete} 进废纸篓={进废纸篓} navigation={navigation} fitContainer={fitContainer} onClosePreview={onClosePreview} onLocate={onLocate} />
   const script = content.kind === "text" && content.mediaType !== "text/markdown"
+  const readingLabel = readingExpanded ? t("还原") : t("展开阅读")
+  const deleteLabel = 进废纸篓 ? t("移到废纸篓") : t("永久删除")
   const actions = <>
-    {onLocate ? <Button variant="ghost" size="icon" aria-label={t("打开所在目录")} onClick={onLocate}><文件夹描边图标 /></Button> : null}
-    {onLocate && onOpenExternally ? <Button variant="ghost" size="icon" aria-label={t("用系统程序打开")} onClick={() => onOpenExternally(path)}><外部打开图标 /></Button> : null}
-    {canExpandFilePreview(content) && onToggleReading ? <Button variant="ghost" size="sm" aria-expanded={readingExpanded} onClick={onToggleReading}>
-        {readingExpanded ? t("还原") : t("展开阅读")}
+    {onLocate ? <Button variant="ghost" size="icon" aria-label={t("打开所在目录")} data-tooltip={t("打开所在目录")} onClick={onLocate}><文件夹描边图标 /></Button> : null}
+    {onLocate && onOpenExternally ? <Button variant="ghost" size="icon" aria-label={t("用系统程序打开")} data-tooltip={t("用系统程序打开")} onClick={() => onOpenExternally(path)}><外部打开图标 /></Button> : null}
+    {canExpandFilePreview(content) && onToggleReading ? <Button variant="ghost" size="sm" aria-expanded={readingExpanded} aria-label={readingLabel} data-tooltip={readingLabel} onClick={onToggleReading}>
+        {readingExpanded ? <面板宽度图标 expand={false} /> : <放大预览图标 />}<span>{readingLabel}</span>
       </Button> : null}
     {onDownload ? (
-      <Button variant="ghost" size="sm" onClick={() => onDownload(path)}>
-        {t("下载")}
+      <Button variant="ghost" size="sm" aria-label={t("下载")} data-tooltip={t("下载")} onClick={() => onDownload(path)}>
+        <下载图标 /><span>{t("下载")}</span>
       </Button>
     ) : null}
     {/**
@@ -581,8 +650,8 @@ export function FilePreview({
       * 一边可恢复一边不可恢复——**这次的代价是数据**。
       */}
     {onDelete && !script ? (
-      <Button variant="ghost" size="sm" onClick={() => onDelete(path)}>
-        {进废纸篓 ? t("移到废纸篓") : t("永久删除")}
+      <Button variant="ghost" size="sm" aria-label={deleteLabel} data-tooltip={deleteLabel} onClick={() => onDelete(path)}>
+        <删除图标 /><span>{deleteLabel}</span>
       </Button>
     ) : null}
   </>
@@ -590,7 +659,7 @@ export function FilePreview({
   return (
     <div className={`preview${script ? " preview-script" : " preview-document"}${onClosePreview ? " preview-collapsible" : ""}`}>
       <header className="preview-head" tabIndex={0}>
-        <span className="name" tabIndex={0} aria-label={path}>{path.split("/").pop() || path}</span>
+        <span className="name" tabIndex={0} aria-label={path} title={path}>{path.split("/").pop() || path}</span>
         <div className="script-preview-actions">{actions}</div>
         {onClosePreview ? <PreviewCloseButton onClose={onClosePreview} /> : null}
       </header>
@@ -613,7 +682,7 @@ export function FilePreviewContent({path,content,onOpenExternally,readFile,onOpe
   if(content.kind === "pdf") return <PdfCanvas path={path} base64={content.base64} range={content.range}/>
   return <>
       {content.kind === "table" ? (
-        <数据表 t={content.table} />
+        <数据表 key={path} path={path} t={content.table} />
       ) : content.kind === "text" ? (
         <>
           {/* Markdown渲染，脚本只上色；不通过Markdown重写代码原文。 */}
@@ -677,10 +746,11 @@ const 类型名 = [
   msgid("空"),
 ] as const
 
-function 数据表({ t: 表 }: { t: Extract<FileContent, { kind: "table" }>["table"] }) {
+function 数据表({ path, t: 表 }: { path: string; t: Extract<FileContent, { kind: "table" }>["table"] }) {
+  const summary = useId()
   return (
     <div className="table-preview">
-      <p className="table-summary">
+      <p className="table-summary" id={summary}>
         {表.totalRows === undefined
           ? tf("{0} 列 · 行数未知（文件没读完）", String(表.columns.length))
           : tf("{0} 行 × {1} 列", String(表.totalRows), String(表.columns.length))}
@@ -690,12 +760,12 @@ function 数据表({ t: 表 }: { t: Extract<FileContent, { kind: "table" }>["tab
       {表.columns.length === 0 ? (
         <EmptyState title={t("这个文件里没有列")} description={t("它可能是空的，或者不是分隔文本。")} />
       ) : (
-        <div className="table-scroll">
-          <table className="data-table">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label={path} aria-describedby={summary}>
+          <table className="data-table" aria-label={path}>
             <thead>
               <tr>
                 {表.columns.map((c, i) => (
-                  <th key={`${c.name}-${i}`}>
+                  <th scope="col" key={`${c.name}-${i}`}>
                     <span className="col-name">{c.name}</span>
                     {/* 类型与缺失各占一行：**它们是两个问题**，挤在一起谁都看不清 */}
                     <span className="col-type">{tf("推断：{0}", t(c.inferred))}</span>
@@ -710,7 +780,7 @@ function 数据表({ t: 表 }: { t: Extract<FileContent, { kind: "table" }>["tab
               {表.rows.map((r, i) => (
                 <tr key={i}>
                   {表.columns.map((_c, j) => (
-                    <td key={j}>{r[j] ?? ""}</td>
+                    <td key={j} title={r[j] || undefined}>{r[j] ?? ""}</td>
                   ))}
                 </tr>
               ))}
@@ -1045,12 +1115,16 @@ export function FilesView({
   // An unchanged Markdown document may reference a newly overwritten figure.
   // Scope its image reads to the current snapshot, not to every tree render.
   const readPreviewAsset = useMemo(() => readFile && ((path: string) => readFile(path)), [readFile, content])
-  const trackedLoadDir = useMemo(() => async (path: string) => {
+  const trackedLoadDir = useMemo(() => async (path: string, signal: AbortSignal) => {
+    // Retire superseded reads immediately. The transport may still be waiting on a remote host.
+    const finish = () => setDirectoryLoads(n => n - 1)
     setDirectoryLoads(n => n + 1)
+    signal.addEventListener("abort", finish, { once: true })
     try {
       return await loadDir(path)
     } finally {
-      setDirectoryLoads(n => n - 1)
+      signal.removeEventListener("abort", finish)
+      if (!signal.aborted) finish()
     }
   }, [loadDir])
   /** 悬停在哪一行上（那张卡是 fixed 的，画在面板最外层） */
@@ -1081,14 +1155,17 @@ export function FilesView({
     [路径, onInsert, onDelete, onDeleteDir, onDownload, onDownloadDirectory, canModifyPath, dock],
   )
   // 打字停 250ms 再搜；结果回来时查询已经变了就丢掉——晚到的旧结果不许盖新的
+  const searchTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!搜着 || !search) return
     const q = 查询.trim()
-    if (!q) {
+    if (!搜着 || !search || !q) {
+      设搜忙(false)
       设结果(undefined)
       设搜错(undefined)
       return
     }
+    设结果(undefined)
+    设搜错(undefined)
     let 作废 = false
     const id = setTimeout(() => {
       设搜忙(true)
@@ -1207,9 +1284,12 @@ export function FilesView({
       placeholder={t("输文件名的一部分，Esc 退出搜索")}
       onChange={(e) => 设查询(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !在组词(e)) {
+          e.preventDefault()
+          e.stopPropagation()
           设搜着(false)
           设查询("")
+          searchTrigger.current?.focus({ preventScroll: true })
         }
       }}
     />
@@ -1278,6 +1358,7 @@ export function FilesView({
             refresh={refresh} refreshing={refreshing}
             search={search ? (
               <Button
+                ref={searchTrigger}
                 variant="ghost"
                 size="icon"
                 aria-label={搜着 ? t("退出搜索") : t("搜文件名")}
@@ -1380,7 +1461,7 @@ export function FilesView({
           }}
         />
       ) : (
-      <nav className="file-tree" data-dock-dir={根} aria-label={t("工作区文件")}>
+      <nav className="file-tree" data-dock-dir={根} aria-label={t("工作区文件")} onKeyDown={navigateTree}>
         <ul className="tree-list">
           {/**
             * `key` **只跟着根走**：换根要重新挂载，否则上一处的列表还留在那儿。

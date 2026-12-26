@@ -8,6 +8,20 @@ import type {RunOverview} from '../../src/protocol/run-overview.js'
 const task=(id:string,deps:string[]):TeamSnapshot['tasks'][number]=>({id,subject:id,dependencies:deps,status:'pending',attempt:1,createdAt:1,updatedAt:1})
 const team:TeamSnapshot={id:'team',captainSessionId:'p',name:'test',goal:'goal',createdAt:1,members:[],tasks:[task('check',[]),task('analyze',['check']),task('review',['analyze'])],messages:[],taskSeq:3}
 const snapshot:RunOverview={ownerSessionId:'p',source:'live',runs:[]}
+it('trims pasted search text and consumes Escape only to clear a nonempty member search',()=>{
+ const runs:RunOverview['runs']=['reader','reviewer'].map(id=>({id,kind:'subagent',label:id,address:['call','0'],state:'running',phase:'running',epoch:1,updatedAt:1,contract:false,inputVersions:0,outputVersions:0}))
+ const view=render(<CollaborationWorkflow snapshot={{...snapshot,runs}} onSelect={()=>{}}/>)
+ const field=view.getByRole('searchbox',{name:'搜索协作成员'}) as HTMLInputElement
+ fireEvent.change(field,{target:{value:'  READER  '}})
+ expect(view.container.querySelectorAll('[data-member-card]')).toHaveLength(1)
+ expect(fireEvent.keyDown(field,{key:'Escape',isComposing:true})).toBe(true)
+ expect(field.value).not.toBe('')
+ expect(fireEvent.keyDown(field,{key:'Escape'})).toBe(false)
+ expect(field.value).toBe('')
+ expect(view.container.querySelectorAll('[data-member-card]')).toHaveLength(2)
+ expect(fireEvent.keyDown(field,{key:'Escape'})).toBe(true)
+ view.unmount()
+})
 it('draws only actual task dependencies and routes selection by task ID',()=>{
  const choose=vi.fn();const view=render(<CollaborationWorkflow snapshot={snapshot} team={team} selected={collaborationTaskKey('team','analyze')} onSelect={choose}/>);
  expect(view.container.querySelectorAll('[data-workflow-edge]')).toHaveLength(2)

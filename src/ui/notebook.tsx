@@ -9,11 +9,13 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { StickToBottom } from "use-stick-to-bottom"
 import { 回到底部 } from "./back-to-bottom.js"
 import { CodeLines } from "./code-lines.js"
+import { 笔记本文件图标 } from "./icons.js"
 import type { KernelState } from "../protocol/index.js"
 import { Button, EmptyState, 导出提示, type 导出提示态 } from "./primitives.js"
 import { InterpreterPicker } from "./interpreter-picker.js"
 import { KernelOutputRow } from "./views.js"
 import { t, tf } from "./i18n/index.js"
+import { 在组词 } from "./ime.js"
 /**
  * 探测结果的形状**只有一份**，住在首启向导里（它先有的）。这里是 `import type`——
  * 编译期就擦掉，笔记本格不会因此把向导拖进来。再抄一份结构一样的类型只会让两边慢慢走散。
@@ -26,6 +28,8 @@ import type { Cell, 语言 } from "../protocol/notebook-cells.js"
 // ───────────────────────── 面板（Task 7，spec §5/§6） ─────────────────────────
 
 const 语言名: Record<语言, string> = { python: "Python", R: "R" }
+const runShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+  ? "⌘↩" : "Ctrl+Enter"
 
 /** 胶囊上的状态词。**「未起」不是一个状态**——没挂的内核压根不画胶囊 */
 function 状态词(state: KernelState["state"]): string {
@@ -54,7 +58,7 @@ function 时刻(ms: number): string {
  *
  * - 头：每台**挂着的**内核一颗胶囊；只有 `busy` 的旁边才有「中断」；右边「变量 →」交给外面切面板。
  * - 非 native 会话：整格一句「这种会话没有内核，笔记本不可用」，不画空清单也不画输入框。
- * - 没内核也没 cell：输入框上方一句「这段对话还没有内核」——输入框照常可用，敲一句就会起内核。
+ * - 没内核也没 cell：在执行记录区提示可用语言，输入框照常可用。
  * - 有 cell 但内核缺省 / 全退出：顶上提示条「内核已重起…」——上面 cell 的变量已经不在了，别让它们看起来像当前状态。
  * - 输出复用 `KernelOutputRow`，**不传 `currentKernel`**：笔记本里不标陈旧，胶囊已经说明了状态。
  * - 输入草稿与语言是本地状态，**按会话 key 重挂**（外面负责给 key），不持久化。
@@ -94,8 +98,8 @@ export function NotebookPanel({
   /** 导出 .ipynb / .md（2026-08-27）。不给就没有那两颗按钮 */
   onExport?: ((format: "ipynb" | "md") => Promise<{ path: string; cells: number }>) | undefined
 }) {
-  /** 语言缺省跟最近一个**语言已知**的 cell；没有就 Python。只在挂上时算一次 */
-  const [language, setLanguage] = useState<语言>(() => {
+  /** 两门都能用时，初始语言跟最近一个语言已知的 cell；没有就 Python。 */
+  const [recentLanguage] = useState<语言>(() => {
     const 最近 = [...cells].reverse().find((c) => c.languageKnown && c.language !== undefined)
     return 最近?.language ?? "python"
   })
@@ -148,6 +152,13 @@ export function NotebookPanel({
     remoteLabel && sessionKind === "native"
       ? (["python", "R"] as const).filter((l) => !(l === "python" ? remoteInterpreters?.python : remoteInterpreters?.r))
       : []
+  // 远端首次配置可能晚于挂载。记住第一次可用的语言，补配另一门时不更改草稿的执行目标。
+  const [chosenLanguage, setLanguage] = useState<语言>()
+  const language = chosenLanguage ?? (未配.length === 1 ? (未配[0] === "python" ? "R" : "python") : recentLanguage)
+  useEffect(() => {
+    if (!chosenLanguage && 未配.length < 2) setLanguage(language)
+  }, [chosenLanguage, language, 未配.length])
+  const languageUnavailable = 未配.includes(language)
   const [探到, 设探到] = useState<探测结果 | undefined>(undefined)
   const [探测中, 设探测中] = useState(false)
   const [探测错, 设探测错] = useState<string | undefined>(undefined)
@@ -257,7 +268,7 @@ export function NotebookPanel({
 
   const run = async () => {
     const code = draft
-    if (running || code.trim() === "") return
+    if (running || languageUnavailable || code.trim() === "") return
     setRunError(undefined)
     try {
       const inputs=inputFiles.split('\n').map(path=>path.trim()).filter(Boolean).slice(0,50)
@@ -272,7 +283,7 @@ export function NotebookPanel({
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // 中文输入法组合中的回车是在选字，不是在下命令——放过去
-    if (e.nativeEvent.isComposing) return
+    if (在组词(e)) return
     // ⌘↩ / Ctrl↩ 跑；Shift↩ 与裸回车都是换行，交给 textarea 自己
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
       e.preventDefault()
@@ -283,9 +294,10 @@ export function NotebookPanel({
   return (
     <div className="nb">
       <div className="nb-head">
+        {没内核 && cells.length === 0 ? <strong>{t("笔记本")}</strong> : null}
         {kernels?.map((k) => (
           <span key={k.language} className={`nb-pill nb-pill-${k.state}`}>
-            <span className="nb-pill-label">
+            <span className="nb-pill-label" role="status">
               {`${语言名[k.language]}${remoteLabel ? ` · ${remoteLabel}` : ""} · ${中断中.has(k.language) ? t("正在中断…") : 状态词(k.state)}`}
             </span>
             {k.state === "busy" && !中断中.has(k.language) ? (
@@ -337,6 +349,11 @@ export function NotebookPanel({
       {/* 贴底滚动与对话区同一个库：贴在底部时才跟随新 cell，用户上翻了就撒手（spec §5） */}
       <StickToBottom className="nb-cells" resize="smooth" initial="smooth">
         <StickToBottom.Content className="nb-cells-inner">
+        {没内核 && cells.length === 0 ? <EmptyState
+          icon={<笔记本文件图标 />}
+          title={未配[0] === "python" ? t("使用 R 内核运行代码") : 未配[0] === "R" ? t("使用 Python 内核运行代码") : t("使用 R 或 Python 内核运行代码")}
+          description={t("这段对话还没有内核")}
+        /> : null}
         {cells.map((c) => (
           // 被中断的那格不挂 `nb-cell-error`（2026-09-25 复审 I-2）：红槽说「它错了」，而它是被停下的
           <div key={c.id} className={`nb-cell nb-cell-${c.interrupted ? "interrupted" : c.status}`}>
@@ -370,9 +387,8 @@ export function NotebookPanel({
       </StickToBottom>
 
       <div className="nb-composer">
-        {没内核 && cells.length === 0 ? <p className="nb-hint">{t("这段对话还没有内核")}</p> : null}
-        {error !== undefined ? <p className="field-error">{error}</p> : null}
-        {runError !== undefined ? <p className="field-error">{runError}</p> : null}
+        {error !== undefined ? <p className="field-error" role="alert">{error}</p> : null}
+        {runError !== undefined ? <p className="field-error" role="alert">{runError}</p> : null}
         <div className="nb-composer-row">
           <select
             className="control nb-lang-select"
@@ -381,10 +397,11 @@ export function NotebookPanel({
             disabled={running}
             onChange={(e) => setLanguage(e.target.value as 语言)}
           >
-            <option value="python">Python</option>
-            <option value="R">R</option>
+            <option value="python" disabled={未配.includes("python")}>Python</option>
+            <option value="R" disabled={未配.includes("R")}>R</option>
           </select>
-          <Button size="sm" variant="primary" disabled={running || draft.trim() === ""} onClick={() => void run()}>
+          <kbd aria-hidden="true">{runShortcut}</kbd>
+          <Button size="sm" variant="primary" disabled={running || languageUnavailable || draft.trim() === ""} onClick={() => void run()}>
             {running ? t("运行中…") : t("跑")}
           </Button>
         </div>
@@ -393,8 +410,9 @@ export function NotebookPanel({
           rows={4}
           value={draft}
           disabled={running}
-          placeholder={tf("在 {0} 内核里跑一句…（⌘↩ 运行）", 语言名[language])}
+          placeholder={tf("{0} 代码", 语言名[language])}
           aria-label={t("要跑的代码")}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
         />

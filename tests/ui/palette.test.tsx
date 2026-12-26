@@ -206,3 +206,31 @@ describe("命令面板 · 状态不留残渣", () => {
     expect($paletteOpen.get()).toBe(false)
   })
 })
+
+it("缩短列表后选中首个可用命令，Enter 不会误触旧索引", () => {
+  const run = vi.fn()
+  render(<CommandPalette commands={[
+    cmd({ id: "first", title: "打开脚本", run }),
+    cmd({ id: "second", title: "关闭面板" }),
+  ]} />)
+  open()
+  const box = screen.getByRole("combobox")
+  fireEvent.keyDown(box, { key: "ArrowDown" })
+  fireEvent.change(box, { target: { value: "打开" } })
+  const first = screen.getByRole("option")
+  expect(first.getAttribute("aria-selected")).toBe("true")
+  expect(box.getAttribute("aria-activedescendant")).toBe(first.id)
+  fireEvent.keyDown(box, { key: "Enter" })
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
+it("Esc 返回打开命令面板前的焦点，Tab 不进入背景", () => {
+  render(<><textarea aria-label="备忘" /><CommandPalette commands={CMDS} /></>)
+  const opener = screen.getByRole("textbox")
+  opener.focus()
+  open()
+  const box = screen.getByRole("combobox")
+  expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(false)
+  fireEvent.keyDown(box, { key: "Escape" })
+  expect(document.activeElement).toBe(opener)
+})

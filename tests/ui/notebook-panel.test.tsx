@@ -104,7 +104,11 @@ describe("NotebookPanel · 空态与提示条", () => {
   it("没有内核也没有 cell → 「这段对话还没有内核」，输入框仍在", () => {
     render(<NotebookPanel {...基本} kernels={undefined} cells={[]} />)
     expect(screen.getByText("这段对话还没有内核")).toBeTruthy()
-    expect(screen.getByRole("textbox")).toBeTruthy()
+    const editor = screen.getByRole("textbox")
+    expect(editor.getAttribute("aria-keyshortcuts")).toBe("Meta+Enter Control+Enter")
+    expect(editor.getAttribute("placeholder")).toBe("Python 代码")
+    fireEvent.change(screen.getByRole("combobox", {name:"语言"}), {target:{value:"R"}})
+    expect(editor.getAttribute("placeholder")).toBe("R 代码")
     expect(screen.queryByText(/内核已重起/)).toBeNull()
   })
 
@@ -283,6 +287,9 @@ describe("NotebookPanel · 输入框", () => {
     act(() => {
       box.dispatchEvent(ev)
     })
+    fireEvent.compositionStart(box)
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229, ctrlKey: true })
+    fireEvent.compositionEnd(box)
     expect(onRun).not.toHaveBeenCalled()
   })
 
@@ -365,6 +372,32 @@ describe("NotebookPanel · 导出", () => {
 })
 
 describe("NotebookPanel · 远端（远程内核，2026-09-03）", () => {
+  it.each([false, true])("只有 R 时输入提示、语言选择和实际运行都用 R（首次配置 %s）", async (firstSetup) => {
+    const onRun = vi.fn(async () => {})
+    const panel = (interpreters: { r?: string; python?: string }) => (
+      <NotebookPanel {...基本} remoteLabel="remote" remoteInterpreters={interpreters} onRun={onRun} cells={[]} kernels={[]} />
+    )
+    const r = { r: "/srv/bin/R" }
+    const { rerender } = render(panel(firstSetup ? {} : r))
+    if (firstSetup) {
+      expect(screen.queryByRole("textbox", { name:"要跑的代码" })).toBeNull()
+      rerender(panel(r))
+    }
+    expect(screen.getByText("使用 R 内核运行代码")).toBeTruthy()
+    const language = screen.getByRole("combobox", { name:"语言" }) as HTMLSelectElement
+    const input = screen.getByRole("textbox", { name:"要跑的代码" })
+    expect(language.value).toBe("R")
+    expect(input.getAttribute("placeholder")).toBe("R 代码")
+    fireEvent.change(input, { target: { value:"x <- 2" } })
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name:"跑" })) })
+    expect(onRun).toHaveBeenCalledWith("R", "x <- 2")
+    rerender(panel({ ...r, python:"/srv/bin/python" }))
+    expect(language.value).toBe("R")
+    fireEvent.change(language, { target: { value:"python" } })
+    rerender(panel({ ...r, python:"/srv/other/python" }))
+    expect(language.value).toBe("python")
+  })
+
   it("两门都没配：整格是选择器，没有输入框；挂上时自动探一次", async () => {
     const 探 = vi.fn(async () => ({
       python: [{ path: "/srv/bio/bin/python", source: "PATH" as const, version: "3.11.9", kernelPackage: "present" as const }],

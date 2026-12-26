@@ -46,7 +46,7 @@ test('DAWN searches offscreen history and finds prior input without submitting o
   expect(exported).not.toContain('KEEP_SEARCH_DRAFT'); expect(await turns()).toBe(1)
 })
 
-test('Normal searches retained output with matches and no-results while preserving the Shell draft', async ({ dawn }) => {
+test('Normal searches retained output with matches and no-results while preserving the Shell draft', async ({ dawn }, info) => {
   const { page } = dawn; await open(page)
   await expect(page.getByRole('button', { name: '导出会话', exact: true })).toBeDisabled()
   await input(page, "printf 'NORMAL_SEARCH_ROW_A\\nNORMAL_SEARCH_ROW_B\\n'", true)
@@ -59,9 +59,16 @@ test('Normal searches retained output with matches and no-results while preservi
   await query.press('Enter'); await query.press('Shift+Enter')
   await query.fill('不存在的内容'); await expect(page.locator('.terminal-find [role="status"]')).toContainText('没有匹配结果')
   await query.press('Escape'); await expect(query).toBeHidden(); await expect(screen).toContainText('printf UNSENT_SHELL_DRAFT')
-  await page.keyboard.press('Control+u'); await page.keyboard.press('Meta+f'); await expect(query).toBeVisible()
+  await page.keyboard.press('Meta+f'); await expect(query).toBeVisible()
   await query.fill('NORMAL_SEARCH_ROW_B'); await expect(page.locator('.terminal-find [role="status"]')).toContainText(/\d+\/\d+/)
-  await page.getByRole('button', { name: '关闭终端搜索', exact: true }).click()
+  const close = page.getByRole('button', { name: '关闭终端搜索', exact: true })
+  await close.focus()
+  await expect(page.getByRole('toolbar', { name: '选中文字操作', exact: true })).toBeHidden()
+  await page.locator('.dock').screenshot({ path: info.outputPath('terminal-find.png'), scale: 'css', animations: 'disabled' })
+  await close.press('Enter')
+  await expect(query).toBeHidden()
+  await expect(screen).toContainText('printf UNSENT_SHELL_DRAFT')
+  await page.keyboard.press('Control+u')
   await page.locator('.dock .xterm-helper-textarea').focus(); await page.keyboard.press('Control+r'); await page.keyboard.type('NORMAL_SEARCH_ROW_A')
   await expect(screen).toContainText(/(?:reverse|bck)-i-search/); await page.keyboard.press('Escape'); await page.keyboard.press('Control+u')
 })

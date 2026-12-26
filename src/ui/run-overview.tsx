@@ -126,10 +126,10 @@ export function RunOverview({planningGoal,client,sessionId,onView,team,onPrepare
     <Button ref={topExpandTrigger} variant={dockChart?"ghost":"outline"} size="sm" disabled={!sessionId}
       aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded}
       onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>
-     {dockChart?<放大预览图标/>:null}<span>{expanded?t("返回 DAWN 对话"):t("编排视图")}</span>
+     {!expanded?<放大预览图标/>:null}<span>{expanded?t("返回 DAWN 对话"):t("编排视图")}</span>
     </Button>
     <Button variant="ghost" size={dockChart?"icon":"sm"} aria-label={t("刷新运行记录")} onClick={refresh}>
-     {dockChart?<刷新图标/>:t("刷新运行记录")}
+     <刷新图标/>{!dockChart?<span>{t("刷新运行记录")}</span>:null}
     </Button>
    </div>
   </header>

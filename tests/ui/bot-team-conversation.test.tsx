@@ -18,6 +18,20 @@ const conversation=[
  {id:"d",role:"bot",from:"stats",botId:"s",content:"保留原始文件，排除该缺失行后拟合。",createdAt:4,toBotId:"d",kind:"reply"},
 ]
 const team={id:"team",name:"分析小组",goal:"分析数据",captainSessionId:"main",createdAt:1,members:[{name:"stats",botId:"s",status:"idle"},{name:"data",botId:"d",status:"working"}],tasks:[],messages:[],taskSeq:0,conversation} as unknown as TeamSnapshot
+it("总览定向发言后聚焦输入框，输入法确认回车不能误发",()=>{
+ const send=vi.fn(async()=>{})
+ render(<BotCollaboration team={team} scopeKey="focus" ownerSessionId="main" bots={bots} onView={async()=>{}} onSend={send}/>)
+ fireEvent.click(screen.getByRole("button",{name:"向数据助手发言"}))
+ const input=screen.getByRole("textbox",{name:"给团队发消息"})
+ expect(document.activeElement).toBe(input)
+ expect((screen.getByLabelText("发言对象") as HTMLSelectElement).value).toBe("d")
+ fireEvent.change(input,{target:{value:"sanjiao"}})
+ fireEvent.compositionStart(input)
+ fireEvent.keyDown(input,{key:"Enter",keyCode:229})
+ fireEvent.compositionEnd(input)
+ fireEvent.keyDown(input,{key:"Enter",shiftKey:true})
+ expect(send).not.toHaveBeenCalled()
+})
 it("同一条时间线直接显示追问、用户插话及实际回答，无需展开卡片",()=>{
  const open=vi.fn(async()=>{})
  renderDiscussion(<BotCollaboration team={team} ownerSessionId="main" bots={bots} onView={open}/>)

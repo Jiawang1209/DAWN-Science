@@ -163,6 +163,9 @@ test.describe("侧边对话 · native", () => {
       await expect(格.locator(".turn-nav")).toBeHidden()
       const 左 = await 格.locator(".turns").evaluate((el) => getComputedStyle(el).paddingLeft)
       expect(左).toBe("12px")
+      const head = 格.locator(".conv-head")
+      expect(await head.locator(".side-chat-title").evaluate(el => el.clientWidth)).toBeGreaterThan(100)
+      expect(await head.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     })
   })
 

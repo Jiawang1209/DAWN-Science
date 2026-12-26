@@ -81,14 +81,17 @@ function Avatar({ name, 队长 }: { name: string; 队长?: boolean }) {
 /** ③ 总进度 */
 type 任务视图 = { tasks: readonly 任务[]; 索引: ReturnType<typeof 任务索引> }
 
-function 总进度({ tasks, 索引 }: 任务视图) {
+function 总进度({ tasks, 索引, 已结束 }: 任务视图 & { 已结束: boolean }) {
   const 态 = tasks.map(x => 索引.态们.get(x.id)!)
   const 数 = (s: 任务态) => 态.filter((x) => x === s).length
   const 完成 = 数("completed")
+  const 全交 = tasks.length > 0 && 完成 === tasks.length
+  const 未交付 = 完成 < tasks.length && (已结束 || 完成 + 数("dead") === tasks.length)
   const 总结 =
+    未交付 ? `${t("未交付")} · ${tasks.length - 完成}` :
     tasks.length === 0
-      ? t("还在拆任务")
-      : 完成 === tasks.length
+      ? 已结束 ? t("已结束") : t("还在拆任务")
+      : 全交
         ? tf("全部 {0} 项任务已交付", tasks.length)
         : 数("running") > 0
           ? tf("{0} 在做", tasks.filter((x, i) => 态[i] === "running").map((x) => x.id).join("、"))
@@ -101,17 +104,17 @@ function 总进度({ tasks, 索引 }: 任务视图) {
     <section className="team-progress-block" aria-label={t("任务进度")}>
       <span className="team-progress-title">{t("总进度")}</span>
       {/* 一任务一段——6 项就 6 段，一眼数得出 */}
-      <span className="team-segments" role="progressbar" aria-valuemin={0} aria-valuemax={tasks.length} aria-valuenow={完成}>
+      {tasks.length ? <span className="team-segments" role="progressbar" aria-label={t("任务进度")} aria-valuemin={0} aria-valuemax={tasks.length} aria-valuenow={完成}>
         {tasks.map((x, i) => (
           <span key={x.id} data-state={态[i]} title={`${x.id} · ${态词(态[i]!)}`} />
         ))}
-      </span>
+      </span> : null}
       <span className="team-legend">
         <span data-state="running">{tf("进行中 {0}", 数("running"))}</span>
         <span data-state="blocked">{tf("等待依赖 {0}", 数("blocked"))}</span>
         <span data-state="completed">{tf("已交付 {0}", 完成)}</span>
       </span>
-      <span className="team-summary team-progress" data-state={数("blocked") > 0 ? "blocked" : 完成 === tasks.length && tasks.length > 0 ? "completed" : "running"}>
+      <span className="team-summary team-progress" data-state={未交付 ? "dead" : 全交 ? "completed" : 数("blocked") ? "blocked" : 数("running") ? "running" : "open"}>
         <span className="team-summary-dot" />
         <span>
           {总结}
@@ -351,13 +354,13 @@ function LegacyTeamPanel({client,onView}:{client?:WorkbenchClient;onView?:(id:st
           </span>
           <span className="hint">{tf("已派发 {0} 项任务给 {1} 名成员", 派了, team.members.length)}</span>
         </span>
-        <span className="team-captain-state" data-busy={在跑的成员 > 0 ? "1" : "0"}>
-          {在跑的成员 > 0 ? tf("在跑 {0}", 在跑的成员) : 全交 ? t("已收齐") : t("等成员交付")}
+        <span className="team-captain-state" data-busy={!team.finishedAt && 在跑的成员 > 0 ? "1" : "0"}>
+          {!team.finishedAt && 在跑的成员 > 0 ? tf("在跑 {0}", 在跑的成员) : 全交 ? t("已收齐") : team.finishedAt ? t("已结束") : t("等成员交付")}
         </span>
       </div>
 
       {/* ③ 总进度 */}
-      <总进度 tasks={tasks} 索引={索引} />
+      <总进度 tasks={tasks} 索引={索引} 已结束={!!team.finishedAt} />
 
       {/* ④ 成员树 */}
       <Button variant="ghost" size="inline" className="team-members-toggle" aria-expanded={成员开} onClick={() => 设成员开((v) => !v)}>

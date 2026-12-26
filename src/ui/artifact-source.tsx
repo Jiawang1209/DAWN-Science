@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { CodeLines } from "./code-lines.js"
 import type {
   ArtifactExecution,
   ArtifactObservation,
@@ -70,6 +71,7 @@ export function ArtifactSourceDetails({
 }) {
   if (!source) return <p className="hint">{t("未记录历史来源")}</p>
   const { observation: o, execution: e, inputs } = source
+  const isScript = e && ["run_code", "notebook", "bash"].includes(e.tool)
   return (
     <div className="artifact-source-details">
       <p>
@@ -97,12 +99,8 @@ export function ArtifactSourceDetails({
       ) : null}
       {e?.code ? (
         <>
-          <strong>
-            {["run_code", "notebook", "bash"].includes(e.tool)
-              ? t("实际提交代码")
-              : t("实际工具参数")}
-          </strong>
-          <pre>{e.code}</pre>
+          <strong>{isScript ? t("实际提交代码") : t("实际工具参数")}</strong>
+          <pre data-wrap="true">{isScript ? <code><CodeLines text={e.code} /></code> : e.code}</pre>
         </>
       ) : null}
       <strong>{t("已知输入")}</strong>

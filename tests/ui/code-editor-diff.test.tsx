@@ -133,7 +133,7 @@ describe('script modification review', () => {
     expect(document.activeElement).toBe(opener)
   })
 
-  it('restores the replacement review trigger when deferred highlighting replaces its inner subtree while the dialog is open', async () => {
+  it.each([false, true])('restores focus in the same block after lazy highlighting (replace toolbar button: %s)', async replace => {
     const reveals = new Map<Element, () => void>()
     vi.spyOn(codeVisibility, 'observeCodeBlockVisibility').mockImplementation((element, visible) => { reveals.set(element, visible); return () => {} })
     function Host() {
@@ -152,14 +152,16 @@ describe('script modification review', () => {
     expect(wrapper.getAttribute('data-code-highlighted')).toBe('false')
     fireEvent.click(original)
     act(() => { reveals.get(wrapper)!() })
-    expect(original.isConnected).toBe(false)
+    expect(original.isConnected).toBe(true)
     expect(wrapper.isConnected).toBe(true)
     expect(wrapper.getAttribute('data-code-highlighted')).toBe('true')
-    const replacement = screen.getAllByRole('button', { name: /^查看差异$/ })[1]!
-    expect(replacement).not.toBe(original)
+    // Highlighting now keeps the toolbar mounted. Also cover the fallback for a replaced button.
+    if (replace) original.replaceWith(original.cloneNode(true))
+    const target = screen.getAllByRole('button', { name: /^查看差异$/ })[1]!
+    expect(target === original).toBe(!replace)
     fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(replacement)
+    expect(document.activeElement).toBe(target)
   })
 })
 

@@ -1579,6 +1579,7 @@ textarea[data-moving-text] { cursor: move; }
 /* 被停下的那一步（停止 / 调整方向，2026-09-25）：没做完但没错——中性灰，不借失败的红（对错固定红绿）。不挂 `.error`，左线就是默认那道灰 */
 .tool.interrupted .tool-status { color: var(--dawn-text-3); }
 .tool-input, .tool-result { margin: 2px 0 0; color: var(--dawn-text-3); white-space: pre-wrap; }
+.tool-script { max-height: 20rem; overflow: auto; overflow-wrap: anywhere; }
 /* 结果折叠后的展开入口。文案自带「还有 N 行」，不是一个光秃秃的箭头 */
 .tool-expand {
   margin-top: 4px;
@@ -2215,15 +2216,7 @@ textarea[data-moving-text] { cursor: move; }
   line-height: 1.55;
 }
 
-/**
- * **每一行是一行。**
- *
- * shiki 把每行包成一个 `<span>`，靠 Tailwind 的 `display:block` 才换行——
- * 没有那套类的时候它们全是 inline，于是整段代码塌成一行
- * （截图里 `import pandas as pddf = pd.read_csv(...)print(...)` 就是这么来的）。
- */
 .md pre code { display: block; font-family: var(--dawn-font-mono); }
-.md pre code > span { display: block; min-height: 1.55em; }
 
 /* ── 表格 ───────────────────────────────────────────────────────── */
 
@@ -3322,9 +3315,53 @@ textarea[data-moving-text] { cursor: move; }
 .file-tree-box[hidden],
 .artifacts-head[hidden],
 .artifacts-compact[hidden] { display: none; }
-.preview-code code { font: inherit; }
-.preview-code [data-code-token] { color: var(--preview-code-light); }
-.dawn-dark .preview-code [data-code-token] { color: var(--preview-code-dark); }
+.preview-code code { display: block; font: inherit; }
+/* 保留每个原始换行，选区与 innerText 不会额外插入块级换行。
+   不折行时最宽的源行决定横向滚动范围，所有行共用同一侧槽。 */
+.dawn-code-lines {
+  --line-width: calc(var(--code-line-digits) + var(--dawn-space-3));
+  display: block;
+  width: min-content;
+  min-width: 100%;
+  white-space: normal;
+}
+.dawn-code-line {
+  display: inline-block;
+  position: relative;
+  width: 100%;
+  min-height: 1lh;
+  vertical-align: top;
+  white-space: pre;
+}
+.dawn-code-line::before {
+  content: attr(data-line) / "";
+  display: inline-block;
+  box-sizing: border-box;
+  position: sticky;
+  left: 0;
+  width: var(--line-width);
+  margin-right: var(--dawn-space-2);
+  padding-right: var(--dawn-space-1);
+  border-right: 1px solid var(--dawn-rule);
+  background: var(--dawn-line-gutter);
+  color: var(--dawn-line-number);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+  pointer-events: none;
+}
+pre[data-wrap="true"] .dawn-code-lines { width: auto; }
+pre[data-wrap="true"] .dawn-code-line {
+  white-space: pre-wrap;
+  padding-left: calc(var(--line-width) + var(--dawn-space-2));
+}
+pre[data-wrap="true"] .dawn-code-line::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.dawn-code-lines [data-code-token] { color: var(--preview-code-light); }
+.dawn-dark .dawn-code-lines [data-code-token] { color: var(--preview-code-dark); }
 
 /* 产出栏里的文件名。**看起来能点，就真的能点** */
 .file-link {
@@ -11334,8 +11371,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-code .cm-foldPlaceholder { background: var(--dawn-control-rest); color: var(--dawn-text-2); border-color: var(--dawn-stroke-2); }
 .code-editor-code .cm-content { padding-block: var(--dawn-space-3); caret-color: var(--dawn-text-1); }
 .code-editor-code .cm-line { padding-inline: var(--dawn-space-3); }
-.code-editor-code .cm-gutters { border-inline-end: 1px solid var(--dawn-stroke-4); background: var(--dawn-fill-5); color: var(--dawn-muted); }
-.code-editor-code .cm-activeLine, .code-editor-code .cm-activeLineGutter { background: var(--dawn-tint); }
+/* CodeMirror 固定行号列。关闭换行后，横向滚动的代码从不透明底色下方经过。 */
+.code-editor-code .cm-editor .cm-gutters {
+  border-inline-end: var(--dawn-hairline) solid var(--dawn-stroke-4);
+  background: var(--dawn-line-gutter);
+  color: var(--dawn-line-number);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.code-editor-code .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) { background: var(--dawn-tint); }
 .code-editor-code .cm-activeLineGutter { color: var(--dawn-accent-ink); font-weight: var(--dawn-weight-semibold); }
 .code-editor-code .cm-selectionBackground, .code-editor-code .cm-focused .cm-selectionBackground { background: var(--dawn-accent-soft) !important; }
 .code-editor-code .cm-cursor { border-left-color: var(--dawn-text-1); }
@@ -11346,8 +11390,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-code .cm-completionMatchedText { color: var(--dawn-accent); text-decoration: none; font-weight: var(--dawn-weight-semibold); }
 .code-editor-code .cm-completionDetail { color: var(--dawn-text-3); }
 .code-editor-footer { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--dawn-space-1); padding-inline: var(--dawn-space-2); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); min-height: 24px; box-sizing: border-box; white-space: nowrap; font-size: var(--dawn-fs-meta); color: var(--dawn-text-3); }
-.code-editor-panel .cm-lineNumbers .cm-gutterElement { cursor: pointer; }
-.code-editor-panel .cm-lineNumbers .cm-gutterElement:hover { color: var(--dawn-accent); }
+.code-editor-panel .cm-lineNumbers .cm-gutterElement { padding-inline: var(--dawn-space-2) var(--dawn-space-1); cursor: pointer; }
+.code-editor-panel .cm-lineNumbers .cm-gutterElement:hover { color: var(--dawn-accent-ink); }
 .editor-footer-spacer { flex: 1; }
 .code-editor-footer > button { min-height: 0; height: 23px; padding-block: 0; font: inherit; font-variant-numeric: tabular-nums; }
 .code-editor-meta { overflow: hidden; text-overflow: ellipsis; }

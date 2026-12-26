@@ -4,6 +4,7 @@ import type { Cell } from "../protocol/notebook-cells.js"
 import type { CodeDocument, CodeSelection, CodeEditorStore } from "./state/code-editor.js"
 import type { ResultLinks } from "./science-results.js"
 import { commitDraft } from "./chat-edits.js"
+import { CodeLines } from "./code-lines.js"
 import { needsReview, reviewedRange, scriptEditDiff } from "./code-editor-ai.js"
 import { unfence } from "./code-revisions.js"
 import { retryable } from "./retryable.js"
@@ -141,7 +142,7 @@ export function ChatRepair({
         </Button>
         <details className="repair-source">
           <summary>{t("查看修复片段")}</summary>
-          <pre>{fixed.selection?.text ?? fixed.text}</pre>
+          <pre><code><CodeLines text={fixed.selection?.text ?? fixed.text} /></code></pre>
         </details>
         {notice}
       </div>

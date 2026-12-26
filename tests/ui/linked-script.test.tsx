@@ -78,6 +78,8 @@ describe('chat script association', () => {
     expect(details).toBeTruthy()
     expect(details.open).toBe(false)
     expect(details.querySelector('pre')?.textContent).toContain('print(1)')
+    expect(details.querySelectorAll('.dawn-code-line')).toHaveLength(1)
+    expect(details.querySelector('[data-line="1"]')?.textContent).toBe('print(1)')
     expect(details.querySelector('summary')?.textContent).toBe('本轮脚本快照：plot.R')
     expect(details.querySelector('summary')?.getAttribute('aria-label')).toBe('本轮脚本快照：/work/project/plot.R')
   })

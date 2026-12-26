@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { FilePreview, FilesView, type Listing } from "../../src/ui/files.js"
+import { CodeLines } from "../../src/ui/code-lines.js"
 
 vi.mock("../../src/ui/script-highlighter.js", async importOriginal => {
   const actual = await importOriginal<typeof import("../../src/ui/script-highlighter.js")>()
@@ -13,7 +14,11 @@ it.each([
   ["analysis.js", "text/javascript", '// 中文注释\nconst name = "sample";\nconsole.log(name, 42);\n', "javascript"],
 ])("%s按脚本语言着色且保留原文与换行", async (path, mediaType, text, language) => {
   const { container } = render(<FilePreview path={path} content={{ kind: "text", mediaType, text, bytes: text.length }} onOpenExternally={vi.fn()} />)
+  const numbers = () => [...container.querySelectorAll(".dawn-code-line")].map(row => row.getAttribute("data-line"))
+  const expected = text.split(/\r?\n/).map((_, i) => String(i + 1))
+  expect(numbers()).toEqual(expected)
   await waitFor(() => expect(container.querySelector(".preview-text")?.getAttribute("data-highlighted")).toBe("true"))
+  expect(numbers()).toEqual(expected)
   const pre = container.querySelector(".preview-text")!
   expect(pre.getAttribute("data-language")).toBe(language)
   expect(pre.textContent).toBe(text)
@@ -22,12 +27,24 @@ it.each([
   expect(container.querySelector("img,script")).toBeNull()
 })
 
+it("逐行保留 CRLF、缩进、连续空行及末尾空行，切换内容后重新编号", () => {
+  const text = "\talpha\r\n\r\n\n β\r独立行\n"
+  const { container, rerender } = render(<pre><code><CodeLines text={text} /></code></pre>)
+  const rows = () => [...container.querySelectorAll(".dawn-code-line")].map(line => [line.getAttribute("data-line"), line.textContent])
+  expect(rows()).toEqual([["1", "\talpha\r\n"], ["2", "\r\n"], ["3", "\n"], ["4", " β\r"], ["5", "独立行\n"], ["6", ""]])
+  expect(container.textContent).toBe(text)
+  rerender(<pre><code><CodeLines text="" /></code></pre>)
+  expect(rows()).toEqual([["1", ""]])
+})
+
 it("普通文本仍显示原文，Markdown保留原渲染", () => {
   const { container, rerender } = render(<FilePreview path="notes.txt" content={{ kind: "text", mediaType: "text/plain", text: "# 普通文本", bytes: 10 }} onOpenExternally={vi.fn()} />)
   expect(container.querySelector(".preview-text")?.textContent).toBe("# 普通文本")
   expect(container.querySelector("[data-code-token]")).toBeNull()
+  expect(container.querySelector(".dawn-code-line")).toBeNull()
   rerender(<FilePreview path="README.md" content={{ kind: "text", mediaType: "text/markdown", text: "# 分析说明", bytes: 10 }} onOpenExternally={vi.fn()} />)
   expect(container.querySelector("h1")?.textContent).toBe("分析说明")
+  expect(container.querySelector(".dawn-code-line")).toBeNull()
 })
 
 it("切换脚本时，较晚返回的旧高亮不能覆盖新文件", async () => {
@@ -57,6 +74,7 @@ it("高亮失败仍可读原文，且明确说明状态", async () => {
     const { container } = render(<FilePreview path="script.py" content={{ kind: "text", mediaType: "text/x-python", text: "print(1)", bytes: 8 }} onOpenExternally={vi.fn()} />)
     await waitFor(() => expect(container.textContent).toContain("语法高亮暂不可用，已显示原文。"))
     expect(container.querySelector(".preview-text")?.textContent).toBe("print(1)")
+    expect(container.querySelector('.dawn-code-line[data-line="1"]')?.textContent).toBe("print(1)")
     expect(container.querySelector(".preview-text")?.getAttribute("data-highlighted")).toBe("false")
   } finally { spy.mockReset().mockImplementation(original); error.mockRestore() }
 })

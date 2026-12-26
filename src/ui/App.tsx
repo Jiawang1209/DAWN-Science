@@ -4092,7 +4092,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           const caption = plots.length === 1 ? label : tf("第 {0} 张图 · {1}", plots.findIndex(o => o.id === id)+1, label)
           const question = resultDraft(codeEditor,editorScope,cell,id,'explain').text
           setPlotAttachment(sessionId, { kind:'plot', label: caption,
-            action:t("解释这张图"), preview:cell.code, context:text, question,
+            action:t("解释这张图"), preview:cell.code, previewIsCode:true, context:text, question,
             ...(image ? {image:{...image, 名:t("当前图形"), 预览:`data:${image.mimeType};base64,${image.data}`}} : {}) })
         } else 退回输入框(sessionId,[{text,images:[]}])
         focusQuotedComposer('main.main textarea.composer-field',sessionId,()=>$activeSessionId.get()===sessionId,draft.length)

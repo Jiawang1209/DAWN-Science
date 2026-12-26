@@ -69,6 +69,15 @@ describe("工具调用行 · 名称与状态", () => {
     expect(screen.getByText("ls -la")).toBeTruthy()
   })
 
+  it("展开脚本时只给代码编号，参数和输出保留原样", () => {
+    const code = "x <- 2\n\nprint(x)"
+    const { container } = show([tool({ name: "run_code", input: { language: "r", code }, result: "[1] 2" })])
+    expect(container.querySelector(".tool-script")?.textContent).toBe(code)
+    expect(container.querySelectorAll(".dawn-code-line")).toHaveLength(3)
+    expect(container.querySelector(".tool-input:not(.tool-script)")?.textContent).toBe('{"language":"r"}')
+    expect(container.querySelector(".tool-result")?.textContent).toBe("[1] 2")
+  })
+
   it("running 时不显示结果区 —— 还没有结果就别造一个空框", () => {
     const { container } = show([tool({ status: "running", result: undefined })])
     expect(container.querySelector(".tool-result")).toBeNull()

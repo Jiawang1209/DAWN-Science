@@ -36,6 +36,17 @@ for (const extension of ["R", "py"]) {
       const pre = dock.locator(".preview-code")
       await expect(pre).toHaveAttribute("data-highlighted", "true")
       expect(await pre.textContent()).toBe(code)
+      const lines = pre.locator(".dawn-code-line")
+      await expect(lines).toHaveCount(code.split("\n").length)
+      await expect(lines.first()).toHaveAttribute("data-line", "1")
+      await expect(lines.last()).toHaveAttribute("data-line", "105")
+      expect(await pre.evaluate(el => {
+        const selection = window.getSelection()!
+        selection.selectAllChildren(el.querySelector("code")!)
+        const value = selection.toString()
+        selection.removeAllRanges()
+        return value
+      })).toBe(code)
       const frame = dock.locator(".preview-script")
       const frameStyle = await frame.evaluate(el => {
         const s = getComputedStyle(el)
@@ -95,6 +106,28 @@ for (const extension of ["R", "py"]) {
       await expect(selectedName).toHaveText(file)
       await expect(pre).toHaveAttribute("data-highlighted", "true")
       await expect(navigation.locator(".tree-row.active .file-turn-status")).toHaveText("新建")
+      // 折行只加高原行，空行仍占一行，右坞最窄时行号与正文不重叠。
+      const lineLayout = await pre.evaluate(el => {
+        const rows = el.querySelectorAll<HTMLElement>(".dawn-code-line")
+        const row = rows[1]!
+        const number = getComputedStyle(row, "::before")
+        return {
+          number: number.content, selectable: number.userSelect,
+          gutter: parseFloat(number.width), inset: parseFloat(getComputedStyle(row).paddingLeft),
+          wraps: row.offsetHeight > rows[0]!.offsetHeight,
+          next: rows[2]!.dataset.line,
+          emptyHeight: rows[102]!.offsetHeight,
+          overflow: el.scrollWidth - el.clientWidth,
+        }
+      })
+      expect(lineLayout.number).toContain('"2"')
+      expect(lineLayout.selectable).toBe("none")
+      expect(lineLayout.gutter).toBeGreaterThan(0)
+      expect(lineLayout.inset).toBeGreaterThan(lineLayout.gutter)
+      expect(lineLayout.wraps).toBe(true)
+      expect(lineLayout.next).toBe("3")
+      expect(lineLayout.emptyHeight).toBeGreaterThan(0)
+      expect(lineLayout.overflow).toBeLessThanOrEqual(1)
       expect(await tree.evaluate(el => getComputedStyle(el).borderBottomWidth)).toBe("0px")
       // The compact tree has no frame. The script keeps its own accent border.
       const expectCompactTree = async () => {
@@ -122,7 +155,7 @@ for (const extension of ["R", "py"]) {
       await pre.evaluate(el => { el.scrollTop = el.scrollHeight })
       expect((await header.boundingBox())!.y).toBe(headerY)
       expect(await pre.evaluate(el => {
-        const marker = el.querySelector("[data-code-token]:last-child")!
+        const marker = el.querySelector('[data-line="104"] [data-code-token]')!
         return marker.textContent?.includes("SCRIPT_READING_END") && marker.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1
       })).toBe(true)
       await page.mouse.move(0, 0)

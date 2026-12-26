@@ -205,6 +205,8 @@
   /* 标题、次要文字、细线与强调色。自选主题色在亮底上限亮度，在暗底上保留足够亮度。 */
   --dawn-ink: var(--theme-base);
   --dawn-muted: light-dark(#586c7e, #a9bccb);
+  --dawn-line-number: light-dark(#657789, #9aafc0);
+  --dawn-line-gutter: color-mix(in srgb, var(--dawn-muted) 4%, var(--dawn-surface-panel));
   --dawn-rule: color-mix(in srgb, var(--dawn-muted) 21%, transparent);
   --dawn-tint: color-mix(in srgb, var(--dawn-accent) 7%, transparent);
   --dawn-accent-ink: light-dark(

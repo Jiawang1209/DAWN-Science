@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { StickToBottom } from "use-stick-to-bottom"
 import { 回到底部 } from "./back-to-bottom.js"
+import { CodeLines } from "./code-lines.js"
 import type { KernelState } from "../protocol/index.js"
 import { Button, EmptyState, 导出提示, type 导出提示态 } from "./primitives.js"
 import { InterpreterPicker } from "./interpreter-picker.js"
@@ -354,7 +355,7 @@ export function NotebookPanel({
               {c.orphan ? (
                 <p className="nb-orphan">{t("（未记录代码）")}</p>
               ) : (
-                <pre className="nb-code">{c.code}</pre>
+                <pre className="nb-code"><code><CodeLines text={c.code} /></code></pre>
               )}
               {c.outputs.map((o) => (
                 <KernelOutputRow key={o.id} item={o} interrupted={c.interrupted === true} />

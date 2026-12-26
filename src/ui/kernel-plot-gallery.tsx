@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CodeLines } from './code-lines.js'
 import { Button } from './primitives.js'
 import { KernelPlotImage } from './kernel-plot-image.js'
 import { collectKernelPlots } from './kernel-plot-model.js'
@@ -42,6 +43,6 @@ export function KernelPlotGallery({ cells, source, results, resultPanel = false 
       {plots.length>1?<Button size="sm" variant="ghost" onClick={()=>setCompare(compare?undefined:plot.id)}>{compare?t("结束图形对照"):t("固定此图以对照")}</Button>:null}
     </div>:null}
     {previous && previous.id!==plot.id?<KernelPlotImage onAttach={attach(previous)} mediaType={previous.mediaType} data={previous.data} imageId={previous.id} caption={tf("会话图形 · 执行 {0} · {1}",previous.n,previous.language??t("语言未记录"))} />:null}
-    {plot.code ? <details className="kernel-plot-code"><summary>{t("查看绘图代码")}</summary><pre>{plot.code}</pre></details> : null}
+    {plot.code ? <details className="kernel-plot-code"><summary>{t("查看绘图代码")}</summary><pre data-wrap="true"><code><CodeLines text={plot.code} /></code></pre></details> : null}
   </section>
 }

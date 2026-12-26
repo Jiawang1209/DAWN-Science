@@ -4,6 +4,7 @@ import type { ComposerImageAttachment } from './state/view.js'
 export interface PlotAttachment {
   kind?: 'selection' | 'plot'
   preview?: string
+  previewIsCode?: boolean
   question?: string
   label: string
   action: string

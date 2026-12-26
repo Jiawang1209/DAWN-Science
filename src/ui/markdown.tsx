@@ -1,4 +1,5 @@
 import { BlockRun } from './chat-block.js'
+import { CodeLines, useScriptHighlight } from "./code-lines.js"
 import {parsePdfReference} from './pdf-reading-model.js'
 import {requestPdfJump} from './pdf-reading-context.js'
 /**
@@ -27,7 +28,7 @@ import {requestPdfJump} from './pdf-reading-context.js'
  *
  * 所以这里用 `components` 把行内语义标签换回真的 HTML 标签，
  * 样式由 `styles.css` 里的 `.md` 一段用我们自己的令牌给。
- * **代码块留给 streamdown**——那里有 shiki 高亮，是我们要它的主要理由。
+ * 代码块沿用 Streamdown 的工具栏，正文与脚本预览共用 Shiki 高亮和行号。
  *
  * ## 为什么不引入 `@assistant-ui/react`
  *
@@ -39,13 +40,13 @@ import {requestPdfJump} from './pdf-reading-context.js'
  */
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react"
 import {
-  CodeBlock,
   CodeBlockContainer,
   CodeBlockCopyButton,
   CodeBlockDownloadButton,
   CodeBlockHeader,
   Streamdown,
   defaultRemarkPlugins,
+  useIsCodeFenceIncomplete,
   type Components,
   type CustomRendererProps,
 } from "streamdown"
@@ -81,6 +82,10 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
   }, [visible])
 
   const deferHighlight = waitForTurn || isIncomplete || !visible
+  // Markdown 解析器为代码围栏补的最后一个换行不占展示行。保留其余空行和操作使用的原始 code。
+  const display = code.endsWith("\n") ? code.slice(0, -1) : code
+  const syntax = language === "python3" ? "python" : language
+  const highlight = useScriptHighlight(display, deferHighlight ? undefined : CODE_LANGUAGES.find(id => id === syntax))
   const reply = editing?.editReply?.(prefix)
   const reviewable = reply?.status === 'pending'
   const executable = useContext(ExecutableReply)
@@ -119,25 +124,19 @@ function LazyCodeRenderer({ code, language: rawLanguage, isIncomplete }: CustomR
   )
   return (
     <div data-code-highlighted={String(!deferHighlight)} ref={element}>
-      {deferHighlight ? (
-        <CodeBlockContainer language={language} isIncomplete={waitForTurn || isIncomplete}>
-          <CodeBlockHeader language={language} />
-          <div>
-            <div data-streamdown="code-block-actions">
-              {edit}
-              <CodeBlockDownloadButton code={code} language={language} />
-              <CodeBlockCopyButton code={code} />
-            </div>
+      <CodeBlockContainer language={language} dir="ltr" isIncomplete={waitForTurn || isIncomplete}>
+        <CodeBlockHeader language={language} />
+        <div>
+          <div data-streamdown="code-block-actions">
+            {!script && run}{edit}
+            <CodeBlockDownloadButton code={code} language={language} />
+            <CodeBlockCopyButton code={code} />
           </div>
-          <pre><code>{code}</code></pre>
-        </CodeBlockContainer>
-      ) : (
-        <CodeBlock code={code} language={language}>
-          {!script && run}{edit}
-          <CodeBlockDownloadButton code={code} language={language} />
-          <CodeBlockCopyButton code={code} />
-        </CodeBlock>
-      )}
+        </div>
+        <div data-streamdown="code-block-body" data-language={language}>
+          <pre><code><CodeLines text={display} tokens={highlight?.tokens} /></code></pre>
+        </div>
+      </CodeBlockContainer>
     </div>
   )
 }
@@ -146,7 +145,6 @@ const MARKDOWN_PLUGINS = {
   // Keep math in Streamdown's parser so inline/fenced code stays literal.
   // KaTeX's default trust=false also applies to model-provided formulas.
   math: createMathPlugin({ singleDollarTextMath: true, errorColor: "var(--dawn-danger)" }),
-  renderers: [{ language: [...new Set(["", "plain", "plaintext", "text", "txt", ...CODE_LANGUAGES].flatMap(language => [language, language.toUpperCase(), language.charAt(0).toUpperCase() + language.slice(1)]))], component: LazyCodeRenderer }],
 }
 
 function ReportScript({path, open, children}: {path: string; open: (path: string) => void; children: React.ReactNode}) {
@@ -208,6 +206,17 @@ function ChatImage({src,alt}:{src:string;alt:string}) {
 
 function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileContext): Components {
   const components: Components = {
+    // Streamdown 的自定义语言映射跳过无语言的围栏。按块和行内语义区分，未知语言也能逐行复制。
+    code: function MarkdownCode({ node, className, children, ...props }) {
+      const isIncomplete = useIsCodeFenceIncomplete()
+      if (!("data-block" in props)) {
+        return <code {...props} className={className} data-streamdown="inline-code">{children}</code>
+      }
+      const language = className?.match(/language-([^\s]+)/)?.[1] ?? ""
+      const code = typeof children === "string" ? children
+        : node?.children.map(child => child.type === "text" ? child.value : "").join("") ?? ""
+      return <LazyCodeRenderer code={code} language={language} isIncomplete={isIncomplete} />
+    },
     table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
     strong: ({ children }) => <strong>{children}</strong>,
     em: ({ children }) => <em>{children}</em>,

@@ -114,6 +114,8 @@ export function projectRoleDiscussion(snapshot: RunOverview, team: TeamSnapshot,
   const models = tasks.map(task => modelName(memberOf(task)))
   if (plan?.planner && matchesPlan(plan, team.id, team.approvedPlan?.planId, team.approvedPlan?.planVersion)) {
     const model = modelName(plan.planner)
+    const coordinator = modelName(plan.planner.roleModels?.orchestrator)
+    if (coordinator) models.push(coordinator)
     models.push(model)
     rows.push({kind:'plan',active:false,origin:'member',source:'Planner',target:'Orchestrator',model,
       title:tf("提交方案第 {0} 版",plan.version),body:plan.title,at:plan.planner.submittedAt})

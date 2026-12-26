@@ -10,6 +10,7 @@ import { localToolOperations } from './local-tools.js'
 import {TaskArtifactSchema,TaskArtifactCheckSchema} from './task-artifacts.js'
 import {ToolRecordRequestSchema,ToolRecordResponseSchema} from './tool-record.js'
 import {RunOverviewSchema} from './run-overview.js'
+import {RoleModelsSchema} from './planner.js'
 import {SubagentControlActionSchema,SubagentControlStateSchema} from './subagent-control.js'
 import {RunBudgetLimitsSchema,RunBudgetSchema} from './run-budget.js'
 import { skillDiscoveryOperations } from "./skill-discovery.js"
@@ -1884,6 +1885,8 @@ export const OPERATIONS = {
   },
   writeToSession: {
     request: z.object({
+      /** A single four-role planning request. Never part of user text or queued messages. */
+      roleModels: RoleModelsSchema.optional(),
       startGoal: z.literal(true).optional(),
       /** Main composer input only. Absent for generated turns and third-party messages. */
       directUser: z.literal(true).optional(),

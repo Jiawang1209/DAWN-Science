@@ -21,6 +21,8 @@ import type { SessionId } from "../../src/runtime/types.js"
 import { createWorkbenchBackend } from "../../src/workbench/backend.js"
 import { memoryCredentials } from "../helpers/credentials.js"
 import type { ProviderRegistry } from "../../src/config/schema.js"
+import { autoArrangementPrompt } from "../../src/protocol/task-arrangement.js"
+import { WorkbenchServer } from "../../src/workbench/server.js"
 
 /** native 的替身：会答方案，回什么由用例定 */
 class 会答方案的 extends FakeRuntime {
@@ -62,6 +64,72 @@ function make(runtime: FakeRuntime = new 会答方案的()) {
   }
   return { backend, runtime, repo, sessions, events, 开一段 }
 }
+
+describe('four-role model selections', () => {
+  const data = autoArrangementPrompt('统计样地生物量', '核实单位', 'four-role')
+  const roleModels = { worker: { provider: 'worker-provider', model: 'worker-v2' }, reviewer: { provider: 'audit', model: 'review-v1' } }
+  class PlannerRuntime extends 会答方案的 {
+    planning = true
+    editQueue() {}
+    configOptions() { return [{ id: 'dawn.plan', name: '先出方案', kind: 'boolean' as const, current: this.planning ? '1' : '', options: [] }] }
+  }
+
+  it('passes only explicit models as one-shot metadata after lease acquisition', async () => {
+    const ctx = make(new PlannerRuntime()), sessionId = await ctx.开一段()
+    const write = vi.spyOn(ctx.runtime, 'write')
+    const server = new WorkbenchServer(ctx.backend)
+    const request = { sessionId, as: 'user', data, roleModels }
+    ctx.sessions.leases.release(sessionId)
+    expect(await server.handle('writeToSession', request)).toMatchObject({ok:false, error:{code:'conflict'}})
+    expect(write).not.toHaveBeenCalled()
+    await ctx.backend.acquireLease({sessionId, holder:'user'})
+    expect(await server.handle('writeToSession', request)).toMatchObject({ok:true})
+    expect(write).toHaveBeenLastCalledWith(sessionId, data, undefined, expect.stringMatching(/^q-/), false, roleModels)
+    expect(await server.handle('writeToSession', {sessionId, as:'user', data})).toMatchObject({ok:true})
+    expect(write).toHaveBeenLastCalledWith(sessionId, data, undefined, expect.stringMatching(/^q-/))
+  })
+
+  it('does not route ordinary messages, images, terminal, task goals, non-user writes or queued requests', async () => {
+    const runtime = new PlannerRuntime(), ctx = make(runtime), sessionId = await ctx.开一段()
+    const write = vi.spyOn(runtime, 'write')
+    const server = new WorkbenchServer(ctx.backend)
+    const request = { sessionId, as:'user', data, roleModels }
+    for (const patch of [
+      {data:autoArrangementPrompt('一般任务')}, {data:'请解释这条消息\n'+data}, {as:'engine'},
+      {behavior:'redirect'}, {behavior:'followUp'}, {startGoal:true}, {directUser:true},
+      {terminalId:'terminal'}, {images:[{from:'path',path:'not-opened.png'}]},
+      {roleModels:{planner:{provider:'ds', model:'missing',apiKey:'not-allowed'}}},
+      {roleModels:{worker:{model:'no-provider'}}}, {roleModels:{other:roleModels.worker}},
+    ]) {
+      expect(await server.handle('writeToSession', {...request, ...patch})).toMatchObject({ok:false, error:{code:'invalid_request'}})
+    }
+    runtime.planning = false
+    expect(await server.handle('writeToSession', request)).toMatchObject({ok:false,error:{code:'conflict'}})
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stop during preparation or an active team without enqueuing a later turn', async () => {
+    const runtime = new class extends PlannerRuntime {
+      busy = false
+      async abort() {}
+      runOverview(ownerSessionId: string) {
+        return { ownerSessionId, source: 'live' as const, runs: this.busy ? [{
+          id: 'r', kind: 'team' as const, address: ['t'], label: 'Worker', state: 'running' as const,
+          phase: 'running' as const, epoch: 1, updatedAt: 1, contract: true, inputVersions: 0, outputVersions: 0,
+        }] : [] }
+      }
+    }()
+    const ctx = make(runtime), sessionId = await ctx.开一段()
+    const write = vi.spyOn(runtime, 'write')
+    const request = {sessionId, data, as:'user' as const, roleModels}
+    const pending = ctx.backend.writeToSession(request)
+    await ctx.backend.abortSession({sessionId})
+    await expect(pending).rejects.toMatchObject({workbenchCode:'conflict'})
+    runtime.busy = true
+    await expect(ctx.backend.writeToSession(request)).rejects.toMatchObject({workbenchCode:'conflict'})
+    expect(write).not.toHaveBeenCalled()
+  })
+})
 
 it('reads the same planning flag and latest plan card as the GUI without starting another session', async () => {
   const ctx = make(), sessionId = await ctx.开一段()

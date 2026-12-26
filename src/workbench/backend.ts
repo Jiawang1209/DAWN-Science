@@ -30,6 +30,8 @@ import { TransferBatches } from "../remote/transfer-batches.js"
 import { missingFile } from "../remote/transfer-io.js"
 import {DeliveryService, type DeliveryOptions} from '../delivery/service.js'
 import { withSessionContext } from './session-input-context.js'
+import { RoleModelsSchema } from '../protocol/planner.js'
+import { arrangementRequestContent, isFourRoleRequest } from '../protocol/task-arrangement.js'
 import {acceptTaskResult,taskInputReceipt} from "../orchestration/task-contract.js"
 import { sharedTaskOutputLocks, taskOutputReservation, localTaskOutputReservation } from "../bot/output-locks.js"
 import {reportExecutionStage} from '../orchestration/execution-context.js'
@@ -4339,8 +4341,19 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
       try { dispatchGoal(sessionId,change);return {ok:true} }
       catch(error) { throw fault("invalid_request", "目标操作失败：{0}", error instanceof Error ? error.message : String(error)) }
     },
-    writeToSession: async ({ sessionId, data, as, images, behavior, terminalId, startGoal, directUser }) => {
+    writeToSession: async ({ sessionId, data, as, images, behavior, terminalId, startGoal, directUser, roleModels }) => {
       const 停过 = 停止次数.get(sessionId) ?? 0
+      const fourRole = as === "user" && isFourRoleRequest(data)
+      if (roleModels !== undefined) {
+        const record = sessions.get(sessionId)
+        const selection = RoleModelsSchema.safeParse(roleModels)
+        if (!selection.success || !fourRole || !arrangementRequestContent(data) || directUser ||
+            startGoal || terminalId || images?.length || behavior || !record || record.connectionId ||
+            registry.agents[record.agentId]?.kind !== 'native' || opts.bots?.bindingOfSession(sessionId) ||
+            opts.terminals?.has(sessionId) || !sessions.supportsQueue(sessionId) || !sessions.supportsPlan(sessionId))
+          throw fault("invalid_request", "请在本地内置模型会话的四角色科研协作中选择角色模型")
+        roleModels = selection.data
+      }
       const objective=startGoal ? goalInput(data) : undefined
       if (startGoal && (as !== 'user' || terminalId || opts.bots?.bindingOfSession(sessionId))) {
         throw fault("invalid_request", "请在原生 API 主会话中使用持续目标")
@@ -4392,7 +4405,9 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
       const 发出去的 = 语言请求.length ? `${引用文}\n\n${内核请求标记(语言请求)}` : 引用文
       data = 剥掉粘贴标记(data)
       // 你不在场时在内核里跑过的（笔记本，spec §4）：拼进模型看的那份，转录里仍只是你那句话
-      const 攒的 = as === "user" ? 缓冲前缀(sessionId) : undefined
+      // An isolated Planner may use a different provider. Keep incidental notebook
+      // output for the next ordinary turn and preserve the host planning header.
+      const 攒的 = as === "user" && !fourRole ? 缓冲前缀(sessionId) : undefined
       const 带前缀 = withSessionContext(发出去的, 攒的)
       /**
        * **忙着发的话先进待发单，送到那一刻才进转录**（2026-09-23，学自 Codex）。
@@ -4405,6 +4420,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
        * 不忙时运行时当场报「送到了、开了新一轮」，转录与记账照旧在这一刻发生，只是换了一条路。
        */
       const queueId = as === "user" && sessions.supportsQueue(sessionId) ? `q-${randomUUID()}` : undefined
+      if (roleModels && !queueId) throw fault("conflict", "会话状态已变化或仍在运行，请重新发起安排")
       // 调整方向只有有待发单的会话（native）会：别的会话带它来，说清楚，不假装做了（spec §3）
       if (behavior === "redirect" && !queueId) {
         // 两种原因分开说（审查 09-25 nit 3）：native 会话上 engine 带它来，说「只有 native 有」是假话
@@ -4413,6 +4429,16 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
       }
       if (queueId) {
         const 预览 = await 缩成预览(附图)
+        // Attachment/reference work yields. Recheck admission before installing
+        // the transcript stub. Explicit choices may never move to a later turn.
+        if (roleModels) {
+          const current = sessions.runtimeOf(sessionId)?.runOverview?.(sessionId)
+          if ((停止次数.get(sessionId) ?? 0) !== 停过 || opts.bots?.bindingOfSession(sessionId) ||
+              !sessions.configOptions(sessionId)?.some(option => option.id === 'dawn.plan' && option.current === '1') ||
+              (current && (current.ownerSessionId !== sessionId || current.runs.some(run =>
+                run.phase === 'queued' || run.phase === 'running' || run.phase === 'stopping'))))
+            throw fault("conflict", "会话状态已变化或仍在运行，请重新发起安排")
+        }
         // 远端 @引用等准备工作可能很慢。此时还没有存根供停止撤回，直接交回原文。
         if (objective && (停止次数.get(sessionId) ?? 0) !== 停过) return { withdrawn: [{ text: data }] }
         const 单 = 待发存根.get(sessionId) ?? new Map<string, 存根>()
@@ -4459,10 +4485,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
         } else {
           const direct = directUser && as === 'user' && queueId && !botBinding && !terminalId &&
             !behavior && !附图.length && !语言请求.length && !!data.trim()
-          sessions.write(sessionId, 带前缀, as, 附图, behavior, queueId, !!direct)
+          sessions.write(sessionId, 带前缀, as, 附图, behavior, queueId, !!direct, roleModels)
         }
         // **写成功了才清**：写失败（没租约、会话不在）时那几段还得留着，下一次再带
-        不在场缓冲.delete(sessionId)
+        if (!fourRole) 不在场缓冲.delete(sessionId)
         // 用户的发言回灌进事件流，**界面不做本地乐观追加**——
         // 事件流是对话的唯一事实来源，两条路各写一半迟早对不上。
         // PTY 会话由中枢自行忽略：终端本来就会回显，再补一条是重复。

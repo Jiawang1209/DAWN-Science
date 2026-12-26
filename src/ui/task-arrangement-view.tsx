@@ -23,6 +23,14 @@ export function TaskArrangementView({markdown,status='proposed',planner,hideQues
   :plan.questions.length?t("等待补充信息；当前方案不能执行。"):plan.dispatch?t("采纳后按这些任务、执行者和契约启动；当前仍为待执行方案。"):t("这是方案中的任务划分，不代表已启动这些 Agent。")
  return <section className="task-arrangement-result" data-plan-status={status} aria-label={t("任务安排结果")}>
   <header><strong><output aria-label={t("任务块数")}>{tf("{0} 个任务块",plan.tasks.length)}</output></strong><span>{arrangementModeLabel(plan.mode)}</span></header>
+  {planner?.mode === 'four-role' && planner.roleModels && <div className="arrangement-role-models">
+    <strong>{t("角色模型")}</strong>
+    {(['orchestrator','planner','worker','reviewer'] as const).map(role=>{
+      const choice = planner.roleModels?.[role]
+      if(!choice)return null
+      return <p key={role} data-authored="1">{role[0]!.toUpperCase() + role.slice(1)} · {choice.model} · {choice.provider}</p>
+    })}
+  </div>}
   {planner?<details className="arrangement-planner">
    <summary>{tf("Planner · 只读规划 · {0} 次只读调用",planner.reads.length)}</summary>
    <p data-authored="1">{planner.provider} / {planner.model} · <code>{planner.id}</code></p>

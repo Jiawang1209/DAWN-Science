@@ -12,6 +12,8 @@ import { randomUUID } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { AgentDef, ProviderRegistry } from "../config/schema.js"
+import type { RoleModels } from "../protocol/planner.js"
+import { isFourRoleRequest } from "../protocol/task-arrangement.js"
 import type { NewSessionRecord, SessionRecord, SessionStore } from "../store/sessions.js"
 import type {
   AgentRuntime,
@@ -537,6 +539,7 @@ export class SessionManager {
     /** 进待发单时的 id（2026-09-23）。只在 `supportsQueue` 为真时给 */
     queueId?: string,
     directUser = false,
+    roleModels?: RoleModels,
   ): void {
     this.assertAdmission()
     const record = this.store.get(sessionId)
@@ -549,6 +552,13 @@ export class SessionManager {
     }
     const rt = this.bound.get(sessionId)
     if (!rt) throw new Error(`会话 "${sessionId}" 未在本进程中活动`)
+    if (roleModels !== undefined) {
+      if (!record || record.connectionId || this.registry.agents[record.agentId]?.kind !== "native" ||
+          as !== 'user' || !queueId || behavior || directUser || images?.length || !isFourRoleRequest(data))
+        throw new UserFacingError("请在本地内置模型会话的四角色科研协作中选择角色模型")
+      rt.write(sessionId, data, undefined, queueId, false, roleModels)
+      return
+    }
     if (!images || images.length === 0) {
       if (directUser && as === 'user' && queueId && !behavior) rt.write(sessionId, data, behavior, queueId, true)
       else rt.write(sessionId, data, behavior, queueId)

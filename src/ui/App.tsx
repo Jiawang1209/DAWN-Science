@@ -2295,13 +2295,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       behavior?: "followUp" | "redirect",
       startGoal = false,
       directUser = false,
+      roleModels?: import("../protocol/planner.js").RoleModels,
     ) => {
       /** 空数组与不给是同一个意思——**别把一个空 `images` 送下去** */
       const 带图 = images && images.length > 0 ? { images: [...images] } : {}
       /** **不忙时不给**：缺席与「排队」在协议上不是一回事 */
       const 带送法 = behavior ? { behavior } : {}
       const 发 = () =>
-        client.get<{ withdrawn?: 撤回的话[] }>("writeToSession", { sessionId: id, data, as: "user", ...带图, ...带送法, ...(startGoal ? {startGoal:true} : directUser ? {directUser:true} : {}) })
+        client.get<{ withdrawn?: 撤回的话[] }>("writeToSession", { sessionId: id, data, as: "user", ...带图, ...带送法, ...(startGoal ? {startGoal:true} : directUser ? {directUser:true} : {}), ...(roleModels ? {roleModels} : {}) })
       let r: { withdrawn?: 撤回的话[] }
       try {
         r = await 发()
@@ -2541,7 +2542,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     },
     acquire:owner=>取写权(owner),
     enable:owner=>client.get('setSessionConfigOption',{sessionId:owner,configId:'dawn.plan',value:'1'}),
-    send:(owner,text)=>写进去(owner,text),
+    send:(owner,text,roleModels)=>写进去(owner,text,undefined,undefined,false,false,roleModels),
     running:owner=>$跑着的会话.get().has(owner),
   }),[client,取写权,写进去])
   useEffect(()=>{pruneCollaborationReturn(sessionId,侧边id)},[sessionId,侧边id])
@@ -7066,9 +7067,15 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 }} />
             ) : rightDockTenant === "team" ? (
               /** 按它画的那一段重挂（2026-09-29）：展开 / 收起的是那一段的成员与任务，换段不带过去 */
-              <TeamPanel key={团队格会话 ?? sessionId} client={client} onArrange={async(owner,task,adjustment,signal,mode)=>{
+              <TeamPanel key={团队格会话 ?? sessionId} client={client}
+                modelChoices={providers.providers.flatMap(p => (p.available ?? []).map(model => ({provider:p.providerId, model})))}
+                sessionModelOf={owner=>{
+                  const model = currentModelOf(owner)?.model, provider = currentProviderOf(owner)
+                  return model && provider ? {provider, model} : undefined
+                }}
+                onArrange={async(owner,task,adjustment,signal,mode,roleModels)=>{
                 const version=arrangeIdentity.current.version
-                await requestArrangement(owner,task,adjustment,signal,()=>arrangeIdentity.current.version===version&&(owner===$activeSessionId.get()||owner===$侧边会话id.get()),mode)
+                await requestArrangement(owner,task,adjustment,signal,()=>arrangeIdentity.current.version===version&&(owner===$activeSessionId.get()||owner===$侧边会话id.get()),mode,roleModels)
               }} onStopArrange={async owner=>{
                 if(owner!==$activeSessionId.get()&&owner!==$侧边会话id.get())throw new Error(t("会话已切换或规划已取消，未发送到其他会话。"))
                 const version=arrangeIdentity.current.version

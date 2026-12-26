@@ -47,6 +47,8 @@ export interface BotMemberRun {
 }
 
 export interface 调度器选项 {
+  /** Resolve the frozen role's current endpoint and only its own credential. */
+  roleConnection?: (provider: string, model: string) => Promise<Pick<跑一轮选项['context'], 'credentials' | 'modelsPath'>>
   recordReceipt?:(receipt:import('../protocol/task-contract.js').TaskReceipt)=>import('../protocol/task-contract.js').TaskReceipt
   prepareTask?: (member:成员,task:import("./types.js").任务|undefined)=>TaskSettings|undefined
   orchestration?: import("../orchestration/service.js").OrchestrationService | undefined
@@ -426,6 +428,14 @@ export class 团队调度器 {
           return { ok: false, output: "", error: `名册里没有叫「${m.agent}」的子 agent（成员「${member}」用的人设）。` }
         } else {
           const 成员目录 = join(this.dir(teamId), m.sessionDir)
+          if (team.approvedPlan?.reviewCycle && this.opts.roleConnection) {
+            if (!m.provider || !m.model) throw new 团队错误("科研成员缺少已批准的模型配置")
+            const connection = await this.opts.roleConnection(m.provider, m.model)
+            runSignal.throwIfAborted()
+            delete routeContext.modelsPath
+            delete routeContext.credentials
+            Object.assign(routeContext, connection)
+          }
           return await 跑一轮(
             {
               ...(settings?{settings:privateRoot ? {...settings, isolatedExecution:true as const} : settings}:{}),

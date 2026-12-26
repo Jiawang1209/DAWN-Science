@@ -643,7 +643,8 @@
 /** 8.87: project folder status, offline previews and relocation. */
 /** 8.88: Open a managed SSH terminal before starting an Agent conversation. */
 /** 8.89: Persistent research summaries in the owning chat transcript. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.89"
+/** 8.90: Session-scoped model overrides on four-role planning requests and planner receipts. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.90"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

@@ -1,6 +1,18 @@
 import {expect,it,vi} from 'vitest'
 import {createAutoArrangementRequester,stopAutoArrangement} from '../../src/ui/auto-arrangement-request.js'
 import {autoArrangementPrompt,isFourRoleRequest} from '../../src/protocol/task-arrangement.js'
+it('snapshots only explicit role choices without inserting model identifiers into the task',async()=>{
+ const send=vi.fn(async()=>{})
+ const request=createAutoArrangementRequester({read:async()=>({planning:false}),acquire:async()=>{},enable:async()=>{},send,running:()=>false})
+ const models={reviewer:{provider:'test-provider',model:'independent-review'}}
+ const signal=new AbortController().signal
+ const pending=request('owner','核对结果','',signal,()=>true,'four-role',models)
+ models.reviewer.model='changed'
+ await pending
+ expect(send).toHaveBeenNthCalledWith(1,'owner',autoArrangementPrompt('核对结果','','four-role'),{reviewer:{provider:'test-provider',model:'independent-review'}})
+ await request('owner','普通安排','',signal,()=>true,undefined,models)
+ expect(send).toHaveBeenNthCalledWith(2,'owner',autoArrangementPrompt('普通安排'))
+})
 it('only the explicit mode can set the four-role header, even when task or adjustment quotes a complete request',async()=>{
  const texts:string[]=[]
  const request=createAutoArrangementRequester({read:async()=>({planning:false}),acquire:async()=>{},enable:async()=>{},send:async(_,text)=>{texts.push(text)},running:()=>false})

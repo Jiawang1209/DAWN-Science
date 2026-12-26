@@ -10666,10 +10666,35 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .task-arrangement-result dt { color: var(--dawn-text-3); }
 .arrangement-planner { min-width: 0; overflow-wrap: anywhere; }
 .arrangement-planner code { white-space: normal; }
+.arrangement-role-models { min-width: 0; overflow-wrap: anywhere; color: var(--dawn-text-2); }
+.arrangement-role-models p { margin-block: var(--dawn-space-1); }
 .arrangement-review-policy { display: grid; gap: var(--dawn-space-2); }
 .arrangement-review-policy label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dawn-space-2); }
 .arrangement-review-policy select.control { width: auto; max-width: 100%; }
 .arrangement-review-policy input.control[type="checkbox"] { width: auto; min-height: auto; padding: 0; }
+.role-model-picker { min-width: 0; }
+.role-model-picker summary { cursor: pointer; }
+.role-model-picker summary small { margin-inline-start: var(--dawn-space-2); color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
+.role-model-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dawn-space-2);
+  padding-block: var(--dawn-space-2);
+}
+.role-model-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--dawn-space-1);
+  font-size: var(--dawn-fs-meta);
+  color: var(--dawn-text-2);
+}
+.role-model-source span { overflow-wrap: anywhere; }
+.role-model-source:empty { display: none; }
+.role-model-fields label { display: grid; grid-template-columns: 7em minmax(0, 1fr); }
+.role-model-fields select.control { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.role-model-fields select[aria-invalid="true"] { color: var(--dawn-decision-text); }
 
 .orchestration-advisor h4, .orchestration-advisor p, .task-arrangement-result p { margin: 0; }
 .auto-arrangement-form { display: grid; gap: var(--dawn-space-3); }

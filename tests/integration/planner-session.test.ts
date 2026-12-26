@@ -236,6 +236,25 @@ it("uses the owner permission gate and excludes denied attempts from the Planner
   expect(proposals[0]!.planner?.reads.map(read => read.tool)).toEqual(["get_plan_contracts"])
 })
 
+it("stops an explicit coordinator before the planner and does not reuse its route on the next turn", async () => {
+  const { runtime, spec, send, proposals, requests } = await fixture({ firstChunkDelayMs: 800, reply: "请核对输入" })
+  const id = spec.sessionId
+  await runtime.setConfigOption(id, "dawn.plan", "1")
+  const goal = autoArrangementPrompt("核对样方单位", "", "four-role")
+  const selection = {orchestrator:{provider:"deepseek",model:"deepseek-v4-deep"}}
+  runtime.write(id, goal, undefined, undefined, false, selection)
+  await vi.waitFor(() => expect(requests.length).toBe(1))
+  expect(requests[0]?.body).toMatchObject({ model: "deepseek-v4-deep" })
+  expect(requests[0]?.body.tools ?? []).toHaveLength(0)
+  expect(() => runtime.write(id, goal, undefined, undefined, false, selection)).toThrow(/等待/)
+  await runtime.abort(id)
+  await runtime.waitForIdle(id)
+  expect(proposals).toHaveLength(0)
+  expect(requests).toHaveLength(1)
+  await send(autoArrangementPrompt("核对新目标"))
+  expect(requests[1]?.body).toMatchObject({ model: "deepseek-flash" })
+})
+
 it("aborts a live Planner without saving a late proposal, then allows an ordinary planning turn", async () => {
   const { runtime, spec, send, proposals, requests } = await fixture({ firstChunkDelayMs: 500 })
   const id = spec.sessionId

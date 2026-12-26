@@ -11,6 +11,7 @@
  *   fake   —— 测试替身，不起任何进程
  */
 import type { Cost } from "../protocol/index.js"
+import type { RoleModels } from "../protocol/planner.js"
 import type { ConsoleEntry } from "../kernel/outputs.js"
 import type { 计划结果, 回退结果 } from "../project/checkpoints.js"
 import type { 子转录事件 } from "../subagent/protocol.js"
@@ -601,7 +602,7 @@ export interface AgentRuntime {
    *   **不忙时这个参数没有意义**，忙时缺席读作 `followUp`——
    *   排队不会丢消息，而 pi 在流式中没有 behavior 会直接抛错。调整方向走 `redirect()`。
    */
-  write(sessionId: SessionId, data: string, behavior?: 送法, queueId?: string, directUser?: boolean): void
+  write(sessionId: SessionId, data: string, behavior?: 送法, queueId?: string, directUser?: boolean, roleModels?: RoleModels): void
   /**
    * 带图片的一轮（协议 4.12，2026-08-13）。
    *

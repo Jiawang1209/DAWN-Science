@@ -24,6 +24,7 @@ import { memoryCredentials } from "../helpers/credentials.js"
 import { WorkbenchServer } from "../../src/workbench/server.js"
 import type { ProviderRegistry } from "../../src/config/schema.js"
 import type { 对话内核 } from "../../src/kernel/挂载.js"
+import { autoArrangementPrompt } from "../../src/protocol/task-arrangement.js"
 
 const registry: ProviderRegistry = {
   agents: {
@@ -736,6 +737,17 @@ describe("真实后端 · 经服务端端到端", () => {
     expect(ctx.events.subscribe(sid).items.at(-1)).toMatchObject({ type: "turn", who: "user", text: "继续" })
     await ctx.backend.writeToSession({ sessionId: sid, data: "再来", as: "user" })
     expect(ctx.runtime.written.at(-1)).toBe("再来")
+  })
+
+  it("四角色规划保留独立请求头，笔记本缓冲仅在下一次普通对话中送出", async () => {
+    const sessionId = await 开一段(repo)
+    await ctx.backend.runInKernel({sessionId, language:'python', code:'unrelated_note = 42'})
+    await ctx.backend.acquireLease({sessionId, holder:'user'})
+    const data = autoArrangementPrompt('计算均值', '', 'four-role')
+    await ctx.backend.writeToSession({sessionId, data, as:'user'})
+    expect(ctx.runtime.written.at(-1)).toBe(data)
+    await ctx.backend.writeToSession({sessionId, data:'继续', as:'user'})
+    expect(ctx.runtime.written.at(-1)).toMatch(/unrelated_note = 42[\s\S]*继续$/)
   })
 
   it("不在场缓冲封顶：超过 20 条丢最旧的，前缀开头说明省了几条（审查 Important）", async () => {

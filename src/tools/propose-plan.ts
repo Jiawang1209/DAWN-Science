@@ -92,7 +92,7 @@ export function createProposePlanTool(opts: {
       '四角色科研协作用 mode="science"。根据目标安排一组或两组独立三阶段任务，不要用 mode="parallel" 表示带组内依赖的任务。每组 3 个独立 ID（例如 a_check、a_analyze、a_review），核查无依赖，分析仅依赖本组核查，审阅仅依赖本组分析。可以共享只读输入，不能共写或跨组依赖。各组独立计算返工轮次，共用方案中的 maxRevisions 上限。有确认目录时只安排原目录授权的单组。',
       '可用执行者：'+JSON.stringify(opts.executionAgents()),
       '无目录时 execution 的结构示例（替换为名册 name 和实际路径）："execution":{"agent":"成员名","contract":{"version":1,"submission":"tool","resultType":"data-summary","access":"read-only","inputs":["data.csv"],"outputs":[],"requireExecution":false,"requireReview":true}}。不要把 contract 字段平铺到 execution。任务本身也要填相同的 inputs、outputs；任务 acceptance 为单行文字，不能复制到 contract.acceptance。',
-      '核查与审阅只安排有 read 的成员静态读文件，无输出。执行命令和解释器可用性检查只交给有 bash 的分析 Worker，实际运行时 contract 内填 "resultType":"model-metrics","access":"workspace-exec","requireExecution":true。指定的解释器路径和参数保留在分析目标中，不能当作输入文件。',
+      '核查与审阅只安排有 read 的成员静态读文件，无输出。由有 bash 的分析 Worker 直接运行，除明确要求外，不把环境预检列入步骤或验收条件。实际运行时 contract 内填 "resultType":"model-metrics","access":"workspace-exec","requireExecution":true。指定的解释器路径和参数保留在分析目标中，不能当作输入文件。',
     ]:[])],
     parameters: Type.Object({
       title: Type.String({ description: "一句话标题，会成为存档文件名的一部分" }),

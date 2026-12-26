@@ -150,7 +150,7 @@ it("keeps explicit four-role planning through restart and freezes three built-in
   const roster = JSON.stringify(requests[0]!.body.messages)
   const members = ["data-auditor", "ecological-statistician", "reproducibility-reviewer"]
   for (const member of members) expect(roster).toContain(member)
-  for (const rule of ["核查员用 read 读已声明数据", "需要定位时可用已提供的 grep", "禁止把检查运行环境", "环境未验证不等于数据缺陷", "代码 Worker 负责必要的环境验证",
+  for (const rule of ["核查员用 read 读已声明数据", "需要定位时可用已提供的 grep", "禁止把检查运行环境", "环境未验证不等于数据缺陷", "代码 Worker 按批准命令实际运行", "不额外安排目录、版本或解释器可用性预检", "不把环境预检列入步骤或验收条件",
     "可并行安排", "宿主分配的临时目录", "主要统计量", "不要把 contract 字段平铺到 execution"]) {
     expect(roster).toContain(rule)
   }

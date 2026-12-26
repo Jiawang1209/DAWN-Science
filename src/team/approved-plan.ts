@@ -108,7 +108,7 @@ export function materializeApprovedTeam(input:ApprovedPlanExecution,owner:string
   if(b.reviewCycle){
    const guidance=t.settings.contract?.resultType==='review'
     ? '独立审阅。逐个 read 当前声明产物并引用本轮调用。可同轮并列读取小文件和必要的对照输入。已取得完整内容无需再次搜索。通过填 pass。原范围内可修复的实现问题填 revise，写清 findings 和 revisionInstructions。需要更改方法、单位、输入或权限时填 blocked，交还用户确认。'
-    : t.settings.contract?.resultType==='data-summary'?'只读核查输入、字段和单位。首轮并列 read 本阶段各输入，小文件内容齐全后无需再搜索。不要读取尚未生成的下游产物。未解决的阻塞项填 issues。':'按批准方法执行。只提交本轮实际生成的产物和证据，等待独立审阅。'
+    : t.settings.contract?.resultType==='data-summary'?'只读核查本阶段的输入与字段。只做目标要求的检查，首轮并列 read 各输入，内容齐全后无需再搜索。不要读取下游产物或预做结果审阅。仅当输入、权限或安全问题等确实阻止按批准方案继续时填 issues。若方案要求先原样复现，能安全复现的算法疑点写入 summary 供独立审阅，勿据此中止复现。':'按批准方法执行。只提交本轮实际生成的产物和证据，等待独立审阅。'
    task.description=`${task.description}\n${guidance}\n修正轮次 0/${b.reviewCycle.maxRevisions}`
   }
  }

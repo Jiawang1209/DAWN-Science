@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { 团队调度器 } from "../../src/team/scheduler.js"
+import { 团队调度器, 成员人设 } from "../../src/team/scheduler.js"
 import { 建团队, 加成员, 加任务, 写团队, 读团队, 转派, 发消息 } from "../../src/team/state.js"
 import type { SubagentDefinition } from "../../src/subagent/definitions.js"
 import type { 团队 } from "../../src/team/types.js"
@@ -66,6 +66,14 @@ const 等到 = async (f: () => boolean, ms = 15_000) => {
 }
 
 describe("调度", () => {
+  it("正式提交任务只要求一次工具交付，普通团队仍用文字报告", () => {
+    const team = 建团队({ name: "T", goal: "g", captainSessionId: "s", id: "team-a" })
+    const member = 加成员(team, { name: "甲", agent: "analyst" })
+    const prompt = 成员人设("分析", team, member, "tool")
+    expect(prompt).toContain("submit_task_result")
+    expect(prompt).not.toContain("最后一条回复")
+    expect(成员人设("分析", team, member)).toContain("最后一条回复")
+  })
   it("**按依赖派活、并发不超上限、下游拿到上游结果、一个成员一次一项**", async () => {
     const 轮: string[] = []
     const 调 = 造调度器([], 轮)

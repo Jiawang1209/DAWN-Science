@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { captureFileVersions } from '../../src/artifacts/task-versions.js'
 import { isolatedWorkerReservation, localTaskOutputReservation } from '../../src/bot/output-locks.js'
-import { prepareWorkerWorkspace } from '../../src/team/worker-workspace.js'
+import { prepareWorkerWorkspace, workerExecutionBrief } from '../../src/team/worker-workspace.js'
 
 let project: string
 let signal: AbortSignal
@@ -30,6 +30,35 @@ beforeEach(() => {
 afterEach(() => {
   for (const c of copies.splice(0)) c.dispose()
   rmSync(project, { recursive: true, force: true })
+})
+
+it('reports verified staging facts for each attempt without exposing private paths or inferring execution', async () => {
+  put(project, 'rejected')
+  const first = await spawn()
+  expect(first.prepared).toEqual({ inputCount: 1, inputBytes: 3, revisionCount: 0 })
+  const brief = workerExecutionBrief(first.prepared)
+  expect(brief).toContain('首次运行')
+  expect(brief).toContain('无需另起 pwd')
+  expect(brief).toContain('用户明确要求、契约要求或遇到实际错误')
+  expect(brief).not.toContain(first.root)
+  expect(brief).not.toContain(project)
+  expect(brief).not.toContain('0,1')
+  const revision = await spawn(true)
+  const next = workerExecutionBrief(revision.prepared)
+  expect(next).toContain('2 个可写产物副本')
+  expect(next).not.toContain('首次运行')
+  expect(next).not.toContain('rejected')
+})
+
+it('preserves a stand-alone invocation for controlled Python evidence', async () => {
+  const { prepared } = await spawn()
+  const brief = workerExecutionBrief(prepared, {
+    version: 1, kind: 'tabular-ecology', scriptPath: 'analysis.py', resultPath: 'result.json',
+    reportPath: 'report.md', environment: { language: 'python', state: 'unknown' },
+  })
+  expect(brief).toContain('单独调用 python3 -I')
+  expect(brief).not.toContain('&&')
+  expect(workerExecutionBrief(prepared)).toContain('&&')
 })
 
 it('copies only frozen inputs, publishes declared bytes only and seeds revisions from the rejected version', async () => {

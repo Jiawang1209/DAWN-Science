@@ -16,8 +16,7 @@ import {assertFileVersions,versionInputReceipt,finalizeTaskVersions,validateVers
  * 一个会话一个调度器。旧子 agent 使用独立子进程；托管 Bot 使用注入的 Native 执行器与各自持久会话。
  */
 import {acceptTaskResult,taskInputReceipt,taskPrompt,TaskSettingsSchema,type TaskSettings} from "../orchestration/task-contract.js"
-import {prepareWorkerWorkspace} from './worker-workspace.js'
-import {isolatedChecksumTools} from "../subagent/isolated-execution.js"
+import {prepareWorkerWorkspace, workerExecutionBrief} from './worker-workspace.js'
 import {isolatedWorkerReservation,taskOutputReservation} from "../bot/output-locks.js"
 import {reportExecutionStage} from '../orchestration/execution-context.js'
 import {advanceScienceBatch,recoverScienceBatch} from './science-batch.js'
@@ -409,7 +408,9 @@ export class 团队调度器 {
       this.opts.onTurn?.({ runId, team, member, taskId: 任务?.taskId, phase: "start" })
       let 结果: 成员轮结果
       const isolated = !!(team.approvedPlan && assignment && !m.botId && settings?.scope.access === 'workspace-exec')
-      const backend = async (runSignal: AbortSignal, privateRoot?: string): Promise<成员轮结果> => {
+      type WorkerCopy = Awaited<ReturnType<typeof prepareWorkerWorkspace>>
+      const backend = async (runSignal: AbortSignal, copy?: WorkerCopy): Promise<成员轮结果> => {
+        const privateRoot = copy?.root
         if(team.scienceBatch?.aggregateTaskId===任务?.taskId&&m.name==='aggregate'&&settings)return runScienceSummary(team,settings,this.workspace,runSignal)
         if (m.botId && this.opts.memberRunner) {
           try {
@@ -431,10 +432,11 @@ export class 团队调度器 {
               definition: def,
               memberName: member,
               teamId,
-              prompt: privateRoot ? prompt + '\n本轮在独立工作目录中运行。只使用当前目录的相对路径，输入为只读副本。返工时已复制被退回的产物。临时文件仅写入本轮 TMPDIR，不使用固定 /tmp 路径，不访问父目录、其他项目或网络。仅声明的产物会交回。产物父目录已就绪。首次原样复制文本脚本时可用 cat 源 > 目标，避免 cp 继承只读权限。返工请修改被退回的副本。' +
-                '需要核对字节一致时用 cmp -s。可用摘要命令：' + (isolatedChecksumTools().join('、') || '无，使用 cmp 比较文件') +
-                '。搜索文本用 grep。相关命令尽量用 && 在一次 bash 中完成，运行成功后并列回读产物并简明提交统计值和局限。' : prompt,
-              systemPrompt: 成员人设(def.systemPrompt, team, m),
+              prompt,
+              systemPrompt: [
+                成员人设(def.systemPrompt, team, m, settings?.contract?.submission),
+                ...(copy ? [workerExecutionBrief(copy.prepared, settings?.contract?.acceptance)] : []),
+              ].join('\n'),
               sessionDir: 成员目录,
               // A review reads the current evidence in a fresh context, even during re-review.
               resume: m.turns > 0 && settings?.contract?.resultType !== 'review',
@@ -456,7 +458,7 @@ export class 团队调度器 {
         const release = settings && isolated
           ? await isolatedWorkerReservation(this.workspace, settings.scope.inputs, settings.scope.outputs, runSignal)
           : settings && !m.botId ? await taskOutputReservation(this.workspace,settings,runSignal) : ()=>{}
-        let copy: Awaited<ReturnType<typeof prepareWorkerWorkspace>> | undefined
+        let copy: WorkerCopy | undefined
         let diagnostics:ReturnType<typeof childDiagnostics>={}
         try {
           reportExecutionStage('preflight')
@@ -476,7 +478,7 @@ export class 团队调度器 {
           const reviewInputs=assignment&&team.approvedPlan?.reviewCycle&&settings?.contract?.resultType==='review'
             ? branchForTask(team,assignment.id)!.approvedPlan!.externalInputs : undefined
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
-          const result=await backend(runSignal,copy?.root)
+          const result=await backend(runSignal,copy)
           diagnostics=childDiagnostics(result)
           if(team.approvedPlan?.reviewCycle?.additional)assertBranchFiles(team,this.workspace)
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
@@ -779,15 +781,19 @@ function 派单文本(team: 团队, taskId: string): string {
 }
 
 /** 成员人设 = 名册里那份 + 团队规则（照 dsh-agent-teams 的 memberPersona 写） */
-export function 成员人设(定义提示: string, team: 团队, m: 成员): string {
+export function 成员人设(定义提示: string, team: 团队, m: 成员, submission?: 'tool'): string {
+  const delivery = submission === 'tool'
+    ? '按契约调用 submit_task_result 交付。先填必填字段 summary，简述结论、产物与局限，再填 blockers、deliverables、execution、verification 及契约要求的 data。发现只列关键依据，无需逐行复述文件。成功后结束本轮，无需再发文字报告。'
+    : '派给你的任务做完之后，最后一条回复就是任务的结果（会原样记录，下游任务靠它）——写清做了什么、关键结论、产物在哪。**哪怕全文已经写进了文件，最后也必须回一段要点**：文件路径 + 三五条结论；什么都不说会被记成「没有文字结果」。'
+
   return `${定义提示}
 
 ---
 你现在是团队「${team.name}」的成员，名字叫 ${m.name}${m.role ? `，角色：${m.role}` : ""}。团队目标：${team.goal}
-队长（captain）带队；你是干活的成员。每条派单或消息都是新的一轮：照着做，做完用最后一条回复报告结果。
+队长（captain）带队；你是干活的成员。每条派单或消息都是新的一轮。
 
 工作规则：
-1. 派给你的任务做完之后，最后一条回复就是任务的结果（会原样记录，下游任务靠它）——写清做了什么、关键结论、产物在哪。**哪怕全文已经写进了文件，最后也必须回一段要点**：文件路径 + 三五条结论；什么都不说会被记成「没有文字结果」。
+1. ${delivery}
 2. 卡住了或发现问题，用 team_send 发给 captain；要问队友就 team_send 发给队友（to 填名字），不用经过队长。
 3. team_status 能看团队现状。
 4. 你是成员：不建团队、不建任务、不转派、不加减人——那是队长的事。

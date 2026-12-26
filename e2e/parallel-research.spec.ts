@@ -246,6 +246,23 @@ test('two live research streams execute Python and R, repair only A and jointly 
   await expect(summary).toContainText('第 1 次复审通过')
   for (const plot of samples) await expect(summary).toContainText('mean = ' + plot.expectedMean)
   await expect(summary).not.toContainText('mean = 10')
+  // Inspect what actually reached the isolated member, including a resumed
+  // Worker. The previous attempt's staging details must not carry over.
+  const briefs = new Set<string>()
+  for (const { body } of dawn.requests as { body: { messages?: { role: string; content?: unknown }[] } }[]) {
+    const messages = body.messages ?? []
+    const task = JSON.stringify(messages.findLast(m => m.role === 'user')?.content ?? '')
+    if (!task.includes('任务契约（范围已冻结）')) continue
+    const system = JSON.stringify(messages.filter(m => m.role === 'system'))
+    const prepared = system.includes('宿主已准备本轮独立工作目录')
+    expect(prepared).toBe(task.includes('workspace-exec'))
+    if (!prepared) continue
+    const revision = system.includes('可写产物副本')
+    expect(revision).toBe(task.includes('修正轮次 1/'))
+    expect(system.includes('首次运行。若要求原样复制')).toBe(!revision)
+    briefs.add(revision ? 'revision' : 'initial')
+  }
+  expect(briefs.size).toBe(2)
   const runs = interpreterResults(dawn.requests)
   expect(runs).toHaveLength(3)
   expect(runs.map(run => run.stdout)).toEqual(expect.arrayContaining([

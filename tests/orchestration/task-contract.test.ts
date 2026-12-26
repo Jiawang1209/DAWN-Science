@@ -64,6 +64,8 @@ it('does not accept a task whose declared input file is unavailable',()=>{
 it('explains that issues are blocking findings, while informational notes belong in summary',()=>{
  const contract=TaskContractSchema.parse({resultType:'data-summary'})
  expect(taskPrompt('check',contract)).toContain('issues=[]')
+ expect(taskPrompt('check',contract)).toContain('算法疑点记录在 summary')
+ expect(taskPrompt('check',contract)).toContain('不安全的操作仍须阻塞')
  expect(JSON.stringify(TaskResultParameters)).toContain('blocking')
  const data={kind:'data-summary',rows:48,columns:[],issues:['method excludes these rows']}
  expect(acceptTaskResult(contract,result({data}),[],root()).state).toBe('blocked')

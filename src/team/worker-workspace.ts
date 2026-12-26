@@ -5,6 +5,8 @@ import { assertFileVersions, captureFileVersions } from '../artifacts/task-versi
 import { sameFileVersions, type FileVersion } from '../protocol/file-versions.js'
 import { WorkspaceRelativePathSchema } from '../protocol/analysis-route.js'
 import { outputReservationKey } from '../bot/output-locks.js'
+import { isolatedChecksumTools } from '../subagent/isolated-execution.js'
+import type { ScienceAcceptance } from '../protocol/science-acceptance.js'
 
 /** Resolve every component without following links, including broken symlinks.
  * Host control files and shared inodes must never be publication targets. */
@@ -36,6 +38,30 @@ interface PendingFile {
   destination: string
   previous: boolean
   installed?: {dev: number; ino: number; size: number; mtimeMs: number}
+}
+
+/** Only facts established for this copy, without private paths or file contents.
+ * Never infer that an interpreter, package or analysis has run from staging. */
+export type WorkerPreparation = {
+  inputCount: number
+  inputBytes: number
+  revisionCount: number
+}
+
+export function workerExecutionBrief(prepared: WorkerPreparation, acceptance?: ScienceAcceptance): string {
+  const sums = isolatedChecksumTools()
+  const commands = acceptance?.environment?.language === 'python'
+    ? '受控 Python 运行须单独调用 python3 -I 脚本相对路径，勿拼接命令。宿主负责契约环境核验。'
+    : '可合并的复制、必要校验与运行用 && 合为一次 bash。'
+  return [
+    `宿主已准备本轮独立工作目录，已核验契约中的 ${prepared.inputCount} 个只读输入副本（共 ${prepared.inputBytes} 字节）并建好产物父目录。TMPDIR 已设置。只用相对路径和本轮 TMPDIR，不访问父目录、其他项目或网络，仅声明的产物会交回。`,
+    prepared.revisionCount
+      ? `本轮返工。已按退回版本核验并放入 ${prepared.revisionCount} 个可写产物副本，直接修正并重跑。不要重新从归档覆盖修正目标。`
+      : '首次运行。若要求原样复制文本脚本，用 cat 源 > 目标，避免继承只读权限。',
+    '先同轮并列 read 必需的小文件，核对代码后直接按批准命令运行。无需另起 pwd、ls、mkdir、which、--version 或打印环境变量。实际执行才证明运行成功。用户明确要求、契约要求或遇到实际错误时再有针对性地检查。',
+    commands + ' 比较文件可用 cmp -s，搜索文本用 grep。' + (sums.length ? '可用摘要命令为 ' + sums.join('、') + '。' : ''),
+    '成功后一次回复中并列 read 需核对的产物。已核读且经比对一致的原样脚本，除契约要求外无需再读副本。按契约提交统计值和局限，不重复计算。',
+  ].join('\n')
 }
 
 /** One private filesystem tree per execution attempt. Only the host can import
@@ -133,7 +159,12 @@ export async function prepareWorkerWorkspace(
         for (const {dir} of staged) if (!retained.has(dir)) rmSync(dir, { recursive: true, force: true })
       }
     }
-    return { root, publish, dispose }
+    const prepared: WorkerPreparation = {
+      inputCount: inputs.length,
+      inputBytes: inputs.reduce((sum, file) => sum + file.bytes, 0),
+      revisionCount: revision?.length ?? 0,
+    }
+    return { root, prepared, publish, dispose }
   } catch (error) {
     dispose()
     throw error

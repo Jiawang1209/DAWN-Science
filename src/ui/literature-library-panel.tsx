@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react'
+import {useContext,useEffect,useRef,useState} from 'react'
+import {PdfDrafts,usePdfEditorDraft} from './pdf-editor-drafts.js'
 import type {Bibliography,LibraryPaper,LiteratureLibrary} from '../protocol/literature-library.js'
 import type {PdfDocumentRef} from '../protocol/pdf-reading.js'
 import {researchRequest} from './pdf-research-client.js'
@@ -10,14 +11,15 @@ const transferLimit=100 // transferLiteraturePapers limits IDs across all pages,
 const loadPreview=(context:NonNullable<ReturnType<typeof usePdfReadingContext>>,path:string,jobId:string)=>researchRequest(context.client,'previewLiteratureImport',{sessionId:context.sessionId!,path,jobId})
 const metadata=(paper:LibraryPaper):Bibliography=>{const {id:_,libraryId:__,sources:___,origin:____,updatedAt:_____,...value}=paper;return value}
 function MetadataEditor({paper,onSave}:{paper:LibraryPaper;onSave:(value:Bibliography)=>Promise<void>}){
- const [expanded,setExpanded]=useState(false),[value,setValue]=useState(()=>metadata(paper)),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const [expanded,setExpanded]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const {value,change,saved}=usePdfEditorDraft(useContext(PdfDrafts)?.papers,JSON.stringify([paper.libraryId,paper.id,paper.updatedAt]),()=>metadata(paper))
  const fields=[['title',t("题录标题")],['authors',t("作者（每行一位）")],['year',t("发表年份")],['journal',t("期刊或会议")],['doi','DOI'],['pmid','PMID'],['volume',t("卷号")],['issue',t("期号")],['pages',t("页码范围")],['url',t("文献网址")],['tags',t("标签（逗号分隔）")],['abstract',t("文献摘要")],['notes',t("题录笔记")]] as const
  return <details className="literature-metadata" onToggle={event=>setExpanded(event.currentTarget.open)}><summary>{paper.title} · {paper.year??''}</summary><p className="hint">{paper.authors.join('; ')} · {paper.journal??''}</p>
   {expanded?<> {fields.map(([key,label])=><label key={key}>{label}
 
-   <textarea className="control" rows={key==='abstract'||key==='notes'?3:1} aria-label={label} value={key==='authors'?value.authors.join('\n'):key==='tags'?value.tags.join(', '):value[key]??''} onChange={event=>{const text=event.currentTarget.value;setValue(old=>({...old,[key]:key==='authors'?text.split('\n'):key==='tags'?text.split(/[,，]/).map(v=>v.trim()):key==='year'?(text?Number(text):undefined):text}))}}/>
+   <textarea className="control" rows={key==='abstract'||key==='notes'?3:1} aria-label={label} value={key==='authors'?value.authors.join('\n'):key==='tags'?value.tags.join(', '):value[key]??''} onChange={event=>{const text=event.currentTarget.value;change({[key]:key==='authors'?text.split('\n'):key==='tags'?text.split(/[,，]/).map(v=>v.trim()):key==='year'?(text?Number(text):undefined):text})}}/>
   </label>)}
-  <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setBusy(true);setError('');void onSave({...value,authors:value.authors.map(author=>author.trim()).filter(Boolean),tags:value.tags.filter(Boolean)}).catch(reason=>setError(String(reason instanceof Error?reason.message:reason))).finally(()=>setBusy(false))}}>{t("更新完整题录")}</Button>{error?<p role="alert">{error}</p>:null}</>:null}
+  <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setBusy(true);setError('');void onSave({...value,authors:value.authors.map(author=>author.trim()).filter(Boolean),tags:value.tags.filter(Boolean)}).then(saved).catch(reason=>setError(String(reason instanceof Error?reason.message:reason))).finally(()=>setBusy(false))}}>{t("更新完整题录")}</Button>{error?<p role="alert">{error}</p>:null}</>:null}
  </details>
 }
 export function LiteratureLibraryPanel({document,onClose}:{document:PdfDocumentRef;onClose:()=>void}){

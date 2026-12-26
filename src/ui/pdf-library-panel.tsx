@@ -1,5 +1,6 @@
 import {researchRequest} from './pdf-research-client.js'
-import {useEffect,useRef,useState} from 'react'
+import {useContext,useEffect,useRef,useState} from 'react'
+import {PdfDrafts,usePdfEditorDraft} from './pdf-editor-drafts.js'
 import type {PdfDocumentRef} from '../protocol/pdf-reading.js'
 import type {PdfLibraryEntry,PdfLibraryHit} from '../protocol/pdf-research.js'
 import {quotePdf,requestPdfJump,usePdfReadingContext} from './pdf-reading-context.js'
@@ -8,19 +9,21 @@ import {t,tf} from './i18n/index.js'
 // The initial list and full-text searches may both finish after a successful removal.
 const newLibrarySession=()=>({alive:true,epoch:0,jobId:undefined as string|undefined,removed:new Set<string>()})
 function LibraryEntry({entry,onSave,onRemove}:{entry:PdfLibraryEntry;onSave:(entry:PdfLibraryEntry)=>Promise<void>;onRemove:()=>void}){
- const [title,setTitle]=useState(entry.title),[tags,setTags]=useState(entry.tags.join(', ')),[status,setStatus]=useState(entry.status),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const {value:{title,tags,status},change,saved}=usePdfEditorDraft(useContext(PdfDrafts)?.entries,JSON.stringify([entry.id,entry.updatedAt]),
+  ()=>({title:entry.title,tags:entry.tags.join(', '),status:entry.status}))
+ const [busy,setBusy]=useState(false),[error,setError]=useState('')
  return <article className="pdf-library-entry"><Button size="sm" variant="ghost" onClick={()=>requestPdfJump({...entry.document,page:1})}>{entry.title}</Button>
   <p className="hint">{entry.doi??entry.document.path}</p><p className="hint">{tf("已索引 {0}/{1} 页",entry.indexedPages,entry.totalPages)}</p>
   <label>{t("文献标题")}
-   <input className="control" value={title} maxLength={500} onChange={event=>setTitle(event.currentTarget.value)}/>
+   <input className="control" value={title} maxLength={500} onChange={event=>change({title:event.currentTarget.value})}/>
   </label>
   <label>{t("阅读标签（逗号分隔）")}
-   <input className="control" value={tags} onChange={event=>setTags(event.currentTarget.value)}/>
+   <input className="control" value={tags} onChange={event=>change({tags:event.currentTarget.value})}/>
   </label>
   <label>{t("文献阅读状态")}
-   <select className="control" value={status} onChange={event=>setStatus(event.currentTarget.value as PdfLibraryEntry['status'])}><option value="unread">{t("尚未阅读")}</option><option value="reading">{t("正在阅读")}</option><option value="read">{t("已经读完")}</option></select>
+   <select className="control" value={status} onChange={event=>change({status:event.currentTarget.value as PdfLibraryEntry['status']})}><option value="unread">{t("尚未阅读")}</option><option value="reading">{t("正在阅读")}</option><option value="read">{t("已经读完")}</option></select>
   </label>
-  <div className="pdf-panel-actions"><Button size="sm" variant="outline" disabled={busy||!title.trim()} onClick={()=>{setBusy(true);setError('');void onSave({...entry,title:title.trim(),tags:tags.split(/[,，]/).map(tag=>tag.trim()).filter(Boolean),status}).catch(reason=>setError(String(reason instanceof Error?reason.message:reason))).finally(()=>setBusy(false))}}>{t("更新文献资料")}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={onRemove}>{t("移出阅读资料库")}</Button></div>{error?<p role="alert" className="caveat">{error}</p>:null}
+  <div className="pdf-panel-actions"><Button size="sm" variant="outline" disabled={busy||!title.trim()} onClick={()=>{setBusy(true);setError('');void onSave({...entry,title:title.trim(),tags:tags.split(/[,，]/).map(tag=>tag.trim()).filter(Boolean),status}).then(saved).catch(reason=>setError(String(reason instanceof Error?reason.message:reason))).finally(()=>setBusy(false))}}>{t("更新文献资料")}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={onRemove}>{t("移出阅读资料库")}</Button></div>{error?<p role="alert" className="caveat">{error}</p>:null}
  </article>
 }
 export function PdfLibraryPanel({document,onClose}:{document:PdfDocumentRef;onClose:()=>void}){

@@ -15,6 +15,7 @@ import {PdfNavigationHistory} from './pdf-navigation.js'
 import {PdfThumbnails} from './pdf-thumbnails.js'
 import {PdfContentsNavigation} from './pdf-contents-navigation.js'
 import {PdfTranslationPanel} from './pdf-translation-panel.js'
+import {PdfDrafts,createPdfDrafts} from './pdf-editor-drafts.js'
 import {PdfGallery} from './pdf-gallery.js'
 import {PdfLibraryPanel} from './pdf-library-panel.js'
 import {LiteratureLibraryPanel} from './literature-library-panel.js'
@@ -74,6 +75,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
  const intent=useRef(0)
  const textCache=useRef(new BoundedCache<number,string>(16,2_000_000,value=>value.length*2))
  const document=useMemo(()=>fingerprint?pdfDocument(context,path,fingerprint):undefined,[fingerprint,path,context?.scope,context?.root])
+ const drafts=useMemo(createPdfDrafts,[document,context?.sessionId])
  const reading=usePdfReadingRecord(document)
  const first=dimensions.get(1)??DEFAULT_SIZE
  const sizeFor=useCallback((n:number)=>dimensions.get(n)??first,[dimensions,first])
@@ -220,7 +222,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
  return <div ref={reader} className={`pdf-figure pdf-reader${expanded?' is-expanded':''}`} data-range-length={pdfRange?.length} data-fingerprint={fingerprint} data-page={page} onKeyDown={event=>{
   if(event.key!=='Escape'||event.defaultPrevented)return
   if(在组词(event)){event.stopPropagation();return}
-  // A focused editor owns Escape. Unmounting its panel would discard unsaved notes and captions.
+  // Escape in an editor belongs to the editor, not the containing panel.
   if(showSearch)closeSearch()
   else if(panelRoot.current?.contains(event.target as Node)&&(event.target as Element).closest('input, textarea, select, [contenteditable="true"]')){
    event.stopPropagation();return
@@ -288,9 +290,11 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    <Button variant="ghost" size="icon" aria-label={t("收起选段操作")} onClick={()=>{intent.current++;setSelected(undefined);setRegion(undefined)}}>×</Button>
   </div>:null}
   <div className="pdf-reader-body">
+   <PdfDrafts.Provider value={drafts} key={context?.sessionId}>
    {panel?.kind==='gallery'&&document&&doc?<div ref={panelRoot} className="pdf-library-overlay"><PdfGallery doc={doc} document={document} initialRegion={panel.region} onClose={closePanel} isVisible={n=>visible.current.has(n)}/></div>:null}
    {panel?.kind==='manager'&&document?<div ref={panelRoot} className="pdf-library-overlay"><LiteratureLibraryPanel key={context?.sessionId} document={document} onClose={closePanel}/></div>:null}
    {panel?.kind==='library'&&document?<div ref={panelRoot} className="pdf-library-overlay"><PdfLibraryPanel document={document} onClose={closePanel}/></div>:null}
+   </PdfDrafts.Provider>
    {panel&&doc&&(panel.kind==='chapters'||panel.kind==='pages'||panel.kind==='figures'||panel.kind==='references')?<div ref={panelRoot} className="pdf-navigation-overlay">
     <Button size="sm" variant="ghost" onClick={closePanel}>{t("关闭阅读导航")}</Button>
     {panel.kind==='chapters'?<PdfOutline doc={doc} onJump={(n,quote,offset)=>go(n,quote,true,offset)} isVisible={n=>visible.current.has(n)}/>:null}

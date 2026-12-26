@@ -4,8 +4,10 @@ import { RIGHT_DOCK_DEFAULT, RIGHT_DOCK_MIN, RIGHT_DOCK_MAX, clampDockWidth } fr
 export const WORKBENCH_PROPORTIONS_KEY = 'dawn.global.workbench-proportions'
 export interface WorkbenchProportions { sidebar?: number; dock?: number; editor?: number }
 const referenceWidth = 1440
-// Two 8px grid gaps and 8px right padding in styles.css.
-const gridChrome = 24
+// Keep in sync with --dawn-space-2 in .app-shell .body. An empty sidebar track
+// already supplies the left inset through its grid gap.
+const gutter = 8
+const expandedChrome = 4 * gutter
 const validRatio = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value)))
 
@@ -21,10 +23,10 @@ export function resolveWorkbenchLayout({ viewportWidth, sidebarWidth = SIDEBAR_D
   const viewport = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : referenceWidth
   const sidebarRatio = validRatio(proportions.sidebar) ? proportions.sidebar : clampWidth(sidebarWidth) / referenceWidth
   const dockRatio = validRatio(proportions.dock) ? proportions.dock : clampDockWidth(dockWidth) / referenceWidth
-  const sidebarMax = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.floor(viewport - 280 - RIGHT_DOCK_MIN - gridChrome)))
+  const sidebarMax = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.floor(viewport - 280 - RIGHT_DOCK_MIN - expandedChrome)))
   const sidebarMin = editing ? 240 : SIDEBAR_MIN
   const sidebar = clamp(viewport * sidebarRatio, validRatio(proportions.sidebar) ? sidebarMin : SIDEBAR_MIN, sidebarMax)
-  const contentSpace = viewport - (sidebarCollapsed ? 0 : sidebar) - gridChrome
+  const contentSpace = viewport - (sidebarCollapsed ? 3 * gutter : sidebar + expandedChrome)
   // At the 900px desktop minimum, share the constraint rather than crushing the file panel.
   const mainMin = editing ? clamp(contentSpace * .35, 280, 420)
     : Math.min(420, Math.max(280, contentSpace - RIGHT_DOCK_MIN))

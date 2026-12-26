@@ -85,7 +85,7 @@ test('确认稿：品牌与折叠、快捷键按钮紧凑排列，收起后仍�
   await expect(version).toBeVisible()
 })
 
-test('确认稿：侧栏外壳、正文和右坞使用各自亮暗工作面', async ({ dawn }) => {
+test('左栏在亮暗模式下都使用独立浅底和细内描边，三栏圆角一致', async ({ dawn }) => {
   const { page } = dawn
   await 在项目里开会话(page)
   await 进坞(page, '文件')
@@ -100,10 +100,17 @@ test('确认稿：侧栏外壳、正文和右坞使用各自亮暗工作面', as
         probe.remove()
         return color
       }
-      return { sidebar: bg('.sidebar'), dock: bg('.right-dock'), main: bg('main.main'), shell: token('shell'), panel: token('panel'), chat: token('chat-content') }
+      const panels = ['.sidebar', 'main.main', '.right-dock'].map(s => getComputedStyle(document.querySelector(s)!))
+      return { sidebar: bg('.sidebar'), dock: bg('.right-dock'), main: bg('main.main'), shell: token('shell'),
+        navigation: token('navigation'), panel: token('panel'), chat: token('chat-content'),
+        radii: panels.map(p => p.borderRadius), outline: panels[0]!.boxShadow }
     })
-    for (const color of [colors.shell, colors.panel, colors.chat]) expect(color).not.toBe('rgba(0, 0, 0, 0)')
-    expect(colors.sidebar).toBe(colors.shell)
+    for (const color of [colors.shell, colors.navigation, colors.panel, colors.chat]) expect(color).not.toBe('rgba(0, 0, 0, 0)')
+    expect(colors.sidebar).toBe(colors.navigation)
+    expect(colors.sidebar).not.toBe(colors.shell)
+    expect(colors.outline).toContain('inset')
+    expect(new Set(colors.radii).size).toBe(1)
+    expect(parseFloat(colors.radii[0]!)).toBeGreaterThan(0)
     expect(colors.dock).toBe(colors.panel)
     expect(colors.main).toBe(colors.chat)
     expect(colors.dock).not.toBe(colors.sidebar)

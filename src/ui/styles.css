@@ -491,6 +491,9 @@ pre {
 @media (max-width: 480px) { .project-folder-row { align-items: stretch; flex-direction: column; } .project-dialog { padding: var(--dawn-space-4); } }
 .app-shell .body {
   display: grid;
+  /* 三栏两道间距、两侧各留一格。空轨道旁已有间距，不重复加外边距。 */
+  column-gap: var(--dawn-space-2);
+  padding: 0 var(--dawn-space-2) var(--dawn-space-2);
   /**
    * 三列：侧栏 ｜ 正文 ｜ 右侧坞（2026-08-17）。
    *
@@ -521,7 +524,12 @@ pre {
    */
   position: relative;
   /* 实测 WorkBuddy 的收合是 `width .25s ease-out`；这里动的是列宽，同一个时长曲线 */
-  transition: grid-template-columns var(--dawn-dur-base) var(--dawn-ease);
+  transition: grid-template-columns var(--dawn-dur-base) var(--dawn-ease),
+    padding-left var(--dawn-dur-base) var(--dawn-ease);
+}
+@media (min-width: 769px) {
+  .app-shell .body.side-collapsed { padding-left: 0; }
+  .app-shell .body:not(:has(> .right-dock, > .settings-column)) { padding-right: 0; }
 }
 /**
  * 折叠（2026-08-13，作者要的）。**宽度收到 0，不是 `display: none`**——
@@ -591,8 +599,9 @@ pre {
 /* Expand the hit area into the workbench gutters without widening the hairline. */
 .body > .side-sash, .body > .right-dock > .side-sash.edge.lead {
   width: 10px;
-  margin-left: 1px;
 }
+/* 左把手相对整行定位，随侧栏左侧的留白移动。右把手始终贴着右坞。 */
+.body > .side-sash { margin-left: calc(var(--dawn-space-2) + 1px); }
 .body > .right-dock > .side-sash.edge.lead { margin-left: -5px; }
 .body:has(> .side-sash.dragging, > .right-dock > .side-sash.dragging) {
   transition: none;
@@ -711,17 +720,10 @@ pre {
 .sidebar {
   display: flex;
   flex-direction: column;
-  /**
-   * **不用分割线，用底色分**（2026-08-12，学自 WorkBuddy）。
-   *
-   * 作者：*「这也没有任何与 workbuddy 相似的东西呢？」* —— 他是对的：
-   * 我先前改的是字号行距，**那些一眼看不出来**；
-   * 让一个界面「像」另一个的是**外壳**。
-   *
-   * WorkBuddy 的侧栏与主区之间**一条线都没有**，全靠浅灰底与白底的落差。
-   * 线是「这里有个边界」的最重的说法，而侧栏与正文本来就不需要那么重——
-   * 一屏里线越多越碎。
-   */
+  /* 与会话、右坞共用圆角，内描边不占用列宽，折叠到零宽时也不会留下竖线。 */
+  background: var(--dawn-surface-navigation);
+  border-radius: var(--dawn-radius-lg);
+  box-shadow: inset 0 0 0 var(--dawn-hairline) var(--dawn-stroke-3);
   /**
    * **这里不加 `backdrop-filter`，也不做半透明**（2026-09-11，e2e 与终审各抓一次）。
    *
@@ -740,7 +742,6 @@ pre {
    * 这条由 design-contract 扫描强制：带 `backdrop-filter` 的规则必须同时有
    * `--dawn-shadow-float`。
    */
-  background: var(--dawn-surface-shell);
   /**
    * 竖向照旧可滚；**横向一律裁掉**——收合与展开的两段动画里，
    * 内容都比容器宽（那正是「不被压扁」的做法），
@@ -9425,7 +9426,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .conn-advanced { margin-block: var(--dawn-space-4); }
 .conn-advanced summary { cursor: pointer; color: var(--dawn-text-2); font-size: var(--dawn-fs-sub); }
 .conn-dialog { width: min(480px, calc(100vw - 48px)); }
-.app-shell .body { column-gap: var(--dawn-space-2); padding: 0 var(--dawn-space-2) var(--dawn-space-2) 0; }
 .app-shell .body > .main { background: var(--dawn-surface-panel); border-radius: var(--dawn-radius-lg); }
 .app-shell .body > :is(.main, .right-dock, .settings-column) {
   box-shadow: 0 0 0 var(--dawn-hairline) var(--dawn-stroke-4), var(--dawn-shadow-sm);
@@ -10024,7 +10024,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .bot-artifact-preview-body .bot-error {overflow-wrap:anywhere; margin:0 0 var(--dawn-space-2);}
 .bot-artifact-preview-body .table-wrap {max-width:100%; overflow:auto;}
 
-/* 返回、品牌与两颗图标同排；展开时分界线直接取侧栏宽度。 */
+/* 顶栏分界跟随侧栏右边缘。开合时品牌与两颗图标留在原位。 */
+@media (min-width: 769px) {
+  .topbar-navigation { margin-left: var(--dawn-space-2); }
+}
 .topbar-navigation {
   display: flex;
   align-items: center;
@@ -10048,7 +10051,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   color: var(--dawn-text-2);
 }
 .topbar-navigation .brand-stack { flex: 1 1 auto; max-width: none; min-width: 0; gap: 0; margin-right: 0; }
-.app-shell[data-sidebar-collapsed="false"] .sidebar { border-right: var(--dawn-hairline) solid var(--dawn-stroke-4); }
 .app-shell[data-sidebar-collapsed="true"] .topbar-navigation { border-right-color: transparent; }
 @media (max-width: 768px) {
   .app-shell .topbar-navigation { width: auto; padding-right: 0; border-right: 0; }

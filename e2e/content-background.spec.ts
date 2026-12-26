@@ -1,8 +1,6 @@
-import { mkdirSync } from "node:fs"
 import { test, expect, 进设置, 在项目里开会话, 进坞, CANNED_REPLY } from "./fixtures.js"
 import type { Page } from "@playwright/test"
 
-const shots = "tmp/content-background"
 const color = (page: Page, selector: string) => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor)
 async function setColor(page: Page, name: string, value: string) {
   const input = page.getByRole("textbox", { name, exact: true })
@@ -11,26 +9,27 @@ async function setColor(page: Page, name: string, value: string) {
   return input
 }
 
-test("欢迎与消息内容底色独立保存，输入卡不变，设置页可单独改色与恢复", async ({ dawn }) => {
+test("欢迎与消息内容底色独立保存，输入卡不变，设置页可单独改色与恢复", async ({ dawn }, info) => {
   const { page } = dawn
-  mkdirSync(shots, { recursive: true })
   const original = { main: await color(page, "main.main"), input: await color(page, ".composer-box"), footer: await color(page, ".composer-footer") }
   await 进设置(page, "外观")
   await page.getByRole("radio", { name: "背景色：蓝", exact: true }).click()
-  const shell = await color(page, ".sidebar")
+  const shell = await color(page, ".topbar")
+  const navigation = await color(page, ".sidebar")
+  expect(navigation).not.toBe(shell)
   await setColor(page, "对话内容颜色值，可输入 HEX 或 RGB", "#e7dcf5")
   const settingsOriginal = await color(page, "main.main")
   expect(settingsOriginal).toBe(original.main)
   await setColor(page, "设置页颜色值，可输入 HEX 或 RGB", "#f1ebe0")
   await expect(page.locator("main.main")).toHaveCSS("background-color", "rgb(241, 235, 224)")
   expect(await color(page, ".set-rows")).not.toBe(settingsOriginal)
-  expect(await color(page, ".sidebar")).toBe(shell)
-  await page.screenshot({ path: `${shots}/appearance.png`, animations: "disabled", scale: "css" })
+  expect(await color(page, ".sidebar")).toBe(navigation)
+  await page.screenshot({ path: info.outputPath("appearance.png"), animations: "disabled", scale: "css" })
   await page.getByRole("button", { name: "返回", exact: true }).click()
   await expect(page.locator("main.main")).toHaveCSS("background-color", "rgb(231, 220, 245)")
   expect(await color(page, ".composer-box")).toBe(original.input)
   expect(await color(page, ".composer-footer")).toBe(original.footer)
-  await page.screenshot({ path: `${shots}/welcome.png`, animations: "disabled", scale: "css" })
+  await page.screenshot({ path: info.outputPath("welcome.png"), animations: "disabled", scale: "css" })
   await 在项目里开会话(page)
   await expect(page.locator(".session-tabs-topbar")).toHaveCSS("background-color", shell)
   await expect(page.locator("main.main")).toHaveCSS("background-color", "rgb(231, 220, 245)")
@@ -44,7 +43,7 @@ test("欢迎与消息内容底色独立保存，输入卡不变，设置页可�
   await expect(page.locator("main.main")).toHaveCSS("background-color", settingsOriginal)
   await expect(page.getByRole("textbox", { name: "对话内容颜色值，可输入 HEX 或 RGB", exact: true })).toHaveValue("#e7dcf5")
   await page.getByRole("button", { name: "重置对话内容", exact: true }).click()
-  expect(await color(page, ".sidebar")).toBe(shell)
+  expect(await color(page, ".sidebar")).toBe(navigation)
   await page.getByRole("button", { name: "返回", exact: true }).click()
   await expect(page.locator("main.main")).toHaveCSS("background-color", original.main)
 })

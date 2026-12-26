@@ -1,13 +1,10 @@
-import { mkdirSync } from "node:fs"
 import { test, expect, 进设置 } from "./fixtures.js"
 
-const shots = "tmp/background-color/e2e"
 const color = (page: import("@playwright/test").Page, selector: string) =>
   page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor)
 
-test("外层背景与主题色独立，内容工作面不变，重载记住且可恢复默认", async ({ dawn }) => {
+test("外层背景与主题色独立，内容工作面不变，重载记住且可恢复默认", async ({ dawn }, info) => {
   const { page } = dawn
-  mkdirSync(shots, { recursive: true })
   const original = {
     sidebar: await color(page, ".sidebar"),
     input: await color(page, ".composer-card"),
@@ -21,22 +18,35 @@ test("外层背景与主题色独立，内容工作面不变，重载记住且�
   expect(await color(page, ".sidebar")).not.toBe(original.sidebar)
   await expect(accent).toHaveValue(accentValue)
   expect(await color(page, "main.main")).toBe(content)
-  await page.getByRole("radio", { name: "紫", exact: true }).click()
+  // 输入栏工具带会混入 4% 主题色，先保持主题色不变，单独验证背景色的影响。
   const input = page.getByRole("textbox", { name: "背景颜色值，可输入 HEX 或 RGB", exact: true })
   await input.fill("#e7dcf5")
   await input.press("Enter")
-  await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(231, 220, 245)")
+  const tinted = await page.evaluate(() => {
+    const probe = document.createElement("span")
+    probe.style.backgroundColor = "color-mix(in srgb, var(--dawn-surface-panel) 64%, #e7dcf5)"
+    document.body.append(probe)
+    const result = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return result
+  })
+  await expect(page.locator(".sidebar")).toHaveCSS("background-color", tinted)
   await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(231, 220, 245)")
-  await expect(accent).toHaveValue("#7c5cff")
+  await expect(accent).toHaveValue(accentValue)
   await page.mouse.move(0, 0)
-  await page.screenshot({ path: `${shots}/appearance-light.png`, animations: "disabled", scale: "css" })
+  await page.screenshot({ path: info.outputPath("appearance-light.png"), animations: "disabled", scale: "css" })
   await page.getByRole("button", { name: "返回", exact: true }).click()
   expect(await color(page, ".composer-card")).toBe(original.input)
   expect(await color(page, ".composer-footer")).toBe(original.footer)
-  await page.screenshot({ path: `${shots}/composer-preserved.png`, animations: "disabled", scale: "css" })
+  await page.screenshot({ path: info.outputPath("composer-preserved.png"), animations: "disabled", scale: "css" })
   await page.reload()
-  await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(231, 220, 245)")
+  await expect(page.locator(".sidebar")).toHaveCSS("background-color", tinted)
+  await expect(page.locator(".topbar")).toHaveCSS("background-color", "rgb(231, 220, 245)")
   await 进设置(page, "外观")
+  await expect(input).toHaveValue("#e7dcf5")
+  await page.getByRole("radio", { name: "紫", exact: true }).click()
+  await expect(accent).toHaveValue("#7c5cff")
+  await expect(page.locator(".sidebar")).toHaveCSS("background-color", tinted)
   await expect(input).toHaveValue("#e7dcf5")
   await page.getByRole("button", { name: "重置背景", exact: true }).click()
   await expect(page.locator(".sidebar")).toHaveCSS("background-color", original.sidebar)
@@ -46,9 +56,8 @@ test("外层背景与主题色独立，内容工作面不变，重载记住且�
   await expect(page.locator(".sidebar")).toHaveCSS("background-color", original.sidebar)
 })
 
-test("同一背景色适配明暗与系统主题，原内容颜色跟随主题而非自选背景", async ({ dawn }) => {
+test("同一背景色适配明暗与系统主题，原内容颜色跟随主题而非自选背景", async ({ dawn }, info) => {
   const { page } = dawn
-  mkdirSync(shots, { recursive: true })
   await 进设置(page, "外观")
   await page.getByRole("radio", { name: "暗色", exact: true }).click()
   const content = await color(page, "main.main")
@@ -58,7 +67,7 @@ test("同一背景色适配明暗与系统主题，原内容颜色跟随主题�
   expect(dark).not.toBe(originalDark)
   expect(await color(page, "main.main")).toBe(content)
   await page.mouse.move(0, 0)
-  await page.screenshot({ path: `${shots}/appearance-dark.png`, animations: "disabled", scale: "css" })
+  await page.screenshot({ path: info.outputPath("appearance-dark.png"), animations: "disabled", scale: "css" })
   await page.getByRole("radio", { name: "亮色", exact: true }).click()
   const light = await color(page, ".sidebar")
   expect(light).not.toBe(dark)

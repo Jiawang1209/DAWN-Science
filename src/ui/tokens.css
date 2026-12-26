@@ -235,6 +235,7 @@
   --dawn-surface-app: var(--theme-surface-app);
   --dawn-surface-sidebar: var(--theme-surface-sidebar);
   --dawn-surface-panel: var(--theme-surface-panel);
+  --dawn-surface-navigation: color-mix(in srgb, var(--dawn-surface-panel) 64%, var(--dawn-surface-shell));
   --dawn-surface-elevated: var(--theme-surface-elevated);
   --dawn-surface-overlay: var(--theme-surface-overlay);
   --dawn-surface-input: var(--theme-surface-input);

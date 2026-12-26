@@ -5,7 +5,7 @@ async function geometry(page: import('@playwright/test').Page) {
     const rect = (selector: string) => {
       const el = document.querySelector<HTMLElement>(selector)!
       const b = el.getBoundingClientRect()
-      return { x: b.x, width: b.width, right: b.right, font: getComputedStyle(el).fontSize }
+      return { x: b.x, y: b.y, bottom: b.bottom, width: b.width, right: b.right, font: getComputedStyle(el).fontSize }
     }
     return { sidebar: rect('.sidebar'), main: rect('main.main'), dock: rect('.right-dock'),
       button: rect('main.main .send-btn'), viewport: innerWidth }
@@ -20,16 +20,21 @@ test('窗口尺寸往返时三栏协调变化，控件不缩放且面板不越�
   for (const width of [1440, 1920, 2560, 3840, 1280, 900, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const sidebar = Math.min(420, Math.max(300, Math.round(width * 300 / 1440)))
-    const mainMin = Math.min(420, width - sidebar - 280 - 24)
-    const dock = Math.min(Math.round(width / 3), width - sidebar - mainMin - 24)
+    const mainMin = Math.min(420, width - sidebar - 280 - 32)
+    const dock = Math.min(Math.round(width / 3), width - sidebar - mainMin - 32)
     await expect.poll(async () => Math.round((await geometry(page)).sidebar.width)).toBe(sidebar)
     await expect.poll(async () => Math.round((await geometry(page)).dock.width)).toBe(dock)
     const actual = await geometry(page)
     expect(Math.round(actual.main.width)).toBeGreaterThanOrEqual(mainMin)
     expect(Math.round(actual.dock.width)).toBeGreaterThanOrEqual(280)
-    expect(actual.dock.right).toBeLessThanOrEqual(width)
-    expect(actual.main.x).toBeGreaterThanOrEqual(actual.sidebar.right)
-    expect(actual.main.right).toBeLessThanOrEqual(actual.dock.x)
+    expect(actual.sidebar.x).toBe(8)
+    expect(actual.main.x - actual.sidebar.right).toBe(8)
+    expect(actual.dock.x - actual.main.right).toBe(8)
+    expect(width - actual.dock.right).toBe(8)
+    for (const panel of [actual.sidebar, actual.dock]) {
+      expect(panel.y).toBe(actual.main.y)
+      expect(panel.bottom).toBe(actual.main.bottom)
+    }
     if (button) {
       expect(actual.button.width).toBeCloseTo(button.width, 0)
       expect(actual.button.font).toBe(button.font)
@@ -79,7 +84,8 @@ test('折叠侧栏释放给正文，设置面板沿用相同响应式宽度', as
   const expanded = await geometry(page)
   await page.getByRole('button', { name: '收起侧边栏', exact: true }).click()
   await expect.poll(async () => Math.round((await geometry(page)).sidebar.width)).toBe(0)
-  await expect.poll(async () => Math.round((await geometry(page)).main.width - expanded.main.width)).toBe(400)
+  await expect.poll(async () => Math.round((await geometry(page)).main.width - expanded.main.width)).toBe(408)
+  expect((await geometry(page)).main.x).toBe(8)
   expect(Math.round((await geometry(page)).dock.width)).toBe(640)
   await page.getByRole('button', { name: '展开侧边栏', exact: true }).click()
   await page.getByRole('button', { name: '设置', exact: true }).click()
@@ -96,7 +102,7 @@ test('文件加宽与收窄在单栏和自动双栏下都有实际效果', async
   await 在项目里开会话(page)
   await 进坞(page, '文件')
   const files = page.locator('.files-view')
-  for (const [width, normal, expanded] of [[1280, 427, 536], [1920, 640, 960]] as const) {
+  for (const [width, normal, expanded] of [[1280, 427, 528], [1920, 640, 960]] as const) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(async () => Math.round((await geometry(page)).dock.width)).toBe(normal)
     await files.getByRole('button', { name: '加宽', exact: true }).click()

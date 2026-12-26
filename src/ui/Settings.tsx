@@ -34,7 +34,8 @@ import { Button } from "./primitives.js"
 import { InterpreterPicker } from "./interpreter-picker.js"
 import { useSettingsTransition } from "./use-settings-transition.js"
 import type { FaultI18n, InterpreterCandidate } from "../protocol/index.js"
-import { 关闭图标, 复制图标 } from "./icons.js"
+import { 下拉图标, 关闭图标, 复制图标 } from "./icons.js"
+import { ServiceMark } from "./service-mark.js"
 import { $theme, resolveTheme, setTheme, type ThemeChoice } from "./state/theme.js"
 import { $accent, setAccent } from "./state/accent.js"
 import { $background, DEFAULT_BACKGROUND, DEFAULT_CONTENT_BACKGROUND, setBackground, chatBackground, settingsBackground } from "./state/background.js"
@@ -560,7 +561,10 @@ export function SettingsShell({
         */}
       <div className="settings-body" ref={transitionRef}>
         <div className="settings-body-head">
-          <h1 className="settings-body-title">{当前.title}</h1>
+          <h1 className="settings-body-title">
+            <span className="settings-title-icon" aria-hidden="true">{当前.icon}</span>
+            {当前.title}
+          </h1>
           {/**
             * **文案是「收回」不是「收起」**（2026-09-16，`design-contract` 当场抓的）：
             * 「收起」是「收起面板」（底部终端那颗）与「收起添加模型服务」的子串，
@@ -838,13 +842,14 @@ function 服务({
       <Button
         variant="ghost"
         size="inline"
-        className="svc-head"
+        className="svc-head svc-provider"
         aria-expanded={展开}
         onClick={onToggle}
       >
+        <span className="svc-brand"><ServiceMark provider={id} /></span>
         <span className="svc-name">{id}</span>
         <span className="svc-sum">{摘要({ conn, models, isSet, 必须填地址 })}</span>
-        <span className="svc-toggle">{展开 ? t("收起") : t("配置它")}</span>
+        <span className="svc-toggle">{展开 ? t("收起") : t("配置它")}<下拉图标 /></span>
       </Button>
       {/* hard 是红的 `.caveat`；soft 是中性的 `.hint`、不带 ⚠（2026-09-01 终审 F7）——「没能判定」说成错误，人会去改一把好 key */}
       {problem ? (problem.soft ? <p className="hint">{problem.话}</p> : <p className="caveat">⚠ {problem.话}</p>) : null}

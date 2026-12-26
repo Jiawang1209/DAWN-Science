@@ -59,7 +59,7 @@
 import { Fragment, useLayoutEffect, useRef } from "react"
 import { Button } from "./primitives.js"
 import type { SettingsSection } from "./Settings.js"
-import { 关闭图标, 返回图标 } from "./icons.js"
+import { 下拉图标, 关闭图标, 返回图标 } from "./icons.js"
 import { t } from "./i18n/index.js"
 import { SideSash } from "./sash.js"
 import { RIGHT_DOCK_MAX, RIGHT_DOCK_MIN } from "./state/right-dock.js"
@@ -201,7 +201,7 @@ export function SettingsColumn({
                     </span>
                   ) : null}
                   <span className="settings-column-arrow" aria-hidden="true">
-                    ›
+                    <下拉图标 />
                   </span>
                 </Button>
               </Fragment>

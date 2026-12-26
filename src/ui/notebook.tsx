@@ -368,11 +368,11 @@ export function NotebookPanel({
         <回到底部 />
       </StickToBottom>
 
-      <div className="nb-input">
+      <div className="nb-composer">
         {没内核 && cells.length === 0 ? <p className="nb-hint">{t("这段对话还没有内核")}</p> : null}
         {error !== undefined ? <p className="field-error">{error}</p> : null}
         {runError !== undefined ? <p className="field-error">{runError}</p> : null}
-        <div className="nb-input-row">
+        <div className="nb-composer-row">
           <select
             className="control nb-lang-select"
             value={language}

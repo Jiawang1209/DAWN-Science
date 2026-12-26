@@ -107,8 +107,8 @@ export function OrchestrationAdvisor({task,plan,busy=false,planning=false,replyV
   <label>{t("调整要求（可选）")}
    <textarea className="control" aria-label={t("调整要求（可选）")} value={adjustment} maxLength={4000} rows={2} placeholder={t("例如：合并前两步，保留独立审阅")} onChange={e=>{setAdjustment(e.target.value);setSent(false)}} disabled={sending||stopping}/>
   </label>
-  <div className="orchestration-advisor-actions"><Button variant="outline" size="sm" disabled={locked||unavailable||!goal.trim()} onClick={()=>{void generate()}}>{plan?t("重新安排"):t("生成安排")}</Button>
-
+  <div className="orchestration-advisor-actions">
+   <Button variant="primary" size="sm" disabled={locked||unavailable||!goal.trim()} onClick={()=>{void generate()}}>{plan?t("重新安排"):t("生成安排")}</Button>
   </div>
  </div>
  return <section className="orchestration-advisor" aria-label={t("自动安排")}>

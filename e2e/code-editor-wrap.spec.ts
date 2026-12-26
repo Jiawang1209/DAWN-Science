@@ -2,6 +2,28 @@ import { test, expect, 在项目里开会话 } from './fixtures.js'
 
 test.use({ dawnOptions: { reply: '```python\nprint(42)\n```' } })
 
+test('a long saved filename leaves room for editor actions in a narrow dock', async ({ dawn }) => {
+  const { page } = dawn
+  await 在项目里开会话(page)
+  await page.locator('.conversation .composer textarea').fill('生成样地分析脚本')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await page.getByRole('button', { name: '在旁边编辑', exact: true }).click()
+  const pane = page.getByRole('region', { name: '代码编辑区', exact: true })
+  const file = '草地生物量与样方编号_'.repeat(6) + 'analysis.py'
+  await pane.getByRole('textbox', { name: '脚本保存路径' }).fill(file)
+  await pane.getByRole('button', { name: '保存脚本', exact: true }).click()
+  const title = pane.locator('.code-editor-name > span[title]')
+  await expect(title).toHaveText(file)
+  for (const width of [1440, 1080]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(title).toHaveCSS('text-overflow', 'ellipsis')
+    expect(await title.evaluate(el => el.scrollWidth > el.clientWidth && el.clientWidth > 0)).toBe(true)
+    const rect = (await title.boundingBox())!
+    const actions = (await pane.locator('.code-editor-actions').boundingBox())!
+    expect(rect.x + rect.width).toBeLessThanOrEqual(actions.x)
+  }
+})
+
 test('word wrap fits long script lines and can be toggled without editing the script', async ({ dawn }) => {
   const { page } = dawn
   await 在项目里开会话(page)

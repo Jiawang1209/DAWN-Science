@@ -27,7 +27,7 @@ import { selectNextOccurrence, gotoLine, highlightSelectionMatches, searchKeymap
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
 import { Button, EmptyState } from './primitives.js'
-import { 下拉图标, 关闭图标 } from './icons.js'
+import { 下拉图标, 关闭图标, 代码文件图标 } from './icons.js'
 import { KernelOutputRow } from './views.js'
 import { contextDraft } from './science-context.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
@@ -507,6 +507,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   return <section style={{'--editor-zoom':zoom+'px'} as React.CSSProperties} className="code-editor-panel"  aria-label={t("代码编辑区")}>
     <header className="code-editor-header">
       <div className="code-editor-name">
+        {doc.path ? <代码文件图标 /> : null}
         {!split && scoped.length > 1 ? <EditorMenu variant="scripts" label={t("切换脚本")}
           trigger={doc.path ? <span title={doc.path}>{scriptName(doc, scoped.indexOf(doc))}</span> : null}>
           {scriptList}

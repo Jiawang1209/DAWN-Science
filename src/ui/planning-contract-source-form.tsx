@@ -5,6 +5,7 @@ import type {WorkbenchClient} from './client.js'
 import {PlanningContractSelectionSchema,PlanningSourceStateSchema,type PlanningContractSelection,type PlanningSourceState} from '../protocol/planning-contract-source.js'
 import {AnalysisRouteReadResultSchema,type AnalysisRoute} from '../protocol/analysis-route.js'
 import {Button} from './primitives.js'
+import {下拉图标, 规划图标} from './icons.js'
 import {t,tf} from './i18n/index.js'
 type Props={cancelVersion?:number|undefined;client:WorkbenchClient;ownerSessionId:string;disabled:boolean;onConfirm:(selection:PlanningContractSelection|null,revision:number,signal:AbortSignal)=>Promise<PlanningSourceState>}
 export function PlanningContractSourceForm(props:Props){return <SourceForm key={props.ownerSessionId} {...props}/>}
@@ -58,7 +59,10 @@ function SourceForm({client,ownerSessionId,disabled,onConfirm,cancelVersion=0}:P
  const field=(name:string,value:string,set:(value:string)=>void,multiline=false,unavailable=false)=><label>{name}{multiline?
     <textarea className="control" aria-label={name} rows={2} value={value} onChange={e=>set(e.target.value)} disabled={locked}/>:
     <input className="control" aria-label={name} value={value} maxLength={2000} onChange={e=>set(e.target.value)} disabled={locked||unavailable}/>}</label>
- return <details className="planning-contract-source" open={view.planningConstraints?.open??false} onToggle={e=>{if(e.currentTarget.open!==(view.planningConstraints?.open??false))view.update({planningConstraints:{...view.planningConstraints,open:e.currentTarget.open}})}}><summary onClick={e=>{e.preventDefault();view.update({planningConstraints:{...view.planningConstraints,open:!(view.planningConstraints?.open??false)}})}}>{t("科研任务约束")}{state?.source?` · ${tf("第 {0} 版",state.revision)}`:''}</summary>
+ return <details className="planning-contract-source" open={view.planningConstraints?.open??false} onToggle={e=>{if(e.currentTarget.open!==(view.planningConstraints?.open??false))view.update({planningConstraints:{...view.planningConstraints,open:e.currentTarget.open}})}}>
+  <summary onClick={e=>{e.preventDefault();view.update({planningConstraints:{...view.planningConstraints,open:!(view.planningConstraints?.open??false)}})}}>
+   <规划图标/>{t("科研任务约束")}{state?.source?` · ${tf("第 {0} 版",state.revision)}`:''}<下拉图标/>
+  </summary>
   <p className="hint">{t("表格科研 · Python。确认方法、单位和交付要求后，模型可查询可信契约目录；任务数量仍由具体任务决定。")}</p>
   <Button variant="ghost" size="sm" disabled={disabled||pending} onClick={()=>{cached.current=undefined;setSaved(false);setError('');setReload(v=>v+1)}}>{t("重新读取约束")}</Button>
   {unsupported?<p role="status">{unsupported} · {t("仍可使用普通自动安排。")}</p>:<>

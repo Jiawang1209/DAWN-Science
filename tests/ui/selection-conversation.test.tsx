@@ -46,7 +46,7 @@ it('can locate a source message and has a readable unfocused composer border',as
   requestSelectionQuoteSource(quote)
   await waitFor(()=>expect(container.querySelector('[data-turn-id="a"]')?.getAttribute('data-search-hit')).toBe('true'))
   const css=readFileSync('src/ui/styles.css','utf8')
-  expect(css).toContain('border: 1px solid color-mix(in srgb, var(--dawn-accent) 55%, var(--dawn-surface-input))')
+  expect(css).toContain('border: 1px solid color-mix(in srgb, var(--dawn-accent) 35%, var(--dawn-surface-input))')
 })
 it('does not repeat a completed source jump when the conversation remounts',async()=>{
   const props={session,items,onSend:()=>{}}

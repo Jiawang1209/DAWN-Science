@@ -11,7 +11,7 @@ export function outcomeLabel(outcome:OutcomeView){return outcome.state==="active
 function ArtifactCard({artifact,onInspect,inspection=false}:{artifact:OutcomeArtifact;onInspect:(key:string,action:OutcomeAction,trigger:HTMLButtonElement)=>void;inspection?:boolean}){
  const version=artifact.version
  return <div className="collaboration-outcome-file"><Button variant="outline" size="card-compact" className="collaboration-outcome-artifact" onClick={event=>onInspect(artifact.selectionKey,"inspect-artifacts",event.currentTarget)}>
-  <span className="collaboration-outcome-artifact-head"><strong data-authored="1">{version.path}</strong><small>{inspection?t("留存版本，仅供检查"):artifact.scope==="final"?t("最终成果"):t("阶段产物")}</small></span>
+  <span className="collaboration-outcome-artifact-head" data-final={!inspection && artifact.scope==="final"}><strong data-authored="1">{version.path}</strong><small>{inspection?t("留存版本，仅供检查"):artifact.scope==="final"?t("最终成果"):t("阶段产物")}</small></span>
   <span className="hint" data-authored="1">SHA256 {version.sha256.slice(0,12)}… · {tf("{0} 字节",version.bytes)}</span>
  </Button><details className="collaboration-outcome-version"><summary>{t("版本定位详情")}</summary><code data-authored="1">{version.versionId??t("宿主内容指纹")} · SHA256 {version.sha256}</code>
   <small className="hint" data-authored="1">{artifact.runId?tf("执行 {0} · 代次 {1}",artifact.runId,artifact.epoch??t("未知")):tf("任务 {0} · 尝试 {1}",artifact.taskId??t("未知"),artifact.attemptId??t("未知"))}</small>

@@ -23,7 +23,7 @@ export function ResultFile({ path, kind, label, disabled, onOpen, hover, childre
 }) {
   const file = useChatResultFile(path, disabled)
   return (
-    <li>
+    <li data-file-kind={kind}>
       <Button variant="ghost" size="default" className="generated-chip"
         {...hover} {...file?.handlers} aria-label={label} disabled={disabled} onClick={onOpen}>
         <类型图标 类={kind} />

@@ -104,6 +104,7 @@ import { 网页卡 } from "./web.js"
 import { 头一条网址 } from "../policy/local-url.js"
 import { formatDuration, 多久之前, 年月日时分, 拆模型名, 短路径, 基名, 目录显示名 } from "./format.js"
 import { ButtonHintLayer } from "./topbar.js"
+import { 数据集图标, 分析趋势图标, 研究文稿图标 } from "./icons.js"
 import { 分支图标, 归档图标, 归档描边图标, 时钟图标, 时钟描边图标, 闹钟描边图标, 加号描边图标, 对话图标, 文件夹图标, 文件图标, 加号图标, 圆加号图标, 实心圆加号图标, 终端图标, 停止图标, 下拉图标, 上箭头图标, 铅笔图标, 回退图标, 删除图标, 三角图标, 复制图标, 技能图标, 设置图标, 插件图标, 勾图标 , 关闭图标 , R图标, Python图标 , 服务器图标 , 文件夹描边图标, 对话描边图标, 服务器描边图标, 搜索图标, 电脑图标, 概览图标, 图片文件图标, 表格文件图标 } from "./icons.js"
 import { StickToBottom, type StickToBottomContext } from "use-stick-to-bottom"
 import { 回到底部 } from "./back-to-bottom.js"
@@ -6341,19 +6342,19 @@ function TranscriptRowImpl({
     // Receipts contain member-authored text and paths. Do not activate embedded links or commands.
     const [title, ...branches] = item.text.split("\n\n")
     return <article className="turn agent" data-research-summary={item.id} data-authored="1" aria-live="polite">
-      <div className="who">{title}</div>
+      <div className="who"><span className="opener-symbol"><研究文稿图标/></span>{title}</div>
       <div className="bubble md">{branches.map((branch, index) => {
         const [subject, ...details] = branch.split("\n")
         const review = details.find(line => line.startsWith("Reviewer · "))
         const results = details.filter(line => line.startsWith("主要结果 · "))
         const rest = details.filter(line => !results.includes(line))
-        const renderLines = (lines: string[]) => lines.map((line, j) => <span key={j} style={{display:"block"}}>{line}</span>)
-        return <section key={index} style={{ overflowWrap: "anywhere", marginBlock: "0.75em" }}>
+        const renderLines = (lines: string[]) => lines.map((line, j) => <span key={j}>{line}</span>)
+        return <section className="research-receipt" key={index}>
           <strong>{subject}</strong>
           {renderLines(results)}
-          {review && <span style={{display:"block",fontSize:"0.92em"}}>{review.split(" · ").slice(0,2).join(" · ")}</span>}
+          {review && <span className="research-receipt-review">{review.split(" · ").slice(0,2).join(" · ")}</span>}
           {rest.length > 0 && <details open={搜索命中 || !results.length || undefined}>
-            <summary style={{cursor:"pointer",fontSize:"0.92em"}}>{t("查看详情")}</summary>
+            <summary>{t("查看详情")}</summary>
             {renderLines(rest)}
           </details>}
         </section>
@@ -7199,12 +7200,12 @@ function clip(s: string): { text: string; truncated: boolean } {
  * 「写一首诗」「解释量子力学」，第一次点下去就会暴露它不是给那个用的。
  * 这四条对应四种起手：看清现状 → 读数据 → 做分析 → 落成文字。
  */
-const OPENERS: readonly { 标题: string; 说明: string; 发出去的话: string }[] = [
-  { 标题: msgid("看看这里有什么"), 说明: msgid("先摸清工作区"), 发出去的话: msgid("看一下当前工作区里有哪些文件和数据，说说它的结构。") },
-  { 标题: msgid("读一份数据"), 说明: msgid("字段、规模、缺失"), 发出去的话: msgid("找到工作区里的数据文件，读进来，告诉我它有多少行、哪些字段、缺失情况如何。") },
-  { 标题: msgid("做一次探索性分析"), 说明: msgid("分布与异常"), 发出去的话: msgid("对工作区里的数据做一次探索性分析：分布、相关性、明显的异常值。") },
-  { 标题: msgid("把结果写成说明"), 说明: msgid("给人看的那一版"), 发出去的话: msgid("把目前得到的结果整理成一段能给别人看的说明，写清楚做了什么、发现了什么。") },
-]
+const OPENERS = [
+  { kind: "workspace", Icon: 文件夹描边图标, 标题: msgid("看看这里有什么"), 说明: msgid("先摸清工作区"), 发出去的话: msgid("看一下当前工作区里有哪些文件和数据，说说它的结构。") },
+  { kind: "data", Icon: 数据集图标, 标题: msgid("读一份数据"), 说明: msgid("字段、规模、缺失"), 发出去的话: msgid("找到工作区里的数据文件，读进来，告诉我它有多少行、哪些字段、缺失情况如何。") },
+  { kind: "analysis", Icon: 分析趋势图标, 标题: msgid("做一次探索性分析"), 说明: msgid("分布与异常"), 发出去的话: msgid("对工作区里的数据做一次探索性分析：分布、相关性、明显的异常值。") },
+  { kind: "report", Icon: 研究文稿图标, 标题: msgid("把结果写成说明"), 说明: msgid("给人看的那一版"), 发出去的话: msgid("把目前得到的结果整理成一段能给别人看的说明，写清楚做了什么、发现了什么。") },
+] as const
 
 /** 还没有任何会话时的主区域。**给出下一步动作，而不是一片空白。** */
 export function EmptyConversation({
@@ -7468,14 +7469,17 @@ export function EmptyConversation({
              */}
             <ul className="openers">
               {OPENERS.map((o) => (
-                <li key={o.标题}>
+                <li key={o.标题} data-opener={o.kind}>
                   <Button
                     variant="outline"
                     size="card-compact"
                     onClick={() => 开场(first, t(o.发出去的话))}
                   >
-                    <span className="opener-title">{t(o.标题)}</span>
-                    <span className="opener-sub">{t(o.说明)}</span>
+                    <span className="opener-content">
+                      <span className="opener-symbol"><o.Icon /></span>
+                      <span className="opener-title">{t(o.标题)}</span>
+                      <span className="opener-sub">{t(o.说明)}</span>
+                    </span>
                   </Button>
                 </li>
               ))}

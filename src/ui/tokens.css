@@ -61,7 +61,7 @@
 
   color-scheme: light;
 
-  /* ── 灰阶：13 档，纯中性（R=G=B），暗端刻意排得密 ──────────────── */
+  /* 深色工作面略偏蓝灰，保留中性的黑白端点。 */
   --theme-gray-0: #ffffff;
   --theme-gray-50: #f9f9f9;
   --theme-gray-75: #f3f3f3;
@@ -71,17 +71,17 @@
   --theme-gray-550: #4f4f4f;
   --theme-gray-600: #414141;
   --theme-gray-700: #303030;
-  --theme-gray-725: #2c2c2c;
-  --theme-gray-750: #282828;
-  --theme-gray-800: #212121;
-  --theme-gray-850: #1b1b1b;
-  --theme-gray-900: #181818;
-  --theme-gray-950: #151515;
+  --theme-gray-725: #23313c;
+  --theme-gray-750: #202d37;
+  --theme-gray-800: #18232e;
+  --theme-gray-850: #141e27;
+  --theme-gray-900: #121b23;
+  --theme-gray-950: #101820;
   --theme-gray-1000: #0d0d0d;
 
   /* ── 种子（亮色）。**换肤只需要改这一段** ────────────────────── */
   /* 前景基色：文字、描边、填充、交互态全部从它派生 */
-  --theme-base: var(--theme-gray-1000);
+  --theme-base: #172739;
   /**
    * **主题色是人选的**（2026-08-23 作者要的：外观里一键换色）。
    * `--theme-user-accent*` 四个是种子的种子：默认写在这儿，运行时由 `state/accent.ts` 以行内样式覆盖到 `<html>` 上。
@@ -151,27 +151,16 @@
   --theme-surface-settings-card: var(--theme-surface-elevated);
 
   /* ── 混合比例。**这一组是整套配色的调节旋钮，两个主题共用** ──── */
-  /**
-   * **70 / 50 / 30**（2026-08-12 对齐 CDP 实测的 WorkBuddy）。
-   *
-   * 它整套文字层次只有这四档、且全部是**同一个色的不同透明度**：
-   * `rgba(0,0,0,.7)` 元信息（用量、模型名）、`.5` 状态行（「已完成 5s」）、
-   * `.3` 系统提示（「模型已从 Auto 更改为 Hy3」），正文是 1。
-   * 量表里把这条标成「值得学」，理由是：**在任何底色上都自动协调**——
-   * 暗色不必另配一张灰阶表，改底色也不会有哪一档突然脱节。
-   *
-   * 我们原本是 72/55/40（自己定的），差得不多但**没有一档是整数关系**，
-   * 说不出为什么是这三个数。现在能说了。
-   */
-  --mix-text-2: 70%;
-  --mix-text-3: 50%;
-  --mix-text-4: 30%;
-  /* 描边四档。2/3/4 对应 Codex 的 heavy/default/light（12%/8%/5%）；
-     1 是我们多出来的一档，给 focus 与选中态用 */
-  --mix-stroke-1: 16%;
-  --mix-stroke-2: 12%;
-  --mix-stroke-3: 8%;
-  --mix-stroke-4: 5%;
+  /* 主文、次要信息、状态与弱提示均从同一个前景色派生。
+     小字号的用量、时间和状态在浅色与深色工作面上都要能读清。 */
+  --mix-text-2: 79%;
+  --mix-text-3: 67%;
+  --mix-text-4: 43%;
+  /* 描边由强到弱，对应焦点与选中、控件、分组和次要分隔。 */
+  --mix-stroke-1: 20%;
+  --mix-stroke-2: 14%;
+  --mix-stroke-3: 10%;
+  --mix-stroke-4: 7%;
   --mix-fill-1: 10%;
   --mix-fill-2: 7%;
   --mix-fill-3: 5%;
@@ -212,6 +201,16 @@
   --dawn-text-2: color-mix(in srgb, var(--theme-base) var(--mix-text-2), transparent);
   --dawn-text-3: color-mix(in srgb, var(--theme-base) var(--mix-text-3), transparent);
   --dawn-text-4: color-mix(in srgb, var(--theme-base) var(--mix-text-4), transparent);
+
+  /* 标题、次要文字、细线与强调色。自选主题色在亮底上限亮度，在暗底上保留足够亮度。 */
+  --dawn-ink: var(--theme-base);
+  --dawn-muted: light-dark(#586c7e, #a9bccb);
+  --dawn-rule: color-mix(in srgb, var(--dawn-muted) 21%, transparent);
+  --dawn-tint: color-mix(in srgb, var(--dawn-accent) 7%, transparent);
+  --dawn-accent-ink: light-dark(
+    oklch(from var(--dawn-accent) min(l, 0.46) min(c, 0.14) h),
+    oklch(from var(--dawn-accent) max(l, 0.78) min(c, 0.14) h)
+  );
 
   /* Script syntax has its own semantic palette, independent of user accent. */
   --theme-code-keyword: #7b2fa1;
@@ -355,9 +354,10 @@
   /* 40px 消息之间。实测 WorkBuddy 是 64px；我们一轮里还有工具调用与思考块，
      每条都留 64 会把一次回答拉得过长 */
   --dawn-space-10: calc(var(--dawn-unit) * 10);
-  /* 输入卡那层很轻的浮起。实测：`0 12px 24px -8px rgba(0,0,0,.02)`。
-     **它替代了描边**——描边看起来是表单控件，浮起看起来是可以写字的地方 */
-  --dawn-shadow-composer: 0 12px 24px -8px color-mix(in srgb, var(--theme-base) 6%, transparent);
+  /* 输入卡保留常驻描边，近处和远处两道轻阴影区分底下的工作面。 */
+  --dawn-shadow-composer:
+    0 2px 4px color-mix(in srgb, var(--theme-base) 4%, transparent),
+    0 10px 28px -10px color-mix(in srgb, var(--theme-base) 14%, transparent);
 
   /* ── 骨架尺寸（规范 §3.1 / §3.3 / §3.5）─────────────────────── */
   --dawn-topbar-h: 60px;
@@ -739,7 +739,7 @@
   --theme-code-comment: #94a49c;
   color-scheme: dark;
 
-  --theme-base: var(--theme-gray-100);
+  --theme-base: #e7eff6;
   /* 暗底上要用更亮的一档，否则强调色会沉进背景 */
   --theme-accent: var(--theme-user-accent-dark);
 
@@ -747,7 +747,7 @@
    * **对话区最深、侧栏比它亮一档**（2026-10-01，C16，学 dsh）。
    * 此前反过来（侧栏 gray-1000 最深、对话区 gray-900）。dsh 暗色是对话区 #151517、侧栏 #1b1b1c、
    * 输入卡 #2c2c2e：内容是最底下那一层，外壳浮在它上面；输入卡再亮一档，一眼找得到。
-   * 取纯中性的最近档（950 / 850 / 725，为此新加了三档）。
+   * 950 / 850 / 725 三档保持工作面与输入区域的深浅关系。
    */
   --theme-surface-app: var(--theme-gray-950);
   --theme-surface-sidebar: var(--theme-gray-850);

@@ -33,7 +33,7 @@ test('confirms source, plans from live catalog and executes through original sci
  await progress.scrollIntoViewIfNeeded();await page.screenshot({path:join(out,'executed-scientific-receipts.png')})
  await page.getByRole('button',{name:'打开编排视图',exact:true}).click();const dialog=page.getByRole('dialog',{name:'流程工作台',exact:true});await expect(dialog).toBeVisible();await page.screenshot({path:join(out,'expanded-workflow.png')});await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0)
  await dawn.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]!.setContentSize(900,640));await source.locator('summary').click();await source.getByRole('button',{name:'确认约束',exact:true}).scrollIntoViewIfNeeded();await expect(source.getByRole('button',{name:'确认约束',exact:true})).toBeInViewport();await page.screenshot({path:join(out,'confirmed-narrow.png')})
- const reopened=await dawn.重开();await reopened.getByRole('button',{name:/^请为以下具体任务自动安排/}).click();await 进坞(reopened,'团队')
+ const reopened=await dawn.重开();await reopened.getByRole('button',{name:/^计算 input\.csv 的均值/}).click();await 进坞(reopened,'团队')
  const restored=reopened.locator('.planning-contract-source');await restored.locator('summary').click();await expect(restored.getByRole('textbox',{name:'数据单位',exact:true})).toHaveValue('m');await expect(restored.getByRole('status')).toContainText('已确认第 1 版');await expect(restored.getByRole('textbox',{name:'数值绝对误差上限',exact:true})).toHaveValue('0.000001')
  await restored.getByRole('button',{name:'确认约束',exact:true}).scrollIntoViewIfNeeded();await reopened.screenshot({path:join(out,'restored-source.png')})
 })

@@ -28,3 +28,14 @@ it('does not resurrect waiting from a restored automatic request but still waits
  r.rerender(<ConversationView {...props} externalInputRunning={true}/>)
  expect(screen.getByRole('button',{name:'停止'})).toBeTruthy()
 })
+
+it('allows approval when the Planner submits a plan with no assistant prose',()=>{
+ const request:TranscriptItem={type:'turn',id:'request',at:1794096000000,who:'user',text:'请为以下具体任务自动安排。核查文件',final:true}
+ const plan:TranscriptItem={type:'plan',id:'plan:p',planId:'p',title:'核查',version:1,markdown:'检查数据',status:'proposed'}
+ const props={session,onSend:vi.fn(),onAbort:vi.fn(),onAnswerPlan:vi.fn()}
+ const r=render(<ConversationView {...props} items={[request]} externalInputRunning={true}/>)
+ expect(screen.getByRole('button',{name:'停止'})).toBeTruthy()
+ r.rerender(<ConversationView {...props} items={[request,plan]} externalInputRunning={false}/>)
+ expect(screen.queryByRole('button',{name:'停止'})).toBeNull()
+ expect((screen.getByRole('button',{name:'照这个做'}) as HTMLButtonElement).disabled).toBe(false)
+})

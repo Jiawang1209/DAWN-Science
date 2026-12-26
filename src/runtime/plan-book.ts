@@ -13,6 +13,7 @@ import {randomUUID} from 'node:crypto'
 import { dirname, join, posix } from "node:path"
 import {ApprovedPlanExecutionSchema,arrangementHash,type ApprovedPlanExecution} from '../team/approved-plan.js'
 import type { 方案 } from "../protocol/plan.js"
+import { PlannerReceiptSchema } from "../protocol/planner.js"
 import { 方案目录 } from "../policy/science-layout.js"
 import type { 已批准存档 } from "../policy/plan-mode.js"
 import { 单引号 } from "../remote/ssh.js"
@@ -41,8 +42,9 @@ interface 簿内容 {
 
 /** 给事件、给 `history()` 的那一份：摘掉只给运行时用的几样 */
 export function 公开(p: 方案记录): 方案 {
-  const { sha256: _指纹, 存档: _存档, 离枝: _离枝, executionSnapshot:_execution,planningBinding:_planning, ...rest } = p
-  return { ...rest }
+  const { sha256: _指纹, 存档: _存档, 离枝: _离枝, executionSnapshot:_execution,planningBinding:_planning, planner, ...rest } = p
+  const receipt = planner && PlannerReceiptSchema.safeParse(planner)
+  return receipt?.success ? { ...rest, planner: receipt.data } : { ...rest }
 }
 
 export class 方案簿 {
@@ -65,6 +67,12 @@ export class 方案簿 {
   get 阶段(): "off" | "planning" {
     return this.内.阶段
   }
+
+  pendingPlan(): 方案 | undefined {
+    const plan = this.内.方案们.findLast(p => p.status === "proposed" && !p.离枝)
+    return plan && 公开(plan)
+  }
+
   设阶段(v: "off" | "planning"): void {
     if(this.内.阶段===v)return
     this.内.阶段 = v
@@ -136,8 +144,9 @@ export class 方案簿 {
    * 收一版。之前还在等的那版标「已被取代」——**只有最新那版能答**。
    * 版本号 = 已有的最大版本 + 1（不是条数 + 1：回退会摘掉簿里的几版，见 `只留`）。
    */
-  收(planId: string, title: string, markdown: string,planningBinding?:PlanningSourceBinding): { 新: 方案; 被取代: 方案[] } {
+  收(planId: string, title: string, markdown: string,planningBinding?:PlanningSourceBinding, planner?: 方案["planner"]): { 新: 方案; 被取代: 方案[] } {
     const binding=planningBinding===undefined?undefined:PlanningSourceBindingSchema.parse(planningBinding)
+    const receipt = planner && PlannerReceiptSchema.parse(planner)
     if(this.内.方案们.some(plan=>plan.planId===planId))throw new Error('方案标识重复，未覆盖旧方案；请使用新的工具调用重新提交')
     const previous=this.内
     this.内={...previous,方案们:previous.方案们.map(plan=>({...plan}))}
@@ -149,7 +158,7 @@ export class 方案簿 {
       }
     }
     const 最大 = this.内.方案们.reduce((m, p) => Math.max(m, p.version), 0)
-    const 新: 方案记录 = { planId, version: 最大 + 1, title, markdown, status: "proposed",...(binding?{planningBinding:binding}:{}) }
+    const 新: 方案记录 = { planId, version: 最大 + 1, title, markdown, status: "proposed",...(binding?{planningBinding:binding}:{}), ...(receipt ? {planner:receipt} : {}) }
     this.内.方案们.push(新)
     try{this.存()}catch(error){this.内=previous;throw error}
     return { 新: 公开(新), 被取代 }

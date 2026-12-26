@@ -6625,7 +6625,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" editing={editing} onOpen={showCodeEditor} /> : undefined}
 
                 onNewSession={currentIssue?undefined:()=>openFromSession(session)}
-                progressDock={session.kind==="native" ? <SessionProgressDock key={session.sessionId} owner={session.sessionId}
+                progressDock={session.kind==="native" ? <SessionProgressDock key={session.sessionId} owner={session.sessionId} client={client}
                   onChange={async change=>{await client.get('controlGoal',{sessionId:session.sessionId,change})}}
                   onTeam={()=>{看团队(session.sessionId);坞上位();setRightDockTenant("team");setRightDockOpen(true)}} /> : null}
                 analysisRoute={routeResult?.route}
@@ -7066,9 +7066,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 }} />
             ) : rightDockTenant === "team" ? (
               /** 按它画的那一段重挂（2026-09-29）：展开 / 收起的是那一段的成员与任务，换段不带过去 */
-              <TeamPanel key={团队格会话 ?? sessionId} client={client} onArrange={async(owner,task,adjustment,signal)=>{
+              <TeamPanel key={团队格会话 ?? sessionId} client={client} onArrange={async(owner,task,adjustment,signal,mode)=>{
                 const version=arrangeIdentity.current.version
-                await requestArrangement(owner,task,adjustment,signal,()=>arrangeIdentity.current.version===version&&(owner===$activeSessionId.get()||owner===$侧边会话id.get()))
+                await requestArrangement(owner,task,adjustment,signal,()=>arrangeIdentity.current.version===version&&(owner===$activeSessionId.get()||owner===$侧边会话id.get()),mode)
               }} onStopArrange={async owner=>{
                 if(owner!==$activeSessionId.get()&&owner!==$侧边会话id.get())throw new Error(t("会话已切换或规划已取消，未发送到其他会话。"))
                 const version=arrangeIdentity.current.version

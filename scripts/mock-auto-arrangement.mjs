@@ -25,7 +25,7 @@ export function mockAutoArrangement(body,basePlan){
  if(message.includes('清洗、建模并独立审阅 input.csv')){
   const combined=message.includes('合并前两步')
   const tasks=combined?[task('analyze','清洗并完成建模','分析执行者',['input.csv'],['model.csv'])]:[task('clean','核查并清洗数据','数据核查员',['input.csv'],['clean.csv']),task('model','根据清洗结果建模','统计分析员',['clean.csv'],['model.csv'],['clean'])]
-  tasks.push(task('review','独立审阅模型与证据','独立审阅员',['input.csv','model.csv'],['review.md'],[combined?'analyze':'model'],true))
+  tasks.push(task('review','独立审阅模型与证据','独立审阅员',['input.csv',...(combined?[]:['clean.csv']),'model.csv'],['review.md'],[combined?'analyze':'model'],true))
   arrangement={mode:'science',rationale:combined?'按用户要求合并清洗与建模，保留独立审阅。':'后一步依赖前一步的产物，审阅使用独立角色。',independentReview:true,tasks,questions:[]}
  }else if(message.includes('单位未提供')&&!message.includes('[plan_clarification]')){
   arrangement={mode:'single',rationale:'先确认输入单位，避免猜测。',independentReview:false,tasks:[task('inspect','确认数据口径','数据核查员',['input.csv'],[])],questions:['input.csv 中 x 的单位是什么？']}

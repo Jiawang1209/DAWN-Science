@@ -2,22 +2,44 @@
 import {z} from 'zod'
 import {WorkspaceRelativePathSchema} from './analysis-route.js'
 import {TaskContractSchema} from './task-contract.js'
+import {scientificStages} from './review-cycle.js'
 export const autoArrangementRequestPrefix='请为以下具体任务自动安排。'
+export type ArrangementMode = 'four-role'
+const fourRoleHeader = autoArrangementRequestPrefix + '已选择四角色科研协作。'
+const fourRoleInstructions = '主会话 Orchestrator 负责协调，由独立 Planner 提案。按 mode="science"、dispatch="team-v1"、independentReview=true 提交三项任务。先只读核查 data-summary，再由 Worker 做分析 model-metrics，最后由 Reviewer 独立只读审阅 review。分析依赖核查，审阅依赖分析，审阅输入正好是全部分析产物。使用已确认的契约目录时分别引用 check、analyze、review。信息不全可先提交 questions，不能省略核查或审阅来代替澄清。'
+/** Read only the host-generated header. Task descriptions and adjustments can quote any mode. */
+export function isFourRoleRequest(text:string):boolean {
+ return text.startsWith(fourRoleHeader+'\n\n'+fourRoleInstructions+'\n\n')
+}
 export const planningClarificationGuidance='已确认的方法、单位、缺失值规则、输入和交付要求直接采用，不重复请求确认。questions只询问会改变当前方案的真实缺失信息或冲突，并点明缺少哪项及其影响；假设性文件缺失、未来失败或已约定的异常处理不追加确认，交给原输入预检和blockers。不得猜测缺失单位、替用户修改科学方法或把已有确认当执行批准。'
 /** Shared planning request for the UI and isolated scenario evaluation. No execution authority. */
-export function autoArrangementPrompt(task:string,adjustment=''):string {
- return[autoArrangementRequestPrefix+'先只读理解目标、数据和已有会话约束，再用 propose_plan 的 arrangement 提交任务划分、分工、输入输出、依赖、验收与理由。',
-  '任务数量是方案结果，由实际任务决定；简单单结果任务优先一个任务块，不能固定拆成三块，也不要让用户预填数字。只有依赖、独立输入、权限边界或明确审阅要求才增加分工；请在理由里解释额外分工的实际作用。并行仅用于独立任务且不能共写；用户要求独立审阅时必须保留不同执行角色的审阅任务。缺信息放入 questions，不编造数据或启动执行。',
+export function autoArrangementPrompt(task:string,adjustment='',mode?:ArrangementMode):string {
+ return[mode==='four-role'?fourRoleHeader:autoArrangementRequestPrefix+'先只读理解目标、数据和已有会话约束，再用 propose_plan 的 arrangement 提交任务划分、分工、输入输出、依赖、验收与理由。',
+  mode==='four-role'?fourRoleInstructions:'任务数量是方案结果，由实际任务决定；简单单结果任务优先一个任务块，不能固定拆成三块，也不要让用户预填数字。只有依赖、独立输入、权限边界或明确审阅要求才增加分工；请在理由里解释额外分工的实际作用。并行仅用于独立任务且不能共写；用户要求独立审阅时必须保留不同执行角色的审阅任务。缺信息放入 questions，不编造数据或启动执行。',
+  '科研独立审阅优先安排三个阶段：只读核查 data-summary → 分析 model-metrics → 独立只读 review。核查与分析输入一致，核查与审阅 requireReview=true。分析与审阅选择不同专业定义，审阅覆盖全部产物。在这一结构中用 maxRevisions 明示同一方法内允许修正并复审的次数（0–2，默认 1）。改变研究方法需重新提案。',
   planningClarificationGuidance,'任务目标：\n'+task.trim(),adjustment.trim()?'调整要求：\n'+adjustment.trim():'',
   '原有冻结契约、证据、产物版本、预算、产物锁和恢复要求继续适用。请交可调整的方案，等待用户采纳；这次只规划，不写科研产物、不派子 Agent。'].filter(Boolean).join('\n\n')
+}
+
+/** Only unwrap exact, host-generated envelopes for display. Preserve edits, the goal and all adjustments. */
+export function arrangementRequestContent(text:string):string | undefined {
+ if(!text.startsWith(autoArrangementRequestPrefix))return
+ const mode=isFourRoleRequest(text)?'four-role':undefined
+ const marker='__dawn_task__'
+ const [prefix,suffix]=autoArrangementPrompt(marker,'',mode).split(marker)
+ if(!prefix||!suffix||!text.startsWith(prefix)||!text.endsWith(suffix))return
+ const goal=text.slice(prefix.length,-suffix.length)
+ if(goal&&autoArrangementPrompt(goal,'',mode)===text)return goal
+ return
 }
 
 const line=z.string().trim().min(1).max(2000).refine(s=>!/[\r\n\u0000]/.test(s),'字段必须是单行文本')
 const id=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
 const path=WorkspaceRelativePathSchema.pipe(line).refine(s=>s.length<=512)
 const task=z.object({id,title:line,goal:line,role:line,inputs:z.array(path).max(24),outputs:z.array(path).max(24),dependencies:z.array(id).max(12),acceptance:line,review:z.boolean(),execution:z.object({agent:line,contract:TaskContractSchema}).strict().optional()}).strict()
-export const TaskArrangementSchema=z.object({dispatch:z.literal('team-v1').optional(),mode:z.enum(['single','parallel','chain','science']),rationale:line,independentReview:z.boolean(),tasks:z.array(task).min(1).max(12),questions:z.array(line).max(12)}).strict().superRefine((p,ctx)=>{
+export const TaskArrangementSchema=z.object({maxRevisions:z.number().int().min(0).max(2).optional(),dispatch:z.literal('team-v1').optional(),mode:z.enum(['single','parallel','chain','science']),rationale:line,independentReview:z.boolean(),tasks:z.array(task).min(1).max(12),questions:z.array(line).max(12)}).strict().superRefine((p,ctx)=>{
  const fail=(message:string)=>ctx.addIssue({code:'custom',message})
+ if(p.maxRevisions!==undefined&&(!p.dispatch||p.mode!=='science'))fail('自动修正仅适用于可执行的科研流程')
  if(p.dispatch&&p.tasks.some(t=>!t.execution))fail('可执行安排必须为每个任务声明执行者与契约')
  if(!p.dispatch&&p.tasks.some(t=>t.execution))fail('执行信息需要显式的可执行安排版本')
  if((p.mode==='science'||p.tasks.some(t=>t.review))&&!p.independentReview)fail('独立审阅标记与任务安排不一致')
@@ -50,6 +72,7 @@ const modes={single:'单任务',parallel:'并行委派',chain:'串行交接',sci
 export function serializeTaskArrangement(input:TaskArrangement):string{
  const p=TaskArrangementSchema.parse(input)
  return[arrangementHeading,`执行方式：${modes[p.mode]}`,`安排理由：${p.rationale}`,`保留独立审阅：${p.independentReview||p.mode==='science'?'是':'否'}`,...(p.dispatch?[`执行绑定：${p.dispatch}`]:[]),
+ ...(p.maxRevisions!==undefined?[`自动修正上限：${p.maxRevisions}`]:[]),
  ...p.questions.map(q=>`待确认：${q}`),
  ...p.tasks.flatMap(t=>['',`### ${t.id} · ${t.title}`,`- 目标：${t.goal}`,`- 分工：${t.role}`,...t.inputs.map(x=>`- 输入：${x}`),...t.outputs.map(x=>`- 输出：${x}`),...t.dependencies.map(x=>`- 依赖：${x}`),`- 验收：${t.acceptance}`,`- 独立审阅：${t.review?'是':'否'}`,...(t.execution?[`- 执行者：${t.execution.agent}`,`- 执行契约：${JSON.stringify(t.execution.contract)}`]:[])])].join('\n')
 }
@@ -84,6 +107,7 @@ export function parseTaskArrangement(markdown:string):ArrangementRead{
     else if(l.startsWith('安排理由：'))put(fields,'rationale',l.slice(5))
     else if(l.startsWith('保留独立审阅：'))put(fields,'independentReview',bool(l.slice(7)))
     else if(l.startsWith('执行绑定：'))put(fields,'dispatch',l.slice(5))
+    else if(/^自动修正上限：[012]$/.test(l))put(fields,'maxRevisions',Number(l.at(-1)))
     else if(l.startsWith('待确认：'))questions.push(l.slice(4))
     else throw new Error('无法识别安排字段')
    }else{
@@ -100,6 +124,18 @@ export function parseTaskArrangement(markdown:string):ArrangementRead{
   if(!parsed.success)return{state:'invalid',reason:parsed.error.issues.map(i=>i.message).join('；')}
   return{state:'valid',arrangement:parsed.data,start,end}
  }catch(error){return{state:'invalid',reason:error instanceof Error?error.message:String(error)}}
+}
+/** The user's explicit mode belongs to the Planner receipt, never model-writable Markdown. */
+export function assertFourRoleArrangement(markdown:string,allowQuestions=false):void{
+ const parsed=parseTaskArrangement(markdown)
+ if(parsed.state==='valid'){
+  if(parsed.arrangement.questions.length){
+   if(allowQuestions)return
+   throw Error('请先补齐待确认项，再生成四角色科研方案')
+  }
+  if(scientificStages(parsed.arrangement)&&parsed.arrangement.maxRevisions!==undefined)return
+ }
+ throw Error('四角色科研协作需要完整三阶段方案：只读核查 data-summary → 分析 model-metrics → 独立只读审阅 review，并明确 maxRevisions（0–2）。请修正后重新提交。')
 }
 export function validateArrangementEdit(original:string,edited:string):void{
  const before=parseTaskArrangement(original),after=parseTaskArrangement(edited)

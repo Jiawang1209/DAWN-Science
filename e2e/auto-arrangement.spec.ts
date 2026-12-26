@@ -34,7 +34,7 @@ for(const [goal,count]of [['只计算 input.csv 的均值',1],['分别统计 eas
   await page.screenshot({path:join(out,'stage-b-adjusted.png')})
   await auto.locator('.task-arrangement-result').screenshot({path:join(out,'stage-b-adjusted-result.png')})
   const reopened=await dawn.重开()
-  await reopened.getByRole('button',{name:/^请为以下具体任务自动安排/}).click();await 进坞(reopened,'团队')
+  await reopened.getByRole('button',{name:/^清洗、建模并独立审阅 input\.csv/}).click();await 进坞(reopened,'团队')
   auto=reopened.getByRole('region',{name:'自动安排',exact:true})
   await expect(auto.getByRole('status',{name:'任务块数',exact:true})).toHaveText('2 个任务块')
   await expect(auto).toContainText('方案第 2 版')

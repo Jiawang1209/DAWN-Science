@@ -1,5 +1,7 @@
+import {reviewHandoff} from './review-handoff.js'
 import { projectResearchContext } from '../protocol/research-context.js'
-import {autoArrangementRequestPrefix,validateArrangementEdit,parseTaskArrangement} from '../protocol/task-arrangement.js'
+import {isFourRoleRequest,autoArrangementRequestPrefix,validateArrangementEdit,parseTaskArrangement,assertFourRoleArrangement} from '../protocol/task-arrangement.js'
+import {supersededInCycle} from '../team/approved-revisions.js'
 import {freezeApprovedPlan,materializeApprovedTeam,arrangementHash} from '../team/approved-plan.js'
 import {assertFileVersions} from '../artifacts/task-versions.js'
 import {sampleAgentContext,contextUsageAnchor,observeAgentContext} from './agent-context-sampler.js'
@@ -7,6 +9,7 @@ import {currentExecutionContext,bindExecutionContextRoute} from '../orchestratio
 import {createLoadTools} from './tool-demand.js'
 import {responsePolicy} from './response-latency.js'
 import {preservePiToolStatus} from './pi-tool-status.js'
+import { draftForAdjustment, PlannerRun, type PlannerOptions } from "./planner-session.js"
 import {captureEvidenceHandoff,handoffSources} from '../subagent/handoff-sources.js'
 import {readCurrentTeamSnapshot} from '../team/read-current-snapshot.js'
 import {DISK_OBSERVATION,liveRunOverview} from '../orchestration/run-overview.js'
@@ -380,6 +383,8 @@ export interface NativeRuntimeOptions {
 
 interface NativeSession {
   assertGoalWrite?: () => void
+  plannerOptions?: PlannerOptions
+  planner?: PlannerRun
   response: ReturnType<typeof responsePolicy>
   session: Awaited<ReturnType<typeof createAgentSession>>["session"]
   /**
@@ -2626,7 +2631,17 @@ export class NativeRuntime implements AgentRuntime {
     session.agent.transformContext = async (messages, signal) => {
       const transformed = projectResearchContext(
         originalTransform ? await originalTransform(messages, signal) : messages,
-      )
+      ).slice()
+      const currentTeam = this.botTeams.get(spec.sessionId)?.current.id
+      if (!terminalReply && currentTeam?.startsWith('plan_') && this.sessions.get(spec.sessionId)?.session === session) {
+        const handoff = reviewHandoff(this.runOverview(spec.sessionId))
+        const index = transformed.findLastIndex(m => m.role === 'user')
+        const user = transformed[index]
+        if (handoff && user?.role === 'user') {
+          const content = typeof user.content === 'string' ? [{type:'text' as const,text:user.content}] : user.content
+          transformed[index] = {...user,content:[...content,{type:'text',text:'\n\n'+handoff}]}
+        }
+      }
       const reminder = terminalReply || hasSeparatePlan() ? undefined : progress?.reminder
       if (!terminalReply && !reminder) return transformed
       const current = getCurrentSystemMessage(transformed)
@@ -2675,6 +2690,9 @@ export class NativeRuntime implements AgentRuntime {
     const pid = this.nextPid++
     this.sessions.set(spec.sessionId, {
       ...(spec.assertGoalWrite ? { assertGoalWrite: spec.assertGoalWrite } : {}),
+      ...(!spec.bot && !spec.remote ? { plannerOptions: {
+        cwd: spec.workspace, agentDir, modelRuntime, tools: 方案期包过的 as unknown as PlannerOptions["tools"],
+      } } : {}),
       response,
       session,
       sessionManager,
@@ -2822,6 +2840,7 @@ export class NativeRuntime implements AgentRuntime {
       档.设(sessionId, value === "inherit" ? undefined : value)
     } else if (configId === "dawn.plan") {
       if (value !== "1" && value !== "") throw new Error(`先出方案只收 "1" 或 ""，收到的是：${value}`)
+      if (s.planner && value === "") throw new UserFacingError("本轮规划中，请先停止或等待方案提交后再关闭")
       this.设方案期(sessionId, value === "1")
     } else if (configId === "dawn.thinking") {
       if (s.inFlight || s.session.isStreaming) throw new UserFacingError('本轮结束后再切换推理强度')
@@ -3416,6 +3435,14 @@ ${描述}`
       throw Object.assign(new Error('会话正在运行、停止或回退，请稍后重新操作路线'), { routeCode: 'SESSION_BUSY' })
     }
     this.不许在回退(s)
+    const planRequest = s.plannerOptions && !this.taskScopes.has(sessionId) && data.startsWith(autoArrangementRequestPrefix)
+    if (!planRequest && isFourRoleRequest(data)) {
+      throw new UserFacingError("四角色科研协作需要在本地原生主会话中发起")
+    }
+    if (planRequest && this.方案簿(sessionId).阶段 !== "planning") {
+      throw new UserFacingError("自动安排需要先开启只读方案期，请重新发起安排")
+    }
+    const priorDraft = planRequest ? draftForAdjustment(data, this.方案簿(sessionId).pendingPlan()) : undefined
     this.orchestrationControls.get(sessionId)?.delivery.resume()
     const projection=this.pipelineProjections.get(sessionId);projection?.resume()
     const teamControl=this.botTeams.get(sessionId);if(projection&&teamControl?.current.id)projection.schedule(teamControl.scheduler.读(teamControl.current.id))
@@ -3450,7 +3477,7 @@ ${描述}`
        * 落在这两条缝里的话 pi 会当成新的一轮直接跑——不进单子、对账永远等不到它。
        * 那就先挂在镜像上（未进 pi），等这一轮收尾再按新一轮送。
        */
-      if (!s.session.isStreaming) {
+      if (!s.session.isStreaming || planRequest) {
         this.afterTurn(sessionId, s, { id: queueId, 文: data, 图: images, replyTerminal })
         return
       }
@@ -3565,14 +3592,14 @@ ${描述}`
     // 记下这一轮，供 `waitForIdle` 等待。catch 就地挂上，所以它永不 reject
     // Terminal presentation is independent of intent. Targeted terminal requests
     // retain their execution marker, so they cannot match a plain greeting.
-    s.response.begin(!图 && !execution && !this.taskScopes.has(sessionId))
+    if (!planRequest) s.response.begin(!图 && !execution && !this.taskScopes.has(sessionId))
     const stopEpoch = s.停止代
     const cancelled = Symbol("cancelled before prompt")
     const submit = async () => {
-      const restoreReserve = reserveIncoming(s.session, data, 图)
-      return s.session.prompt(data, {
+      const restoreReserve = planRequest ? undefined : reserveIncoming(s.session, data, 图)
+      const promptOptions = {
         ...(图 ? { images: 图 } : {}),
-        preflightResult: ok => {
+        preflightResult: (ok: boolean) => {
           restoreReserve?.()
           起跑了()
           // Pi can finish preflight after aborting auto-compaction and start
@@ -3581,7 +3608,21 @@ ${描述}`
             throw cancelled
           }
         },
-      })
+      }
+      if (planRequest && s.plannerOptions) {
+        const planner = new PlannerRun(s.session, s.plannerOptions, () => this.sessions.get(sessionId) === s && s.planner === planner, priorDraft)
+        s.planner = planner
+        try {
+          const context = this.opts.subagentChildEntry && !this.opts.planningContracts ? this.planningContext(sessionId) : undefined
+          await planner.prompt(data, promptOptions, context, event => this.translate(sessionId, event as PiEvent))
+        } finally {
+          delete s.planner
+          // Cancel before Pi delivers the user message: leave no phantom manual skill request.
+          if (s.skillResources) s.dispatchedInputs.length = 0
+        }
+        return
+      }
+      return s.session.prompt(data, promptOptions)
     }
     const run = submit()
       .catch((err: unknown) => {
@@ -4198,7 +4239,7 @@ ${描述}`
     // 中止期间结束的工具标「已中断」（2026-09-25）；`run_code` 收到中止信号会给内核发中断
     s.中止中 += 1
     try {
-      await s.session.abort()
+      await (s.planner ?? s.session).abort()
     } finally {
       await projectionClosing
       s.中止中 -= 1
@@ -4394,7 +4435,7 @@ ${描述}`
     s.中止中 += 1
     try {
       await this.刷新轮基线(sessionId)
-      await s.session.abort()
+      await (s.planner ?? s.session).abort()
       // 我们自己那一轮的收尾（inFlight 归零、idle 发出）挂在 `pending` 上：等它走完，④ 才是「新的一轮」
       await s.pending
     } catch (e) {
@@ -4437,7 +4478,7 @@ ${描述}`
     if (停了()) {
       s.中止中 += 1
       try {
-        await s.session.abort()
+        await (s.planner ?? s.session).abort()
       } catch {
         // 停不下来也要把其余交回，不许丢；卡死守卫兜底
       } finally {
@@ -4646,9 +4687,9 @@ ${描述}`
     const result={savedPath:p.savedPath,executionTeamId:binding.teamId}
     if(existing?.finishedAt)throw new UserFacingError('该安排已结束；重新执行请提交新方案')
     if(existing&&!existing.approvedPlanPaused){guard();if(control.current.id!==binding.teamId)throw new UserFacingError('当前团队已改变，未启动其他执行');return result} // idempotent; never kick a live/settled execution twice
-    if(existing&&(control.scheduler.hasActiveTeam(existing.id)||existing.tasks.some(t=>['claimed','in_progress','failed','cancelled'].includes(t.status))))throw new UserFacingError('旧执行尚未排空或存在中断副作用；请核对产物后另提安排，未自动重放')
+    if(existing&&(control.scheduler.hasActiveTeam(existing.id)||existing.tasks.some(t=>!supersededInCycle(existing,t)&&['claimed','in_progress','failed','cancelled'].includes(t.status))))throw new UserFacingError('旧执行尚未排空或存在中断副作用；请核对产物后另提安排，未自动重放')
     await assertFileVersions(处.workspace,binding.externalInputs,signal)
-    if(existing)for(const task of existing.tasks)if(task.status==='completed'){
+    if(existing)for(const task of existing.tasks)if(task.status==='completed'&&!supersededInCycle(existing,task)){
       if(task.receipt?.state!=='accepted'||!task.receipt.versions)throw new UserFacingError('已完成任务缺少验收版本，不能恢复')
       await assertFileVersions(处.workspace,task.receipt.versions.outputs,signal)
     }
@@ -4696,6 +4737,10 @@ ${描述}`
     }
     const 正文 = (text?.trim() || p.markdown).trim()
     validateArrangementEdit(p.markdown,正文)
+    if (p.planner?.mode === "four-role") {
+      assertFourRoleArrangement(p.markdown)
+      if (正文 !== p.markdown) assertFourRoleArrangement(正文)
+    }
     const arrangement=parseTaskArrangement(正文),context=this.planExecutionContexts.get(sessionId)
     const planningContext=处.簿.assertPlanningSource(planId,sessionId,this.routeBooks.get(sessionId)?.book?.read())
     if(planningContext)assertPlanningArrangement(planningContext,arrangement.state==='valid'?arrangement.arrangement:undefined)
@@ -5064,7 +5109,13 @@ ${描述}`
   private 收方案(sessionId: SessionId, toolCallId: string, p: { title: string; plan: string }): { version: number } {
     const book=this.方案簿(sessionId),state=book.planningSourceState(sessionId,this.routeBooks.get(sessionId)?.book?.read())
     if(state.issue)throw new Error(state.issue)
-    const { 新, 被取代 } = book.收(toolCallId, p.title, p.plan,{revision:state.revision,fingerprint:state.fingerprint??null})
+    const owner = this.sessions.get(sessionId)
+    if (!owner) throw new Error("会话已关闭，未提交方案")
+    const planner = owner.planner
+    const receipt = planner?.receipt()
+    if (receipt?.mode === "four-role") assertFourRoleArrangement(p.plan, true)
+    const { 新, 被取代 } = book.收(toolCallId, p.title, p.plan,{revision:state.revision,fingerprint:state.fingerprint??null}, receipt)
+    planner?.markSubmitted()
     for (const x of 被取代) this.emit({ kind: "plan", sessionId, plan: x })
     this.emit({ kind: "plan", sessionId, plan: 新 })
     return { version: 新.version }
@@ -5236,7 +5287,7 @@ ${描述}`
     await s.回退?.catch(() => {})
     // 先中止在跑的一轮，再退订，最后释放——顺序反了会在 dispose 之后收到事件
     this.questionBooks.get(sessionId)?.interrupt()
-    await s.session.abort().catch(() => {})
+    await (s.planner ?? s.session).abort().catch(() => {})
     /**
      * **等在跑的那一轮自己收完尾**（2026-09-28 审查）：`abort()` 先回、`prompt()` 的 finally 后落——那里做先出方案的收轮核对，
      * 要用这一轮的底；先扔了底，停下时 agent 改坏的方案就不恢复了。停不下来的（pi 挂住）不陪它等：最多 10 秒。

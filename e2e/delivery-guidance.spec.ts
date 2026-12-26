@@ -14,7 +14,7 @@ test('clarification survives restart, creates a new proposal and executes only a
  expect(existsSync(join(workspace,'mean.csv'))).toBe(false)
  await dawn.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]!.setContentSize(900,640))
  await auto.getByRole('region',{name:'补充待确认信息',exact:true}).screenshot({path:join(out,'stage-b-awaiting-info.png')})
- page=await dawn.重开();await page.getByRole('button',{name:/^请为以下具体任务自动安排/}).click();await 进坞(page,'团队')
+ page=await dawn.重开();await page.getByRole('button',{name:/^计算 input\.csv 均值，单位/}).click();await 进坞(page,'团队')
  auto=page.getByRole('region',{name:'自动安排',exact:true})
  await expect(auto.getByRole('textbox',{name:'问题 1 的回答',exact:true})).toBeVisible()
  await auto.getByRole('textbox',{name:'问题 1 的回答',exact:true}).fill('mg/g')

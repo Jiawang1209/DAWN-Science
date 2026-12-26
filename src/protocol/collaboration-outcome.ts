@@ -1,4 +1,5 @@
 /** Pure read-only projection of one overview. It never schedules, reads files or retries. */
+import {validCycleHistory,currentReviewRound,reviewCycleTaskId,reviewDecision,revisionLimitReached} from './review-cycle.js'
 import type {RunOverview} from './run-overview.js'
 import type {TeamSnapshot} from './events.js'
 import type {TaskReceipt} from './task-contract.js'
@@ -54,6 +55,10 @@ function runOutcome(snapshot:RunOverview,run:Run):OutcomeView {
  if(!team||result.state!=='accepted')return target(result,`run:${run.id}`)
  const task=team.tasks.find(task=>taskRun(snapshot,team,task,run.phase)===run)
  const canonical=groupRuns(snapshot,team).includes(run)
+ if(team.approvedPlan?.reviewCycle&&canonical){
+  if(!task||!runVersionsMatch(run,task))return target(inspection(view('unverified','inspect-artifacts'),result.artifacts),`run:${run.id}`)
+  return target(scopeApprovedResult(result,team,task),`run:${run.id}`)
+ }
  const inBatch=!!team.scienceBatch&&(task?taskInBatch(snapshot,team,task)||team.scienceBatch.taskIds===undefined:canonical)
  const belongs=inBatch||!!team.pipeline&&(task?team.pipeline.taskIds.includes(task.id):canonical)
  if(!belongs)return target(result,`run:${run.id}`)
@@ -89,6 +94,7 @@ function taskRun(snapshot:RunOverview,team:TeamSnapshot,task:Task,phase:Run['pha
 function taskStopping(snapshot:RunOverview,team:TeamSnapshot,task:Task){return!!taskRun(snapshot,team,task,'stopping')}
 function taskOutcome(snapshot:RunOverview,team:TeamSnapshot,task:Task):OutcomeView {
  const result=projectTaskOutcome(snapshot,team,task),p=team.pipeline
+ if(team.approvedPlan?.reviewCycle&&result.state==='accepted')return target(scopeApprovedResult(result,team,task),collaborationTaskKey(team.id,task.id))
  const inBatch=!!team.scienceBatch&&(taskInBatch(snapshot,team,task)||team.scienceBatch.taskIds===undefined)
  if(result.state!=='accepted'||!inBatch&&!p?.taskIds.includes(task.id))return target(result,collaborationTaskKey(team.id,task.id))
  const final=inBatch?task.id===team.scienceBatch!.aggregateTaskId&&projectBatchOutcome(snapshot,team).state==='accepted':isFinalPipelineTask(team,task)
@@ -127,13 +133,56 @@ function contractInputsMatch(task:Task){const inputs=task.receipt?.versions?.inp
 function completedPipelineProof(team:TeamSnapshot){
  const p=team.pipeline!
  if(p.status!=='completed'||p.stage!=='review'||!validCheckpoint(team))return undefined
- const review=team.tasks.find(task=>task.id===p.currentTaskId)!,analysis=reviewAnalysis(team,review,p.taskIds)
+ return completedReviewProof(team,team.tasks.find(task=>task.id===p.currentTaskId)!,p.taskIds)
+}
+function completedReviewProof(team:TeamSnapshot,review:Task,taskIds:string[]){
+ const analysis=reviewAnalysis(team,review,taskIds)
  if(!analysis||!analysis.assignee||!review.assignee||analysis.assignee===review.assignee||!passingReview(review,analysis)||analysis.receipt?.result?.data?.kind!=='model-metrics'||!contractInputsMatch(analysis))return undefined
- const checks=analysis.dependencies.map(id=>team.tasks.find(task=>task.id===id)).filter((task):task is Task=>!!task&&p.taskIds.includes(task.id)&&task.contract?.resultType==='data-summary'&&taskAccepted(task))
+ const checks=analysis.dependencies.map(id=>team.tasks.find(task=>task.id===id)).filter((task):task is Task=>!!task&&taskIds.includes(task.id)&&task.contract?.resultType==='data-summary'&&taskAccepted(task))
  if(checks.length!==1)return undefined
  const check=checks[0]!,data=check.receipt?.result?.data
  if(data?.kind!=='data-summary'||data.issues.length||!contractInputsMatch(check)||!sameVersions(check.receipt!.versions!.inputs,analysis.receipt.versions!.inputs))return undefined
  return{check,analysis,review}
+}
+function approvedStages(team:TeamSnapshot){
+ const binding=team.approvedPlan!,cycle=binding.reviewCycle!,round=currentReviewRound(team)
+ const ids=[cycle.checkTaskId,reviewCycleTaskId(cycle.analyzeTaskId,round),reviewCycleTaskId(cycle.reviewTaskId,round)]
+ const [check,analysis,review]=ids.map(id=>team.tasks.find(t=>t.id===id))
+ const valid=validCycleHistory(team)
+ const proof=valid&&review&&completedReviewProof(team,review,ids)
+ const final=!!proof&&!team.approvedPlanPaused&&proof.analysis===analysis&&proof.check===check&&
+  reviewDecision(proof.review.receipt,round,cycle.maxRevisions)==='pass'&&
+  proof.analysis.contract!.outputs.length===proof.analysis.receipt!.versions!.outputs.length&&
+  proof.analysis.contract!.outputs.every(path=>proof.analysis.receipt!.versions!.outputs.some(v=>v.path===path))&&
+  sameVersions(proof.check.receipt!.versions!.inputs,binding.externalInputs)
+ return {check,analysis,review,final,round,valid}
+}
+function scopeApprovedResult(result:OutcomeView,team:TeamSnapshot,task:Task):OutcomeView{
+ const {check,analysis,review,final}=approvedStages(team)
+ if(task!==check&&task!==analysis&&task!==review)return inspection(view('history','inspect-artifacts'),result.artifacts)
+ const scope=final&&task!==check?'final':'stage'
+ return {...result,acceptanceScope:scope,pendingReview:!final&&!!review&&activeTask(review),
+  artifacts:result.artifacts.map(artifact=>({...artifact,scope}))}
+}
+function approvedCycleOutcome(snapshot:RunOverview,team:TeamSnapshot):OutcomeView{
+ const {check,analysis,review,final,round,valid}=approvedStages(team)
+ if(!valid||!check||!analysis||!review)return view('unverified','inspect-recovery')
+ const artifacts=taskArtifacts(team,analysis,'stage')
+ if(snapshot.source!=='live')return inspection(view('history','inspect-artifacts'),artifacts)
+ const stages=[check,analysis,review]
+ const stopping=stages.find(t=>taskStopping(snapshot,team,t))
+ if(stopping)return taskOutcome(snapshot,team,stopping)
+ const unfinished=stages.find(t=>t.status!=='completed')
+ if(unfinished){
+  if(unfinished===review&&reviewDecision(review.receipt,round,team.approvedPlan!.reviewCycle!.maxRevisions)==='exhausted')
+   return target(view('blocked','inspect-findings',revisionLimitReached),collaborationTaskKey(team.id,review.id))
+  const current=taskOutcome(snapshot,team,unfinished)
+  if(unfinished===review&&activeTask(review)&&taskAccepted(analysis))
+   return {...withArtifacts(current,artifacts),acceptanceScope:'stage',pendingReview:true}
+  return current
+ }
+ if(!final)return inspection(view('unverified','inspect-findings'),artifacts)
+ return target(withArtifacts(view('accepted','inspect-artifacts'),taskArtifacts(team,analysis,'final')),collaborationTaskKey(team.id,analysis.id))
 }
 function isFinalPipelineTask(team:TeamSnapshot,task:Task){
  const proof=team.pipeline&&completedPipelineProof(team)
@@ -225,13 +274,14 @@ function overallTeam(snapshot:RunOverview,team:TeamSnapshot):OutcomeView {
  // current bound process can still be active or draining; pending is not proof.
  if(team.approvedPlan&&team.approvedPlanPaused){
   if(snapshot.source!=='live')return view('history','inspect-artifacts')
-  const tasks=team.tasks.filter(task=>team.approvedPlan!.tasks.some(binding=>binding.taskId===task.id))
+  const tasks=team.approvedPlan.reviewCycle?team.tasks:team.tasks.filter(task=>team.approvedPlan!.tasks.some(binding=>binding.taskId===task.id))
   for(const phase of ['stopping','running','queued'] as const){
    const current=tasks.find(task=>taskRun(snapshot,team,task,phase))
    if(current)return target(view(phase==='stopping'?'stopping':'active',phase==='stopping'?'wait-for-drain':'inspect-feedback'),collaborationTaskKey(team.id,current.id))
   }
   return view('blocked','inspect-recovery',team.approvedPlanPauseReason)
  }
+ if(team.approvedPlan?.reviewCycle)return approvedCycleOutcome(snapshot,team)
  if(team.scienceBatch)return batchOutcome(snapshot,team)
  if(team.pipeline)return pipelineOutcome(snapshot,team)
  return combineOutcomes(team.tasks.map(task=>taskOutcome(snapshot,team,task)))??view(snapshot.source==='live'?'unverified':'history','inspect-feedback')

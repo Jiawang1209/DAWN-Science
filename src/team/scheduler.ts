@@ -1,8 +1,9 @@
 import {taskTrace} from '../orchestration/task-trace.js'
+import {advanceApprovedReview,verifyRevisionTarget} from './approved-revisions.js'
 import {approvedTaskSettings} from './approved-plan.js'
 import {prepareApprovedReviewReservations,approvedReviewAdmission,resumeApprovedReviewReservations,releaseApprovedReviewReservations} from './approved-plan-budget.js'
 import {childDiagnostics} from '../subagent/diagnostics.js'
-import {versionInputReceipt,finalizeTaskVersions,validateVersionReceipt} from '../artifacts/task-versions.js'
+import {assertFileVersions,versionInputReceipt,finalizeTaskVersions,validateVersionReceipt} from '../artifacts/task-versions.js'
 /**
  * 团队调度器（team-board，2026-08-22，学自 dsh-agent-teams `scheduler.ts`）。
  *
@@ -97,6 +98,7 @@ export class 团队调度器 {
     f(team)
     if(!team.scienceBatch||team.scienceBatch.concurrency!==2)advancePipeline(team,this.now())
     advanceScienceBatch(team,this.now())
+    advanceApprovedReview(team,this.now())
     reconcileBotExchanges(team, this.now())
     写团队(this.dir(teamId), team)
     // Persist the batch stop before aborting any backend, including hidden parallel items.
@@ -257,7 +259,7 @@ export class 团队调度器 {
       this.stoppedAttempts.add(`${teamId}/${task.id}/${task.attemptId}`)
     }
     this.改(teamId, team => {
-      if(team.approvedPlan){team.approvedPlanPaused=true;team.approvedPlanPauseReason='用户已停止执行；等待旧任务排空后，核对产物再继续。'}
+      if(team.approvedPlan&&(!team.approvedPlan.reviewCycle||team.tasks.some(t=>['pending','claimed','in_progress'].includes(t.status)))){team.approvedPlanPaused=true;team.approvedPlanPauseReason='用户已停止执行；等待旧任务排空后，核对产物再继续。'}
       recoverScienceBatch(team,this.now())
       recoverPipeline(team,this.now(),'执行已停止，流程已暂停；核对产物后显式恢复，未自动重放')
       for (const turn of team.conversationTurns ?? []) if (["queued", "working"].includes(turn.status)) { turn.status = "cancelled"; turn.updatedAt = this.now() }
@@ -425,7 +427,8 @@ export class 团队调度器 {
               prompt,
               systemPrompt: 成员人设(def.systemPrompt, team, m),
               sessionDir: 成员目录,
-              resume: m.turns > 0,
+              // A review reads the current evidence in a fresh context, even during re-review.
+              resume: m.turns > 0 && settings?.contract?.resultType !== 'review',
               agentDir: join(成员目录, "agent", String(m.turns)),
               ...(m.provider && m.model ? { provider: m.provider, model: m.model } : {}),
             },
@@ -446,13 +449,18 @@ export class 团队调度器 {
         try {
           reportExecutionStage('preflight')
           if(runSignal.aborted)return{ok:false,output:'',error:'已中止'}
+          if(assignment&&team.approvedPlan?.reviewCycle)await verifyRevisionTarget(team,assignment,this.workspace,runSignal)
           const inputProblem=settings?.contract?taskInputReceipt(settings.contract,this.opts.跑.context.cwd):undefined
           if(inputProblem)return{ok:false,output:'',error:inputProblem.reason??inputProblem.summary,receipt:inputProblem}
           const versionProblem=!m.botId?await versionInputReceipt(settings,this.opts.跑.context.cwd,runSignal):undefined
           if(versionProblem)return{ok:false,output:'',error:versionProblem.reason??versionProblem.summary,receipt:versionProblem}
           reportExecutionStage('execution')
+          const reviewInputs=team.approvedPlan?.reviewCycle&&settings?.contract?.resultType==='review'
+            ? team.approvedPlan.externalInputs : undefined
+          if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
           const result=await backend(runSignal)
           diagnostics=childDiagnostics(result)
+          if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
           if(result.ok&&settings?.contract&&!result.receipt){
             reportExecutionStage('acceptance')
             const receipt=await finalizeTaskVersions(settings,acceptTaskResult(settings.contract,result.output,result.evidence??[],this.opts.跑.context.cwd),this.opts.跑.context.cwd,runSignal,{required:settings.contract.submission==='tool',submitted:result.versions,evidence:result.evidence??[]});return record({...result,receipt,ok:receipt.state==='accepted',...(receipt.state!=='accepted'?{error:receipt.reason??receipt.result?.blockers.join('；')??'未通过契约验收'}:{})})

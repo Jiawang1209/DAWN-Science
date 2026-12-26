@@ -1,3 +1,4 @@
+import {assertIndependentReviewer,reviewDecision,revisionLimitReached} from '../protocol/review-cycle.js'
 import {scienceReadinessIssue} from '../protocol/science-acceptance.js'
 import {scienceStepContext} from '../protocol/science-route-context.js'
 import {createHash} from 'node:crypto'
@@ -29,7 +30,7 @@ export function startPipeline(team:团队,requestId:string,raw:PipelineDefinitio
  else if(team.pipeline){if(team.pipeline.requestId===requestId&&JSON.stringify(team.pipeline.definition)===JSON.stringify(definition))return;throw new 团队错误('流程身份已存在，不能修改或覆盖')}
  if(team.tasks.length&&!namespace)throw new 团队错误('科研流程使用独立团队，不能覆盖已有任务')
  const members=Object.fromEntries((['check','analyze','review'] as const).map(stage=>{const member=team.members.find(m=>m.name===definition.members[stage]&&m.status!=='removed');if(!member)throw new 团队错误(`流程成员不存在：${stage}`);return[stage,member]})) as Record<PipelineStage,成员>
- if((members.analyze.botId??members.analyze.agent)===(members.review.botId??members.review.agent))throw new 团队错误('分析与审阅必须选择不同执行者')
+ assertIndependentReviewer(members.analyze.botId??members.analyze.agent,members.review.botId??members.review.agent)
  const settingsByStage=Object.fromEntries((['check','analyze','review'] as const).map(stage=>{const contract=pipelineStageContract(definition,stage),settings=TaskSettingsSchema.parse({...freeze(members[stage],contract),...(definition.initialVersions&&stage!=='review'?{versions:{version:1,inputs:definition.initialVersions}}:{})});if(JSON.stringify(settings.contract)!==JSON.stringify(contract))throw new 团队错误('冻结设置与流程契约不一致');return[stage,settings]})) as SciencePipeline['settingsByStage']
  const p:SciencePipeline={...(namespace?{namespace}:{}),version:1,requestId,definition,settingsByStage,status:'running',stage:'check',round:0,currentTaskId:'p-check-0-0',taskIds:[],stateRevision:1,startedAt:now,updatedAt:now,routeSync:'pending'}
  team.pipeline=p;enqueueStage(team,now);SciencePipelineSchema.parse(p)
@@ -62,14 +63,15 @@ export function advancePipeline(team:团队,now=Date.now()):void {
  if(task.status==='pending'||task.status==='claimed'||task.status==='in_progress')return
  if(task.status==='cancelled'){finish(p,'cancelled','阶段已取消，未放行下游',now);return}
  const receipt=task.receipt,result=receipt?.result,data=result?.data
- if(p.stage==='review'&&receipt?.state==='blocked'&&data?.kind==='review'&&data.verdict==='revise'&&!result!.blockers.length&&result!.execution.state!=='failed'){
-  if(p.round>=p.definition.maxRevisions){finish(p,'blocked','审阅仍需修正，已达到修正次数上限',now);return}
+ const decision=p.stage==='review'?reviewDecision(receipt,p.round,p.definition.maxRevisions):undefined
+ if(decision==='exhausted'){finish(p,'blocked',revisionLimitReached,now);return}
+ if(decision==='revise'){
   p.round++;p.stage='analyze';p.stateRevision++;enqueueStage(team,now);return
  }
  const expected=p.stage==='check'?'data-summary':p.stage==='analyze'?'model-metrics':'review'
  if(task.status!=='completed'||receipt?.state!=='accepted'||data?.kind!==expected){finish(p,'blocked',receipt?.reason??task.output??'缺少有效宿主回执',now);return}
  if(p.stage==='review'){
-  if(data.kind!=='review'||data.verdict!=='pass'){finish(p,'blocked','审阅未通过',now);return}
+  if(decision!=='pass'){finish(p,'blocked','审阅未通过',now);return}
   finish(p,'completed','各阶段契约与审阅通过；不代表独立科学认证',now);return
  }
  p.stage=p.stage==='check'?'analyze':'review';p.stateRevision++;enqueueStage(team,now)

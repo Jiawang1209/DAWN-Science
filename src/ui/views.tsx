@@ -13,7 +13,8 @@ import { ConversationKernelText, conversationKernelText, sameExecution } from ".
 import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
 export { KernelOutputRow }
-import {autoArrangementRequestPrefix} from '../protocol/task-arrangement.js'
+import {currentReviewRound,reviewCycleTaskId,validCycleHistory} from '../protocol/review-cycle.js'
+import {arrangementRequestContent,autoArrangementRequestPrefix,isFourRoleRequest} from '../protocol/task-arrangement.js'
 import { SkillReadSummary, SkillReadDetails } from "./skill-read-record.js"
 import { ServiceMark } from "./service-mark.js"
 import { WorkspaceMenu, type WorkspaceMenuData } from "./workspace-menu.js"
@@ -57,7 +58,7 @@ import { useStore } from "@nanostores/react"
 import { $主区附栏行数, use报主区附栏行数 } from "./footer-rows.js"
 import { ComposerSessionUsage, TurnUsage } from "./conversation-usage.js"
 import type { ProjectSummary, SessionSummary, TaskSummary } from "../protocol/index.js"
-import { $items, $待发, 在压缩, 有回音了, type 会话开关 } from "./state/transcript.js"
+import { $团队, $items, $待发, 在压缩, 有回音了, type 会话开关 } from "./state/transcript.js"
 import { ContextMeter, 读仪表, 是压缩命令, use上下文用量 } from "./context-meter.js"
 import { CompactionRow } from "./compaction-row.js"
 import { FailedNotice } from "./failed-notice.js"
@@ -4529,7 +4530,10 @@ export function ConversationView({
       设等回话(undefined)
       return
     }
-    if (externalInputRunning === false && 最后?.type === 'turn' && 最后.who === 'user' && 最后.text.startsWith(autoArrangementRequestPrefix)) {
+    // A proposal may terminate directly after tool calls, without an assistant text turn.
+    const lastRequest = externalInputRunning === false ? items.findLast(i => i.type === 'turn' && i.who === 'user') : undefined
+    if (lastRequest?.type === 'turn' && lastRequest.text.startsWith(autoArrangementRequestPrefix) &&
+        (等回话 === undefined || 等回话 <= items.lastIndexOf(lastRequest))) {
       设等回话(undefined)
       return
     }
@@ -6351,7 +6355,8 @@ function TranscriptRowImpl({
   }
   if (item.type === "subagents") {
     const toolCallId = item.id.slice("sub:".length)
-    return <SubagentChips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
+    const Chips = toolCallId.startsWith('team:plan_') ? PlanMemberChips : SubagentChips
+    return <Chips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
   }
   if (item.type === "kernelOutput") {
     const output=<ResultActions id={item.id}><KernelOutputRow item={item} showSource={!continuedOutput} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
@@ -6380,7 +6385,9 @@ function TranscriptRowImpl({
   }
   if (item.type === "question") return <QuestionSummary record={item} expanded={搜索命中} />
   const mine = item.who === "user"
-  const question = mine ? originalQuestion(item.text) : item.text
+  const original = mine ? originalQuestion(item.text) : item.text
+  const arranged = mine ? arrangementRequestContent(original) : undefined
+  const question = arranged ?? original
   const linkedPrompt = mine ? splitPlot(item.text) ?? splitLinkedScriptPrompt(item.text) : undefined
 
   /**
@@ -6577,7 +6584,8 @@ function TranscriptRowImpl({
         <AgentMarkdown
           executable={!mine && item.final}
           sourceId={item.id}
-          text={mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : originalQuestion(displayRouteMessage(item.text)) : item.text}
+          text={arranged ? `**${isFourRoleRequest(original) ? t("四角色科研协作") : t("自动安排")}**\n\n${arranged}`
+            : mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : originalQuestion(displayRouteMessage(item.text)) : item.text}
           streaming={!mine && !item.final}
           {...(mine ? { className: "text" } : {})}
           {...(onOpenWeb ? { onOpenLocal: onOpenWeb } : {})}
@@ -7856,6 +7864,23 @@ export function TerminalView({
 }
 /* ── 子 agent 的 chip 组（①-B″ · S1）────────────────────────────────── */
 
+/** The live checklist owns progress. Keep the per-attempt drill-down, without labelling a resolved return as a live error. */
+function PlanMemberChips(props: Parameters<typeof SubagentChips>[0]) {
+  const team = useStore($团队)
+  const cycle = team?.approvedPlan?.reviewCycle
+  if (!team || !cycle || props.item.id !== 'sub:team:' + team.id || !validCycleHistory(team)) return <SubagentChips {...props}/>
+  const returned = new Set(Array.from({length:currentReviewRound(team)}, (_,i) => reviewCycleTaskId(cycle.reviewTaskId,i)))
+  const chips = <SubagentChips {...props} returned={returned} item={{...props.item,agents:props.item.agents.map(a => {
+    const task = team.tasks.find(t => t.id === a.task)
+    return task ? {...a,agent:(task.contract?.resultType === 'review' ? 'Reviewer' : 'Worker')+' · '+task.subject} : a
+  })}}/>
+  if (props.item.agents.some(a => a.status === 'error' && !returned.has(a.task))) return chips
+  return <details className="review-cycle-progress">
+    <summary>{tf("成员执行记录（{0} 次）",props.item.agents.length)}</summary>
+    {chips}
+  </details>
+}
+
 const CHIP_STATUS = {
   running: { mark: "⏳", label: msgid("运行中") },
   ok: { mark: "✓", label: msgid("完成") },
@@ -7885,7 +7910,9 @@ const CHIP_STATUS = {
 export function SubagentChips({
   item,
   onOpen,
+  returned,
 }: {
+  returned?: ReadonlySet<string>
   item: Extract<TranscriptItem, { type: "subagents" }>
   /**
    * 点了在坞里看它（2026-09-27，spec §2.1 / D1）。**给了就不在主转录里展开任何东西**——过程住在坞里「子 agent」那一格。
@@ -7907,19 +7934,20 @@ export function SubagentChips({
       <div className="chip-group">
         {item.agents.map((a) => {
           const { mark, label: 状态msgid } = CHIP_STATUS[a.status]
-          const label = t(状态msgid)
+          const revised = a.status === "error" && returned?.has(a.task)
+          const label = revised ? t("要求返工") : t(状态msgid)
           const expanded = open === a.index
           return (
             <div key={a.index} className="chip-slot">
               <Button
                 variant="text"
                 size="inline"
-                className={`chip ${a.status}`}
+                className={`chip ${revised ? 'returned' : a.status}`}
                 data-status={a.status}
                 {...(onOpen ? {} : { "aria-expanded": expanded })}
                 onClick={() => (onOpen ? onOpen(a.index) : setOpen(expanded ? undefined : a.index))}
               >
-                {mark} {a.agent}
+                {revised ? "↩" : mark} {a.agent}
                 <span className="chip-status">{label}</span>
                 {/* 在跑时最近那一句（D5）：只一句、会被下一句替换，跑完就没了——chip 组不是日志 */}
                 {a.status === "running" && a.activity ? <span className="chip-activity">{a.activity}</span> : null}
@@ -7929,7 +7957,7 @@ export function SubagentChips({
                * 但两者管的不是一件事：细节是「它干了什么」，
                * 原因是「它为什么没干成」。后者藏起来就等于没报。
                */}
-              {a.status === "error" ? (
+              {a.status === "error" && !revised ? (
                 <p className="caveat chip-error">{a.error ?? t("失败了，但没有给出原因")}</p>
               ) : null}
               {!onOpen && expanded ? <pre className="chip-task">{a.task}</pre> : null}

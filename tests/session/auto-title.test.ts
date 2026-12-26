@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { autoArrangementPrompt } from "../../src/protocol/task-arrangement.js"
 import { AutoSessionTitles } from "../../src/session/auto-title.js"
 
 function setup() {
@@ -23,6 +24,12 @@ function setup() {
 const prompt = "现在500米8月的数据偏差比较大，请帮我检查输入数据、过滤规则，并进行校正。".repeat(3)
 
 describe("自动概括会话标题", () => {
+  it("用任务目标命名四角色会话，隐藏自动安排的系统说明", () => {
+    const c = setup()
+    c.titles.start("a", autoArrangementPrompt("样方生物量均值", "", "four-role"))
+    expect(c.get("a")?.title).toBe("样方生物量均值")
+    c.titles.dispose()
+  })
   it("退出时取消所有摘要，迟到的结果和新请求都不再访问会话库", async () => {
     const c = setup()
     c.titles.start("a", prompt)

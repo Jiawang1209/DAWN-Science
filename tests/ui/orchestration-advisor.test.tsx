@@ -2,6 +2,23 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react'
 import {OrchestrationAdvisor} from '../../src/ui/orchestration-advisor.js'
 afterEach(cleanup)
+it('opts into four roles explicitly and clears the selection and edited goal when the owner changes',async()=>{
+ const generate=vi.fn(async()=>{})
+ const view=render(<OrchestrationAdvisor ownerSessionId="a" task="均值" onGenerate={generate}/>)
+ const toggle=()=>screen.getByRole('checkbox',{name:'四角色科研协作'})
+ expect(toggle()).toHaveProperty('checked',false)
+ expect(screen.getByText(/沿用当前模型/).textContent).toContain('无需新建 Bot')
+ fireEvent.click(toggle())
+ expect(screen.getByText(/可在方案卡调整返工上限/)).toBeTruthy()
+ fireEvent.change(screen.getByRole('textbox',{name:'任务目标'}),{target:{value:'只属于 A 的任务'}})
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'生成安排'})))
+ expect(generate.mock.calls[0]).toEqual(['只属于 A 的任务','',expect.any(AbortSignal),'four-role'])
+ view.rerender(<OrchestrationAdvisor ownerSessionId="b" task="普通任务" onGenerate={generate}/>)
+ expect(toggle()).toHaveProperty('checked',false)
+ expect(screen.getByRole('textbox',{name:'任务目标'})).toHaveProperty('value','普通任务')
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'生成安排'})))
+ expect(generate.mock.calls[1]).toEqual(['普通任务','',expect.any(AbortSignal)])
+})
 it('defaults to automatic arrangement and requests the concrete task without any count input',async()=>{
  const generate=vi.fn(async(_task:string,_adjustment:string,_signal:AbortSignal)=>{})
  const view=render(<OrchestrationAdvisor task="计算 input.csv 的均值" onGenerate={generate}/>);
@@ -66,6 +83,15 @@ it('collects all questions and generates a new proposal without approving the ol
  await act(async()=>fireEvent.click(button))
  expect(onGenerate).toHaveBeenCalledOnce();expect(onGenerate.mock.calls[0]).toEqual(['计算均值',expect.stringContaining('mg/g'),expect.any(AbortSignal)])
  expect(onGenerate.mock.calls[0]?.[1]).toContain('clarify');expect(screen.getByText('等待新方案，采纳后才执行。')).toBeTruthy()
+})
+it('preserves the original four-role request on a restored clarification',async()=>{
+ const plan={...await clarificationPlan(),planner:{role:'planner' as const,id:'actor',mode:'four-role' as const,
+  provider:'deepseek',model:'deepseek-flash',startedAt:1,submittedAt:2,reads:[]}}
+ const generate=vi.fn(async()=>{})
+ render(<OrchestrationAdvisor task="均值" plan={plan} onGenerate={generate}/>)
+ fireEvent.change(screen.getByRole('textbox',{name:'问题 1 的回答'}),{target:{value:'mg/g'}})
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'补充后重新规划'})))
+ expect(generate.mock.calls[0]).toEqual(['均值',expect.stringContaining('mg/g'),expect.any(AbortSignal),'four-role'])
 })
 it('retains failed clarification answers and aborts their pending request when the proposal changes',async()=>{
  const plan=await clarificationPlan(),generate=vi.fn(async()=>{throw Error('retry later')})

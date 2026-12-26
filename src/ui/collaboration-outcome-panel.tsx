@@ -2,6 +2,7 @@ import type {ReactNode} from "react"
 import type {RunOverview} from "../protocol/run-overview.js"
 import type {OutcomeAction,OutcomeArtifact,OutcomeView} from "./collaboration-outcome.js"
 import {Button} from "./primitives.js"
+import {ReviewCycleProgress} from "./review-cycle-progress.js"
 import {msgid,t,tf} from "./i18n/index.js"
 const states={active:msgid("协作进行中"),accepted:msgid("本轮成果已验收"),blocked:msgid("协作需要核对"),failed:msgid("执行未完成"),stopping:msgid("正在停止，等待执行排空"),history:msgid("历史记录，当前状态未核验"),unverified:msgid("当前成果尚未核验"),cancelled:msgid("协作已取消")}
 const actions:Record<OutcomeAction,string>={"inspect-feedback":msgid("查看提交反馈"),"inspect-inputs":msgid("查看交接输入"),"inspect-findings":msgid("查看审阅产物"),"inspect-artifacts":msgid("查看验收成果"),"wait-for-drain":msgid("查看执行收尾"),"inspect-recovery":msgid("查看恢复检查")}
@@ -32,6 +33,7 @@ export function CollaborationOutcomePanel({snapshot,outcome,onInspect,children,c
   {deliveryNotice?<p className="collaboration-delivery-notice" role="status">{t("本次执行已结束，尚无正式提交回执；先检查过程和提交反馈，再决定后续安排。")}</p>:null}
   {outcome.blocker?<div className="collaboration-outcome-blocker"><strong>{t("当前阻碍")}</strong><p data-authored="1">{outcome.blocker}</p></div>:null}
   {outcome.routeSync==="pending"||outcome.routeSync==="conflict"?<p className="collaboration-route-note" role="status">{outcome.routeSync==="pending"?t("路线回写待同步；与成果验收分别记录。"):t("路线回写存在冲突；与成果验收分别记录。")}</p>:null}
+  {team?<ReviewCycleProgress key={team.id} snapshot={snapshot} team={team} outcome={outcome} onInspect={onInspect}/>:null}
   {nextAction}
   <details className="collaboration-outcome-inspection"><summary>{compact?t("展开成果版本与检查入口"):t("成果版本与执行额度")}</summary>{artifacts}{budgetDetails}</details>
   <p className="hint collaboration-outcome-narrow-hint">{t("窄面板显示摘要；展开可查看完整目标和成果版本。")}</p>

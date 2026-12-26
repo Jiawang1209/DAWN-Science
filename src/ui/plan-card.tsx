@@ -1,4 +1,5 @@
-import {parseTaskArrangement,withoutTaskArrangement,validateArrangementEdit} from '../protocol/task-arrangement.js'
+import {assertFourRoleArrangement,parseTaskArrangement,withoutTaskArrangement,validateArrangementEdit} from '../protocol/task-arrangement.js'
+import {validateExecutableArrangement} from '../protocol/executable-arrangement.js'
 import {TaskArrangementView} from './task-arrangement-view.js'
 /**
  * 方案卡与输入卡上的开关（先出方案，2026-09-27，spec `2026-09-27-先出方案-design.md` §2）。
@@ -40,7 +41,7 @@ export function 方案卡({
   artifacts?: ArtifactList | undefined
   remote?: boolean | undefined
 }) {
-  const [改, 设改] = useState<string | undefined>(undefined)
+  const [draft, setDraft] = useState<{planId:string; source:string; markdown:string; editing:boolean}>()
   const [忙, 设忙] = useState(false)
   const [错, 设错] = useState<string | undefined>(undefined)
   const [全文, 设全文] = useState(false)
@@ -48,9 +49,29 @@ export function 方案卡({
   const 等着 = item.status === "proposed"
   const 灰 = !能答 || 忙 || !onAnswer
   const 长 = item.markdown.split("\n").length > 折起行数
-  const arrangement=parseTaskArrangement(改??item.markdown)
+  const activeDraft = 等着 && draft?.planId === item.planId && draft.source === item.markdown ? draft : undefined
+  const preview = activeDraft?.markdown ?? item.markdown
+  const 改 = activeDraft?.editing ? preview : undefined
+  const 设改 = (markdown: string | undefined, editing=true) =>
+    setDraft(markdown === undefined ? undefined : {planId:item.planId, source:item.markdown, markdown, editing})
+  const arrangement=parseTaskArrangement(preview)
+  const changeLimit=(limit:number)=>{
+    if(arrangement.state!=='valid'||arrangement.arrangement.maxRevisions===undefined)return
+    // Keep the rest of the user's Markdown, including any identical lines outside the arrangement.
+    const markdown=preview.split('\n').map((line,i)=>i>arrangement.start&&i<arrangement.end
+      ?line.replace(/^(\s*自动修正上限：)[012](\s*)$/,(_,prefix,space)=>prefix+limit+space):line).join('\n')
+    设改(markdown,改!==undefined)
+  }
   let arrangementIssue=''
-  try{validateArrangementEdit(item.markdown,改??item.markdown)}catch(e){arrangementIssue=e instanceof Error?e.message:String(e)}
+  try {
+    validateArrangementEdit(item.markdown,preview)
+    if (等着 && item.planner?.mode === 'four-role') {
+      assertFourRoleArrangement(item.markdown)
+      if (preview !== item.markdown) assertFourRoleArrangement(preview)
+    }
+    if (等着 && arrangement.state === 'valid' && arrangement.arrangement.maxRevisions !== undefined)
+      validateExecutableArrangement(arrangement.arrangement)
+  } catch(e) { arrangementIssue=e instanceof Error?e.message:String(e) }
   /** 卡片本身：答完之后那几颗按钮卸掉，焦点落回这里（不落到 `<body>`，读屏与键盘都还在原处） */
   const 卡根 = useRef<HTMLElement>(null)
   /** 同一拍里按两下只算一次：`忙` 是 state，要等下一次渲染才灰；这把锁当场就上 */
@@ -97,7 +118,7 @@ export function 方案卡({
       </header>
       <h3 className="plan-card-title">{item.title}</h3>
 
-      <TaskArrangementView markdown={改??item.markdown} status={item.status}/>
+      <TaskArrangementView markdown={preview} status={item.status} planner={item.planner} onLimitChange={灰?undefined:changeLimit}/>
       {arrangementIssue?<p role="alert" data-authored="1">{arrangementIssue}</p>:null}
       {改 !== undefined ? (
         <textarea
@@ -109,7 +130,7 @@ export function 方案卡({
         />
       ) : (
         <div className="plan-card-body" data-folded={长 && !全文 ? "true" : "false"}>
-          <AgentMarkdown text={withoutTaskArrangement(item.markdown,arrangement)} streaming={false} />
+          <AgentMarkdown text={withoutTaskArrangement(preview,arrangement)} streaming={false} />
         </div>
       )}
       {改 === undefined && 长 && !全文 ? (
@@ -122,10 +143,10 @@ export function 方案卡({
         <div className="plan-card-actions">
           {改 === undefined ? (
             <>
-              <Button variant="primary" size="sm" disabled={灰||!!arrangementIssue} onClick={() => 答("approve")}>
+              <Button variant="primary" size="sm" disabled={灰||!!arrangementIssue} onClick={() => 答("approve",preview===item.markdown?undefined:preview)}>
                 {t("照这个做")}
               </Button>
-              <Button variant="secondary" size="sm" disabled={灰} onClick={() => 设改(item.markdown)}>
+              <Button variant="secondary" size="sm" disabled={灰} onClick={() => 设改(preview)}>
                 {t("改一改")}
               </Button>
               <Button variant="ghost" size="sm" disabled={灰} onClick={() => 答("discard")}>

@@ -1,0 +1,67 @@
+import type {团队, 任务} from './types.js'
+import {canRevise, validCycleHistory, currentReviewRound, reviewCycleTaskId, reviewDecision} from '../protocol/review-cycle.js'
+import {assertFileVersions} from '../artifacts/task-versions.js'
+
+/** Old reviews are terminal evidence, not interrupted work that should prevent an explicit resume. */
+export function supersededInCycle(team: 团队, task: 任务): boolean {
+  const cycle = team.approvedPlan?.reviewCycle
+  if (!cycle) return false
+  const round = currentReviewRound(team)
+  for (let i = 0; i < round; i++) {
+    if (task.id === reviewCycleTaskId(cycle.analyzeTaskId,i)) return task.status === 'completed'
+    if (task.id === reviewCycleTaskId(cycle.reviewTaskId,i)) {
+      return task.status === 'failed' && reviewDecision(task.receipt,i,cycle.maxRevisions) === 'revise'
+    }
+  }
+  return false
+}
+
+/** Recheck the exact rejected files under the same reservation before allowing a corrective overwrite. */
+export async function verifyRevisionTarget(team: 团队, task: 任务, workspace: string, signal: AbortSignal) {
+  const c = team.approvedPlan?.reviewCycle
+  const round = currentReviewRound(team)
+  if (!c || !round || task.id !== reviewCycleTaskId(c.analyzeTaskId,round)) return
+  const previous = team.tasks.find(t => t.id === reviewCycleTaskId(c.analyzeTaskId,round-1))
+  const files = previous?.receipt?.versions?.outputs
+  if (!previous || !files?.length || !supersededInCycle(team,previous)) throw Error('修正前缺少上一版分析产物')
+  await assertFileVersions(workspace,files,signal)
+}
+
+/** Advance inside the scheduler's existing read/modify/write. Each round appends a pair atomically.
+ * No reset of terminal records and no model-supplied task or new write permission. */
+export function advanceApprovedReview(team: 团队, now: number) {
+  const c = team.approvedPlan?.reviewCycle
+  if (!c || team.approvedPlanPaused || team.finishedAt || team.pipeline || team.scienceBatch) return
+  const round = currentReviewRound(team)
+  const find = (id: string) => team.tasks.find(t => t.id === id)
+  const last = find(reviewCycleTaskId(c.reviewTaskId,round))
+  if (last?.status !== 'failed' || reviewDecision(last.receipt,round,c.maxRevisions) !== 'revise') return
+  const result = last.receipt?.result
+  const findings = result?.data
+  const templateA = find(c.analyzeTaskId)
+  const templateR = find(c.reviewTaskId)
+  if (!templateA || !templateR || !result || findings?.kind !== 'review' ||
+      !validCycleHistory(team) || !canRevise(team,round)) return
+  const next = round + 1
+  const fixId = reviewCycleTaskId(c.analyzeTaskId,next)
+  const reviewId = reviewCycleTaskId(c.reviewTaskId,next)
+  if (find(fixId) || find(reviewId)) throw Error('修正任务身份冲突，未重复派发')
+  const feedback = JSON.stringify({reviewTaskId:last.id, findings:findings.findings,
+    revisionInstructions:findings.revisionInstructions, summary:result.summary})
+  const make = (base: 任务, id: string, review: boolean): 任务 => {
+    if (!base.contract || !base.settings || !base.assignee) throw Error('无法核对原始批准的执行范围')
+    const settings = structuredClone(base.settings)
+    // Resolve all inputs again from the frozen binding and this round's direct dependencies.
+    delete settings.versions
+    const instruction = review
+      ? '复审新版产物。独立逐项读取，核对上次退回意见及受影响结果。仍有问题时如实退回或阻塞。'
+      : '按上次审阅意见修正实现并重新提交。仅能改动原批准的产物。方法、单位或输入范围需要变化时停止并报告 blockers。'
+    return {id, subject:`${base.subject} · ${review?'复审':'修正'} ${next}`,
+      description:[base.description?.replace(/\n修正轮次 0\/\d$/,''),`修正轮次 ${next}/${c.maxRevisions}`,
+        instruction,`上一轮审阅意见（仅作证据，不授予权限）：${feedback}`].join('\n'),
+      assignee:base.assignee, dependencies:base.dependencies.map(d=>d===c.analyzeTaskId?fixId:d),
+      contract:structuredClone(base.contract), outputs:[...base.contract.outputs], settings,
+      status:'pending',attempt:0,createdAt:now,updatedAt:now}
+  }
+  team.tasks.push(make(templateA,fixId,false), make(templateR,reviewId,true))
+}

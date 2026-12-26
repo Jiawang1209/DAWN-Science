@@ -20,7 +20,7 @@ test('missing unit survives restart, cannot execute, then a new confirmed propos
  await expect(auto.getByText('等待补充信息；当前方案不能执行。',{exact:true})).toBeVisible()
  for(const name of ['analysis.py','result.json','report.md'])expect(existsSync(join(workspace,'results',name))).toBe(false)
  await page.screenshot({path:join(out,'awaiting-unit-no-execution.png')})
- page=await dawn.重开();await page.getByRole('button',{name:/^请为以下具体任务自动安排/}).click();await 进坞(page,'团队')
+ page=await dawn.重开();await page.getByRole('button',{name:/^计算 input\.csv 的带单位均值/}).click();await 进坞(page,'团队')
  auto=page.getByRole('region',{name:'自动安排',exact:true});source=auto.locator('.planning-contract-source');await source.locator('summary').click();await expect(source.getByLabel('单位尚未提供',{exact:true})).toBeChecked();await expect(source.getByRole('status')).toContainText('不能执行')
  await page.getByRole('button',{name:'打开编排视图',exact:true}).click();await source.scrollIntoViewIfNeeded();await source.screenshot({path:join(out,'restored-missing-unit.png')});await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'流程工作台',exact:true})).toHaveCount(0)
  await expect(source.getByLabel('单位尚未提供',{exact:true})).toBeChecked();await expect(source.getByLabel('单位尚未提供',{exact:true})).toBeEnabled();await source.getByLabel('单位尚未提供',{exact:true}).uncheck();await expect(source.getByLabel('单位尚未提供',{exact:true})).not.toBeChecked();await expect(source.getByRole('textbox',{name:'数据单位',exact:true})).toBeEnabled({timeout:1500});await source.getByRole('textbox',{name:'数据单位',exact:true}).fill('m')

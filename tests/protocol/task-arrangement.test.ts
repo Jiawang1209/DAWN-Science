@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {TaskArrangementSchema,serializeTaskArrangement,parseTaskArrangement,validateArrangementEdit,type TaskArrangement} from '../../src/protocol/task-arrangement.js'
+import {autoArrangementPrompt,arrangementRequestContent,TaskArrangementSchema,serializeTaskArrangement,parseTaskArrangement,validateArrangementEdit,type TaskArrangement} from '../../src/protocol/task-arrangement.js'
 const task=(id:string)=>({id,title:id,goal:'Check the requested data',role:id,inputs:['input.csv'],outputs:[id+'.csv'],dependencies:[] as string[],acceptance:'Result can be checked',review:false})
 const plan:TaskArrangement={mode:'single',rationale:'A small task needs no delegation',independentReview:false,tasks:[task('one')],questions:[]}
 it('derives counts from actual plans and roundtrips a readable single source of truth',()=>{
@@ -50,4 +50,13 @@ it('does not turn indented Markdown code examples into task arrangements',()=>{
  const example=serializeTaskArrangement(plan)
  for(const indent of ['    ','\t'])expect(parseTaskArrangement(example.split('\n').map(l=>indent+l).join('\n')).state).toBe('absent')
  expect(parseTaskArrangement(example+'\n  ## 其他说明\n普通正文').state).toBe('valid')
+})
+
+it('shows the goal and adjustments in chat, retaining any changed or unrecognized instruction', () => {
+  for (const mode of [undefined, 'four-role'] as const) {
+    const prompt = autoArrangementPrompt('统计样方\n保留 NA', '增加复核', mode)
+    expect(arrangementRequestContent(prompt)).toBe('统计样方\n保留 NA\n\n调整要求：\n增加复核')
+    expect(arrangementRequestContent(prompt + '还有要求')).toBeUndefined()
+    expect(arrangementRequestContent(prompt.replace('原有冻结契约', '调整后的要求'))).toBeUndefined()
+  }
 })

@@ -1,3 +1,4 @@
+import {scientificStages} from '../protocol/review-cycle.js'
 import {bindPlanContracts,planContractCatalog} from './plan-contract-bindings.js'
 import type {TaskContract} from '../protocol/task-contract.js'
 import {assertPlanningArrangement,type PlanningContractContext} from '../runtime/planning-contract-context.js'
@@ -55,7 +56,7 @@ export function createProposePlanTool(opts: {
       `plan 是 markdown，必须有五个二级标题：${必填小节.join("、")}；「产物」一节里每个产物的路径写在反引号里。`,
     promptSnippet: "propose_plan：先出方案时把分析方案交给用户审",
     promptGuidelines: [...方案期指引,...(opts.planningContext?['如用户已确认科研约束，先用 get_plan_contracts 只读查询当前目录。available=true 时提交 catalogFingerprint 核对来源，并使用完整 contractRef；目录不是固定任务数，不能降低科学验收或扩大权限。available=false 且无来源时才沿用普通完整contract；来源异常须交还用户重新确认。']:opts.contracts?['宿主契约目录：'+JSON.stringify(planContractCatalog(opts.contracts())),'已有精确契约时使用 execution={agent,contractRef} 选择目录引用，宿主将展开完整冻结字段；不要同时提供contract，也不要猜测引用。没有目录契约时沿用完整contract。']:[]),...(opts.executionAgents?[
-      '自动安排应使用 dispatch="team-v1"，每项 execution={agent,contract}，存在宿主目录时也可用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。独立审阅必须单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
+      '自动安排应使用 dispatch="team-v1"，每项 execution={agent,contract}，存在宿主目录时也可用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
       '可用执行者：'+JSON.stringify(opts.executionAgents()),
     ]:[])],
     parameters: Type.Object({
@@ -84,7 +85,10 @@ export function createProposePlanTool(opts: {
         const arrangement=TaskArrangementSchema.safeParse(value)
         if(!arrangement.success)return text('任务安排无效：'+arrangement.error.issues.map(i=>i.message).join('；'),true)
         if(parseTaskArrangement(plan).state!=='absent')return text('请仅通过 arrangement 提交任务结构，不要在 plan 中重复任务安排节。',true)
-        plan+='\n\n'+serializeTaskArrangement(arrangement.data)
+        // Make the proposed limit visible before approval. Reading an old proposal never opts it in.
+        const proposal=arrangement.data
+        if(!proposal.questions.length&&proposal.maxRevisions===undefined&&scientificStages(proposal))proposal.maxRevisions=1
+        plan+='\n\n'+serializeTaskArrangement(proposal)
       }
       const parsed=parseTaskArrangement(plan)
       if(opts.requireArrangement?.()&&parsed.state==='absent')return text('自动安排请求必须提交 arrangement，任务块数由具体方案决定，不能省略分工与依赖。',true)

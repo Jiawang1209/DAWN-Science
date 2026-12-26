@@ -1,4 +1,5 @@
 import {TaskTraceSummarySchema} from './task-trace.js'
+import { PlannerReceiptSchema } from "./planner.js"
 import {ApprovedPlanBindingSchema} from './approved-plan.js'
 import {ScienceReuseSourceSchema} from './science-reuse.js'
 import {TaskContractSchema,TaskReceiptSchema} from "./task-contract.js"
@@ -453,6 +454,7 @@ export const PlanItemSchema = z
     edited: z.literal(true).optional(),
     /** 工作区里那份此刻与批准时不一样：人在两轮之间自己改过（2026-09-28，D3）。**只在 true 时出现** */
     fileChanged: z.literal(true).optional(),
+    planner: PlannerReceiptSchema.optional(),
     executionTeamId: z.string().min(1).optional(),
   })
   .strict()

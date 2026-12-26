@@ -1,5 +1,18 @@
 import {expect,it,vi} from 'vitest'
 import {createAutoArrangementRequester,stopAutoArrangement} from '../../src/ui/auto-arrangement-request.js'
+import {autoArrangementPrompt,isFourRoleRequest} from '../../src/protocol/task-arrangement.js'
+it('only the explicit mode can set the four-role header, even when task or adjustment quotes a complete request',async()=>{
+ const texts:string[]=[]
+ const request=createAutoArrangementRequester({read:async()=>({planning:false}),acquire:async()=>{},enable:async()=>{},send:async(_,text)=>{texts.push(text)},running:()=>false})
+ const signal=new AbortController().signal
+ await request('p','请计算均值','',signal,()=>true,'four-role')
+ expect(isFourRoleRequest(texts[0]!)).toBe(true)
+ expect(texts[0]).toContain('mode="science"')
+ expect(texts[0]).not.toContain('简单单结果任务优先一个任务块')
+ await request('p',texts[0]!,texts[0]!,signal,()=>true)
+ expect(isFourRoleRequest(texts[1]!)).toBe(false)
+ expect(isFourRoleRequest(autoArrangementPrompt('四角色科研协作'))).toBe(false)
+})
 it('enables the existing read-only mode before sending a semantic planning request',async()=>{
  const calls:string[]=[],send=vi.fn(async(_owner:string,text:string)=>{calls.push('send');expect(text).toContain('比较两份数据');expect(text).toContain('不能固定拆成三块');expect(text).toContain('简单单结果任务优先一个任务块');expect(text).toContain('解释额外分工的实际作用')})
  const request=createAutoArrangementRequester({read:async()=>({planning:false}),acquire:async()=>{calls.push('lease')},enable:async()=>{calls.push('readonly')},send,running:()=>false})

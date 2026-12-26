@@ -5,6 +5,8 @@
  * （`tests/protocol/ui-boundary.test.ts`）——与 `notebook-cells.ts` 同一个理由。
  */
 
+import type { PlannerReceipt } from "./planner.js"
+
 /** 交方案的工具名。中枢据它不画工具行、`history()` 据它还原成卡片——**只在这里写一次** */
 export const 出方案工具名 = "propose_plan"
 /** 方案期看数据结构的工具名 */
@@ -37,6 +39,8 @@ export interface 方案 {
    * agent 在一轮里改的会被恢复、响亮地说，不走这一条。**只在 true 时出现**；远端会话核对不了，从不出现
    */
   fileChanged?: true
+  /** 本地自动安排的独立 Planner。普通方案和旧版本没有此记录。 */
+  planner?: PlannerReceipt
   /** Bound Team identity; no private executor prompts. */
   executionTeamId?: string
 }

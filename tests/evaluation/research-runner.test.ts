@@ -233,7 +233,7 @@ it('counts real planning calls in the multi arm and compiles the model-selected 
    const result=(body.messages??[]).find((m:any)=>m.role==='tool')
    const catalog=JSON.parse(result.content.split('\n[task_tool_evidence]')[0]).catalog as {reference:string;contract:any}[]
    const contracts=Object.fromEntries(catalog.map(entry=>[entry.reference.split('@')[0]!,entry.contract]))
-   const block=(id:string,contract:any,review:boolean)=>({id,title:id,goal:'same synthetic method',role:id,inputs:contract.inputs,outputs:contract.outputs,dependencies:review?['analyze']:[],acceptance:'unchanged host judge',review,execution:{agent:'analyze',contract}})
+   const block=(id:string,contract:any,review:boolean)=>({id,title:id,goal:'same synthetic method',role:id,inputs:contract.inputs,outputs:contract.outputs,dependencies:review?['analyze']:[],acceptance:'unchanged host judge',review,execution:{agent:review?'review':'analyze',contract}})
    return{toolName:'propose_plan',usage:{prompt_tokens:7,completion_tokens:3,total_tokens:10},args:{...generated.args,title:'model arranged',plan:'## 问题与假设\nsynthetic mean\n## 数据与切分\ninput.csv\n## 统计检验与模型\narithmetic mean\n## 图\nnone\n## 产物\n'+contracts.analyze.outputs.map((p:string)=>'`'+p+'`').join('\n'),arrangement:{dispatch:'team-v1',mode:'science',rationale:'Only analysis and independent review are needed',independentReview:true,questions:[],tasks:[block('analyze',contracts.analyze,false),block('review',contracts.review,true)]}}}
   }
   return ordinary.toolCall(body)
@@ -264,7 +264,7 @@ it('keeps independently frozen check/analyze/review routes and guidance for a th
    const result=(body.messages??[]).find((m:any)=>m.role==='tool')
    const catalog=JSON.parse(result.content.split('\n[task_tool_evidence]')[0]).catalog as {reference:string;contract:any}[]
    const contracts=Object.fromEntries(catalog.map(entry=>[entry.reference.split('@')[0]!,entry.contract]))
-   const tasks=['check','analyze','review'].map((id,i)=>({id,title:id,goal:'same frozen method',role:id,inputs:contracts[id].inputs,outputs:contracts[id].outputs,dependencies:i?[i===1?'check':'analyze']:[],acceptance:'same original judge',review:id==='review',execution:{agent:'analyze',contract:contracts[id]}}))
+   const tasks=['check','analyze','review'].map((id,i)=>({id,title:id,goal:'same frozen method',role:id,inputs:contracts[id].inputs,outputs:contracts[id].outputs,dependencies:i?[i===1?'check':'analyze']:[],acceptance:'same original judge',review:id==='review',execution:{agent:id==='review'?'review':'analyze',contract:contracts[id]}}))
    return{toolName:'propose_plan',usage:{prompt_tokens:7,completion_tokens:3,total_tokens:10},args:{...generated.args,title:'three-task plan',plan:'## 问题与假设\noriginal\n## 数据与切分\ninput.csv\n## 统计检验与模型\narithmetic mean\n## 图\nnone\n## 产物\n'+contracts.analyze.outputs.map((p:string)=>'`'+p+'`').join('\n'),arrangement:{dispatch:'team-v1',mode:'science',rationale:'include an input check',independentReview:true,questions:[],tasks}}}
   }
   return ordinary.toolCall(body)

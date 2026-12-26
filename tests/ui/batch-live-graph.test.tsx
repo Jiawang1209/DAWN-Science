@@ -126,15 +126,68 @@ it('pulses only the current, executing tasks in a live batch', () => {
   })
   const view = render(graph(team))
   const active = () => view.container.querySelectorAll('[data-node-id][data-active="true"]')
+  const inputs = () => [...view.container.querySelectorAll('[data-batch-input]')].map(el=>el.getAttribute('data-batch-input'))
+  const pulses = () => [...view.container.querySelectorAll('[data-batch-pulse="core"]')]
   expect(active()).toHaveLength(2)
+  expect(inputs()).toEqual(['north-check','south-check'])
+  const initial = pulses()
+  expect(initial).toHaveLength(2)
+  fireEvent.click(node('north-check'))
+  fireEvent.click(entry('south-check'))
+  expect(pulses()[0]).toBe(initial[0])
+  expect(pulses()[1]).toBe(initial[1])
   team.tasks[1]!.status = 'pending'
   view.rerender(graph(team))
   expect([...active()]).toEqual([node('north-check')])
+  expect(inputs()).toEqual(['north-check'])
+  expect(pulses()).toHaveLength(1)
   view.rerender(graph(team,{source:'disk'}))
   expect(active()).toHaveLength(0)
+  expect(pulses()).toHaveLength(0)
   batch.status = 'interrupted'
   view.rerender(graph(team))
   expect(active()).toHaveLength(0)
+  expect(pulses()).toHaveLength(0)
+})
+
+it('travels along each real active dependency independently of the selected member', () => {
+  const team=batchTeam(), batch=team.scienceBatch!
+  batch.status='running'
+  batch.completed=0
+  const ids=['north-analyze','south-review']
+  for(const [index,id] of ids.entries()){
+    const task=team.tasks.find(t=>t.id===id)!
+    task.status='in_progress'
+    delete task.receipt
+    Object.assign(batch.items[index]!,{status:'running',stage:index?'review':'analyze',currentTaskId:id})
+  }
+  const view=render(graph(team))
+  const paths=()=>ids.map(id=>view.container.querySelector(`[data-batch-flow="${id}"] [data-batch-pulse="core"]`))
+  const initial=paths()
+  for(const [i,path] of initial.entries()){
+    const edge=view.container.querySelector(`[data-edge="dependency"][data-to="${ids[i]}"]`)
+    expect(path?.getAttribute('d')).toBe(edge!.getAttribute('d'))
+  }
+  expect(view.container.querySelectorAll('[data-batch-flow]')).toHaveLength(2)
+  expect(view.container.querySelector('[data-batch-input]')).toBeNull()
+  fireEvent.click(node('north-check'))
+  expect(entry('north-check').textContent).toContain('north.csv')
+  expect(paths()[0]).toBe(initial[0])
+  expect(paths()[1]).toBe(initial[1])
+  view.rerender(graph({...team,finishedAt:10}))
+  expect(view.container.querySelector('[data-batch-flow]')).toBeNull()
+})
+
+it('keeps both review-to-summary handoffs moving during aggregation only', () => {
+  const team=batchTeam()
+  team.scienceBatch!.status='aggregating'
+  const aggregate=team.tasks.at(-1)!
+  aggregate.status='in_progress'
+  const view=render(graph(team))
+  expect(view.container.querySelectorAll('[data-batch-flow="summary"]')).toHaveLength(2)
+  expect(view.container.querySelector('[data-batch-input]')).toBeNull()
+  view.rerender(graph(batchTeam()))
+  expect(view.container.querySelector('[data-batch-flow]')).toBeNull()
 })
 
 it('filters other owners, mismatched teams and absent batch membership', () => {

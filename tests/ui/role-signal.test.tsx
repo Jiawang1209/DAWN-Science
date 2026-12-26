@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { TeamSnapshotSchema, type TeamSnapshot } from '../../src/protocol/events.js'
 import { stageContract, type PipelineStage } from '../../src/protocol/science-pipeline.js'
 import type { RunOverview } from '../../src/protocol/run-overview.js'
+import { reviewHandoff } from '../../src/runtime/review-handoff.js'
 import { selectCollaborationOutcome } from '../../src/ui/collaboration-outcome.js'
+import { ResearchNetwork } from '../../src/ui/research-network.js'
 import { RoleSignal } from '../../src/ui/role-signal.js'
 import { setActiveSessionId } from '../../src/ui/state/view.js'
 import { setItems } from '../../src/ui/state/transcript.js'
@@ -344,18 +346,68 @@ it('preserves a repeated poll, but cancels playback on a team change or a replac
   expect(invoke).not.toHaveBeenCalled()
 })
 
-it('follows newly arrived data during a live replay without reusing the old cursor', () => {
+it('inspects actual member messages and tasks without stopping the live transfer or seeking backwards', () => {
   const view = render(signal(running(3)))
+  const pulse = () => graph()!.querySelector('[data-transfer="analyze_r1"] .signal-pulse')
+  const active = pulse()
+  expect(active).toBeTruthy()
+  for (const name of ['回放交接','上一步','下一步','第 7 次交接 · 要求返工']) {
+    expect(button(name)).toHaveProperty('disabled', true)
+  }
   click('回放交接')
+  click('第 7 次交接 · 要求返工')
   tick()
-  expectStep('playing', 2, 'assign')
+  expectStep('live', 8, 'assign')
+  const inspect = (member:string) => fireEvent.click(graph()!.querySelector(`[data-member="${member}"]`)!)
+  const sidebar = () => graph()!.querySelector('.signal-talk')!
+  inspect('check')
+  expect(sidebar().getAttribute('data-inspect-actor')).toBe('check')
+  expect(sidebar().querySelector('[data-detail-task="check"]')?.textContent).toContain('input.csv')
+  expect(sidebar().textContent).not.toContain('Denominator includes missing observations')
+  expect(pulse()).toBe(active)
+  inspect('analyze')
+  expect(sidebar().getAttribute('data-inspect-actor')).toBe('analysis')
+  expect(sidebar().querySelector('[data-detail-task="analyze_r1"]')?.textContent).toContain('mean.csv')
+  expect(sidebar().textContent).toContain('Denominator includes missing observations')
+  expect(pulse()).toBe(active)
+  fireEvent.click(sidebar().querySelector('[data-kind="revise"]')!)
+  expect(sidebar().getAttribute('data-inspect-task')).toBe('review')
+  expect(pulse()).toBe(active)
+  fireEvent.click(stageRows()[1]!)
+  expect(sidebar().getAttribute('data-inspect-task')).toBe('check')
+  expectStep('live', 8, 'assign')
+  expect(pulse()).toBe(active)
   view.rerender(signal(running(4)))
   tick(3600)
   expectStep('live', 10, 'review')
-  click('第 7 次交接 · 要求返工')
-  expectStep('paused', 7, 'revise')
-  click('定位最新交接')
+  expect(sidebar().getAttribute('data-inspect-task')).toBe('check')
+  expect(pulse()).toBeNull()
+  const reviewPulse = graph()!.querySelector('[data-transfer="review_r1"] .signal-pulse')
+  expect(reviewPulse).toBeTruthy()
+  click('完整讨论')
+  expect(sidebar().querySelectorAll('.signal-message')).toHaveLength(10)
+  expect(graph()!.querySelector('[data-transfer="review_r1"] .signal-pulse')).toBe(reviewPulse)
   expectStep('live', 10, 'review')
+  expect(invoke).not.toHaveBeenCalled()
+})
+
+it('keeps a running review live when inspecting the planner and reviewer and restores playback after completion', () => {
+  const view = render(signal(running(4)))
+  const pulse = graph()!.querySelector('[data-transfer="review_r1"] .signal-pulse')
+  fireEvent.click(graph()!.querySelector('[data-role="Planner"]')!)
+  expect(graph()!.querySelectorAll('.signal-message')).toHaveLength(1)
+  expect(graph()!.querySelector('.signal-message')?.textContent).toContain('Planner → Orchestrator')
+  fireEvent.click(graph()!.querySelector('[data-role="Reviewer"]')!)
+  expect(graph()?.querySelector('.signal-talk')?.textContent).toContain('Denominator includes missing observations')
+  expect(graph()!.querySelector('[data-transfer="review_r1"] .signal-pulse')).toBe(pulse)
+  expectDirection('Worker','Reviewer')
+  expectStep('live', 10, 'review')
+  view.rerender(signal(team()))
+  expectStep('idle',12,'deliver')
+  expect(button('回放交接')).toHaveProperty('disabled',false)
+  click('回放交接')
+  tick()
+  expectStep('playing',2,'assign')
   expect(invoke).not.toHaveBeenCalled()
 })
 
@@ -380,4 +432,172 @@ it('keeps manual steps and text playback available with reduced motion', () => {
   tick()
   expectStep('playing', 2, 'assign')
   expect(invoke).not.toHaveBeenCalled()
+})
+
+// The two analyses share one input. Only the first is returned for correction.
+const medianFile = { path: 'median.csv', bytes: 11, sha256: 'e'.repeat(64) }
+function parallelTeam(first = team()) {
+  const binding = first.approvedPlan!
+  const secondary = stages.map(stage => {
+    const source = task(stage, stage === 'review')
+    const id = 'median_' + stage
+    const data = stage === 'review' ? { ...source.receipt.result.data, reviewedPaths: [medianFile.path] }
+      : stage === 'analyze' ? { kind: 'model-metrics', method: 'median', metrics: { median: 8 }, caveats: [] }
+      : source.receipt.result.data
+    return {
+      ...source, id, assignee: id, subject: id, attemptId: 'attempt-' + id,
+      dependencies: stage === 'check' ? [] : [stage === 'review' ? 'median_analyze' : 'median_check'],
+      contract: stageContract({ inputs: [input.path], outputs: [medianFile.path], requireExecution: true }, stage),
+      receipt: { ...source.receipt, summary: id, result: { ...source.receipt.result, summary: id, data },
+        versions: { version: 1, inputs: stage === 'review' ? [medianFile] : [input], outputs: stage === 'analyze' ? [medianFile] : [] } },
+    }
+  })
+  return TeamSnapshotSchema.parse({
+    ...first, goal: 'Mean and median', tasks: [...first.tasks, ...secondary], taskSeq: first.tasks.length + secondary.length,
+    members: [...first.members, ...first.members.map(m => ({ ...m, name: 'median_' + m.name, sessionDir: 'median_' + m.name }))],
+    approvedPlan: {
+      ...binding,
+      tasks: [...binding.tasks, ...secondary.map(({id}) => ({
+        taskId: id, memberName: id, planTaskId: id, review: id === 'median_review',
+      }))],
+      reviewCycle: { ...binding.reviewCycle, additional: [{
+        checkTaskId: 'median_check', analyzeTaskId: 'median_analyze', reviewTaskId: 'median_review',
+      }] },
+    },
+  })
+}
+
+function parallelChecks() {
+  const current = parallelTeam()
+  current.tasks = current.tasks.filter(t => !t.id.endsWith('_r1'))
+  current.taskSeq = current.tasks.length
+  for (const t of current.tasks) {
+    delete t.receipt
+    if (t.contract?.resultType === 'data-summary') t.status = 'in_progress'
+    else {
+      t.status = 'pending'
+      t.attempt = 0
+      delete t.attemptId
+    }
+  }
+  return current
+}
+
+function network(current: TeamSnapshot, source: RunOverview['source'] = 'live', ownerSessionId = owner) {
+  const snapshot: RunOverview = { ownerSessionId, source, team: current, runs: [] }
+  return <ResearchNetwork snapshot={snapshot} team={current} outcome={selectCollaborationOutcome(snapshot)}/>
+}
+
+const researchNode = (id: string) => document.querySelector<HTMLButtonElement>('[data-research-id="' + id + '"]')!
+const researchPulse = (id: string) => document.querySelector('[data-running-task="' + id + '"] .research-core')
+const inspector = () => document.querySelector<HTMLElement>('.research-inspector')!
+const handoff = (current: TeamSnapshot) => {
+  const message = reviewHandoff({ ownerSessionId: owner, team: current, source: 'live', runs: [] })
+  expect(message).toBeDefined()
+  return JSON.parse(message!.split('\n').at(-1)!)
+}
+
+it('keeps both dispatch paths mounted while inspecting concurrent checks and other roles', () => {
+  const current = parallelChecks()
+  const view = render(network(current))
+  const first = researchPulse('check'), second = researchPulse('median_check')
+  expect(first).toBeTruthy()
+  expect(second).toBeTruthy()
+  expect(first!.getAttribute('d')).not.toBe(second!.getAttribute('d'))
+  const expectBothLive = () => {
+    expect(document.querySelectorAll('[data-running-task]')).toHaveLength(2)
+    expect(researchPulse('check')).toBe(first)
+    expect(researchPulse('median_check')).toBe(second)
+  }
+  expect(document.querySelectorAll('.research-entry[data-live="true"]')).toHaveLength(2)
+  for (const [id, worker] of [['check', 'Worker 01'], ['median_check', 'Worker 03']] as const) {
+    fireEvent.click(researchNode(id))
+    expect(inspector().dataset.focusTask).toBe(id)
+    expect(inspector().querySelector('.research-contract strong')?.textContent).toBe(id)
+    const entries = inspector().querySelectorAll('.research-entry')
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.querySelector('small')?.textContent).toBe('Orchestrator → ' + worker)
+    expect(entries[0]?.querySelector('p')?.textContent).toBe(id)
+    expectBothLive()
+  }
+  fireEvent.click(researchNode('plan'))
+  expect(inspector().textContent).toContain('Planner → Orchestrator')
+  expect(inspector().textContent).not.toContain('Worker')
+  view.rerender(network(parallelChecks()))
+  expectBothLive()
+  click('完整讨论')
+  expect(inspector().querySelectorAll('.research-entry[data-live="true"]')).toHaveLength(2)
+  expectBothLive()
+  expect(invoke).not.toHaveBeenCalled()
+})
+
+it('does not animate a paused team or a disk snapshot, nor offer a historical or foreign delivery', () => {
+  const current = parallelChecks()
+  const view = render(network({ ...current, approvedPlanPaused: true }))
+  expect(document.querySelector('.research-heading')?.textContent).toContain('已暂停')
+  expect(document.querySelector('.research-pulse, .research-entry[data-live="true"]')).toBeNull()
+  expect(handoff({ ...current, approvedPlanPaused: true }).final).toBe(false)
+  for (const archived of [current, parallelTeam()]) {
+    view.rerender(network(archived, 'disk'))
+    expect(document.querySelector('.research-heading')?.textContent).toContain('历史记录')
+    expect(document.querySelector('.research-network')?.getAttribute('data-delivered')).toBe('false')
+    expect(document.querySelector('.research-pulse, .research-entry[data-live="true"], .research-summary')).toBeNull()
+    expect(reviewHandoff({ ownerSessionId: owner, team: archived, source: 'disk', runs: [] })).toBeUndefined()
+  }
+  const done = parallelTeam()
+  view.rerender(network(done, 'live', 'another-owner'))
+  expect(document.querySelector('.research-network')).toBeNull()
+  expect(reviewHandoff({ ownerSessionId: 'another-owner', team: done, source: 'live', runs: [] })).toBeUndefined()
+})
+
+it('withholds both results during one branch’s repair and review, then hands off only the reviewed versions', () => {
+  const repair = parallelTeam(running(3))
+  const view = render(network(repair))
+  expect(researchPulse('analyze_r1')).toBeTruthy()
+  expect(document.querySelector('[data-return="true"]')?.getAttribute('data-running-task')).toBe('analyze_r1')
+  const reviewing = parallelTeam(running(4))
+  view.rerender(network(reviewing))
+  expect(researchPulse('analyze_r1')).toBeNull()
+  expect(researchPulse('review_r1')).toBeTruthy()
+  fireEvent.click(researchNode('review_r1'))
+  expect(inspector().textContent).toContain('Denominator includes missing observations')
+  expect(inspector().textContent).toContain('Worker 02 → Reviewer 01')
+  expect(inspector().textContent).not.toContain('Reviewer 02')
+  expect(researchPulse('review_r1')).toBeTruthy()
+  expect(document.querySelector('.research-summary')).toBeNull()
+  for (const partial of [repair, reviewing]) {
+    const record = handoff(partial)
+    expect(record.final).toBe(false)
+    expect(record.branches).toMatchObject([{ approved: false }, { approved: true }])
+    for (const branch of record.branches) expect(branch).not.toHaveProperty('result')
+  }
+  const done = parallelTeam()
+  view.rerender(network(done))
+  expect(document.querySelector('.research-network')?.getAttribute('data-delivered')).toBe('true')
+  expect(document.querySelector('.research-pulse')).toBeNull()
+  const summaries = document.querySelectorAll('.research-feed [data-summary-task]')
+  expect([...summaries].map(node => node.getAttribute('data-summary-task'))).toEqual(['analyze_r1', 'median_analyze'])
+  expect(summaries[0]?.textContent).toContain('mean = 15')
+  expect(summaries[1]?.textContent).toContain('median = 8')
+  const record = handoff(done)
+  expect(record.final).toBe(true)
+  expect(record.branches).toMatchObject([
+    { round: 1, analysisId: 'analyze_r1', reviewId: 'review_r1', result: { metrics: { mean: 15 }, files: [output(true)] } },
+    { round: 0, analysisId: 'median_analyze', reviewId: 'median_review', result: { metrics: { median: 8 }, files: [medianFile] } },
+  ])
+  expect(JSON.stringify(record.branches)).not.toContain(output(false).sha256)
+  expect(record.reviews).toContainEqual(expect.objectContaining({ id: 'review', verdict: 'revise' }))
+})
+
+it('rejects the entire delivery if a passing re-review cites the superseded digest', () => {
+  const changed = parallelTeam()
+  changed.tasks.find(t => t.id === 'review_r1')!.receipt!.versions!.inputs[0] = output(false)
+  render(network(changed))
+  expect(document.querySelector('.research-network')?.getAttribute('data-delivered')).toBe('false')
+  fireEvent.click(researchNode('summary'))
+  expect(document.querySelector('.research-summary, .research-entry[data-kind="deliver"]')).toBeNull()
+  const record = handoff(changed)
+  expect(record.final).toBe(false)
+  expect(record.branches).toMatchObject([{ approved: false }, { approved: true }])
+  for (const branch of record.branches) expect(branch).not.toHaveProperty('result')
 })

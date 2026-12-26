@@ -10,7 +10,7 @@ export function validateExecutableArrangement(value:TaskArrangement):TaskArrange
  while(remaining.length){const i=remaining.findIndex(t=>t.dependencies.every(d=>ordered.some(a=>a.id===d)));if(i<0)throw Error('任务依赖存在环');ordered.push(remaining.splice(i,1)[0]!)}
  const ancestors=(id:string):Set<string>=>new Set(ordered.find(t=>t.id===id)!.dependencies.flatMap(d=>[d,...ancestors(d)]))
  if(plan.independentReview&&ordered.filter(t=>!t.review).some(t=>!ordered.some(r=>r.review&&ancestors(r.id).has(t.id))))throw Error('独立审阅必须覆盖全部执行任务的依赖链')
- if(plan.maxRevisions!==undefined&&!scientificStages(plan))throw Error('自动修正须使用三阶段科研契约：只读核查与分析输入一致，独立审阅全部分析产物，核查与审阅均须 requireReview')
+ if(plan.maxRevisions!==undefined&&!scientificStages(plan))throw Error('自动修正须使用三阶段科研契约：一组或两组独立任务，每组只读核查与分析输入一致，独立审阅本组全部分析产物，核查与审阅均须 requireReview，不跨组依赖')
  const owners=new Map<string,string>(),nested=(a:string,b:string)=>a.startsWith(b+'/')||b.startsWith(a+'/')
  for(const task of ordered){
   const contract=task.execution!.contract

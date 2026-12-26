@@ -40,6 +40,14 @@ function taskStatus(task: Task, active: boolean) {
   return t("已完成")
 }
 
+function Transfer({path,taskId}: {path:string;taskId:string}) {
+  return <g data-batch-flow={taskId} fill="none" strokeLinecap="round">
+    <path d={path} strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+    <path data-batch-pulse="halo" d={path} pathLength="100" strokeWidth="14" opacity=".2"/>
+    <path data-batch-pulse="core" d={path} pathLength="100" strokeWidth="6"/>
+  </g>
+}
+
 const glyphs = {
   'data-summary': 'M4 4h16v16H4z M4 9h16 M10 9v11 M4 14h16',
   'model-metrics': 'M3 3v17h18 M7 15l4-6 4 3 6-8',
@@ -101,7 +109,13 @@ function BatchMap({team, batch, live}: {team:TeamSnapshot; batch:Batch; live:boo
     Array.from(buttons ?? []).find(node => node.dataset[target + 'Id'] === id)
       ?.scrollIntoView?.({block:'nearest', inline:'nearest'})
   }
-  const size = {'--batch-cols':columns, '--batch-lanes':lanes} as CSSProperties
+  // Inspection only changes selection. Every running recipient keeps its own incoming signal.
+  const running = new Set(cards.filter(card=>card.active).map(card=>card.task.id))
+  const recipients = new Set(edges.map(edge=>edge.to))
+  const starts = [...running].filter(id=>!recipients.has(id))
+  const inset = starts.length ? 72 : 0
+  const width = columns*200 + inset
+  const size = {'--batch-cols':width/200, '--batch-lanes':lanes} as CSSProperties
   return <section ref={root} className="team-live-graph" aria-label={t("并行科研任务")}>
     <div data-batch-header="">
       <strong>{t("并行科研任务")}</strong>
@@ -112,25 +126,47 @@ function BatchMap({team, batch, live}: {team:TeamSnapshot; batch:Batch; live:boo
     </div>
     <div data-batch-viewport="">
       <div data-batch-plane="" style={size}>
-        <svg aria-hidden="true" viewBox={`0 0 ${columns*200} ${lanes*160}`} preserveAspectRatio="none">
+        <svg aria-hidden="true" viewBox={`0 0 ${width} ${lanes*160}`} preserveAspectRatio="none">
           <defs><marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M0 0L8 4L0 8Z" fill="currentColor"/>
           </marker></defs>
+          {starts.map(id=>{
+            const start = positions.get(id)!
+            const y=start.lane*160+80, x=inset+start.column*200+20
+            const path=`M${x-54},${y} H${x-3}`
+            return <g key={id}>
+              <circle cx={x-56} cy={y} r="3" fill="currentColor"/>
+              <path d={path} data-edge="input" data-to={id} markerEnd={`url(#${arrow})`}/>
+              <Transfer path={path} taskId={id}/>
+            </g>
+          })}
           {edges.map(({from,to}) => {
             const start = positions.get(from)!, end = positions.get(to)!
-            const x = start.column * 200 + 180, y = start.lane * 160 + 80
-            const x2 = end.column * 200 + 20, y2 = end.lane * 160 + 80
+            const x = inset + start.column * 200 + 180, y = start.lane * 160 + 80
+            const x2 = inset + end.column * 200 + 20, y2 = end.lane * 160 + 80
             const mid = (x + x2) / 2
             const gate = to === batch.aggregateTaskId && inputs.includes(from) && !byId.get(to)?.dependencies.includes(from)
-            return <path key={JSON.stringify([from,to])} data-edge={gate ? 'aggregate' : 'dependency'} data-from={from} data-to={to}
-              d={`M${x},${y} C${mid},${y} ${mid},${y2} ${x2},${y2}`} markerEnd={`url(#${arrow})`} vectorEffect="non-scaling-stroke"/>
+            const path=`M${x},${y} C${mid},${y} ${mid},${y2} ${x2},${y2}`
+            return <g key={JSON.stringify([from,to])}>
+              <path data-edge={gate ? 'aggregate' : 'dependency'} data-from={from} data-to={to}
+                d={path} markerEnd={`url(#${arrow})`} vectorEffect="non-scaling-stroke"/>
+              {running.has(to)?<Transfer path={path} taskId={to}/>:null}
+            </g>
           })}
         </svg>
+        {starts.map(id=>{
+          const {column,lane}=positions.get(id)!
+          // Keep the input label out of the stretched SVG on wide screens.
+          return <span key={'input:'+id} data-batch-input={id} style={{position:'absolute',
+            left:(inset+column*200-36)*100/width+'%',top:(lane+.5)*100/lanes+'%',transform:'translate(-50%, -145%)'}}>
+            {t("输入")}
+          </span>
+        })}
         {cards.map(({task,kind,title,stage,status,active}) => {
           const {column,lane} = positions.get(task.id)!
           return <Button key={task.id} variant="ghost" size="inline" data-node-id={task.id} data-member={task.assignee}
             data-kind={kind} data-active={active} data-status={task.status} aria-pressed={selected === task.id}
-            style={{left:(column+.5)*100/columns+'%',top:(lane+.5)*100/lanes+'%'}} onClick={() => locate(task.id, 'entry')}>
+            style={{left:(inset+(column+.5)*200)*100/width+'%',top:(lane+.5)*100/lanes+'%'}} onClick={() => locate(task.id, 'entry')}>
             <strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d={glyphs[kind]}/></svg>{title}</strong>
             <span>{labels.get(task.id) ?? task.subject}</span>
             <small>{kind !== 'aggregate' && <span>{stage}</span>}<span data-batch-status="">{status}</span></small>
@@ -146,6 +182,8 @@ function BatchMap({team, batch, live}: {team:TeamSnapshot; batch:Batch; live:boo
           <strong>{title}<small>{status}</small></strong>
           <span>{task.subject}</span>
           <span>{task.receipt?.result?.summary || task.receipt?.summary || task.output || t("尚无提交记录")}</span>
+          {selected===task.id&&task.contract?.inputs.length?<small data-authored="1">{t("输入")} · {task.contract.inputs.join(' · ')}</small>:null}
+          {selected===task.id&&task.contract?.outputs.length?<small data-authored="1">{t("输出")} · {task.contract.outputs.join(' · ')}</small>:null}
         </Button>)}
     </div>
   </section>

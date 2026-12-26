@@ -85,7 +85,7 @@ export function OrchestrationAdvisor({task,plan,busy=false,planning=false,replyV
     <p><strong>Worker</strong> · {t("核查数据，在授权范围内执行代码和修正产物。")}</p>
     <p><strong>Reviewer</strong> · {t("独立核对方法、代码和结果，可否决、退回并复审。")}</p>
    </details>:null}
-   {fourRole?<p className="hint">{t("总协调和规划员先出方案。采纳后依次核查、分析、独立审阅。可在方案卡调整返工上限。")}</p>:null}
+   {fourRole?<p className="hint">{t("Planner 按任务拆分独立分支。可在方案卡调整返工上限。批准后并行推进，只返工被退回的分支，全部审阅通过后汇总。")}</p>:null}
   </div>
   <label>{t("任务目标")}
    <textarea className="control" aria-label={t("任务目标")} placeholder={fourRole?t("请写明输入文件、分析方法和预期产物"):undefined} value={goal} maxLength={16000} rows={3} onChange={e=>{edited.current=true;setGoal(e.target.value);setSent(false)}} disabled={sending||stopping}/>

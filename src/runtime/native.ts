@@ -1,7 +1,7 @@
 import {reviewHandoff} from './review-handoff.js'
 import { projectResearchContext } from '../protocol/research-context.js'
 import {isFourRoleRequest,autoArrangementRequestPrefix,validateArrangementEdit,parseTaskArrangement,assertFourRoleArrangement} from '../protocol/task-arrangement.js'
-import {supersededInCycle} from '../team/approved-revisions.js'
+import {needsApprovedReconciliation,supersededInCycle} from '../team/approved-revisions.js'
 import {freezeApprovedPlan,materializeApprovedTeam,arrangementHash} from '../team/approved-plan.js'
 import {assertFileVersions} from '../artifacts/task-versions.js'
 import {sampleAgentContext,contextUsageAnchor,observeAgentContext} from './agent-context-sampler.js'
@@ -4687,7 +4687,7 @@ ${描述}`
     const result={savedPath:p.savedPath,executionTeamId:binding.teamId}
     if(existing?.finishedAt)throw new UserFacingError('该安排已结束；重新执行请提交新方案')
     if(existing&&!existing.approvedPlanPaused){guard();if(control.current.id!==binding.teamId)throw new UserFacingError('当前团队已改变，未启动其他执行');return result} // idempotent; never kick a live/settled execution twice
-    if(existing&&(control.scheduler.hasActiveTeam(existing.id)||existing.tasks.some(t=>!supersededInCycle(existing,t)&&['claimed','in_progress','failed','cancelled'].includes(t.status))))throw new UserFacingError('旧执行尚未排空或存在中断副作用；请核对产物后另提安排，未自动重放')
+    if(existing&&(control.scheduler.hasActiveTeam(existing.id)||needsApprovedReconciliation(existing)))throw new UserFacingError('旧执行尚未排空或存在中断副作用；请核对产物后另提安排，未自动重放')
     await assertFileVersions(处.workspace,binding.externalInputs,signal)
     if(existing)for(const task of existing.tasks)if(task.status==='completed'&&!supersededInCycle(existing,task)){
       if(task.receipt?.state!=='accepted'||!task.receipt.versions)throw new UserFacingError('已完成任务缺少验收版本，不能恢复')

@@ -1,7 +1,7 @@
 import type {ArrangementMode} from '../protocol/task-arrangement.js'
 import {$drafts} from './state/view.js'
 import {$跑着的会话,$sessions,$tempSessions} from './state/catalog.js'
-import {$mainArrangementPlan,$sideArrangementPlan,$mainArrangementPlanning,$sideArrangementPlanning,$mainArrangementReply,$sideArrangementReply} from './state/auto-arrangement.js'
+import {$mainResearchGoal,$sideResearchGoal,$mainArrangementPlan,$sideArrangementPlan,$mainArrangementPlanning,$sideArrangementPlanning,$mainArrangementReply,$sideArrangementReply} from './state/auto-arrangement.js'
 import {RunOverview} from './run-overview.js'
 import type {WorkbenchClient} from './client.js'
 import {$activeSessionId} from './state/view.js'
@@ -453,6 +453,7 @@ export function TeamPanel({client,onView,onPrepare,onBot,onArrange,onStopArrange
  const team=useStore($团队格团队),source=useStore($团队格来源),main=useStore($activeSessionId),side=useStore($侧边会话id)
  const owner=source==='侧'?side:main
  const drafts=useStore($drafts),running=useStore($跑着的会话),mainPlan=useStore($mainArrangementPlan),sidePlan=useStore($sideArrangementPlan),sessions=useStore($sessions),temporary=useStore($tempSessions)
+ const mainGoal=useStore($mainResearchGoal),sideGoal=useStore($sideResearchGoal)
  const mainPlanning=useStore($mainArrangementPlanning),sidePlanning=useStore($sideArrangementPlanning)
  const mainReply=useStore($mainArrangementReply),sideReply=useStore($sideArrangementReply)
  const ownerSummary=[...sessions,...temporary].find(s=>s.sessionId===owner)
@@ -460,7 +461,7 @@ export function TeamPanel({client,onView,onPrepare,onBot,onArrange,onStopArrange
  if(!client)return <LegacyTeamPanel/>
  return <div className="collaboration-team-surface">
   {source==='侧'?<p className="hint team-source" data-team-source="side">{t("坞里那段对话的团队")}</p>:null}
-  <RunOverview key={owner} client={client} sessionId={owner} team={team} onView={onView} onPrepare={onPrepare} onBot={owner===main?onBot:undefined} autoArrangement={autoArrangement}/>
+  <RunOverview key={owner} planningGoal={source==='侧'?sideGoal:mainGoal} client={client} sessionId={owner} team={team} onView={onView} onPrepare={onPrepare} onBot={owner===main?onBot:undefined} autoArrangement={autoArrangement}/>
   {team?.captainSessionId===owner?<details className="collaboration-legacy"><summary>{t("团队管理与原始记录")}</summary><LegacyTeamPanel/></details>:null}
  </div>
 }

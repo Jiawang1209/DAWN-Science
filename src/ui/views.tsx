@@ -13,7 +13,7 @@ import { ConversationKernelText, conversationKernelText, sameExecution } from ".
 import { ResultActions } from './science-results.js'
 import { KernelOutputRow, formatBytes } from "./kernel-output-row.js"
 export { KernelOutputRow }
-import {currentReviewRound,reviewCycleTaskId,validCycleHistory} from '../protocol/review-cycle.js'
+import {branchTeam,reviewBranches,currentReviewRound,reviewCycleTaskId,validCycleHistory} from '../protocol/review-cycle.js'
 import {arrangementRequestContent,autoArrangementRequestPrefix,isFourRoleRequest} from '../protocol/task-arrangement.js'
 import { SkillReadSummary, SkillReadDetails } from "./skill-read-record.js"
 import { ServiceMark } from "./service-mark.js"
@@ -7869,7 +7869,8 @@ function PlanMemberChips(props: Parameters<typeof SubagentChips>[0]) {
   const team = useStore($团队)
   const cycle = team?.approvedPlan?.reviewCycle
   if (!team || !cycle || props.item.id !== 'sub:team:' + team.id || !validCycleHistory(team)) return <SubagentChips {...props}/>
-  const returned = new Set(Array.from({length:currentReviewRound(team)}, (_,i) => reviewCycleTaskId(cycle.reviewTaskId,i)))
+  const returned = new Set(reviewBranches(team.approvedPlan!).flatMap(branch=>
+    Array.from({length:currentReviewRound(branchTeam(team,branch))}, (_,i) => reviewCycleTaskId(branch.reviewTaskId,i))))
   const chips = <SubagentChips {...props} returned={returned} item={{...props.item,agents:props.item.agents.map(a => {
     const task = team.tasks.find(t => t.id === a.task)
     return task ? {...a,agent:(task.contract?.resultType === 'review' ? 'Reviewer' : 'Worker')+' · '+task.subject} : a

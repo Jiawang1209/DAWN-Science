@@ -1,4 +1,5 @@
 import type {方案} from '../protocol/plan.js'
+import {scientificStages} from '../protocol/review-cycle.js'
 import {parseTaskArrangement} from '../protocol/task-arrangement.js'
 import {t,tf} from './i18n/index.js'
 export function arrangementModeLabel(mode:string){switch(mode){case'single':return t("单任务");case'parallel':return t("并行委派");case'chain':return t("串行交接");default:return t("科研流水线")}}
@@ -14,6 +15,7 @@ export function TaskArrangementView({markdown,status='proposed',planner,hideQues
  if(read.state==='absent')return null
  if(read.state==='invalid')return <p role="alert">{t("任务安排需要修正")}：<span data-authored="1">{read.reason}</span></p>
  const plan=read.arrangement
+ const branches=plan.maxRevisions===undefined?undefined:scientificStages(plan)
  const note=status==='approved'
   ?plan.dispatch?t("方案已批准，任务与执行范围已冻结；实际执行与验收以协作记录为准。"):t("方案已批准；实际执行与验收以协作记录为准。")
   :status==='superseded'?t("这版方案已被替代；不会据此启动新的执行。")
@@ -29,6 +31,13 @@ export function TaskArrangementView({markdown,status='proposed',planner,hideQues
    {planner.reads.length?<ul>{planner.reads.map((read,i)=><li key={i} data-authored="1">{read.tool} · <code>{read.toolCallId}</code></li>)}</ul>:null}
   </details>:null}
   <p data-authored="1">{plan.rationale}</p>
+  {branches&&branches.length>1?<div className="research-proposal">
+    <strong>{tf("{0} 条独立分支 · 全部审阅通过后汇总",branches.length)}</strong>
+    {branches.map(({check,analyze,review},i)=><p key={check.id} data-authored="1">
+      <b>{tf("分支 {0}",i+1)}</b> {check.title} → {analyze.title} → {review.title}
+    </p>)}
+    <small>{tf("每条分支最多返工 {0} 次。初次执行需要 {1} 个任务名额，每轮返工和复审另用 2 个。",plan.maxRevisions!,branches.length*3)}</small>
+  </div>:null}
   <p className="hint task-arrangement-state">{note}</p>
   {plan.dispatch&&plan.independentReview&&status!=='discarded'&&status!=='superseded'?<div className="arrangement-review-policy">
    {status==='proposed'&&plan.maxRevisions!==undefined&&onLimitChange?

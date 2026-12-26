@@ -6,10 +6,11 @@ import {scientificStages} from './review-cycle.js'
 export const autoArrangementRequestPrefix='请为以下具体任务自动安排。'
 export type ArrangementMode = 'four-role'
 const fourRoleHeader = autoArrangementRequestPrefix + '已选择四角色科研协作。'
-const fourRoleInstructions = '主会话 Orchestrator 负责协调，由独立 Planner 提案。按 mode="science"、dispatch="team-v1"、independentReview=true 提交三项任务。先只读核查 data-summary，再由 Worker 做分析 model-metrics，最后由 Reviewer 独立只读审阅 review。分析依赖核查，审阅依赖分析，审阅输入正好是全部分析产物。使用已确认的契约目录时分别引用 check、analyze、review。信息不全可先提交 questions，不能省略核查或审阅来代替澄清。'
+const previousFourRoleInstructions = '主会话 Orchestrator 负责协调，由独立 Planner 提案。按 mode="science"、dispatch="team-v1"、independentReview=true 提交三项任务。先只读核查 data-summary，再由 Worker 做分析 model-metrics，最后由 Reviewer 独立只读审阅 review。分析依赖核查，审阅依赖分析，审阅输入正好是全部分析产物。使用已确认的契约目录时分别引用 check、analyze、review。信息不全可先提交 questions，不能省略核查或审阅来代替澄清。'
+const fourRoleInstructions = '主会话 Orchestrator 负责协调，由独立 Planner 按目标决定分工。使用 mode="science"、dispatch="team-v1"、independentReview=true。一个目标用一组任务；两个可分别完成和验收的独立目标用两组，共 3 或 6 项任务。在理由中解释分组依据。每组先只读核查 data-summary，再由 Worker 做分析 model-metrics，最后由 Reviewer 独立只读审阅 review。分析只依赖本组核查，审阅只依赖本组分析，审阅输入正好是本组全部分析产物。可共享只读源文件，各组任务 ID 和产物必须独立。已确认单组契约目录时只用一组，分别引用 check、analyze、review。信息不全可先提交 questions，不能省略核查或审阅来代替澄清。'
 /** Read only the host-generated header. Task descriptions and adjustments can quote any mode. */
 export function isFourRoleRequest(text:string):boolean {
- return text.startsWith(fourRoleHeader+'\n\n'+fourRoleInstructions+'\n\n')
+ return [fourRoleInstructions,previousFourRoleInstructions].some(instructions=>text.startsWith(fourRoleHeader+'\n\n'+instructions+'\n\n'))
 }
 export const planningClarificationGuidance='已确认的方法、单位、缺失值规则、输入和交付要求直接采用，不重复请求确认。questions只询问会改变当前方案的真实缺失信息或冲突，并点明缺少哪项及其影响；假设性文件缺失、未来失败或已约定的异常处理不追加确认，交给原输入预检和blockers。不得猜测缺失单位、替用户修改科学方法或把已有确认当执行批准。'
 /** Shared planning request for the UI and isolated scenario evaluation. No execution authority. */
@@ -24,6 +25,8 @@ export function autoArrangementPrompt(task:string,adjustment='',mode?:Arrangemen
 /** Only unwrap exact, host-generated envelopes for display. Preserve edits, the goal and all adjustments. */
 export function arrangementRequestContent(text:string):string | undefined {
  if(!text.startsWith(autoArrangementRequestPrefix))return
+ if(text.startsWith(fourRoleHeader+'\n\n'+previousFourRoleInstructions+'\n\n'))
+  text=text.replace(previousFourRoleInstructions,fourRoleInstructions)
  const mode=isFourRoleRequest(text)?'four-role':undefined
  const marker='__dawn_task__'
  const [prefix,suffix]=autoArrangementPrompt(marker,'',mode).split(marker)
@@ -135,7 +138,7 @@ export function assertFourRoleArrangement(markdown:string,allowQuestions=false):
   }
   if(scientificStages(parsed.arrangement)&&parsed.arrangement.maxRevisions!==undefined)return
  }
- throw Error('四角色科研协作需要完整三阶段方案：只读核查 data-summary → 分析 model-metrics → 独立只读审阅 review，并明确 maxRevisions（0–2）。请修正后重新提交。')
+ throw Error('四角色科研协作需要一组或两组完整三阶段方案：只读核查 data-summary → 分析 model-metrics → 独立只读审阅 review。各组独立依赖、独立产物，明确每组共用的 maxRevisions（0–2）。请修正后重新提交。')
 }
 export function validateArrangementEdit(original:string,edited:string):void{
  const before=parseTaskArrangement(original),after=parseTaskArrangement(edited)

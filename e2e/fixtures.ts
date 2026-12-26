@@ -369,6 +369,7 @@ export interface DawnOptions {
   scienceBatch?:boolean|'numeric-error'|'basic-error'|'incremental'|'parallel'
   sciencePipeline?: 'pass'|'revise'|'blocked'|'interrupt'|'observation'
   fourRoleScience?: boolean
+  parallelResearch?: boolean
 
   /**
    * 额外的环境变量（A2）。**盖不过隔离用的那几条**——见下面 `env` 的注释。
@@ -672,6 +673,7 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
       ...(dawnOptions.scienceBatch?{scenario:scienceBatchScenario(typeof dawnOptions.scienceBatch==='string'?dawnOptions.scienceBatch:'pass')}:{}),
       ...(dawnOptions.sciencePipeline ? {scenario:sciencePipelineScenario(dawnOptions.sciencePipeline)} : {}),
       ...(dawnOptions.fourRoleScience ? { scenario: (await import('../tests/helpers/four-role-science.js')).pythonScienceScenario() } : {}),
+      ...(dawnOptions.parallelResearch ? { scenario: (await import('../tests/helpers/four-role-science.js')).parallelResearchScenario() } : {}),
       ...(dawnOptions.pdfReadingSources ? {scenario:pdfReadingScenario()} : {}),
       ...(dawnOptions.plotReply ? {scenario: {
         toolCall: () => undefined,

@@ -1,20 +1,24 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as runner from '../../src/team/runner.js'
+import * as teamState from '../../src/team/state.js'
 import { finalizeTaskVersions } from '../../src/artifacts/task-versions.js'
 import { OrchestrationService } from '../../src/orchestration/service.js'
 import { OrchestrationStore } from '../../src/orchestration/store.js'
 import { acceptTaskResult } from '../../src/orchestration/task-contract.js'
 import { selectCollaborationOutcome } from '../../src/protocol/collaboration-outcome.js'
-import { currentReviewRound, revisionLimitReached } from '../../src/protocol/review-cycle.js'
+import { approvedTaskBinding, branchForTask, branchTeam, currentReviewRound, reviewBranches, revisionLimitReached, validCycleHistory } from '../../src/protocol/review-cycle.js'
 import { RunOverviewSchema } from '../../src/protocol/run-overview.js'
 import { stageContract } from '../../src/protocol/science-pipeline.js'
-import { serializeTaskArrangement } from '../../src/protocol/task-arrangement.js'
+import { assertFourRoleArrangement, parseTaskArrangement, serializeTaskArrangement, type TaskArrangement } from '../../src/protocol/task-arrangement.js'
+import { 必填小节 } from '../../src/protocol/plan.js'
+import { createProposePlanTool } from '../../src/tools/propose-plan.js'
 import type { TaskResult } from '../../src/protocol/task-contract.js'
-import { approvedTaskSettings, freezeApprovedPlan, materializeApprovedTeam } from '../../src/team/approved-plan.js'
-import { approvedReviewAdmission, prepareApprovedReviewReservations } from '../../src/team/approved-plan-budget.js'
-import { advanceApprovedReview, supersededInCycle, verifyRevisionTarget } from '../../src/team/approved-revisions.js'
+import { approvedTaskSettings, assertBranchFiles, freezeApprovedPlan, materializeApprovedTeam } from '../../src/team/approved-plan.js'
+import { approvedReviewAdmission, prepareApprovedReviewReservations, releaseApprovedReviewReservations, resumeApprovedReviewReservations } from '../../src/team/approved-plan-budget.js'
+import { advanceApprovedReview, needsApprovedReconciliation, supersededInCycle, verifyRevisionTarget } from '../../src/team/approved-revisions.js'
 import { recoverTeamExecution } from '../../src/team/recovery.js'
 import { 团队调度器 } from '../../src/team/scheduler.js'
 import { 写团队, 开始做, 结算, 领取 } from '../../src/team/state.js'
@@ -60,12 +64,12 @@ async function settle(team: 团队, task: 任务, verdict: Verdict = 'pass') {
   开始做(team, task.id, attemptId)
   task.settings = approvedTaskSettings(team, task)
   const contract = task.settings.contract!
-  const evidence = contract.inputs.map(path => ({
-    toolCallId: task.id + '-read', name: 'read', status: 'done' as const,
+  const evidence = contract.inputs.map((path,index) => ({
+    toolCallId: task.id + '-read-' + index, name: 'read', status: 'done' as const,
     input: { path }, result: readFileSync(join(workspace, path), 'utf8'),
   }))
-  const mean = currentReviewRound(team) + 1
-  if (contract.outputs.length) writeFileSync(join(workspace, 'mean.csv'), 'mean\n' + mean + '\n')
+  const mean = currentReviewRound(branchForTask(team, task.id) ?? team) + 1
+  for (const path of contract.outputs) writeFileSync(join(workspace, path), 'mean\n' + mean + '\n')
   const data: TaskResult['data'] = contract.resultType === 'data-summary'
     ? { kind: 'data-summary', columns: [{ name: 'x' }], rows: 1, issues: [] }
     : contract.resultType === 'model-metrics'
@@ -285,4 +289,377 @@ it('refuses an expanded tool scope or changed deliverables on the corrective pai
   fix.contract!.outputs.push('extra.csv')
   fix.settings!.contract!.outputs = [...fix.contract!.outputs]
   expect(() => approvedTaskSettings(team, fix)).toThrow(/工具或文件范围/)
+})
+
+// Both groups use identical titles, role definitions, model and one shared input.
+// Deliberately interleave, including reviews before the workers in the proposal.
+function dualArrangement(): TaskArrangement {
+  const tasks = ['north','south'].flatMap(site => stages.map((stage, i) => {
+    const inputs = ['input.csv', site + '.csv'], outputs = [site + '-mean.csv']
+    const contract = stageContract({inputs, outputs, requireExecution:false}, stage)
+    return {
+      id:site + '-' + stage, title:stage, goal:stage, role:stage, acceptance:stage, review:stage === 'review',
+      inputs:contract.inputs, outputs:contract.outputs, dependencies:i ? [site + '-' + stages[i-1]] : [],
+      execution:{agent:stage, contract},
+    }
+  }))
+  return {mode:'science', dispatch:'team-v1', rationale:'Two independent sites', independentReview:true,
+    questions:[], maxRevisions:1, tasks:[2,0,3,5,4,1].map(i => tasks[i]!)}
+}
+
+async function dualTeam(plan = dualArrangement()) {
+  for (const site of ['north','south']) writeFileSync(join(workspace, site + '.csv'), 'x\n2\n')
+  const markdown = serializeTaskArrangement(plan)
+  assertFourRoleArrangement(markdown)
+  const frozen = await freezeApprovedPlan({
+    workspace, owner, planId:'pair', planVersion:1, markdown, definitions,
+    tier:'ask-risky', model:{provider:'local',model:'test'},
+  })
+  return materializeApprovedTeam(frozen, owner)
+}
+
+const byPlan = (team:团队, id:string) => {
+  const mapping = team.approvedPlan!.tasks.find(m => m.planTaskId === id)!
+  return team.tasks.find(t => t.id === mapping.taskId)!
+}
+
+it('admits a dual proposal with one visible revision limit and separate member identities', async () => {
+  const arrangement = dualArrangement()
+  delete arrangement.maxRevisions
+  let markdown = ''
+  const tool = createProposePlanTool({交:(_,p) => {markdown = p.plan; return {version:1}}})
+  const response = await tool.execute('dual',{title:'Two groups',
+    plan:必填小节.map(title => '## ' + title + '\nDetails').join('\n'), arrangement})
+  expect(response.terminate, response.content[0]?.text).toBe(true)
+  assertFourRoleArrangement(markdown)
+  const parsed = parseTaskArrangement(markdown)
+  if (parsed.state !== 'valid') throw Error('proposal missing')
+  expect(parsed.arrangement.maxRevisions).toBe(1)
+  const team = await dualTeam(parsed.arrangement)
+  expect(new Set(team.members.map(m => m.name)).size).toBe(6)
+  expect(team.approvedPlan!.externalInputs).toHaveLength(3)
+  expect(validCycleHistory(team)).toBe(true)
+  const branches = reviewBranches(team.approvedPlan!)
+  expect(branches).toHaveLength(2)
+  for (const [i,site] of ['north','south'].entries()) {
+    const branch = branchTeam(team, branches[i]!)
+    expect(branch.members).toBe(team.members)
+    expect(branch.tasks).toHaveLength(3)
+    expect(branch.approvedPlan!.reviewCycle!.additional).toBeUndefined()
+    expect(branch.approvedPlan!.tasks.map(t => t.planTaskId)).toEqual(stages.map(stage => site + '-' + stage))
+    expect(branch.approvedPlan!.externalInputs.map(v => v.path)).toEqual(['input.csv',site + '.csv'])
+    expect(byPlan(team,site + '-check').description).toContain('只读核查')
+    expect(byPlan(team,site + '-review').description).toContain('revisionInstructions')
+    expect(approvedTaskSettings(team,byPlan(team,site + '-check')).versions!.inputs).toEqual(branch.approvedPlan!.externalInputs)
+  }
+})
+
+it('isolates a rejected second analysis, prior bytes, its recovery and final re-review', async () => {
+  const team = await dualTeam()
+  for (const stage of stages) for (const site of ['north','south']) {
+    await settle(team, byPlan(team, site + '-' + stage), site === 'south' && stage === 'review' ? 'revise' : 'pass')
+  }
+  const north = byPlan(team,'north-analyze'), south = byPlan(team,'south-analyze')
+  const first = structuredClone(north)
+  advanceApprovedReview(team, Date.now())
+  advanceApprovedReview(team, Date.now())
+  expect(team.tasks).toHaveLength(8)
+  expect(outcome(team).state).not.toBe('accepted')
+  expect(outcome(team,north.id).acceptanceScope).toBe('stage')
+  const fix = team.tasks[6]!, review = team.tasks[7]!
+  expect(fix.id).toBe(south.id + '_r1')
+  expect(fix.assignee).toBe(south.assignee)
+  expect(approvedTaskBinding(team.approvedPlan!,review.id)?.memberName).toBe(byPlan(team,'south-review').assignee)
+  expect(review.dependencies).toEqual([fix.id])
+  expect(supersededInCycle(team,south)).toBe(true)
+  expect(supersededInCycle(team,north)).toBe(false)
+  expect(currentReviewRound(branchForTask(team,review.id)!)).toBe(1)
+  expect(currentReviewRound(branchForTask(team,north.id)!)).toBe(0)
+  expect(recoverTeamExecution(team)).toBe(true)
+  expect(team.approvedPlanPaused).toBe(true)
+  team.approvedPlanPaused = false
+  delete team.approvedPlanPauseReason
+  const verify = () => verifyRevisionTarget(team, fix, workspace, new AbortController().signal)
+  writeFileSync(join(workspace,'south-mean.csv'),'mean\n9\n')
+  await expect(verify()).rejects.toThrow(/版本已变化/)
+  writeFileSync(join(workspace,'south-mean.csv'),'mean\n1\n')
+  await verify()
+  await settle(team,fix)
+  await settle(team,review)
+  expect(north).toEqual(first)
+  expect(recoverTeamExecution(team)).toBe(false)
+  expect(outcome(team).state).toBe('accepted')
+  expect(outcome(team).artifacts.map(a => a.taskId).sort()).toEqual([north.id,fix.id].sort())
+  expect(outcome(team,south.id).state).toBe('history')
+  review.receipt!.versions!.inputs = north.receipt!.versions!.outputs
+  expect(outcome(team).state).not.toBe('accepted')
+})
+
+it('reserves two distinct reviews only if all six initial runs fit', async () => {
+  const team = await dualTeam()
+  const service = new OrchestrationService(new OrchestrationStore(workspace,owner),4)
+  try {
+    service.configureBudget({maxRuns:5,reserveReviewRuns:true},0)
+    expect(() => prepareApprovedReviewReservations(team,service)).toThrow(/预算/)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(0)
+    service.configureBudget({maxRuns:6,reserveReviewRuns:true},service.budgetSnapshot().revision)
+    const incomplete = structuredClone(team)
+    incomplete.tasks = incomplete.tasks.filter(t => t.id !== byPlan(team,'south-review').id)
+    expect(() => prepareApprovedReviewReservations(incomplete,service)).toThrow(/审阅/)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(0)
+    prepareApprovedReviewReservations(team,service)
+    prepareApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(2)
+    const reviews = ['north-review','south-review'].map(id => approvedReviewAdmission(team,byPlan(team,id).id,service)!.key)
+    expect(new Set(reviews).size).toBe(2)
+  } finally { await service.close() }
+})
+
+it('refuses output aliases at approval and if a hard link appears after approval', async () => {
+  const plan = dualArrangement()
+  for (const t of plan.tasks.filter(t => t.id.startsWith('south-'))) {
+    const rename = (s:string) => s === 'south-mean.csv' ? 'NORTH-MEAN.csv' : s
+    t.inputs = t.execution!.contract.inputs = t.inputs.map(rename)
+    t.outputs = t.execution!.contract.outputs = t.outputs.map(rename)
+  }
+  await expect(dualTeam(plan)).rejects.toThrow(/别名/)
+  const team = await dualTeam()
+  expect(() => assertBranchFiles(team,workspace)).not.toThrow()
+  linkSync(join(workspace,'north.csv'),join(workspace,'south-mean.csv'))
+  expect(() => assertBranchFiles(team,workspace)).toThrow(/别名/)
+  await expect(dualTeam()).rejects.toThrow(/别名/)
+})
+
+it('appends one corrective pair per failed branch and accounts for both re-reviews', async () => {
+  const team = await dualTeam()
+  for (const stage of stages) for (const site of ['north','south']) {
+    await settle(team,byPlan(team,site + '-' + stage),stage === 'review' ? 'revise' : 'pass')
+  }
+  advanceApprovedReview(team,Date.now())
+  advanceApprovedReview(team,Date.now())
+  expect(team.tasks).toHaveLength(10)
+  const service = new OrchestrationService(new OrchestrationStore(workspace,owner),4)
+  try {
+    service.configureBudget({maxRuns:4,reserveReviewRuns:true},0)
+    prepareApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(2)
+    for (const branch of reviewBranches(team.approvedPlan!)) {
+      const local = branchTeam(team,branch)
+      expect(local.tasks).toHaveLength(5)
+      const fix = local.tasks[3]!, review = local.tasks[4]!
+      expect(approvedReviewAdmission(team,fix.id,service)).toBeUndefined()
+      expect(approvedReviewAdmission(team,review.id,service)?.stage).toBe('review')
+      await settle(team,fix)
+      await settle(team,review,'revise')
+    }
+    advanceApprovedReview(team,Date.now())
+    expect(team.tasks).toHaveLength(10)
+    expect(outcome(team).state).toBe('blocked')
+    expect(recoverTeamExecution(team)).toBe(false)
+  } finally { await service.close() }
+})
+
+it('rejects cross-branch dependencies, overlapping outputs, and restored mapping or version drift', async () => {
+  const cross = dualArrangement()
+  cross.tasks.find(t => t.id === 'south-review')!.dependencies.push('north-check')
+  await expect(dualTeam(cross)).rejects.toThrow(/三阶段/)
+  const collision = dualArrangement()
+  for (const t of collision.tasks.filter(t => t.id.startsWith('south-'))) {
+    const rename = (s:string) => s === 'south-mean.csv' ? 'north-mean.csv' : s
+    t.inputs = t.execution!.contract.inputs = t.inputs.map(rename)
+    t.outputs = t.execution!.contract.outputs = t.outputs.map(rename)
+  }
+  await expect(dualTeam(collision)).rejects.toThrow(/写入目标/)
+  const original = await dualTeam()
+  for (const mutation of ['extra','mapping','cross','extra input','member','reviewer']) {
+    const team = structuredClone(original), b = team.approvedPlan!
+    if (mutation === 'extra') team.tasks.push({...team.tasks[0]!,id:'other'})
+    if (mutation === 'mapping') b.reviewCycle!.additional![0]!.reviewTaskId = b.reviewCycle!.reviewTaskId
+    if (mutation === 'cross') byPlan(team,'south-review').dependencies.push(byPlan(team,'north-analyze').id)
+    if (mutation === 'extra input') b.externalInputs.push({...b.externalInputs[0]!,path:'other.csv'})
+    if (mutation === 'member') b.tasks[1]!.memberName = b.tasks[0]!.memberName
+    if (mutation === 'reviewer') team.members.find(m => m.name === byPlan(team,'south-review').assignee)!.agent = 'analyze'
+    expect(validCycleHistory(team),mutation).toBe(false)
+    expect(() => approvedTaskSettings(team,byPlan(team,'north-check')),mutation).toThrow()
+  }
+})
+
+it('does not hide a second interrupted review behind a first blocked verdict on restart', async () => {
+  const team = await dualTeam()
+  for (const stage of ['check','analyze']) for (const site of ['north','south']) {
+    await settle(team,byPlan(team,site + '-' + stage))
+  }
+  await settle(team,byPlan(team,'north-review'),'blocked')
+  const interrupted = byPlan(team,'south-review')
+  const {attemptId} = 领取(team,interrupted.id,interrupted.assignee!)
+  开始做(team,interrupted.id,attemptId)
+  结算(team,interrupted.id,attemptId,{ok:false,output:'unexpected interruption'})
+  expect(recoverTeamExecution(team)).toBe(true)
+  expect(team.approvedPlanPaused).toBe(true)
+  expect(recoverTeamExecution(team)).toBe(false)
+  advanceApprovedReview(team,Date.now())
+  expect(team.tasks).toHaveLength(6)
+})
+
+it('lets the independent branch correct and re-review within six real charges after a failed check', async () => {
+  const team = await dualTeam()
+  const service = new OrchestrationService(new OrchestrationStore(workspace,owner),4)
+  const charge = async (task:任务) => {
+    const child = service.register('team',[team.id,task.assignee!,'1'],task.assignee!)
+    const result = await service.run(child.id,async () => ({ok:task.status==='completed',output:task.id}),undefined,
+      {teamId:team.id,taskId:task.id,attempt:task.attempt,attemptId:task.attemptId!},approvedReviewAdmission(team,task.id,service))
+    expect(result.output,result.error).toBe(task.id)
+  }
+  try {
+    service.configureBudget({maxRuns:6,reserveReviewRuns:true},0)
+    prepareApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(2)
+    const failed = byPlan(team,'north-check'), blocked = byPlan(team,'north-review')
+    const key = approvedReviewAdmission(team,blocked.id,service)!.key
+    const {attemptId} = 领取(team,failed.id,failed.assignee!)
+    开始做(team,failed.id,attemptId)
+    结算(team,failed.id,attemptId,{ok:false,output:'check failed'})
+    await charge(failed)
+    releaseApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservations?.find(r => r.key === key)?.phase).toBe('released')
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(1)
+    expect(needsApprovedReconciliation(team)).toBe(true)
+    for (const stage of stages) {
+      prepareApprovedReviewReservations(team,service)
+      const task = byPlan(team,'south-' + stage)
+      await settle(team,task,stage === 'review' ? 'revise' : 'pass')
+      await charge(task)
+    }
+    advanceApprovedReview(team,Date.now())
+    expect(service.budgetSnapshot().consumedRuns).toBe(4)
+    prepareApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(1)
+    for (const task of team.tasks.slice(6)) {
+      prepareApprovedReviewReservations(team,service)
+      await settle(team,task)
+      await charge(task)
+    }
+    expect(service.budgetSnapshot()).toMatchObject({consumedRuns:6,reviewReservedRuns:0})
+    expect(blocked.status).toBe('pending')
+    expect(byPlan(team,'north-analyze').attempt).toBe(0)
+    expect(team.tasks.at(-1)?.receipt?.state).toBe('accepted')
+    expect(outcome(team).state).not.toBe('accepted')
+  } finally { await service.close() }
+})
+
+it('resumes only untouched sibling work after a proven read-only blocked verdict', async () => {
+  const team = await dualTeam()
+  for (const stage of stages) await settle(team,byPlan(team,'north-' + stage),stage === 'review' ? 'blocked' : 'pass')
+  const north = structuredClone(byPlan(team,'north-review'))
+  expect(recoverTeamExecution(team)).toBe(true)
+  expect(team.approvedPlanPaused).toBe(true)
+  expect(needsApprovedReconciliation(team)).toBe(false)
+  for (const issue of ['missing receipt','no versions','changed bytes','failed execution','unknown verdict',
+    'no attempt','no evidence','write access','interrupted sibling','cancelled sibling','already attempted']) {
+    const copy = structuredClone(team)
+    const review = byPlan(copy,'north-review'), sibling = byPlan(copy,'south-check')
+    if (issue === 'missing receipt') delete review.receipt
+    if (issue === 'no versions') delete review.receipt!.versions
+    if (issue === 'changed bytes') review.receipt!.versions!.inputs[0]!.bytes++
+    if (issue === 'failed execution') review.receipt!.result!.execution.state = 'failed'
+    if (issue === 'unknown verdict') delete review.receipt!.result!.data
+    if (issue === 'no attempt') delete review.attemptId
+    if (issue === 'no evidence') delete review.receipt!.result!.verification.toolCallIds
+    if (issue === 'write access') review.settings!.scope.access = 'workspace-exec'
+    if (issue === 'interrupted sibling') sibling.status = 'failed'
+    if (issue === 'cancelled sibling') sibling.status = 'cancelled'
+    if (issue === 'already attempted') sibling.attempt = 1
+    expect(needsApprovedReconciliation(copy),issue).toBe(true)
+  }
+  const service = new OrchestrationService(new OrchestrationStore(workspace,owner),4)
+  try {
+    service.configureBudget({maxRuns:3,reserveReviewRuns:true},0)
+    resumeApprovedReviewReservations(team,service)
+    prepareApprovedReviewReservations(team,service)
+    expect(service.budgetSnapshot().reviewReservedRuns).toBe(1)
+    expect(approvedReviewAdmission(team,north.id,service)).toBeUndefined()
+  } finally { await service.close() }
+  team.approvedPlanPaused = false
+  delete team.approvedPlanPauseReason
+  for (const stage of stages) await settle(team,byPlan(team,'south-' + stage))
+  expect(byPlan(team,'north-review')).toEqual(north)
+  expect(outcome(team).state).toBe('blocked')
+  expect(outcome(team).artifacts).toEqual([])
+  expect(recoverTeamExecution(team)).toBe(false)
+})
+
+it('pauses a lost settlement without closing a still-draining approved sibling or dispatching again', async () => {
+  const plan = dualArrangement()
+  for (const task of plan.tasks) if (!task.review) {
+    task.inputs = task.execution!.contract.inputs = task.inputs.filter(p => p !== 'input.csv')
+  }
+  const team = await dualTeam(plan)
+  const first = byPlan(team,'north-check'), sibling = byPlan(team,'south-check')
+  let endFirst!:()=>void, endSibling!:()=>void, siblingSignal:AbortSignal|undefined
+  const one = new Promise<void>(resolve => {endFirst=resolve})
+  const two = new Promise<void>(resolve => {endSibling=resolve})
+  const run = vi.spyOn(runner,'跑一轮').mockImplementation(async (request,opts) => {
+    if(request.memberName===first.assignee)await one
+    else { siblingSignal=opts.signal; await two }
+    return {ok:false,output:'stopped'}
+  })
+  const scheduler = new 团队调度器({sessionDir:workspace,定义:()=>definitions,onChange:()=>{},
+    跑:{context:{provider:'local',model:'test',cwd:workspace},childOf:()=>{throw Error('unexpected dispatch')}}})
+  写团队(scheduler.dir(team.id),team)
+  const original=teamState.写团队
+  let fired=false
+  const writer=vi.spyOn(teamState,'写团队').mockImplementation((dir,snapshot)=>{
+    if(!fired&&byPlan(snapshot,'north-check').status==='failed'){fired=true;throw Error('lost settlement')}
+    original(dir,snapshot)
+  })
+  const errors=vi.spyOn(console,'error').mockImplementation(()=>{})
+  try {
+    await scheduler.踢一下(team.id)
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
+    endFirst()
+    await vi.waitFor(()=>expect(scheduler.读(team.id).approvedPlanPaused).toBe(true))
+    const paused=scheduler.读(team.id)
+    expect(paused.approvedPlanPauseReason).toContain('lost settlement')
+    expect(byPlan(paused,'north-check').status).toBe('failed')
+    expect(byPlan(paused,'north-check').attemptId).toBeUndefined()
+    expect(byPlan(paused,'south-check').status).toBe('in_progress')
+    expect(paused.members.find(m=>m.name===sibling.assignee)?.status).toBe('working')
+    expect(siblingSignal?.aborted).toBe(true)
+    expect(()=>scheduler.resumeApprovedPlan(team.id)).toThrow(/排空/)
+    endSibling()
+    await vi.waitFor(()=>expect(scheduler.hasActiveTeam(team.id)).toBe(false))
+    const drained=scheduler.读(team.id)
+    expect(drained.approvedPlanPaused).toBe(true)
+    expect(drained.tasks.some(t=>['claimed','in_progress'].includes(t.status))).toBe(false)
+    expect(needsApprovedReconciliation(drained)).toBe(true)
+    await scheduler.踢一下(team.id)
+    expect(run).toHaveBeenCalledTimes(2)
+  } finally {
+    endFirst();endSibling()
+    await vi.waitFor(()=>expect(scheduler.hasActiveTeam(team.id)).toBe(false))
+    run.mockRestore();writer.mockRestore();errors.mockRestore()
+  }
+})
+
+it.each(['claimed','in_progress'])('fences the same dispatch loop after an approved %s notification failure',async phase=>{
+  const team=await dualTeam()
+  let fired=false
+  const child=vi.fn(()=>{throw Error('unexpected dispatch')})
+  const scheduler=new 团队调度器({sessionDir:workspace,定义:()=>definitions,onChange:snapshot=>{
+    if(!fired&&byPlan(snapshot,'north-check').status===phase){fired=true;throw Error('lost notification')}
+  },跑:{context:{provider:'local',model:'test',cwd:workspace},childOf:child}})
+  写团队(scheduler.dir(team.id),team)
+  const errors=vi.spyOn(console,'error').mockImplementation(()=>{})
+  try {
+    if(phase==='claimed')await expect(scheduler.踢一下(team.id)).rejects.toThrow(/lost notification/)
+    else await scheduler.踢一下(team.id)
+    await scheduler.踢一下(team.id)
+    const paused=scheduler.读(team.id)
+    expect(paused.approvedPlanPaused).toBe(true)
+    expect(byPlan(paused,'north-check').status).toBe('failed')
+    expect(byPlan(paused,'north-check').attemptId).toBeUndefined()
+    expect(byPlan(paused,'south-check').attempt).toBe(0)
+    expect(child).not.toHaveBeenCalled()
+    expect(scheduler.hasActiveTeam(team.id)).toBe(false)
+  } finally {errors.mockRestore()}
 })

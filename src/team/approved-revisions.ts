@@ -1,12 +1,14 @@
 import type {团队, 任务} from './types.js'
-import {canRevise, validCycleHistory, currentReviewRound, reviewCycleTaskId, reviewDecision} from '../protocol/review-cycle.js'
+import {branchForTask, branchTeam, reviewBranches, canRevise, validCycleHistory, currentReviewRound, reviewCycleTaskId, reviewDecision, hasRejectedVersion} from '../protocol/review-cycle.js'
+import {sameFileVersions} from '../protocol/file-versions.js'
 import {assertFileVersions} from '../artifacts/task-versions.js'
 
 /** Old reviews are terminal evidence, not interrupted work that should prevent an explicit resume. */
 export function supersededInCycle(team: 团队, task: 任务): boolean {
-  const cycle = team.approvedPlan?.reviewCycle
-  if (!cycle) return false
-  const round = currentReviewRound(team)
+  const branch = branchForTask(team, task.id)
+  const cycle = branch?.approvedPlan?.reviewCycle
+  if (!branch || !cycle) return false
+  const round = currentReviewRound(branch)
   for (let i = 0; i < round; i++) {
     if (task.id === reviewCycleTaskId(cycle.analyzeTaskId,i)) return task.status === 'completed'
     if (task.id === reviewCycleTaskId(cycle.reviewTaskId,i)) {
@@ -16,10 +18,37 @@ export function supersededInCycle(team: 团队, task: 任务): boolean {
   return false
 }
 
+/** A completed read-only decision may remain blocked while an untouched sibling
+ * resumes. Never treat an interrupted attempt or missing evidence as a verdict. */
+export function needsApprovedReconciliation(team: 团队): boolean {
+  const parallel = !!team.approvedPlan?.reviewCycle?.additional
+  if (parallel && !validCycleHistory(team)) return true
+  return team.tasks.some(task => {
+    if (task.status === 'completed' || supersededInCycle(team,task)) return false
+    if (task.status === 'pending') return parallel && (task.attempt !== 0 || !!task.attemptId)
+    const result = task.receipt?.result
+    if (!parallel || task.status !== 'failed' || task.attempt <= 0 || !task.attemptId ||
+        task.settings?.scope.access !== 'read-only' || task.settings.contract?.resultType !== 'review' ||
+        !task.settings.versions || !task.receipt?.versions || task.receipt.versions.outputs.length ||
+        !sameFileVersions(task.settings.versions.inputs,task.receipt.versions.inputs) ||
+        result?.data?.kind !== 'review' || result.data.verdict !== 'blocked' || !result.data.findings.length ||
+        result.execution.state === 'failed' || result.verification.state === 'unreviewed' ||
+        !result.verification.toolCallIds?.length) return true
+    const branch = branchForTask(team,task.id)
+    const cycle = branch?.approvedPlan?.reviewCycle
+    if (!branch || !cycle) return true
+    const round = currentReviewRound(branch)
+    return task.id !== reviewCycleTaskId(cycle.reviewTaskId,round) || !hasRejectedVersion(branch,round) ||
+      !team.tasks.some(other => other.status === 'pending' && !branch.tasks.includes(other))
+  })
+}
+
 /** Recheck the exact rejected files under the same reservation before allowing a corrective overwrite. */
 export async function verifyRevisionTarget(team: 团队, task: 任务, workspace: string, signal: AbortSignal) {
-  const c = team.approvedPlan?.reviewCycle
-  const round = currentReviewRound(team)
+  const branch = branchForTask(team, task.id)
+  if (!branch) return
+  const c = branch.approvedPlan?.reviewCycle
+  const round = currentReviewRound(branch)
   if (!c || !round || task.id !== reviewCycleTaskId(c.analyzeTaskId,round)) return
   const previous = team.tasks.find(t => t.id === reviewCycleTaskId(c.analyzeTaskId,round-1))
   const files = previous?.receipt?.versions?.outputs
@@ -30,8 +59,13 @@ export async function verifyRevisionTarget(team: 团队, task: 任务, workspace
 /** Advance inside the scheduler's existing read/modify/write. Each round appends a pair atomically.
  * No reset of terminal records and no model-supplied task or new write permission. */
 export function advanceApprovedReview(team: 团队, now: number) {
-  const c = team.approvedPlan?.reviewCycle
-  if (!c || team.approvedPlanPaused || team.finishedAt || team.pipeline || team.scienceBatch) return
+  if (!team.approvedPlan?.reviewCycle || team.approvedPlanPaused || team.finishedAt || team.pipeline || team.scienceBatch) return
+  if (!team.tasks.some(t => t.status === 'failed' && t.contract?.resultType === 'review') || !validCycleHistory(team)) return
+  for (const branch of reviewBranches(team.approvedPlan)) appendRevision(team, branchTeam(team, branch), now)
+}
+
+function appendRevision(full: 团队, team: 团队, now: number) {
+  const c = team.approvedPlan!.reviewCycle!
   const round = currentReviewRound(team)
   const find = (id: string) => team.tasks.find(t => t.id === id)
   const last = find(reviewCycleTaskId(c.reviewTaskId,round))
@@ -41,7 +75,7 @@ export function advanceApprovedReview(team: 团队, now: number) {
   const templateA = find(c.analyzeTaskId)
   const templateR = find(c.reviewTaskId)
   if (!templateA || !templateR || !result || findings?.kind !== 'review' ||
-      !validCycleHistory(team) || !canRevise(team,round)) return
+      !canRevise(team,round)) return
   const next = round + 1
   const fixId = reviewCycleTaskId(c.analyzeTaskId,next)
   const reviewId = reviewCycleTaskId(c.reviewTaskId,next)
@@ -63,5 +97,5 @@ export function advanceApprovedReview(team: 团队, now: number) {
       contract:structuredClone(base.contract), outputs:[...base.contract.outputs], settings,
       status:'pending',attempt:0,createdAt:now,updatedAt:now}
   }
-  team.tasks.push(make(templateA,fixId,false), make(templateR,reviewId,true))
+  full.tasks.push(make(templateA,fixId,false), make(templateR,reviewId,true))
 }

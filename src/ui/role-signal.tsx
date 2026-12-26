@@ -32,14 +32,34 @@ function groupStages(rows:DiscussionHandoff[]) {
   return stages
 }
 
-type MapProps = {team:TeamSnapshot; rows:DiscussionHandoff[]; index:number; step:(i:number)=>void; moving:boolean}
 type Actor = {id:string; role:DiscussionRole; member?:string; title:string; job:string; icon:keyof typeof glyphs; col:number; lane:number}
 type Point = {x:number;y:number}
+type Inspection = {actorId:string;taskId?:never} | {taskId:string;actorId?:never}
+type SceneProps = {team:TeamSnapshot; rows:DiscussionHandoff[]; index:number; actors:Actor[]; inspection:Inspection|undefined; live:boolean}
 
-function SignalMap({team,rows,index,step,moving}:MapProps) {
+function belongsTo(task:TeamSnapshot['tasks'][number],actor:Actor) {
+  if (actor.role==='Reviewer') return task.contract?.resultType==='review'
+  return actor.role==='Worker' && task.assignee===actor.member && task.contract?.resultType!=='review'
+}
+function involves(row:DiscussionHandoff,actor:Actor,team:TeamSnapshot) {
+  return (row.source===actor.role || row.target===actor.role) && (actor.role!=='Worker' || workerFor(row,team)===actor.member)
+}
+
+function actorsFor(team:TeamSnapshot,rows:DiscussionHandoff[]) {
+  const actors: Actor[]=[
+    {id:'plan',role:'Planner',title:'Planner',job:t("研究规划"),icon:'Planner',col:0,lane:0},
+    {id:'lead',role:'Orchestrator',title:'Orchestrator',job:t("统筹调度"),icon:'Orchestrator',col:1,lane:0},
+    ...workersFor(team).map((worker,i)=>({...worker,id:worker.icon,job:worker.subtitle,role:'Worker' as const,col:i,lane:1})),
+    {id:'audit',role:'Reviewer',title:'Reviewer',job:t("独立审阅"),icon:'Reviewer',col:2,lane:1},
+  ]
+  if(rows.some(r=>r.kind==='deliver'))
+    actors.push({id:'user',role:'User',title:t("你"),job:t("成果交付"),icon:'User',col:2,lane:0})
+  return actors
+}
+
+function SignalMap({team,rows,index,actors,live,inspection,inspect,moving}:SceneProps & {inspect:(id:string)=>void;moving:boolean}) {
   const row=rows[index]!
-  const workers=workersFor(team)
-  const selectedMember=workerFor(row,team)
+  const workers=actors.filter(actor=>actor.role==='Worker')
   const sync=useRef<HTMLDivElement>(null)
   const [size,setSize]=useState({width:900,height:510})
   useLayoutEffect(()=>{
@@ -50,26 +70,23 @@ function SignalMap({team,rows,index,step,moving}:MapProps) {
     observer.observe(sync.current)
     return ()=>observer.disconnect()
   },[])
-  const actors: Actor[]=[
-    {id:'plan',role:'Planner',title:'Planner',job:t("研究规划"),icon:'Planner',col:0,lane:0},
-    {id:'lead',role:'Orchestrator',title:'Orchestrator',job:t("统筹调度"),icon:'Orchestrator',col:1,lane:0},
-    ...workers.map((worker,i)=>({...worker,id:worker.icon,job:worker.subtitle,role:'Worker' as const,col:i,lane:1})),
-    {id:'audit',role:'Reviewer',title:'Reviewer',job:t("独立审阅"),icon:'Reviewer',col:2,lane:1},
-  ]
-  if(rows.some(r=>r.kind==='deliver'))
-    actors.push({id:'user',role:'User',title:t("你"),job:t("成果交付"),icon:'User',col:2,lane:0})
   const actorFor=(role:DiscussionRole,member?:string)=>actors.find(a=>a.role===role&&(a.role!=='Worker'||a.member===member))
-  const from=actorFor(row.source,selectedMember),to=actorFor(row.target,selectedMember)
+  // A live wire follows its attempt, never the inspector or playback cursor.
+  const running = live ? rows.filter(entry=>entry.active) : []
+  const links = (running.length ? running : [row]).map(entry=>{
+    const member=workerFor(entry,team)
+    return {entry,from:actorFor(entry.source,member),to:actorFor(entry.target,member)}
+  })
   const {width,height}=size
   const w=Math.min(230,width*.245),h=122
   const center=(a:Actor):Point=>({x:width*(.17+.33*a.col), y:height*(.24+.45*a.lane)})
-  const routes:{a:Actor;b:Actor;path:string;caption:string;anchor:Point;active:boolean;kind:string}[]=[]
+  const routes:{path:string;caption:string;anchor:Point;entry:DiscussionHandoff|undefined;kind:string}[]=[]
   function connect(left:string,right:string,kind:string,caption:string) {
     const a=actors.find(actor=>actor.id===left), b=actors.find(actor=>actor.id===right)
     if(!a||!b||a===b) return
-    const reverse=a===to&&b===from
-    const active=(a===from&&b===to)||(reverse&&kind!=='return'&&kind!=='review')
-    const p=center(reverse&&active?b:a), q=center(reverse&&active?a:b)
+    const link=links.find(({from,to})=>(a===from&&b===to)||(a===to&&b===from&&kind!=='return'&&kind!=='review'))
+    const reverse=link?.from===b
+    const p=center(reverse?b:a), q=center(reverse?a:b)
     let path:string
     let anchor:Point={x:(p.x+q.x)/2,y:(p.y+q.y)/2-14}
     if(kind==='return') {
@@ -86,7 +103,7 @@ function SignalMap({team,rows,index,step,moving}:MapProps) {
       path=`M${start},${p.y+d*h/2} C${start},${mid} ${end},${mid} ${end},${q.y-d*(h/2+6)}`
       anchor={x:(start+end)/2,y:mid}
     }
-    routes.push({a,b,kind,active,path,caption,anchor})
+    routes.push({kind,entry:link?.entry,path,caption,anchor})
   }
   const analyst=workers.find(w=>w.icon==='analysis')?.icon??workers[0]?.icon??'analysis'
   connect('plan','lead','plan',t("方案"))
@@ -103,32 +120,33 @@ function SignalMap({team,rows,index,step,moving}:MapProps) {
       <defs>{['idle','active'].map(state=><marker key={state} className={state} id={marker+state} markerWidth="8" markerHeight="10" refX="5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
         <path d="M0 1L5 5 0 9" stroke="currentColor" strokeWidth="1.6"/>
       </marker>)}</defs>
-      {routes.map(({kind,path,active})=><g key={kind} data-edge={kind} data-selected={active}>
-        <path d={path} className="signal-track" markerEnd={`url(#${marker}${active?'active':'idle'})`}/>
-        {active&&moving?<g key={index} strokeLinecap="round" stroke="currentColor">
+      {routes.map(({kind,path,entry})=><g key={kind} data-edge={kind} data-selected={!!entry}>
+        <path d={path} className="signal-track" markerEnd={`url(#${marker}${entry?'active':'idle'})`}/>
+        {entry&&(live?entry.active:moving)?<g key={live?entry.task?.attemptId:index} data-transfer={entry.task?.id} strokeLinecap="round" stroke="currentColor">
           <path className="signal-pulse" d={path} pathLength="100" strokeWidth="20" opacity=".18"/>
           <path className="signal-pulse" d={path} pathLength="100" strokeWidth="10"/>
           <path className="signal-pulse signal-core" d={path} pathLength="100" strokeWidth="4"/>
         </g>:null}
       </g>)}
     </svg>
-    {routes.map(({kind,caption,active,anchor})=>{
-      const text=active?row.kind==='repair'?t("已修正"):row.kind==='submit'?t("已提交"):row.kind==='review'?row.title:caption:caption
-      return <span key={kind} className="signal-path-label" data-route={kind} data-selected={active} style={{left:anchor.x,top:anchor.y}}>{text}</span>
+    {routes.map(({kind,caption,entry,anchor})=>{
+      const text=entry?.kind==='repair'?t("已修正"):entry?.kind==='submit'?t("已提交"):entry?.kind==='review'?entry.title:caption
+      return <span key={kind} className="signal-path-label" data-route={kind} data-selected={!!entry} style={{left:anchor.x,top:anchor.y}}>{text}</span>
     })}
     {actors.map(actor=>{
-      const point=actor===from?'sender':actor===to?'receiver':'rest'
-      const touching=(entry:DiscussionHandoff)=>actorFor(entry.source,workerFor(entry,team))===actor||actorFor(entry.target,workerFor(entry,team))===actor
+      const link=links.find(l=>l.to===actor)??links.find(l=>l.from===actor)
+      const point=actor===link?.from?'sender':actor===link?.to?'receiver':'rest'
+      const row=link?.entry??rows[index]!
+      const touching=(entry:DiscussionHandoff)=>involves(entry,actor,team)
       const past=rows.slice(0,index+1).findLastIndex(touching)
-      const choice=past<0?rows.findIndex(touching):past
       const last=rows[past]
       const own=rows.slice(0,index+1).findLast(r=>r.origin==='member'&&actorFor(r.source,workerFor(r,team))===actor)
-      const task=actor.role==='Worker'?team.tasks.find(t=>t.assignee===actor.member):actor.role==='Reviewer'?team.tasks.find(t=>t.contract?.resultType==='review'):undefined
+      const task=rows.slice(0,index+1).findLast(r=>r.task&&belongsTo(r.task,actor))?.task??team.tasks.find(t=>belongsTo(t,actor))
       const subject=actor.role==='Orchestrator'?tf("{0} 位 Worker · {1} 个阶段",workers.length,groupStages(rows).length):actor.role==='User'?
         (row.kind==='deliver'?row.body.split(' · ').map(p=>p.split('/').at(-1)).join(' · '):t("等待审阅通过")):actor.role==='Planner'?
         rows.find(r=>r.kind==='plan')?.body??actor.job:task?.subject??actor.job
       const status=point==='receiver'&&row.kind==='revise'?t("待修正")
-        :point==='receiver'&&row.kind==='deliver'?t("已交付"):point==='receiver'&&row.active?t("进行中")
+        :point==='receiver'&&row.kind==='deliver'?t("已交付"):point==='receiver'&&live&&row.active?t("进行中")
         :point==='receiver'?t("已接收"):point==='sender'&&row.origin==='member'?row.title
         :point==='sender'?row.kind==='deliver'?t("已交付"):row.kind==='review'?t("已送审"):t("已派单")
         :actor.role==='Orchestrator'&&last?t("已接收")
@@ -137,7 +155,7 @@ function SignalMap({team,rows,index,step,moving}:MapProps) {
       return <Button key={actor.id} className="signal-node" variant="ghost" size="inline" data-point={point}
         data-role={actor.role} data-member={actor.member} data-icon={actor.icon}
         style={{width:w,height:h,left:center(actor).x,top:center(actor).y}}
-        disabled={choice<0} onClick={()=>step(choice)}>
+        aria-pressed={inspection?.actorId===actor.id} onClick={()=>inspect(actor.id)}>
         {bubble?<span className="signal-quote" data-kind={row.kind} data-authored="1">{row.body.split('\n')[0]}</span>:null}
         <span className="signal-actor">
           <span className="signal-orb"><Icon path={glyphs[actor.icon]}/></span>
@@ -150,22 +168,45 @@ function SignalMap({team,rows,index,step,moving}:MapProps) {
   </div></div>
 }
 
-function Conversation({rows,index,step}:{rows:DiscussionHandoff[];index:number;step:(i:number)=>void}) {
+function Conversation({team,rows,index,actors,inspection,step,clear}:SceneProps & {step:(i:number)=>void;clear:()=>void}) {
   const rail=useRef<HTMLDivElement>(null)
+  const actor=actors.find(a=>a.id===inspection?.actorId)
+  const tasks=team.tasks.filter(task=>actor ? belongsTo(task,actor) : task.id===inspection?.taskId)
+  const entries=rows.slice(0,index+1).map((row,i)=>({row,i})).filter(({row})=>
+    !inspection || (actor ? involves(row,actor,team) : row.task?.id===inspection.taskId))
   useLayoutEffect(()=>{
     const el=rail.current
-    if(!el) return
+    if(!el || inspection) return
     // The native dialog is opened after the first layout effect.
     const follow=()=>{el.scrollTop=el.scrollHeight}
     follow()
     const frame=requestAnimationFrame(follow)
     return ()=>cancelAnimationFrame(frame)
-  },[index])
+  },[index,inspection])
+  useLayoutEffect(()=>{ if(rail.current && inspection) rail.current.scrollTop=0 },[inspection])
   const previous=rows.slice(0,index).findLastIndex(r=>r.origin==='member')
-  return <aside className="signal-talk">
-    <div className="signal-talk-title"><strong>{t("智能体讨论")}</strong><span>{tf("{0} 条交接记录",index+1)}</span></div>
-    <div className="signal-messages" ref={rail} role="log" aria-label={t("智能体讨论")}>
-      {rows.slice(0,index+1).map((r,i)=>{
+  return <aside className="signal-talk" data-inspect-actor={actor?.id} data-inspect-task={inspection?.taskId}>
+    <div className="signal-talk-title">
+      <strong>{actor?.title??(inspection?t("任务详情"):t("智能体讨论"))}</strong>
+      {inspection?<Button variant="ghost" size="xs" onClick={clear}>{t("完整讨论")}</Button>
+        :<span>{tf("{0} 条交接记录",index+1)}</span>}
+    </div>
+    <div className="signal-messages" ref={rail} role="log" aria-label={inspection?t("任务详情"):t("智能体讨论")}>
+      {inspection?<div data-signal-detail="">
+        {actor?<strong>{actor.job}</strong>:null}
+        {tasks.map(task=>{
+          const member=team.members.find(m=>m.name===task.assignee)
+          return <div key={task.id} data-detail-task={task.id}>
+            <strong data-authored="1">{task.subject}</strong>
+            {member?<small data-authored="1">{member.agent}{member.model?' · '+member.model:''}</small>:null}
+            {task.contract?.inputs.length?<span>{t("输入")} · <span data-authored="1">{task.contract.inputs.join(' · ')}</span></span>:null}
+            {task.contract?.outputs.length?<span>{t("输出")} · <span data-authored="1">{task.contract.outputs.join(' · ')}</span></span>:null}
+            {task.dependencies.length?<span>{t("任务依赖")} · <span data-authored="1">{task.dependencies.map(id=>team.tasks.find(t=>t.id===id)?.subject??id).join(' · ')}</span></span>:null}
+          </div>
+        })}
+        <small>{entries.length?tf("{0} 条交接记录",entries.length):t("尚无提交记录")}</small>
+      </div>:null}
+      {entries.map(({row:r,i})=>{
         const current=i===index
         return <Button key={i} variant="ghost" size="inline" className={current?'signal-message signal-current':i===previous?'signal-message signal-prior':'signal-message'}
           data-kind={r.kind} data-origin={r.origin} onClick={()=>step(i)}>
@@ -192,14 +233,16 @@ function stageDetails(rows:DiscussionHandoff[],index:number,{start,end}:Stage) {
 export function RoleSignal({snapshot,team,outcome}:Props) {
   const data = useRoleDiscussion(snapshot,team,outcome)
   if (!data.rows.length || team.captainSessionId !== snapshot.ownerSessionId || snapshot.team?.id !== team.id) return null
+  const live = snapshot.source==='live' && outcome.state==='active' && !team.finishedAt && !team.approvedPlanPaused
   const identity = JSON.stringify([snapshot.ownerSessionId,team.id,team.approvedPlan?.planId,snapshot.source,
-    outcome.state,!!team.approvedPlanPaused,data.rows.map(r=>[r.kind,r.task?.id,r.task?.attemptId,r.active])])
-  return <SignalPlayer key={identity} {...{snapshot,team,outcome}} {...data}/>
+    outcome.state,!!team.approvedPlanPaused,live?'live':data.rows.map(r=>[r.kind,r.task?.id,r.task?.attemptId,r.active])])
+  return <SignalPlayer key={identity} {...{snapshot,team,outcome,live}} {...data}/>
 }
 
-function SignalPlayer({snapshot,team,outcome,rows,shared}:Props & {rows:DiscussionHandoff[];shared?:string|undefined}) {
+function SignalPlayer({snapshot,team,outcome,rows,shared,live}:Props & {rows:DiscussionHandoff[];shared?:string|undefined;live:boolean}) {
   const [replay,setReplay] = useState<Replay>()
-  const live = snapshot.source==='live' && outcome.state==='active' && !team.finishedAt && !team.approvedPlanPaused
+  const [inspection,inspect] = useState<Inspection>()
+  const actors=actorsFor(team,rows)
   const mode = replay?.mode ?? (live?'live':'idle')
   const last = rows.length-1
   const index = replay?.index ?? last
@@ -212,6 +255,12 @@ function SignalPlayer({snapshot,team,outcome,rows,shared}:Props & {rows:Discussi
     return ()=>clearTimeout(timer)
   },[index,last,playing])
   function step(next:number){
+    if (live) {
+      const entry=rows[next]!
+      inspect(entry.task?{taskId:entry.task.id}:{actorId:entry.kind==='plan'?'plan':'lead'})
+      return
+    }
+    inspect(undefined)
     setReplay({mode:next===last?'ended':'paused',index:next})
   }
   const title = rows.find(r=>r.kind==='plan')?.body || team.goal
@@ -228,8 +277,8 @@ function SignalPlayer({snapshot,team,outcome,rows,shared}:Props & {rows:Discussi
       {shared?<small data-authored="1">{tf("同一模型分角色 · {0}",shared)}</small>:row.model?<small data-authored="1">{row.model}</small>:null}
     </div>
     <div className="signal-scene">
-      <SignalMap {...{team,rows,index,step}} moving={playing||mode==='paused'||!!(live&&row.active)}/>
-      <Conversation {...{rows,index,step}}/>
+      <SignalMap {...{team,rows,index,actors,live,inspection}} inspect={actorId=>inspect(inspection?.actorId===actorId?undefined:{actorId})} moving={playing||mode==='paused'}/>
+      <Conversation {...{team,rows,index,actors,live,inspection,step}} clear={()=>inspect(undefined)}/>
     </div>
     <div className="signal-stages">
       {stages.map(({start,end},i)=>{
@@ -242,18 +291,18 @@ function SignalPlayer({snapshot,team,outcome,rows,shared}:Props & {rows:Discussi
       })}
     </div>
     <div className="signal-controls">
-      <Button variant="ghost" size="sm" className="signal-toggle" onClick={()=>setReplay({mode:playing?'paused':'playing',index:replay&&mode!=='ended'?index:0})}>
+      <Button variant="ghost" size="sm" className="signal-toggle" disabled={live} onClick={()=>{inspect(undefined);setReplay({mode:playing?'paused':'playing',index:replay&&mode!=='ended'?index:0})}}>
         <Icon path={playing?controlGlyphs.pause:controlGlyphs.play}/>{toggle}
       </Button>
-      <Button variant="ghost" size="sm" disabled={!index} aria-label={t("上一步")} onClick={()=>step(index-1)}><Icon path={controlGlyphs.back}/></Button>
+      <Button variant="ghost" size="sm" disabled={live||!index} aria-label={t("上一步")} onClick={()=>step(index-1)}><Icon path={controlGlyphs.back}/></Button>
       <div className="signal-steps" role="group" aria-label={t("协作交接记录")}>
         {rows.map((entry,i)=><Button key={i} variant="ghost" size="inline" data-kind={entry.kind} data-reached={i<=index}
           aria-current={index===i?'step':undefined} aria-label={tf("第 {0} 次交接 · {1}",i+1,entry.title)}
-          onClick={()=>step(i)}><span/><small aria-hidden="true">{entry.title}</small></Button>)}
+          disabled={live} onClick={()=>step(i)}><span/><small aria-hidden="true">{entry.title}</small></Button>)}
       </div>
-      <Button variant="ghost" size="sm" disabled={index===last} aria-label={t("下一步")} onClick={()=>step(index+1)}><Icon path={controlGlyphs.next}/></Button>
+      <Button variant="ghost" size="sm" disabled={live||index===last} aria-label={t("下一步")} onClick={()=>step(index+1)}><Icon path={controlGlyphs.next}/></Button>
       <span className="signal-index">{String(index+1).padStart(2,'0')} / {String(rows.length).padStart(2,'0')}</span>
-      <Button variant="ghost" size="sm" disabled={!replay} onClick={()=>setReplay(undefined)}>{t("定位最新交接")}</Button>
+      <Button variant="ghost" size="sm" disabled={!replay&&!inspection} onClick={()=>{inspect(undefined);setReplay(undefined)}}>{t("定位最新交接")}</Button>
     </div>
     <div className="signal-readonly">{replay?t("仅读取交接记录，不会重新执行"):null}</div>
   </section>

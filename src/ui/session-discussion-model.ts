@@ -3,7 +3,7 @@ import {computed} from 'nanostores'
 import {useStore} from '@nanostores/react'
 import type {PlanItem, TeamSnapshot} from '../protocol/events.js'
 import type {RunOverview} from '../protocol/run-overview.js'
-import {currentReviewRound, reviewCycleTaskId, reviewDecision, validCycleHistory} from '../protocol/review-cycle.js'
+import {branchTeam, reviewBranches, currentReviewRound, reviewCycleTaskId, reviewDecision, validCycleHistory} from '../protocol/review-cycle.js'
 import type {OutcomeView} from './collaboration-outcome.js'
 import {stageLabel} from './run-explanation.js'
 import {$items} from './state/transcript.js'
@@ -13,6 +13,7 @@ import {$lang,t,tf} from './i18n/index.js'
 
 export type DiscussionRole = 'Planner' | 'Orchestrator' | 'Worker' | 'Reviewer' | 'User'
 export interface RoleDiscussion {
+  plan?: PlanItem | undefined
   rows: DiscussionHandoff[]
   shared?: string | undefined
   headline?: string | undefined
@@ -42,6 +43,7 @@ export function workerFor(row:DiscussionHandoff,team:TeamSnapshot) {
 }
 
 export function discussionRoleLabel(role: DiscussionRole, entry:DiscussionHandoff) {
+  if(role==='Reviewer' && entry.reviewerLabel) return entry.reviewerLabel
   if(role==='Worker' && entry.workerLabel) return entry.workerLabel
   return role === 'User' ? t("你") : role
 }
@@ -52,6 +54,7 @@ export type DiscussionHandoff = {
   kind: 'plan' | 'assign' | 'submit' | 'review' | 'revise' | 'repair' | 'pass' | 'block' | 'deliver'
   origin: 'system' | 'member'
   workerLabel?: string
+  reviewerLabel?: string
   source: DiscussionRole
   target: DiscussionRole
   title: string
@@ -78,6 +81,29 @@ export function projectRoleDiscussion(snapshot: RunOverview, team: TeamSnapshot,
   const cycle = team.approvedPlan?.reviewCycle
   const pipeline = team.pipeline
   if (team.scienceBatch || (cycle && !validCycleHistory(team)) || (pipeline && team.approvedPlan)) return {rows:[]}
+  if(cycle?.additional && team.approvedPlan){
+    // Project each chain independently so a return in A cannot advance B's review round.
+    // Only the full outcome can emit a delivery. Merge recorded events by actual time.
+    const workers=workersFor(team)
+    const branches=reviewBranches(team.approvedPlan)
+    const views=branches.map((branch,i)=>{
+      const local=branchTeam(team,branch)
+      const view=projectRoleDiscussion(snapshot, local, outcome, plan)
+      for(const row of view.rows){
+        const worker=workers.find(w=>w.member===workerFor(row,team))
+        if(worker) row.workerLabel=worker.title
+        if(row.task?.contract?.resultType==='review') row.reviewerLabel='Reviewer '+String(i+1).padStart(2,'0')
+      }
+      return view
+    })
+    const first=views[0]!
+    const byTime=(r:DiscussionHandoff)=>r.at??r.task?.updatedAt??0
+    const events=views.flatMap(v=>v.rows.filter(r=>r.task)).sort((a,b)=>byTime(a)-byTime(b))
+    const rows=[...first.rows.filter(r=>r.kind==='plan'),...events,...first.rows.filter(r=>r.kind==='deliver')]
+    const latest=rows.at(-1)
+    const headline=latest?discussionRoleLabel(latest.source,latest)+' → '+discussionRoleLabel(latest.target,latest)+' · '+latest.title:undefined
+    return {rows,headline,shared:views.every(v=>v.shared===first.shared)?first.shared:undefined}
+  }
   const ids = cycle ? [cycle.checkTaskId, ...Array.from({length:currentReviewRound(team) + 1}, (_,i) =>
     [reviewCycleTaskId(cycle.analyzeTaskId,i), reviewCycleTaskId(cycle.reviewTaskId,i)]).flat()] : pipeline?.taskIds
   if (!ids || new Set(ids).size !== ids.length) return {rows:[]}
@@ -153,5 +179,5 @@ export function useRoleDiscussion(snapshot: RunOverview, team: TeamSnapshot, out
   const plan = useStore(useMemo(() => computed(source ?? $items, items => source ? items.findLast((item):item is PlanItem =>
     item.type === 'plan' && matchesPlan(item,teamId,planId,version)) : undefined),[source,teamId,planId,version]))
   const language = useStore($lang)
-  return useMemo(() => projectRoleDiscussion(snapshot,team,outcome,plan),[snapshot,team,outcome,plan,language])
+  return useMemo(() => ({...projectRoleDiscussion(snapshot,team,outcome,plan),plan}),[snapshot,team,outcome,plan,language])
 }

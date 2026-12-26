@@ -1,5 +1,5 @@
 /** Pure read-only projection of one overview. It never schedules, reads files or retries. */
-import {validCycleHistory,currentReviewRound,reviewCycleTaskId,reviewDecision,revisionLimitReached} from './review-cycle.js'
+import {reviewBranches,branchTeam,validCycleHistory,currentReviewRound,reviewCycleTaskId,reviewDecision,revisionLimitReached} from './review-cycle.js'
 import type {RunOverview} from './run-overview.js'
 import type {TeamSnapshot} from './events.js'
 import type {TaskReceipt} from './task-contract.js'
@@ -157,8 +157,22 @@ function approvedStages(team:TeamSnapshot){
   sameVersions(proof.check.receipt!.versions!.inputs,binding.externalInputs)
  return {check,analysis,review,final,round,valid}
 }
+/** Reuse the single-branch proof. Nothing in a branch alone grants final delivery. */
+export function approvedBranchStates(team:TeamSnapshot){
+ const binding=team.approvedPlan
+ if(!binding?.reviewCycle||!validCycleHistory(team))return []
+ return reviewBranches(binding).map(branch=>{
+  const local=branchTeam(team,branch)
+  return {branch,local,...approvedStages(local)}
+ })
+}
+
 function scopeApprovedResult(result:OutcomeView,team:TeamSnapshot,task:Task):OutcomeView{
- const {check,analysis,review,final}=approvedStages(team)
+ const branches=approvedBranchStates(team)
+ const selected=branches.find(b=>b.local.tasks.some(t=>t.id===task.id))
+ if(!selected)return inspection(view('unverified','inspect-recovery'),result.artifacts)
+ const {check,analysis,review}=selected
+ const final=branches.every(b=>b.final)
  if(task!==check&&task!==analysis&&task!==review)return inspection(view('history','inspect-artifacts'),result.artifacts)
  const scope=final&&task!==check?'final':'stage'
  return {...result,acceptanceScope:scope,pendingReview:!final&&!!review&&activeTask(review),
@@ -281,7 +295,21 @@ function overallTeam(snapshot:RunOverview,team:TeamSnapshot):OutcomeView {
   }
   return view('blocked','inspect-recovery',team.approvedPlanPauseReason)
  }
- if(team.approvedPlan?.reviewCycle)return approvedCycleOutcome(snapshot,team)
+ if(team.approvedPlan?.reviewCycle){
+  if(!team.approvedPlan.reviewCycle.additional)return approvedCycleOutcome(snapshot,team)
+  const branches=approvedBranchStates(team)
+  if(!branches.length)return view('unverified','inspect-recovery')
+  const outcomes=branches.map(b=>approvedCycleOutcome(snapshot,b.local))
+  const combined=combineOutcomes(outcomes)!
+  if(combined.state==='accepted'){
+   const outputs=combined.artifacts.map(a=>a.version.path)
+   if(!branches.every(b=>b.final)||new Set(outputs).size!==outputs.length)return view('unverified','inspect-recovery')
+   return combined
+  }
+  // Never promote an accepted sibling while another branch awaits a revision or review.
+  return {...combined,inspectionArtifacts:outcomes.flatMap(o=>[...o.inspectionArtifacts,
+   ...o.artifacts.map(a=>({...a,scope:'stage' as const}))])}
+ }
  if(team.scienceBatch)return batchOutcome(snapshot,team)
  if(team.pipeline)return pipelineOutcome(snapshot,team)
  return combineOutcomes(team.tasks.map(task=>taskOutcome(snapshot,team,task)))??view(snapshot.source==='live'?'unverified':'history','inspect-feedback')

@@ -1,6 +1,7 @@
 import {taskTrace} from '../orchestration/task-trace.js'
 import {advanceApprovedReview,verifyRevisionTarget} from './approved-revisions.js'
-import {approvedTaskSettings} from './approved-plan.js'
+import {branchForTask} from '../protocol/review-cycle.js'
+import {approvedTaskSettings,assertBranchFiles} from './approved-plan.js'
 import {prepareApprovedReviewReservations,approvedReviewAdmission,resumeApprovedReviewReservations,releaseApprovedReviewReservations} from './approved-plan-budget.js'
 import {childDiagnostics} from '../subagent/diagnostics.js'
 import {assertFileVersions,versionInputReceipt,finalizeTaskVersions,validateVersionReceipt} from '../artifacts/task-versions.js'
@@ -295,6 +296,8 @@ export class 团队调度器 {
     if(team.approvedPlan&&this.opts.orchestration){try{prepareApprovedReviewReservations(team,this.opts.orchestration)}catch(error){this.改(teamId,t=>{t.approvedPlanPaused=true;t.approvedPlanPauseReason=String(error).slice(0,8000);发消息(t,{from:'captain',to:'captain',content:t.approvedPlanPauseReason},this.now())});return}}
     if(!this.preparePipelineReviewReservations(teamId))return
     for (const m of team.members) {
+      // A four-role turn can fail synchronously before reaching its first await.
+      if(team.approvedPlan?.reviewCycle&&this.stoppedTeams.has(teamId))return
       if (m.status === "removed") continue
       if (this.跑着.has(`${teamId}/${m.name}`)) continue
       if (this.跑着.size >= 团队上限.maxConcurrent) return
@@ -344,7 +347,7 @@ export class 团队调度器 {
           const 派单 = 派单文本(最新, 任务.id)
           void this.起一轮(teamId, m.name, { taskId: 任务.id, attemptId }, 派单)
         } catch (e) {
-          if(team.pipeline&&attemptId){
+          if((team.pipeline||team.approvedPlan?.reviewCycle)&&attemptId){
             // A claim can be durable even though its observer/read failed before admission.
             // No backend owns this token yet; keep all real siblings fenced until they drain.
             this.stoppedTeams.add(teamId)
@@ -355,7 +358,8 @@ export class 团队调度器 {
               if(claim?.status==='claimed'&&claim.attemptId===attemptId){
                 结算(paused,任务.id,attemptId,{ok:false,output:reason},this.now());delete claim.attemptId
               }
-              recoverScienceBatch(paused,this.now());recoverPipeline(paused,this.now(),reason)
+              if(paused.approvedPlan?.reviewCycle){paused.approvedPlanPaused=true;paused.approvedPlanPauseReason=reason.slice(0,8000)}
+              else {recoverScienceBatch(paused,this.now());recoverPipeline(paused,this.now(),reason)}
               if(!this.hasActiveTeam(teamId))recoverTeamExecution(paused)
               写团队(this.dir(teamId),paused)
               try{this.opts.onChange(paused)}catch(notification){console.error('[团队] 暂停通知失败',notification)}
@@ -449,17 +453,19 @@ export class 团队调度器 {
         try {
           reportExecutionStage('preflight')
           if(runSignal.aborted)return{ok:false,output:'',error:'已中止'}
+          if(team.approvedPlan?.reviewCycle?.additional)assertBranchFiles(team,this.workspace)
           if(assignment&&team.approvedPlan?.reviewCycle)await verifyRevisionTarget(team,assignment,this.workspace,runSignal)
           const inputProblem=settings?.contract?taskInputReceipt(settings.contract,this.opts.跑.context.cwd):undefined
           if(inputProblem)return{ok:false,output:'',error:inputProblem.reason??inputProblem.summary,receipt:inputProblem}
           const versionProblem=!m.botId?await versionInputReceipt(settings,this.opts.跑.context.cwd,runSignal):undefined
           if(versionProblem)return{ok:false,output:'',error:versionProblem.reason??versionProblem.summary,receipt:versionProblem}
           reportExecutionStage('execution')
-          const reviewInputs=team.approvedPlan?.reviewCycle&&settings?.contract?.resultType==='review'
-            ? team.approvedPlan.externalInputs : undefined
+          const reviewInputs=assignment&&team.approvedPlan?.reviewCycle&&settings?.contract?.resultType==='review'
+            ? branchForTask(team,assignment.id)!.approvedPlan!.externalInputs : undefined
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
           const result=await backend(runSignal)
           diagnostics=childDiagnostics(result)
+          if(team.approvedPlan?.reviewCycle?.additional)assertBranchFiles(team,this.workspace)
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
           if(result.ok&&settings?.contract&&!result.receipt){
             reportExecutionStage('acceptance')
@@ -566,22 +572,32 @@ export class 团队调度器 {
       if(this.跑着.get(key)===ctrl){this.跑着.delete(key);this.botTurns.delete(key)}
       try{
         const paused=this.读(teamId)
-        if(paused.pipeline){
+        if(paused.pipeline||paused.approvedPlan?.reviewCycle){
           // This turn has drained, but its settlement may be the write that failed.
           // Close only its own still-current attempt; siblings stay live until they drain.
           const orphan=任务?paused.tasks.find(task=>task.id===任务.taskId):undefined
           if(orphan&&任务&&orphan.attemptId===任务.attemptId&&['claimed','in_progress'].includes(orphan.status)){
             结算(paused,任务.taskId,任务.attemptId,{ok:false,output:reason},this.now());delete orphan.attemptId
           }
-          recoverScienceBatch(paused,this.now())
-          recoverPipeline(paused,this.now(),'阶段保存或通知失败，流程已暂停；核对检查点后显式恢复')
+          if(paused.approvedPlan?.reviewCycle){
+            paused.approvedPlanPaused=true
+            paused.approvedPlanPauseReason=reason.slice(0,8000)
+            const drained=找成员(paused,member)
+            if(drained?.status==='working'&&!this.跑着.has(key))drained.status='idle'
+          }else{
+            recoverScienceBatch(paused,this.now())
+            recoverPipeline(paused,this.now(),'阶段保存或通知失败，流程已暂停；核对检查点后显式恢复')
+          }
           if(!this.hasActiveTeam(teamId))recoverTeamExecution(paused)
           写团队(this.dir(teamId),paused);snapshot=paused
           // Persist the pause independently of the observer which may have caused the failure.
           try{this.opts.onChange(paused)}catch(notification){console.error('[团队] 暂停通知失败',notification)}
         }
       }catch(pauseError){console.error('[团队] 暂停检查点未能保存，核对记录后需重开恢复',pauseError)}
-      if (snapshot && !ended) this.opts.onTurn?.({runId, team: snapshot, member, taskId: 任务?.taskId, phase: "end", ok: false, error: reason})
+      if (snapshot && !ended) {
+        try { this.opts.onTurn?.({runId, team: snapshot, member, taskId: 任务?.taskId, phase: "end", ok: false, error: reason}) }
+        catch(notification){if(!snapshot.approvedPlan?.reviewCycle)throw notification;console.error('[团队] 暂停通知失败',notification)}
+      }
     } finally {
       if (this.跑着.get(key) === ctrl) {this.跑着.delete(key); this.botTurns.delete(key)}
       try{this.releasePipelineReviewReservations(this.读(teamId))}catch(error){

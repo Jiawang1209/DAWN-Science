@@ -30,3 +30,45 @@ it('keeps the original outcome entry and does not enable navigation without an o
  view.rerender(<RunOverview client={client} sessionId="owner"/>);await act(async()=>{})
  expect(screen.getByRole('button',{name:'展开流程工作台'})).toBeTruthy()
 })
+
+it('keeps the planner signal and explicit approval inside the Team dock before any work is dispatched',async()=>{
+ const {stageContract}=await import('../../src/protocol/science-pipeline.js')
+ const stages=['check','analyze','review'] as const
+ const tasks=stages.map((stage,i)=>{
+  const contract=stageContract({inputs:['input.csv'],outputs:['mean.csv'],requireExecution:true},stage)
+  return {id:stage,goal:stage,role:stage,title:stage,review:stage==='review',acceptance:'reviewed',
+   inputs:contract.inputs,outputs:contract.outputs,dependencies:i?[stages[i-1]!]:[],execution:{agent:stage,contract}}
+ })
+ const plan={type:'plan' as const,id:'plan:p',planId:'p',version:1,title:'均值',status:'proposed' as const,
+  planner:{id:'pi',role:'planner' as const,mode:'four-role' as const,startedAt:1,submittedAt:2,provider:'local',model:'fixture',reads:[]},
+  markdown:serializeTaskArrangement({mode:'science',dispatch:'team-v1',independentReview:true,rationale:'table',maxRevisions:1,questions:[],tasks})}
+ const get=vi.fn().mockImplementation(async(op:string)=>op==='answerPlan'?{executionTeamId:'plan_fixture'}:empty)
+ const client={get} as unknown as WorkbenchClient
+ const advisor={task:'均值',planning:true,onGenerate:vi.fn(async()=>{})}
+ const view=render(<RunOverview client={client} sessionId="owner" autoArrangement={advisor}/>)
+ await act(async()=>{})
+ const form=document.querySelector('.orchestration-advisor')
+ expect(form).toBeTruthy()
+ for(let i=0;i<3;i++){
+  view.rerender(<RunOverview client={client} sessionId="owner" planningGoal="均值" autoArrangement={{...advisor,busy:true}}/>)
+  expect(document.querySelectorAll('.research-dock')).toHaveLength(1)
+  expect(document.querySelector('.orchestration-advisor')).toBe(form)
+ }
+ expect(document.querySelector('.research-dock[data-preparing="planning"]')?.textContent).toContain('Planner 正在拆解研究任务')
+ expect(document.querySelector('.research-dock [data-running-task="plan"] .research-pulse')).toBeTruthy()
+ view.rerender(<RunOverview client={client} sessionId="owner" autoArrangement={{...advisor,plan}}/>)
+ expect(document.querySelectorAll('.research-dock')).toHaveLength(1)
+ expect(screen.queryByText('Planner 正在拆解研究任务')).toBeNull()
+ expect(document.querySelector('.research-dock .research-pulse')).toBeNull()
+ expect(document.querySelector('.research-dock .plan-card')).toBeNull()
+ fireEvent.click(screen.getByRole('button',{name:'核对并批准方案'}))
+ expect(document.querySelector('.research-dock .plan-card')).toBeTruthy()
+ expect(get.mock.calls.filter(([op])=>op==='answerPlan')).toEqual([])
+ fireEvent.click(screen.getByRole('button',{name:'照这个做'}))
+ await act(async()=>{})
+ expect(get.mock.calls.filter(([op])=>op==='answerPlan')).toEqual([
+  ['answerPlan',{sessionId:'owner',planId:'p',action:'approve'}],
+  ['answerPlan',{sessionId:'owner',planId:'p',action:'execute'}],
+ ])
+ expect(screen.queryByRole('dialog')).toBeNull()
+})

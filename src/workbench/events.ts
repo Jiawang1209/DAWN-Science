@@ -604,6 +604,11 @@ export class SessionTranscripts {
         this.bump(sessionId, e, { type: "team", team: event.team })
         return
       }
+      case "research_summary": {
+        if (event.sessionId === sessionId && e.kind === "native" && !e.子转录 && !e.items.some(x => x.id === event.item.id))
+          this.putItem(sessionId, e, event.item)
+        return
+      }
 
       /**
        * 一版方案交上来了 / 状态变了（先出方案，2026-09-27）：按 `plan:<planId>` 整条覆盖，同一张卡原地变。

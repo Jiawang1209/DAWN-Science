@@ -24,11 +24,33 @@ export function taskEvidenceMetadata(record:RouteToolEvidence){
   ...(path!==undefined?{path:field('path',path)}:{}),
   ...(record.filesWritten?{filesWritten:record.filesWritten.slice(0,2).map((p,i)=>field(`filesWritten.${i}`,p)),filesWrittenOmitted:Math.max(0,record.filesWritten.length-2)}:{}),truncatedFields}
 }
-export const taskEvidenceTag=(record:RouteToolEvidence)=>`[task_tool_evidence] ${JSON.stringify(taskEvidenceMetadata(record))}`
-export function appendTaskEvidence<T extends {content?:{type?:string;text?:string}[]}>(result:T,record:RouteToolEvidence):T {
- return{...result,content:[...(result.content??[]),{type:'text',text:taskEvidenceTag(record)}]}
+export const taskEvidenceTag=(record:RouteToolEvidence,shortRef?:string)=>`[task_tool_evidence] ${JSON.stringify({...taskEvidenceMetadata(record),shortRef})}`
+export function appendTaskEvidence<T extends {content?:{type?:string;text?:string}[]}>(result:T,record:RouteToolEvidence,shortRef?:string):T {
+ return{...result,content:[...(result.content??[]),{type:'text',text:taskEvidenceTag(record,shortRef)}]}
 }
 export class TaskSubmission {
+ // Advertise only references actually emitted by this turn. The saved result
+ // and every acceptance check still use the full, unique provider call ID.
+ private readonly aliases = new Map<string,string>()
+ shortRef(record:RouteToolEvidence) {
+  if (!positiveReferenceKinds(record).length || bounded(record.toolCallId)!==record.toolCallId) return
+  const key = 'E' + (this.aliases.size + 1)
+  this.aliases.set(key,record.toolCallId)
+  return key
+ }
+ private resolveRefs(result:TaskResult,proof:readonly RouteToolEvidence[]) {
+  if (!this.aliases.size) return
+  const known = new Set(proof.map(r => r.toolCallId))
+  for (const field of [result.execution,result.verification]) {
+   if (!field.toolCallIds) continue
+   field.toolCallIds = field.toolCallIds.map(id => {
+    const original = this.aliases.get(id)
+    if (!original) return id
+    if (known.has(id) && id!==original) throw Error('短编号与原始编号冲突，请使用完整的原始调用记录')
+    return original
+   })
+  }
+ }
  private active=0
  private validating=false
  private committed:{result:TaskResult;receipt:TaskReceipt}|undefined
@@ -53,8 +75,9 @@ export class TaskSubmission {
    if(this.validating)throw new Error('正在核验内容版本，不能重复提交')
    if(this.active)throw new Error('仍有工具执行中，请等待排空后再提交')
    const result=TaskResultSchema.parse(value)
-   if(Buffer.byteLength(JSON.stringify(result),'utf8')>64*1024)throw new Error('提交结果超过 64 KiB，请缩短摘要和数据')
    const proof=structuredClone([...this.evidence()])
+   this.resolveRefs(result,proof)
+   if(Buffer.byteLength(JSON.stringify(result),'utf8')>64*1024)throw new Error('提交结果超过 64 KiB，请缩短摘要和数据')
    let receipt=acceptTaskResult(this.contract,JSON.stringify(result),proof,this.workspace)
    if(receipt.state==='invalid')throw new Error(receipt.reason??'未通过验收')
    if(this.versions||this.contract.acceptance){
@@ -83,8 +106,11 @@ export class TaskSubmission {
   const phase=this.committed?'sealed':aborted?'cancelled':this.validating?'validating':this.active?'draining':'correctable'
   return{recorded:false,phase,retryable:phase==='correctable',...(this.committed?{sealedState:this.committed.receipt.state}:{}),error:bounded(message,512),errorTruncated:bounded(message,512)!==message,
    fieldErrors:issues.slice(0,12).map(issue=>{const path=issue.path.map(String).join('.')||'$',clippedPath=bounded(path),clippedMessage=bounded(issue.message,160);return{path:clippedPath,message:clippedMessage,truncated:clippedPath!==path||clippedMessage!==issue.message}}),fieldErrorsOmitted:Math.max(0,issues.length-12),
-   contract,referenceChoices,evidenceCatalog:{entries:evidence.slice(-catalogLimit).map(taskEvidenceMetadata),total:evidence.length,omitted:Math.max(0,evidence.length-catalogLimit)},
-   instruction:phase==='sealed'?'本轮已有正式结果，工具已冻结；不能再次提交或追加执行。':phase==='cancelled'?'当前调用已取消，不能在已停止的调用中重试；交还主 agent 核对。':phase==='validating'?'已有提交正在核验，请等待本次提交结束，不要重复提交。':phase==='draining'?'等待所有工具执行排空后再修正提交；不能并发追加提交。':'修正后可在本轮再次提交；仅引用本任务实际证据中未截断的 toolCallId。截断字段不完整；原冻结契约仍为准。工具完成不代表科学结论正确。'}
+   contract,referenceChoices,evidenceCatalog:{entries:recent.map(record=>{
+    const shortRef=[...this.aliases].find(([,id])=>id===record.toolCallId)?.[0]
+    return {...taskEvidenceMetadata(record),...(shortRef?{shortRef}:{})}
+   }),total:evidence.length,omitted:Math.max(0,evidence.length-catalogLimit)},
+   instruction:phase==='sealed'?'本轮已有正式结果，工具已冻结；不能再次提交或追加执行。':phase==='cancelled'?'当前调用已取消，不能在已停止的调用中重试；交还主 agent 核对。':phase==='validating'?'已有提交正在核验，请等待本次提交结束，不要重复提交。':phase==='draining'?'等待所有工具执行排空后再修正提交；不能并发追加提交。':'修正后可在本轮再次提交；优先在 toolCallIds 中使用对应记录的 shortRef（如有），也可逐字复制本任务未截断的 toolCallId。截断字段不完整；原冻结契约仍为准。工具完成不代表科学结论正确。'}
  }
  /** Read-only delivery observations. This neither submits nor proves scientific acceptance/current file bytes. */
  checkpoint(aborted=false){
@@ -135,5 +161,5 @@ export class TaskSubmission {
  receipt():TaskReceipt|undefined{return this.committed?structuredClone(this.committed.receipt):undefined}
  sealedEvidence():RouteToolEvidence[]|undefined{return this.proof?structuredClone(this.proof):undefined}
  observation(){return{submissionAttempts:this.attempts,invalidSubmissions:this.invalid}}
- tool(){return{name:'submit_task_result',label:'submit_task_result',description:'正式提交本轮最终任务结果；参数错误可当轮修正。成功提交（含 blocked）后冻结后续工具，不能追加写入、执行或委派。',parameters:taskResultParameters(this.contract),execute:async(_id:string,params:unknown,signal?:AbortSignal)=>this.submit(params,signal)}}
+ tool(){return{name:'submit_task_result',label:'submit_task_result',description:'正式提交本轮最终任务结果。toolCallIds 优先填写本轮 task_tool_evidence 标签中的 shortRef（如有），否则逐字引用完整 toolCallId；参数错误可当轮修正。成功提交（含 blocked）后冻结后续工具，不能追加写入、执行或委派。',parameters:taskResultParameters(this.contract),execute:async(_id:string,params:unknown,signal?:AbortSignal)=>this.submit(params,signal)}}
 }

@@ -7,12 +7,13 @@ import {fileIdentity} from '../artifacts/blobs.js'
 import {scienceReadinessIssue,type ScienceAcceptance} from '../protocol/science-acceptance.js'
 import type {RouteToolEvidence} from '../runtime/analysis-route-evidence.js'
 import {probeScienceEnvironment,isolatedScriptCommand} from './science-environment.js'
-export async function runControlledScience(spec:ScienceAcceptance|undefined,cwd:string,params:Record<string,unknown>,signal?:AbortSignal,declaredPaths:readonly string[]=[]):Promise<{content:{type:string;text:string}[];isError?:boolean;details?:unknown;scienceExecution?:RouteToolEvidence['scienceExecution']}|undefined>{
+import type {IsolatedExecution} from '../subagent/isolated-execution.js'
+export async function runControlledScience(spec:ScienceAcceptance|undefined,cwd:string,params:Record<string,unknown>,signal?:AbortSignal,declaredPaths:readonly string[]=[],isolated?:IsolatedExecution):Promise<{content:{type:string;text:string}[];isError?:boolean;details?:unknown;scienceExecution?:RouteToolEvidence['scienceExecution']}|undefined>{
  const readiness=scienceReadinessIssue(spec);if(readiness)throw new Error(readiness)
  if(spec?.environment?.language==='r')return // Ordinary R execution remains available; no unverified reuse proof.
  if(!spec?.environment||!isolatedScriptCommand(spec.environment.language,spec.scriptPath,params.command))return
  if(signal?.aborted)throw new Error('受控执行已取消')
- const before=await probeScienceEnvironment(spec.environment.language,cwd,signal)
+ const before=await probeScienceEnvironment(spec.environment.language,cwd,signal,isolated)
  if(before.state!=='known'||!before.executable||spec.environment.state==='known'&&before.fingerprint!==spec.environment.fingerprint)throw new Error('隔离解释器环境未知或已变化，未执行')
  const options={maxBytes:2*1024*1024,timeoutMs:5000,...(signal?{signal}:{})},script=await fileIdentity(cwd,spec.scriptPath,options)
  const timeout=typeof params.timeout==='number'&&Number.isFinite(params.timeout)?Math.max(1,Math.min(600,params.timeout)):120
@@ -21,7 +22,9 @@ export async function runControlledScience(spec:ScienceAcceptance|undefined,cwd:
  const marker=`DAWN_SCIENCE_DONE_${randomUUID().replaceAll('-','')}:`
  const python=sciencePythonBootstrap(spec.scriptPath,[...new Set([spec.scriptPath,spec.resultPath,spec.reportPath,...(spec.numeric?[spec.numeric.dataPath]:[]),...declaredPaths])],marker)
  const result=await new Promise<{text:string;failed:boolean;dependenciesBound:boolean}>((resolve,reject)=>{
-  const child=spawn(before.executable!,['-I','-B','-c',python],{cwd,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true})
+  const file=before.executable!,args=['-I','-B','-c',python]
+  const invocation=isolated?isolated.command(file,args):{file,args,env:undefined}
+  const child=spawn(invocation.file,invocation.args,{cwd,env:invocation.env,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true})
   const chunks:Buffer[]=[];let size=0,failure:string|undefined,spawnError:Error|undefined,completedCode:number|undefined,dependenciesBound=false
   const stop=(reason:string)=>{failure??=reason;killOwnedProcessTree(child)}
   const abort=()=>stop('受控执行已取消')
@@ -35,7 +38,7 @@ export async function runControlledScience(spec:ScienceAcceptance|undefined,cwd:
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort()
  })
  if(signal?.aborted)throw new Error('受控执行已取消')
- const after=await probeScienceEnvironment(spec.environment.language,cwd,signal),actual=await fileIdentity(cwd,spec.scriptPath,options)
+ const after=await probeScienceEnvironment(spec.environment.language,cwd,signal,isolated),actual=await fileIdentity(cwd,spec.scriptPath,options)
  const stable=!result.failed&&result.dependenciesBound&&after.state==='known'&&after.fingerprint===before.fingerprint&&actual.sha256===script.sha256&&actual.bytes===script.bytes
  return{content:[{type:'text',text:result.text||'受控解释器执行完成（无标准输出）'}],...(result.failed?{isError:true}:{}),...(stable?{scienceExecution:{script:{path:spec.scriptPath,sha256:script.sha256,bytes:script.bytes},environmentFingerprint:before.fingerprint!,dependencyBound:true}}:{})}
 }

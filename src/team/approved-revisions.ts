@@ -54,6 +54,7 @@ export async function verifyRevisionTarget(team: 团队, task: 任务, workspace
   const files = previous?.receipt?.versions?.outputs
   if (!previous || !files?.length || !supersededInCycle(team,previous)) throw Error('修正前缺少上一版分析产物')
   await assertFileVersions(workspace,files,signal)
+  return files
 }
 
 /** Advance inside the scheduler's existing read/modify/write. Each round appends a pair atomically.

@@ -39,8 +39,16 @@ export function arrangementRequestContent(text:string):string | undefined {
 const line=z.string().trim().min(1).max(2000).refine(s=>!/[\r\n\u0000]/.test(s),'字段必须是单行文本')
 const id=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
 const path=WorkspaceRelativePathSchema.pipe(line).refine(s=>s.length<=512)
-const task=z.object({id,title:line,goal:line,role:line,inputs:z.array(path).max(24),outputs:z.array(path).max(24),dependencies:z.array(id).max(12),acceptance:line,review:z.boolean(),execution:z.object({agent:line,contract:TaskContractSchema}).strict().optional()}).strict()
-export const TaskArrangementSchema=z.object({maxRevisions:z.number().int().min(0).max(2).optional(),dispatch:z.literal('team-v1').optional(),mode:z.enum(['single','parallel','chain','science']),rationale:line,independentReview:z.boolean(),tasks:z.array(task).min(1).max(12),questions:z.array(line).max(12)}).strict().superRefine((p,ctx)=>{
+const executionHint='仅含 agent（名册 name）和嵌套对象 contract。access、submission、resultType、inputs、outputs、requireExecution、requireReview 均放入 contract。'
+const task=z.object({
+ id,title:line,goal:line,role:line,inputs:z.array(path).max(24),outputs:z.array(path).max(24),
+ dependencies:z.array(id).max(12),acceptance:line.describe('本任务单行验收标准。只读核查和审阅不检查运行环境或执行代码。'),
+ review:z.boolean().describe('仅独立审阅任务为 true。'),
+ execution:z.object({agent:line,contract:TaskContractSchema}).strict().describe(executionHint).optional(),
+}).strict()
+export const TaskArrangementSchema=z.object({maxRevisions:z.number().int().min(0).max(2).optional(),dispatch:z.literal('team-v1').optional(),mode:z.enum(['single','parallel','chain','science']),rationale:line,independentReview:z.boolean(),tasks:z.array(task).min(1).max(12),
+ questions:z.array(line).max(12).describe('必填字符串数组。无待确认项写 []，有问题写 ["问题正文"]，不能写成字符串、对象或 null。'),
+}).strict().superRefine((p,ctx)=>{
  const fail=(message:string)=>ctx.addIssue({code:'custom',message})
  if(p.maxRevisions!==undefined&&(!p.dispatch||p.mode!=='science'))fail('自动修正仅适用于可执行的科研流程')
  if(p.dispatch&&p.tasks.some(t=>!t.execution))fail('可执行安排必须为每个任务声明执行者与契约')
@@ -66,7 +74,11 @@ export const TaskArrangementSchema=z.object({maxRevisions:z.number().int().min(0
  }
 })
 /** Input-only host references are expanded before the ordinary arrangement is persisted. */
-export const TaskArrangementInputSchema=z.object({...TaskArrangementSchema.shape,tasks:z.array(task.extend({execution:z.object({agent:line,contract:TaskContractSchema.optional(),contractRef:z.string().max(160).optional()}).strict().refine(e=>!!e.contract!==!!e.contractRef,'执行契约和引用必须且只能提供一个').optional()})).min(1).max(12)}).strict()
+export const TaskArrangementInputSchema=z.object({...TaskArrangementSchema.shape,tasks:z.array(task.extend({
+ execution:z.object({agent:line,contract:TaskContractSchema.optional(),contractRef:z.string().max(160).optional()}).strict()
+  .refine(e=>!!e.contract!==!!e.contractRef,'执行契约和引用必须且只能提供一个')
+  .describe(executionHint+'有精确目录引用时可用 contractRef 代替整个 contract，二者不可同时提交。').optional(),
+})).min(1).max(12)}).strict()
 export type TaskArrangementInput=z.infer<typeof TaskArrangementInputSchema>
 export type TaskArrangement=z.infer<typeof TaskArrangementSchema>
 export const arrangementHeading='## 任务安排（自动安排）'

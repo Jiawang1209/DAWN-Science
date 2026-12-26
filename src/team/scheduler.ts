@@ -16,7 +16,8 @@ import {assertFileVersions,versionInputReceipt,finalizeTaskVersions,validateVers
  * 一个会话一个调度器。旧子 agent 使用独立子进程；托管 Bot 使用注入的 Native 执行器与各自持久会话。
  */
 import {acceptTaskResult,taskInputReceipt,taskPrompt,TaskSettingsSchema,type TaskSettings} from "../orchestration/task-contract.js"
-import {taskOutputReservation} from "../bot/output-locks.js"
+import {prepareWorkerWorkspace} from './worker-workspace.js'
+import {isolatedWorkerReservation,taskOutputReservation} from "../bot/output-locks.js"
 import {reportExecutionStage} from '../orchestration/execution-context.js'
 import {advanceScienceBatch,recoverScienceBatch} from './science-batch.js'
 import {runScienceSummary} from './science-summary.js'
@@ -406,7 +407,8 @@ export class 团队调度器 {
       const def = m.frozenAgentDefinition??this.opts.定义().find((d) => d.name === m.agent)
       this.opts.onTurn?.({ runId, team, member, taskId: 任务?.taskId, phase: "start" })
       let 结果: 成员轮结果
-      const backend = async (runSignal: AbortSignal): Promise<成员轮结果> => {
+      const isolated = !!(team.approvedPlan && assignment && !m.botId && settings?.scope.access === 'workspace-exec')
+      const backend = async (runSignal: AbortSignal, privateRoot?: string): Promise<成员轮结果> => {
         if(team.scienceBatch?.aggregateTaskId===任务?.taskId&&m.name==='aggregate'&&settings)return runScienceSummary(team,settings,this.workspace,runSignal)
         if (m.botId && this.opts.memberRunner) {
           try {
@@ -424,11 +426,11 @@ export class 团队调度器 {
           const 成员目录 = join(this.dir(teamId), m.sessionDir)
           return await 跑一轮(
             {
-              ...(settings?{settings}:{}),
+              ...(settings?{settings:privateRoot ? {...settings, isolatedExecution:true as const} : settings}:{}),
               definition: def,
               memberName: member,
               teamId,
-              prompt,
+              prompt: privateRoot ? prompt + '\n本轮在独立工作目录中运行。只使用当前目录的相对路径，输入为只读副本。返工时已复制被退回的产物。临时文件仅写入本轮 TMPDIR，不使用固定 /tmp 路径，不访问父目录、其他项目或网络。仅声明的产物会交回，运行脚本后回读并简明提交统计值和局限。' : prompt,
               systemPrompt: 成员人设(def.systemPrompt, team, m),
               sessionDir: 成员目录,
               // A review reads the current evidence in a fresh context, even during re-review.
@@ -438,7 +440,7 @@ export class 团队调度器 {
             },
             {
               childOf: this.opts.跑.childOf,
-              context: routeContext,
+              context: privateRoot ? { ...routeContext, cwd: privateRoot } : routeContext,
               signal: runSignal,
               timeoutMs: this.opts.turnTimeoutMs ?? 30 * 60_000,
               onCall: (name, params) => this.答成员(teamId, member, name, params),
@@ -448,35 +450,56 @@ export class 团队调度器 {
       }
       const execute=async(runSignal:AbortSignal):Promise<成员轮结果>=>{
         const record=(result:成员轮结果):成员轮结果=>({...result,...(result.evidence?{trace:taskTrace(result.evidence)}:{}),...(result.receipt?.versions&&this.opts.recordReceipt?{receipt:this.opts.recordReceipt(result.receipt)}:{})})
-        const release=settings&&!m.botId?await taskOutputReservation(this.opts.跑.context.cwd,settings,runSignal):()=>{}
+        const release = settings && isolated
+          ? await isolatedWorkerReservation(this.workspace, settings.scope.inputs, settings.scope.outputs, runSignal)
+          : settings && !m.botId ? await taskOutputReservation(this.workspace,settings,runSignal) : ()=>{}
+        let copy: Awaited<ReturnType<typeof prepareWorkerWorkspace>> | undefined
         let diagnostics:ReturnType<typeof childDiagnostics>={}
         try {
           reportExecutionStage('preflight')
           if(runSignal.aborted)return{ok:false,output:'',error:'已中止'}
           if(team.approvedPlan?.reviewCycle?.additional)assertBranchFiles(team,this.workspace)
-          if(assignment&&team.approvedPlan?.reviewCycle)await verifyRevisionTarget(team,assignment,this.workspace,runSignal)
+          const revision = assignment && team.approvedPlan?.reviewCycle
+            ? await verifyRevisionTarget(team,assignment,this.workspace,runSignal) : undefined
           const inputProblem=settings?.contract?taskInputReceipt(settings.contract,this.opts.跑.context.cwd):undefined
           if(inputProblem)return{ok:false,output:'',error:inputProblem.reason??inputProblem.summary,receipt:inputProblem}
           const versionProblem=!m.botId?await versionInputReceipt(settings,this.opts.跑.context.cwd,runSignal):undefined
           if(versionProblem)return{ok:false,output:'',error:versionProblem.reason??versionProblem.summary,receipt:versionProblem}
+          if (isolated) {
+            if (!settings?.versions || !settings.contract) throw Error('独立执行需要已冻结的输入版本与契约')
+            copy = await prepareWorkerWorkspace(this.workspace,settings.versions.inputs,settings.scope.outputs,revision,runSignal)
+          }
           reportExecutionStage('execution')
           const reviewInputs=assignment&&team.approvedPlan?.reviewCycle&&settings?.contract?.resultType==='review'
             ? branchForTask(team,assignment.id)!.approvedPlan!.externalInputs : undefined
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
-          const result=await backend(runSignal)
+          const result=await backend(runSignal,copy?.root)
           diagnostics=childDiagnostics(result)
           if(team.approvedPlan?.reviewCycle?.additional)assertBranchFiles(team,this.workspace)
           if(reviewInputs)await assertFileVersions(this.workspace,reviewInputs,runSignal)
           if(result.ok&&settings?.contract&&!result.receipt){
             reportExecutionStage('acceptance')
-            const receipt=await finalizeTaskVersions(settings,acceptTaskResult(settings.contract,result.output,result.evidence??[],this.opts.跑.context.cwd),this.opts.跑.context.cwd,runSignal,{required:settings.contract.submission==='tool',submitted:result.versions,evidence:result.evidence??[]});return record({...result,receipt,ok:receipt.state==='accepted',...(receipt.state!=='accepted'?{error:receipt.reason??receipt.result?.blockers.join('；')??'未通过契约验收'}:{})})
+            const cwd = copy?.root ?? this.workspace
+            const receipt = await finalizeTaskVersions(settings,
+              acceptTaskResult(settings.contract,result.output,result.evidence??[],cwd),cwd,runSignal,
+              {required:settings.contract.submission==='tool',submitted:result.versions,evidence:result.evidence??[]})
+            if (copy && receipt.state === 'accepted') {
+              if (!receipt.versions || !任务) throw Error('缺少 Worker 交付版本，未发布')
+              await copy.publish(receipt.versions.outputs, () => {
+                const current = this.读(teamId)
+                const task = current.tasks.find(t=>t.id===任务.taskId)
+                return !ctrl.signal.aborted && !current.approvedPlanPaused && !current.finishedAt &&
+                  task?.status === 'in_progress' && task.attemptId === 任务.attemptId && task.assignee === member
+              })
+            }
+            return record({...result,receipt,ok:receipt.state==='accepted',...(receipt.state!=='accepted'?{error:receipt.reason??receipt.result?.blockers.join('；')??'未通过契约验收'}:{})})
           }
           if(result.receipt&&settings&&(settings.versions||settings.contract?.acceptance)){
             reportExecutionStage('acceptance')
             const receipt=validateVersionReceipt(settings,result.receipt);return record({...result,receipt,ok:result.ok&&receipt.state==='accepted',...(receipt.state!=='accepted'?{error:receipt.reason??receipt.summary}:{})})
           }
           return record(result)
-        }catch(error){return{ok:false,output:'',error:error instanceof Error?error.message:String(error),...diagnostics}}finally{release()}
+        }catch(error){return{ok:false,output:'',error:error instanceof Error?error.message:String(error),...diagnostics}}finally{try{copy?.dispose()}finally{release()}}
       }
       try {
         const coordinator = this.opts.orchestration

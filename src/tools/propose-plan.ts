@@ -3,7 +3,7 @@ import {bindPlanContracts,planContractCatalog} from './plan-contract-bindings.js
 import type {TaskContract} from '../protocol/task-contract.js'
 import {assertPlanningArrangement,type PlanningContractContext} from '../runtime/planning-contract-context.js'
 import {z} from 'zod'
-import {TaskArrangementSchema,TaskArrangementInputSchema,serializeTaskArrangement,parseTaskArrangement,planningClarificationGuidance,type TaskArrangementInput} from '../protocol/task-arrangement.js'
+import {TaskArrangementSchema,TaskArrangementInputSchema,serializeTaskArrangement,parseTaskArrangement,planningClarificationGuidance,type TaskArrangement,type TaskArrangementInput} from '../protocol/task-arrangement.js'
 import {validateExecutableArrangement} from '../protocol/executable-arrangement.js'
 /**
  * `propose_plan`：先出方案时，agent 把分析方案交给人审（2026-09-27，spec `2026-09-27-先出方案-design.md` §4.3）。
@@ -30,13 +30,45 @@ const text = (s: string, isError = false): ToolResult => ({
   details: undefined,
 })
 
+type ExecutionAgent = {name:string; description:string; tools?:string[]}
+
+/** Fail while the Planner can still correct an impossible assignment. The
+ * approved definition and the actual tools are frozen separately at approval. */
+function checkScienceAgents(plan:TaskArrangement, roster:ExecutionAgent[]) {
+  for (const task of plan.tasks) {
+    const {agent, contract} = task.execution!
+    const definition = roster.find(d => d.name === agent)
+    if (!definition) throw Error(`任务 ${task.id} 的 execution.agent 不在当前名册，请使用可用执行者的 name`)
+    const tools = definition.tools
+    if (!tools || tools.includes('*')) continue
+    if ((contract.resultType === 'data-summary' || contract.resultType === 'review') && contract.inputs.length && !tools.includes('read'))
+      throw Error(`任务 ${task.id} 需要逐项 read 文件，请改选有 read 的成员`)
+    if (contract.requireExecution && !tools.includes('bash'))
+      throw Error(`任务 ${task.id} 要求实际运行，请改选有 bash 的分析成员，保留原执行要求`)
+    if (contract.access === 'workspace-write' && !tools.some(t => t === 'write' || t === 'edit'))
+      throw Error(`任务 ${task.id} 需要写入产物，请改选有写入工具的成员`)
+  }
+}
+
+function arrangementError(error:unknown) {
+  if (!(error instanceof z.ZodError)) return error instanceof Error ? error.message : String(error)
+  return error.issues.slice(0,5).map(issue => {
+    const path = ['arrangement',...issue.path].join('.')
+    const detail = issue.path[0] === 'questions' ? '请传字符串数组，例如 [] 或 ["问题正文"]' :
+      issue.path.at(-1) === 'execution' ? 'execution 仅放 agent 和嵌套 contract；仅有目录引用时才用 contractRef 代替 contract' :
+      issue.message
+    return path + ' ' + detail
+  }).join('；')
+}
+
 export const 方案期指引 = [
   planningClarificationGuidance,
   "现在是「先出方案」：你只能看、不能改。写文件、run_code、装包、派子 agent 都会被拒——被拒了不要换个办法再试，把那一步写进方案。",
-  "要了解数据：read 看小的文本文件；inspect_data 看表格的结构（行列数、列类型、缺失、前几行、单变量分布）。不做相关、不拟合模型——定方案之前不看结果。",
+  '要了解数据，用 read 看小文本文件。仅当工具列表有 inspect_data 时可用它查看表格结构，示例 {"language":"R","path":"data.csv","rows":5}。language 只用 "R" 或 "python"，path 和 variable 二选一。不做相关、不拟合模型。',
   `想清楚之后调用 propose_plan 交方案。方案是 markdown，必须有这五个二级标题：${必填小节.map((h) => `「## ${h}」`).join("")}。`,
   `「## 产物」下每行一个产物，路径写在反引号里。优先沿用已有目录和项目约定。默认图 ${图目录}/（旧项目已有 ${旧图目录}/ 时沿用）、表 ${表目录}/、模型 results/models/、报告 results/reports/、脚本 ${脚本目录}/。`,
-  "用户要求自动安排时，根据具体任务、数据、输出和依赖自主决定任务块数与角色，使用 arrangement 提交结构。简单任务可以一块；不得固定拆成三块。每块说明目标、输入、输出、依赖与验收；并行必须独立且不能共写目标，审阅必须单列不同角色。缺信息写 questions 等用户补充。任务数不是 Agent 数。",
+  "用户要求自动安排时，根据具体任务、数据、输出和依赖自主决定任务块数与角色，使用 arrangement 提交结构。普通自动安排的简单任务可以一块，不得固定拆成三块。四角色科研协作按每组核查、分析和审阅三阶段规划。每块说明目标、输入、输出、依赖与验收，并行必须独立且不能共写目标，审阅必须单列不同角色。缺信息写 questions 等用户补充。任务数不是 Agent 数。",
+  'propose_plan 参数是一个 JSON 对象。title 和 plan 为字符串。自动安排时另传嵌套对象 arrangement，不能序列化为字符串或写进 Markdown。arrangement.questions 必填，无问题写 "questions":[]，有问题写 "questions":["需确认的具体问题"]。tasks、inputs、outputs、dependencies 都是数组，review 与 independentReview 是布尔值。字段错误时按反馈修正并重新提交完整参数。',
   "交完方案这一轮就结束了，等用户看。用户说要改，就改完再交一版。",
 ]
 
@@ -45,7 +77,7 @@ export function createProposePlanTool(opts: {
   contracts?:()=>Record<string,TaskContract>
   planningContext?:()=>PlanningContractContext|undefined
   requireArrangement?:()=>boolean
-  executionAgents?:()=>{name:string;description:string;tools?:string[]}[]
+  executionAgents?:()=>ExecutionAgent[]
   交: (toolCallId: string, 方案: { title: string; plan: string }) => { version: number }
 }) {
   return {
@@ -59,6 +91,8 @@ export function createProposePlanTool(opts: {
       '自动安排应使用 dispatch="team-v1"，每项 execution={agent,contract}，存在宿主目录时也可用 execution={agent,contractRef}，最多 8 项。agent 必须来自下列名册；任务 inputs/outputs 与 contract 相同，contract.submission="tool"。只读使用 read-only，写声明产物使用 workspace-write，需要实际运行才使用 workspace-exec/requireExecution。科研三阶段可提交 maxRevisions=0/1/2，用户明确不要自动修正时填 0。方法变更须另提方案。独立审阅必须与分析使用不同专业定义、单独成员、只读 resultType="review" 且没有输出文件；报告写入交给执行任务。缺信息保留 questions，不能发明路径、科学阈值或扩大工具权限。',
       '四角色科研协作用 mode="science"。根据目标安排一组或两组独立三阶段任务，不要用 mode="parallel" 表示带组内依赖的任务。每组 3 个独立 ID（例如 a_check、a_analyze、a_review），核查无依赖，分析仅依赖本组核查，审阅仅依赖本组分析。可以共享只读输入，不能共写或跨组依赖。各组独立计算返工轮次，共用方案中的 maxRevisions 上限。有确认目录时只安排原目录授权的单组。',
       '可用执行者：'+JSON.stringify(opts.executionAgents()),
+      '无目录时 execution 的结构示例（替换为名册 name 和实际路径）："execution":{"agent":"成员名","contract":{"version":1,"submission":"tool","resultType":"data-summary","access":"read-only","inputs":["data.csv"],"outputs":[],"requireExecution":false,"requireReview":true}}。不要把 contract 字段平铺到 execution。任务本身也要填相同的 inputs、outputs；任务 acceptance 为单行文字，不能复制到 contract.acceptance。',
+      '核查与审阅只安排有 read 的成员静态读文件，无输出。执行命令和解释器可用性检查只交给有 bash 的分析 Worker，实际运行时 contract 内填 "resultType":"model-metrics","access":"workspace-exec","requireExecution":true。指定的解释器路径和参数保留在分析目标中，不能当作输入文件。',
     ]:[])],
     parameters: Type.Object({
       title: Type.String({ description: "一句话标题，会成为存档文件名的一部分" }),
@@ -82,7 +116,7 @@ export function createProposePlanTool(opts: {
       }
       if(params.arrangement!==undefined){
         let value:unknown
-        try{value=bindPlanContracts(params.arrangement,context?.contracts??opts.contracts?.()??{})}catch(error){return text('任务安排无效：'+(error instanceof Error?error.message:String(error)),true)}
+        try{value=bindPlanContracts(params.arrangement,context?.contracts??opts.contracts?.()??{})}catch(error){return text('任务安排无效：'+arrangementError(error)+'；请修正后重新提交完整参数。',true)}
         const arrangement=TaskArrangementSchema.safeParse(value)
         if(!arrangement.success)return text('任务安排无效：'+arrangement.error.issues.map(i=>i.message).join('；'),true)
         if(parseTaskArrangement(plan).state!=='absent')return text('请仅通过 arrangement 提交任务结构，不要在 plan 中重复任务安排节。',true)
@@ -94,7 +128,11 @@ export function createProposePlanTool(opts: {
       const parsed=parseTaskArrangement(plan)
       if(opts.requireArrangement?.()&&parsed.state==='absent')return text('自动安排请求必须提交 arrangement，任务块数由具体方案决定，不能省略分工与依赖。',true)
       if(parsed.state==='invalid')return text('任务安排无效：'+parsed.reason,true)
-      if(parsed.state==='valid'&&!parsed.arrangement.questions.length)try{validateExecutableArrangement(parsed.arrangement)}catch(error){return text('任务安排无效：'+(error instanceof Error?error.message:String(error))+'；请修正 arrangement 后重新提交，当前方案未保存。',true)}
+      if(parsed.state==='valid'&&!parsed.arrangement.questions.length)try{
+        validateExecutableArrangement(parsed.arrangement)
+        if(opts.executionAgents && parsed.arrangement.dispatch && parsed.arrangement.mode==='science')
+          checkScienceAgents(parsed.arrangement,opts.executionAgents())
+      }catch(error){return text('任务安排无效：'+(error instanceof Error?error.message:String(error))+'；请修正 arrangement 后重新提交，当前方案未保存。',true)}
       if(opts.executionAgents&&opts.requireArrangement?.()&&parsed.state==='valid'&&!parsed.arrangement.questions.length&&!parsed.arrangement.dispatch)return text('自动安排需要可执行绑定：dispatch=team-v1，并为每项提供名册中的 agent 和冻结 contract。',true)
       if(params.arrangement!==undefined&&parsed.state!=='valid')return text('任务安排未能保存到正文，请检查未闭合的 Markdown 代码块。',true)
       if(context)try{assertPlanningArrangement(context,parsed.state==='valid'?parsed.arrangement:undefined)}catch(error){return text('任务安排无效：'+(error instanceof Error?error.message:String(error)),true)}

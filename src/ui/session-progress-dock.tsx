@@ -1,3 +1,4 @@
+import { computed } from 'nanostores'
 import { useId, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "@nanostores/react"
 import type { GoalChange, SessionProgress } from "../protocol/session-progress.js"
@@ -8,6 +9,10 @@ import { SessionDiscussionLink } from "./session-discussion.js"
 import { Button } from "./primitives.js"
 import { 下拉图标 } from "./icons.js"
 import { t } from "./i18n/index.js"
+
+const $latestResearchSummary = computed(主槽.$items, items =>
+  items.findLast(item => item.type === "researchSummary")?.id,
+)
 
 function Glyph({ kind }: { kind: "list" | "target" | "pause" | "resume" | "edit" | "clear" }) {
   return (
@@ -223,6 +228,12 @@ export function SessionProgressDock({
   const current = revealRepairs ? rows.findIndex((row) => row.status === "pending") : working
   // 折叠只属于这一份清单。换任务后第一份清单要可见，原任务更新时尊重手动折叠。
   const hasRows = rows.length > 0
+  const latest = useStore($latestResearchSummary)
+  const delivered = showTeam && latest === "research-summary:" + team.id + ":" + team.approvedPlan?.planVersion
+  // Make room for the automatic summary once, while preserving manual re-opening.
+  useLayoutEffect(() => {
+    if (delivered) setCollapsed(true)
+  }, [delivered, latest])
   useLayoutEffect(() => {
     if (!hasRows) setCollapsed(false)
   }, [hasRows])

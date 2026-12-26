@@ -642,7 +642,8 @@
 /** 8.86: user-initiated file dock operations. */
 /** 8.87: project folder status, offline previews and relocation. */
 /** 8.88: Open a managed SSH terminal before starting an Agent conversation. */
-export const WORKBENCH_PROTOCOL_VERSION = "8.88"
+/** 8.89: Persistent research summaries in the owning chat transcript. */
+export const WORKBENCH_PROTOCOL_VERSION = "8.89"
 
 const VERSION_RE = /^(\d+)\.(\d+)$/
 

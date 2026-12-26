@@ -192,7 +192,7 @@ function ResearchMap({branches,selected,select,delivered,version,planning=false,
 }
 
 
-function Inspector({team,outcome,plan,rows,selected,reset}:Props & {plan?:PlanItem|undefined;rows:DiscussionHandoff[];selected?:string|undefined;reset:()=>void}){
+function Inspector({team,outcome,plan,rows,selected,reset,inline}:Props & {plan?:PlanItem|undefined;rows:DiscussionHandoff[];selected?:string|undefined;reset:()=>void;inline?:boolean}){
   const task=team.tasks.find(t=>t.id===selected)
   const read=plan&&selected?parseTaskArrangement(plan.markdown):undefined
   const approved=read?.state==='valid'?read.arrangement:undefined
@@ -212,7 +212,7 @@ function Inspector({team,outcome,plan,rows,selected,reset}:Props & {plan?:PlanIt
   },[selected,history.length,!!task])
   return <aside className="research-inspector" data-focus-task={selected}>
     <header><strong>{actor??(task?t("成员任务"):selected==='summary'?t("分支汇总"):t("智能体讨论"))}</strong>
-      {selected?<Button variant="ghost" size="sm" onClick={reset}>{t("完整讨论")}</Button>:null}
+      {selected||inline?<Button variant="ghost" size="sm" onClick={reset}>{inline?t("收起成员详情"):t("完整讨论")}</Button>:null}
     </header>
     <div ref={log} className="research-stream" key={selected}>
       {selected==='summary'?<>{verified(team,outcome)?<ResearchSummary team={team} outcome={outcome}/>:<p>{outcome.blocker??t("等待全部通过")}</p>}</>:<>
@@ -241,14 +241,54 @@ function Inspector({team,outcome,plan,rows,selected,reset}:Props & {plan?:PlanIt
   </aside>
 }
 
+/** The incoming edge belongs to the actual running task. A repair travels from the Reviewer back to the analyst. */
+function DockEdge({task,reverse=false}:{task:GraphTask|undefined;reverse?:boolean}){
+  const d=reverse?'M22 7H3':'M2 7H21'
+  return <svg className="dock-transfer" viewBox="0 0 24 14" fill="none" aria-hidden="true"
+    data-running-task={task?.running?task.id:undefined} data-return={reverse} data-passed={task?.completed}>
+    <path d={d} stroke="currentColor" strokeWidth="1.5"/>
+    <path d={reverse?'M8 2L3 7L8 12':'M16 2L21 7L16 12'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
+    {task?.running?<g stroke="currentColor" strokeLinecap="round">
+      <path className="research-pulse" d={d} pathLength="100" strokeWidth="12" opacity=".24"/>
+      <path className="research-pulse" d={d} pathLength="100" strokeWidth="6"/>
+    </g>:null}
+  </svg>
+}
+
+function DockBranch({branch,index,selected,select}:{branch:GraphBranch;index:number;selected:string|undefined;select:(id:string)=>void}){
+  const {nodes,round,final}=branch
+  const [check,analysis,review]=nodes
+  const current=nodes.find(node=>node.running)??nodes.find(node=>!node.completed)??review
+  const returning=!!round&&!analysis.completed
+  const detail=final&&round?tf("第 {0} 次复审通过",round):current.status
+  const node=(task:GraphTask,label:string,passed:boolean)=>{
+    const pressed=selected===task.id
+    return <Button className="dock-stage" size="inline" variant="ghost" data-research-id={task.id}
+      data-running={task.running} data-passed={passed} aria-pressed={pressed} onClick={()=>select(task.id)}
+      aria-label={[task.title,label,task.subject,task.status].join(' · ')}>
+      <strong>{passed?<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8l4 4 8-8" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2"/></svg>:null}{label}</strong>
+      <small>{task.title}</small>
+    </Button>
+  }
+  return <div className="dock-branch" data-branch={index+1} data-finished={final} data-round={round}>
+    <div><b>{tf("分支 {0}",index+1)}</b><span data-authored="1">{analysis.subject}</span>
+      <small data-running={current.running}>{detail}</small></div>
+    <div className="dock-stages">
+      <DockEdge task={check}/>{node(check,t("核查"),check.completed)}
+      <DockEdge task={round?undefined:analysis}/>{node(analysis,round?t("返工"):t("分析"),analysis.completed)}
+      <DockEdge task={returning?analysis:review} reverse={returning}/>{node(review,round?t("复审"):t("审阅"),final)}
+    </div>
+  </div>
+}
+
 /** Focus is strictly local to the inspector. All paths follow the authoritative snapshot. */
-export function ResearchNetwork(props:Props){
+export function ResearchNetwork(props:Props & {compact?:boolean}){
   const {team,snapshot,outcome}=props
   const discussion=useRoleDiscussion(snapshot,team,outcome)
   const [selected,select]=useState<string>()
   const branches=approvedBranchStates(team)
-  if(branches.length<2 || team.captainSessionId!==snapshot.ownerSessionId || snapshot.team?.id!==team.id)return null
-  const delivered=verified(team,outcome)
+  if(branches.length<(props.compact?1:2) || team.captainSessionId!==snapshot.ownerSessionId || snapshot.team?.id!==team.id)return null
+  const delivered=snapshot.source==='live'&&outcome.state==='accepted'&&outcome.acceptanceScope==='final'&&branches.every(b=>b.final)
   const active=new Set<string>()
   if(snapshot.source==='live'&&!team.finishedAt&&!team.approvedPlanPaused&&(outcome.state==='active'||outcome.state==='stopping')){
     for(const task of team.tasks){
@@ -280,6 +320,21 @@ export function ResearchNetwork(props:Props){
   const status=snapshot.source!=='live'?t("历史记录"):delivered?t("已交付"):team.approvedPlanPaused?t("已暂停")
     :outcome.state==='cancelled'?t("协作已取消"):outcome.state==='stopping'?t("等待执行结束")
     :active.size?tf("{0} 项执行中",active.size):outcome.state==='active'?t("等待执行"):t("待核对")
+  if(props.compact){
+    const toggle=(id:string)=>select(focus===id?undefined:id)
+    return <section className="research-dock" aria-label={t("四角色编排")} data-delivered={delivered}>
+      <header aria-live="polite"><strong data-running={active.size>0}>{status}</strong>
+        <span>{tf("{0}/{1} 条审阅通过",graph.filter(b=>b.final).length,graph.length)}</span></header>
+      <div className="dock-roles">
+        <Button variant="ghost" size="inline" aria-pressed={focus==='plan'} data-research-id="plan" onClick={()=>toggle('plan')}>Planner</Button>
+        <DockEdge task={undefined}/>
+        <Button variant="ghost" size="inline" aria-pressed={focus==='dispatch'} data-research-id="dispatch" onClick={()=>toggle('dispatch')}>Orchestrator</Button>
+        <Button variant="ghost" size="inline" aria-pressed={focus==='log'} data-research-id="log" onClick={()=>toggle('log')}>{t("完整讨论")}</Button>
+      </div>
+      {graph.map((branch,i)=><DockBranch key={branch.nodes[0].id} branch={branch} index={i} selected={focus} select={toggle}/>)}
+      {focus?<Inspector {...props} inline plan={discussion.plan} rows={rows} selected={focus==='log'?undefined:focus} reset={()=>select(undefined)}/>:null}
+    </section>
+  }
   return <section className="research-network" aria-label={t("并行科研编排")} data-delivered={delivered}>
     <div className="research-heading">
       <span data-running={active.size>0}>{status}</span>
@@ -300,6 +355,30 @@ export function ResearchNetwork(props:Props){
             <span data-authored="1">{last?.body??b.check!.subject}</span>
           </div>
         })}</div>}
+    </div>
+  </section>
+}
+
+/** Only actual four-role requests use this strip. Drafts never create live task nodes. */
+export function DockPreparation({goal,plan,arrangement,busy,onAnswer}:Parameters<typeof ResearchPreparation>[0]){
+  const [showPlan,setShowPlan]=useState(false)
+  if(goal)return <section className="research-dock" data-preparing="planning" role="status">
+    <header><strong data-running="true">{t("Planner 正在拆解研究任务")}</strong></header>
+    <div className="dock-request">
+      <div>Orchestrator<DockEdge task={{id:'plan',running:true,completed:false,title:'Planner',subject:goal,status:t("规划中")}}/>Planner</div>
+      <p data-authored="1">{goal}</p>
+    </div>
+  </section>
+  if(!plan||!arrangement)return null
+  return <section className="research-dock" data-preparing="proposed">
+    <header><strong>{t("待批准")}</strong><span>{tf("方案第 {0} 版",plan.version)}</span></header>
+    <div className="dock-request">
+      <strong data-authored="1">{plan.title}</strong>
+      <p>{tf("{0} 条独立分支 · 全部审阅通过后汇总",arrangement.tasks.length/3)}</p>
+      <Button variant="outline" size="sm" aria-expanded={showPlan} onClick={()=>setShowPlan(!showPlan)}>
+        {showPlan?t("收起审批卡"):t("核对并批准方案")}
+      </Button>
+      {showPlan?<方案卡 item={plan} 能答={!busy} onAnswer={onAnswer}/>:null}
     </div>
   </section>
 }

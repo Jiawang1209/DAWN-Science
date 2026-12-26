@@ -326,3 +326,19 @@ it("keeps the standalone console direct even when a print exceeds the chat limit
   expect(container.querySelector(".kout-text")?.textContent).toBe(text)
   expect(container.querySelector(".kernel-text-fold")).toBeNull()
 })
+
+it('keeps the Orchestrator summary visible and copyable outside a collapsed model response and treats receipt text literally', () => {
+  const summary: TranscriptItem = {
+    type: 'researchSummary', id: 'research-summary:plan_' + 'a'.repeat(24) + ':1', at: 123,
+    text: 'Orchestrator · 科研结果摘要 · 方案第 1 版\n\n均值\n主要结果 · mean = 2\n产物 · [table.csv](https://example.invalid)',
+  }
+  const { container } = render(view([user, ...tools, answer, summary]))
+  const row = container.querySelector('.turns [data-research-summary]')!
+  expect(row.querySelector('.who')?.textContent).toContain('Orchestrator')
+  expect(row.closest('.response-process')).toBeNull()
+  expect(row.textContent).toContain('mean = 2')
+  expect(row.textContent).toContain('[table.csv](https://example.invalid)')
+  expect(row.querySelector('a')).toBeNull()
+  expect(row.querySelector('button.copy-btn')).toBeTruthy()
+  expect(container.querySelectorAll('.response-identity')).toHaveLength(1)
+})

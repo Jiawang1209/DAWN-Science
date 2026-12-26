@@ -8,7 +8,7 @@ import {exactTaskObservationRun} from './agent-observation.js'
 import {OrchestrationAdvisor} from './orchestration-advisor.js'
 import {AgentObservation} from './agent-observation-view.js'
 import {BatchLiveGraph} from './batch-live-graph.js'
-import {ResearchPreparation,ResearchNetwork} from './research-network.js'
+import {DockPreparation,ResearchPreparation,ResearchNetwork} from './research-network.js'
 import {RoleSignal} from './role-signal.js'
 import {CollaborationOutcomePanel} from './collaboration-outcome-panel.js'
 import {selectCollaborationOutcome,type OutcomeAction} from './collaboration-outcome.js'
@@ -103,14 +103,16 @@ export function RunOverview({planningGoal,client,sessionId,onView,team,onPrepare
  const awaitingInformation=autoArrangement?.plan?.status==='proposed'&&arrangement?.state==='valid'&&arrangement.arrangement.questions.length>0
  const automatic=autoArrangement&&sessionId?<OrchestrationAdvisor key={sessionId} {...autoArrangement} client={client} ownerSessionId={sessionId} busy={autoArrangement.busy||current?.source==='live'&&runs.some(r=>r.phase==='running'||r.phase==='queued'||r.phase==='stopping')}/>:null
  const proposal=autoArrangement?.plan
- const preparing=!!(expanded&&sessionId&&autoArrangement&&!autoArrangement.unsupported&&
+ const Preparation=expanded?ResearchPreparation:DockPreparation
+ const preparing=!!(sessionId&&autoArrangement&&!autoArrangement.unsupported&&
    (autoArrangement.busy&&autoArrangement.planning&&planningGoal||
    proposal?.status==='proposed'&&proposal.planner?.mode==='four-role'&&arrangement?.state==='valid'&&
-      !awaitingInformation&&arrangement.arrangement.tasks.length===6&&arrangement.arrangement.maxRevisions!==undefined))
+      !awaitingInformation&&(arrangement.arrangement.tasks.length===6||!expanded&&arrangement.arrangement.tasks.length===3)&&arrangement.arrangement.maxRevisions!==undefined))
  const emptyWork=!runs.length&&!ownedTeam?.tasks.length
  const live=current?.source==='live'
  const count=current?collaborationCounts(current):undefined
- const roleView=!!(expanded&&ownedTeam?.approvedPlan?.reviewCycle&&outcomeSnapshot&&outcome)
+ const hasCycle=!!(ownedTeam?.approvedPlan?.reviewCycle&&outcomeSnapshot&&outcome)
+ const roleView=expanded&&hasCycle
  const batchView=!!(expanded&&ownedTeam?.scienceBatch?.concurrency===2&&ownedTeam.scienceBatch.taskIds?.length&&outcomeSnapshot)
  const [detailsTeam,setDetailsTeam]=useState<string>()
  useEffect(()=>{setDetailsTeam(undefined)},[sessionId,expanded,ownedTeam?.id])
@@ -119,8 +121,8 @@ export function RunOverview({planningGoal,client,sessionId,onView,team,onPrepare
  const content=<section data-role-view={roleView||preparing} ref={sectionRef} className="run-overview collaboration-panel" data-expanded={expanded} data-inspecting={inspecting} aria-label={t("运行总览")}>
   <header className="collaboration-heading"><div><span className="collaboration-eyebrow">{t("对话协作台")}</span><h3>{roleView||preparing?t("四角色编排"):expanded?t("流程工作台"):t("协作")}</h3></div><div className="collaboration-heading-actions"><Button ref={topExpandTrigger} variant="outline" size="sm" disabled={!sessionId} aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回 DAWN 对话"):t("编排视图")}</Button><Button variant="ghost" size="sm" onClick={refresh}>{t("刷新运行记录")}</Button></div></header>
   {!sessionId?<p className="hint">{t("开始任务后查看运行记录")}</p>:error?<p role="alert">{error}</p>:!current?<p className="hint">{t("正在读取运行记录")}</p>:<>
-   {!expanded&&(emptyWork||awaitingInformation)?automatic:null}
-   {preparing&&sessionId&&autoArrangement?<ResearchPreparation key={proposal?.planId??sessionId}
+   {!expanded&&hasCycle&&ownedTeam&&outcomeSnapshot&&outcome&&(!preparing||outcome.state==='active'||outcome.state==='stopping')?<ResearchNetwork compact key={ownedTeam.id} snapshot={outcomeSnapshot} team={ownedTeam} outcome={outcome}/>:null}
+   {preparing&&sessionId&&autoArrangement?<Preparation key={'prepare:'+sessionId+':'+(proposal?.planId??'')}
      goal={autoArrangement.busy&&autoArrangement.planning?planningGoal:undefined}
      plan={proposal} arrangement={arrangement?.state==='valid'?arrangement.arrangement:undefined}
      busy={!!autoArrangement.busy||runs.some(r=>r.phase==='running'||r.phase==='queued'||r.phase==='stopping')}
@@ -132,6 +134,7 @@ export function RunOverview({planningGoal,client,sessionId,onView,team,onPrepare
          await client.get('answerPlan',{sessionId,planId:proposal.planId,action:'execute'})
        if(mounted.current&&navigationOwner.current===sessionId)refresh()
      }}/>:null}
+   {!expanded&&(emptyWork||awaitingInformation)?automatic:null}
    {!preparing&&batchView&&ownedTeam&&outcomeSnapshot?<BatchLiveGraph team={ownedTeam} snapshot={outcomeSnapshot}/>:null}
    {!preparing&&roleView&&ownedTeam&&outcome&&outcomeSnapshot?ownedTeam.approvedPlan?.reviewCycle?.additional?<ResearchNetwork key={ownedTeam.id} snapshot={outcomeSnapshot} team={ownedTeam} outcome={outcome}/>:<RoleSignal snapshot={outcomeSnapshot} team={ownedTeam} outcome={outcome}/>:null}
    {canFold?<Button className="signal-disclosure" variant="ghost" size="sm" aria-expanded={!folded} onClick={()=>{setInspection(undefined);setDetailsTeam(folded?ownedTeam?.id:undefined)}}>

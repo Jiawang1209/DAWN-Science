@@ -13,6 +13,7 @@ import type { TranscriptItem } from "../protocol/events.js"
  * 文字保留记录中的时刻；缺失不拿恢复时间替代。
  */
 export function 还原成条目(x: RestoredItem, i: number): TranscriptItem {
+  if (x.kind === "research_summary") return x.item
   if (x.kind === "text") {
     return { type: "turn", id: `r${i}`, who: x.who, text: x.text, final: true, ...(x.provider ? { by: x.provider } : {}), ...(x.model ? { model: x.model } : {}), ...(x.images?.length ? { images: [...x.images] } : {}),
       ...(x.branchEntryId ? { branchEntryId: x.branchEntryId } : {}),

@@ -3,6 +3,7 @@ import {createProposePlanTool} from '../../src/tools/propose-plan.js'
 import {createGetPlanContractsTool} from '../../src/tools/get-plan-contracts.js'
 import {autoArrangementPrompt,type TaskArrangement} from '../../src/protocol/task-arrangement.js'
 import {TaskContractSchema} from '../../src/protocol/task-contract.js'
+import {stageContract} from '../../src/protocol/science-pipeline.js'
 import {buildPlanningContractContext} from '../../src/runtime/planning-contract-context.js'
 import {ConfirmedPlanningSourceSchema} from '../../src/protocol/planning-contract-source.js'
 const plan='## 问题与假设\nmean\n## 数据与切分\nx\n## 统计检验与模型\nmean\n## 图\nnone\n## 产物\n`out.csv`'
@@ -36,4 +37,63 @@ it('reports confirmed requirements explicitly without making them execution appr
  const facts=JSON.parse(r.content[0]!.text)
  expect(facts.confirmedFacts).toMatchObject({method:'mean',units:'mg/g',missingValues:'drop NA',inputs:['in.csv'],outputRoot:'results'})
  expect(facts.missingFacts).toEqual([]);expect(facts.instruction).toContain('不是任务数或执行批准')
+})
+
+function scientificPlan():TaskArrangement {
+ const stages=['check','analyze','review'] as const
+ return {mode:'science',dispatch:'team-v1',independentReview:true,rationale:'Independent review',questions:[],
+  tasks:stages.map((stage,i)=>{
+   const contract=stageContract({inputs:['data.csv'],outputs:['mean.R','mean.csv'],requireExecution:true},stage)
+   return {id:stage,title:stage,role:stage,goal:stage==='analyze'?'运行 /usr/local/bin/Rscript --vanilla mean.R':'只读核查',
+    acceptance:'Inspect the assigned inputs',review:stage==='review',dependencies:i?[stages[i-1]!]:[],
+    inputs:contract.inputs,outputs:contract.outputs,execution:{agent:stage,contract}}
+  })}
+}
+
+it('pinpoints a flat execution contract or malformed questions without coercing either into an approved proposal',async()=>{
+ const store=vi.fn(()=>({version:1}))
+ const tool=createProposePlanTool({交:store,planningContext:()=>undefined})
+ const valid=scientificPlan()
+ const flat=structuredClone(valid)
+ const {agent,contract}=flat.tasks[0]!.execution!
+ Object.assign(flat.tasks[0]!,{execution:{agent,...contract}})
+ const bad=await tool.execute('bad',{title:'test',plan,arrangement:{...flat,questions:'[]'}})
+ expect(bad.isError).toBe(true)
+ expect(bad.content[0]?.text).toContain('arrangement.tasks.0.execution')
+ expect(bad.content[0]?.text).toContain('嵌套 contract')
+ expect(bad.content[0]?.text).toContain('arrangement.questions')
+ expect(bad.terminate).toBeUndefined()
+ for(const questions of [null,{},[false]]){
+  const result=await tool.execute('bad-questions',{title:'test',plan,arrangement:{...valid,questions}})
+  expect(result.isError).toBe(true)
+ }
+ expect(store).not.toHaveBeenCalled()
+ expect((await tool.execute('corrected',{title:'test',plan,arrangement:valid})).terminate).toBe(true)
+ expect(store).toHaveBeenCalledOnce()
+})
+
+it('catches a missing read or execution tool before approval while preserving a valid roster and real questions',async()=>{
+ const store=vi.fn(()=>({version:1}))
+ const roster=[{name:'check',tools:['read']},{name:'analyze',tools:['write','bash']},{name:'review',tools:['read']}]
+ const tool=createProposePlanTool({交:store,executionAgents:()=>roster.map(a=>({...a,description:a.name}))})
+ const proposal=scientificPlan()
+ const submit=()=>tool.execute('p',{title:'test',plan,arrangement:proposal})
+ for(const [i,tools,reason] of [[0,['bash'],'read'],[1,['read','write'],'bash'],[2,[],'read']] as const){
+  const original=roster[i]!.tools
+  roster[i]!.tools=[...tools]
+  const response=await submit()
+  expect(response.isError).toBe(true)
+  expect(response.content[0]?.text).toContain(reason)
+  roster[i]!.tools=original
+ }
+ const execution=proposal.tasks[1]!.execution!
+ execution.agent='not-in-roster'
+ expect((await submit()).isError).toBe(true)
+ expect(store).not.toHaveBeenCalled()
+ proposal.questions=['需确认输入文件']
+ expect((await submit()).terminate).toBe(true)
+ execution.agent='analyze'
+ proposal.questions=[]
+ expect((await submit()).terminate).toBe(true)
+ expect(store).toHaveBeenCalledTimes(2)
 })

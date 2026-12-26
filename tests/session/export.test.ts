@@ -10,6 +10,7 @@ describe("转录成markdown", () => {
       { type: "tool", id: "t1", name: "bash", status: "ok", startedAt: 1000, endedAt: 1800 } as TranscriptItem,
       { type: "turn", id: "a1", who: "agent", text: "看完了", final: true, by: "kimi", usage: { input: 100, output: 20, cacheRead: 50 } },
       { type: "notice", id: "n1", text: "换了模型" } as TranscriptItem,
+      { type: "researchSummary", id: "research-summary:plan_" + "a".repeat(24) + ":1", at: 10, text: "Orchestrator · 科研结果摘要\n\nmean = 2" },
       { type: "turn", id: "u2", who: "user", text: "再看一遍", final: true },
       { type: "turn", id: "a2", who: "agent", text: "一样", final: true, usage: { input: 30, output: 5 } },
     ]
@@ -22,6 +23,7 @@ describe("转录成markdown", () => {
     expect(md).toContain("**ds-chat：**")
     expect(md).toContain("> 工具 bash（ok，800 ms）")
     expect(md).toContain("> 提示：换了模型")
+    expect(md).toContain("    Orchestrator · 科研结果摘要\n    \n    mean = 2")
     expect(md).toContain("用量合计：输入 130 · 输出 25 · 缓存 50 token")
   })
   it("文件名", () => {

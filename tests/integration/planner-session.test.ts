@@ -131,6 +131,13 @@ it("keeps explicit four-role planning through restart and freezes three built-in
   const roster = JSON.stringify(requests[0]!.body.messages)
   const members = ["data-auditor", "ecological-statistician", "reproducibility-reviewer"]
   for (const member of members) expect(roster).toContain(member)
+  for (const rule of ["核查员只用 read", "环境未验证不等于数据缺陷", "代码 Worker 负责必要的环境验证",
+    "可并行安排", "宿主分配的临时目录", "主要统计量", "不要把 contract 字段平铺到 execution"]) {
+    expect(roster).toContain(rule)
+  }
+  const proposeTool = requests[0]!.body.tools.find(t => t.function.name === "propose_plan")
+  expect(JSON.stringify(proposeTool)).toContain("必填字符串数组")
+  expect(JSON.stringify(proposeTool)).toContain("嵌套对象 contract")
   expect(plan.markdown).toContain("自动修正上限：1")
   await runtime.stop(id)
   await runtime.start({ ...spec, resume: true })

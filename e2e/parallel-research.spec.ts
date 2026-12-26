@@ -221,7 +221,9 @@ test('two live research streams execute Python and R, repair only A and jointly 
     expect(review.receipt?.result?.data).toMatchObject({ verdict: 'pass' })
     // The desktop ledger assigns a separate observationId to each read of the same bytes.
     expect(sameFileVersions(review.receipt!.versions!.inputs, worker.receipt!.versions!.outputs)).toBe(true)
-    expect(worker.trace?.records).toContainEqual(expect.objectContaining({ name: 'bash', execution: 'ran' }))
+    const execution = worker.trace?.records.find(record => record.name === 'bash' && record.execution === 'ran')
+    expect(execution).toBeTruthy()
+    expect(worker.receipt?.result?.execution.toolCallIds).toEqual([execution!.toolCallId])
     expect(read(plot.input)).toBe(plot.raw)
     expect(read(plot.script)).toBe(analysis(plot.language, true, plot))
     expect(read(plot.output)).toBe('n,mean,unit\n' + plot.expectedN + ',' + plot.expectedMean + ',g/m2\n')
@@ -231,6 +233,19 @@ test('two live research streams execute Python and R, repair only A and jointly 
       })
     }
   }
+  await page.getByRole('button', { name: '返回 DAWN 对话', exact: true }).click()
+  const dockView = page.locator('.research-dock')
+  await expect(dockView).toHaveCount(1)
+  await expect(dockView).toHaveAttribute('data-delivered', 'true')
+  await expect(dockView.locator('[data-running-task]')).toHaveCount(0)
+  await dockView.locator('[data-research-id="' + fix.id + '"]').click()
+  await expect(dockView.locator('.research-inspector')).toHaveAttribute('data-focus-task', fix.id)
+  const summary = page.locator('[data-research-summary]')
+  await expect(summary).toHaveCount(1)
+  await expect(summary).toBeVisible()
+  await expect(summary).toContainText('第 1 次复审通过')
+  for (const plot of samples) await expect(summary).toContainText('mean = ' + plot.expectedMean)
+  await expect(summary).not.toContainText('mean = 10')
   const runs = interpreterResults(dawn.requests)
   expect(runs).toHaveLength(3)
   expect(runs.map(run => run.stdout)).toEqual(expect.arrayContaining([

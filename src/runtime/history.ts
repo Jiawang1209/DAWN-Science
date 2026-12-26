@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { ResearchSummaryItemSchema, type ResearchSummaryItem } from "../protocol/events.js"
+import { researchSummaryEntry } from "./research-summary.js"
 import { SkillReadSchema, type SkillReadReceipt } from "../protocol/skill-reads.js"
 import { ASK_USER_QUESTION, QuestionRecordSchema, QuestionsSchema, validateQuestionAnswer } from "../protocol/questions.js"
 import { displayTerminalRequest } from '../terminal/request.js'
@@ -20,6 +22,7 @@ import { 出方案工具名, type 方案 } from "../protocol/plan.js"
 
 // A symbol cannot be forged by JSON in a chat message. Only host custom entries get this marker.
 const hostSkillRead = Symbol("host-skill-read")
+const hostResearchSummary = Symbol("host-research-summary")
 const customSkillReadSchema = z.object({
   id: z.string().min(1).max(512), skillRead: SkillReadSchema,
   at: z.number().int().nonnegative().max(8_640_000_000_000_000).optional(),
@@ -28,6 +31,7 @@ const trustedSkillTools = new Set(["use_skill", "read", "resource_read"])
 
 /** pi 记下的一条消息。**只声明我们真的读的那几个字段** */
 export type 历史消息 =
+  | { role: "research_summary"; item: ResearchSummaryItem; [hostResearchSummary]: true }
   | { role: "user"; content: string | { type: string; text?: string }[]; timestamp?: number }
   | {
       role: "assistant"
@@ -63,11 +67,16 @@ export function 分支转消息(分支: readonly unknown[]): 历史消息[] {
   return (分支 as { type: string; id?: string; message?: unknown; summary?: string; tokensBefore?: number; customType?: string; data?: unknown }[]).flatMap((x): 历史消息[] => {
     if (x.type === "message" && x.message) {
       // Internal synthetic records must come from a host custom entry, never a message role.
-      if ((x.message as { role?: unknown }).role === "skill_read") return []
+      const role = (x.message as { role?: unknown }).role
+      if (role === "skill_read" || role === "research_summary") return []
       const message = x.message as 历史消息
       return [message.role === "assistant" && x.id ? { ...message, branchEntryId: x.id } : message]
     }
     if (x.type === "compaction") return [{ role: "compaction", summary: x.summary ?? "", tokensBefore: x.tokensBefore ?? 0 }]
+    if (x.type === "custom" && x.customType === researchSummaryEntry) {
+      const parsed = ResearchSummaryItemSchema.safeParse(x.data)
+      if (parsed.success) return [{ role: "research_summary", item: parsed.data, [hostResearchSummary]: true }]
+    }
     if (x.type === "custom" && x.customType === "dawn-skill-read") {
       const parsed = customSkillReadSchema.safeParse(x.data)
       if (parsed.success) return [{ role: "skill_read", id: parsed.data.id, skillRead: parsed.data.skillRead,
@@ -80,8 +89,16 @@ export function 分支转消息(分支: readonly unknown[]): 历史消息[] {
 export function 消息转历史(消息: readonly 历史消息[]): RestoredItem[] {
   const 出: RestoredItem[] = []
   const 待补结果 = new Map<string, RestoredItem & { kind: "tool" }>()
+  const summaries = new Set<string>()
 
   for (const m of 消息) {
+    if (m.role === "research_summary") {
+      if (m[hostResearchSummary] && !summaries.has(m.item.id)) {
+        summaries.add(m.item.id)
+        出.push({ kind: "research_summary", item: m.item, at: m.item.at })
+      }
+      continue
+    }
     if (m.role === "skill_read") {
       if (m[hostSkillRead]) 出.push({ kind: "tool", id: m.id, name: "skill_read", input: {}, result: "", skillRead: m.skillRead, ...时刻(m) })
       continue

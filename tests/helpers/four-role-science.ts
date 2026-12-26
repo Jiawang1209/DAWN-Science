@@ -179,13 +179,17 @@ function scienceScenario(plots: readonly Sample[], request: string) {
       const run = first('bash')
       if (!run) return { toolName: 'bash', argumentsDelayMs: parallel ? 2_000 : 0, args: { command: runCommand(plot) } }
       const stdout = result(run).split('[task_tool_evidence]')[0]!.trim()
+      // Exercise the actual short references in a full Pi round. Single-route
+      // scenarios continue to cover providers that return full IDs.
+      const shortRef = /"shortRef":"(E[0-9]+)"/.exec(result(run))?.[1]
+      if (parallel && !shortRef) throw Error('Missing host evidence reference')
       observed.push(stdout)
       const match = rowPattern.exec(stdout)
       if (!match) return
       return { toolName: 'submit_task_result', args: {
         summary: `已执行 ${language} 脚本，计入 ${match[1]} 个样方，均值为 ${match[2]} g/m²。`,
         blockers: [], deliverables: [script, output].map(path => ({ path })),
-        execution: { state: 'completed', note: '执行实际脚本', toolCallIds: [run.id] },
+        execution: { state: 'completed', note: '执行实际脚本', toolCallIds: [parallel ? shortRef! : run.id] },
         verification: { state: 'unreviewed', note: '待独立复核' },
         data: { kind: 'model-metrics', method: 'arithmetic mean', metrics: { mean: Number(match[2]) },
           sampleCount: Number(match[1]), caveats: [] },

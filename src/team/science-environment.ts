@@ -3,11 +3,14 @@ import {execFile} from 'node:child_process'
 import {environmentProbeFor,parseEnvironmentFor,fingerprintOf} from '../kernel/environment.js'
 import type {RouteToolEvidence} from '../runtime/analysis-route-evidence.js'
 import type {ScienceEnvironment} from '../protocol/science-reuse.js'
-export async function probeScienceEnvironment(language:'python'|'r',cwd:string,signal?:AbortSignal):Promise<ScienceEnvironment>{
+import type {IsolatedExecution} from '../subagent/isolated-execution.js'
+export async function probeScienceEnvironment(language:'python'|'r',cwd:string,signal?:AbortSignal,isolated?:IsolatedExecution):Promise<ScienceEnvironment>{
  if(signal?.aborted)throw new Error('环境核验已取消')
  const lang=language==='r'?'R':'python',expression=environmentProbeFor(lang)!
  try{
-  const raw=await new Promise<string>((resolve,reject)=>execFile(language==='r'?'Rscript':'python3',language==='r'?['--vanilla','-e',`cat(${expression})`]:['-I','-c',`print(${expression})`],{cwd,timeout:5000,maxBuffer:2*1024*1024,signal},(error,stdout)=>error?reject(error):resolve(stdout)))
+  const file=language==='r'?'Rscript':'python3',args=language==='r'?['--vanilla','-e',`cat(${expression})`]:['-I','-c',`print(${expression})`]
+  const invocation=isolated?isolated.command(file,args):{file,args,env:undefined}
+  const raw=await new Promise<string>((resolve,reject)=>execFile(invocation.file,invocation.args,{cwd,env:invocation.env,timeout:5000,maxBuffer:2*1024*1024,signal},(error,stdout)=>error?reject(error):resolve(stdout)))
   if(signal?.aborted)throw new Error('环境核验已取消')
   const snapshot=parseEnvironmentFor(lang,raw)
   if(!snapshot||!snapshot.version||!snapshot.executable||snapshot.platform.startsWith('（')||!Number.isSafeInteger(snapshot.packagesTotal)||snapshot.packagesTotal!==snapshot.packages.length||snapshot.packages.some(p=>!p.name||!p.version||p.name==='?'||p.version==='?'))return{state:'unknown',language,reason:'环境清单不完整，不能复用历史结果'}

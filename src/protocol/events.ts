@@ -460,6 +460,15 @@ export const PlanItemSchema = z
   .strict()
 export type PlanItem = z.infer<typeof PlanItemSchema>
 
+/** Local Orchestrator receipt, independent of model replies and external notifications. */
+export const ResearchSummaryItemSchema = z.object({
+  type: z.literal("researchSummary"),
+  id: z.string().regex(/^research-summary:plan_[a-f0-9]{24}:[1-9]\d*$/),
+  text: z.string().min(1).max(128 * 1024),
+  at: z.int().nonnegative().max(8_640_000_000_000_000),
+}).strict()
+export type ResearchSummaryItem = z.infer<typeof ResearchSummaryItemSchema>
+
 export const TranscriptItemSchema = z.discriminatedUnion("type", [
   TurnItem,
   ToolItem,
@@ -469,6 +478,7 @@ export const TranscriptItemSchema = z.discriminatedUnion("type", [
   CellItem,
   CompactionItem,
   PlanItemSchema,
+  ResearchSummaryItemSchema,
   QuestionRecordSchema.safeExtend({ type: z.literal("question"), id: z.string().min(1) }),
 ])
 export type TranscriptItem = z.infer<typeof TranscriptItemSchema>

@@ -1,4 +1,5 @@
 import {reviewHandoff} from './review-handoff.js'
+import {appendResearchSummary} from './research-summary.js'
 import { projectResearchContext } from '../protocol/research-context.js'
 import {isFourRoleRequest,autoArrangementRequestPrefix,validateArrangementEdit,parseTaskArrangement,assertFourRoleArrangement} from '../protocol/task-arrangement.js'
 import {needsApprovedReconciliation,supersededInCycle} from '../team/approved-revisions.js'
@@ -2047,6 +2048,23 @@ export class NativeRuntime implements AgentRuntime {
         projection?.schedule(team)
         for (const member of team.members) if (!orchestration.isClosed && member.status !== "removed") orchestration.register(member.botId ? "bot" : "team", [team.id, member.name, memberGeneration(member)], member.agent)
         this.emit({ kind: "team_changed", sessionId: spec.sessionId, team: this.botTeamSnapshot(spec.sessionId, team) as never })
+        const binding = team.approvedPlan
+        if (binding?.reviewCycle && !team.finishedAt && !team.approvedPlanPaused && !orchestration.isClosed &&
+            team.tasks.every(task => task.status === 'completed' || task.status === 'failed') &&
+            this.botTeams.get(spec.sessionId)?.current.id === team.id) {
+          // The scheduler has committed the team. Read the same live proof as the
+          // delivery UI. A transcript I/O failure must not change task settlement.
+          try {
+            const manager = this.sessions.get(spec.sessionId)?.sessionManager
+            const overview = this.runOverview(spec.sessionId)
+            if (manager && overview?.team?.id === team.id && !this.停中.has(spec.sessionId)) {
+              const item = appendResearchSummary(manager, overview, this.方案簿(spec.sessionId).执行快照(binding.planId))
+              if (item) this.emit({ kind: 'research_summary', sessionId: spec.sessionId, item })
+            }
+          } catch (error) {
+            console.error('[科研结果摘要] 未写入主会话，团队回执保留', error)
+          }
+        }
         }
         // Durable old-team cancellation still needs its Bot record after an instance replacement.
         for (const task of team.tasks) if (task.status === "cancelled") {

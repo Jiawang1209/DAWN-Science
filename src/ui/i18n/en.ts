@@ -16,6 +16,10 @@
  * 一个漏网的中文串在英文界面上很刺眼，而刺眼正是它该有的样子。
  */
 export const EN: Readonly<Record<string, string>> = {
+  "返工": "Revise",
+  "复审": "Re-review",
+  "收起成员详情": "Hide member details",
+  "收起审批卡": "Hide approval form",
   "分支 {0} · 返工 {1}/{2} 次": "Branch {0} · {1}/{2} revisions",
   "{0} 条独立分支 · 全部审阅通过后汇总": "{0} independent branches · Results combined after all reviews pass",
   "分支 {0}": "Branch {0}",

@@ -67,9 +67,10 @@ interface 段 {
   text: string
 }
 
-/** 一条里能搜的几段。**只有说的话、工具调用与方案卡**——notice、内核输出、子 agent 那几种不参与 */
+/** 会话中的发言、科研结果摘要、工具调用与方案卡可搜。 */
 function 可搜段(x: TranscriptItem): 段[] | undefined {
   if (x.type === "turn") return [{ where: x.who, text: x.text }]
+  if (x.type === "researchSummary") return [{ where: "agent", text: x.text }]
   // 方案卡（2026-09-28）：标题 + 正文，算 agent 说的（方案是它交的）。续接与搜索都把那次 `propose_plan` 换成它（`换上方案卡`），
   // 活会话里它也是一张卡——三边数的是同一条
   if (x.type === "question") return [

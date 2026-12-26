@@ -8,6 +8,8 @@ import type { RunOverview } from '../../src/protocol/run-overview.js'
 import { reviewHandoff } from '../../src/runtime/review-handoff.js'
 import { selectCollaborationOutcome } from '../../src/ui/collaboration-outcome.js'
 import { ResearchNetwork } from '../../src/ui/research-network.js'
+import { RunOverview as TeamOverview } from '../../src/ui/run-overview.js'
+import type { WorkbenchClient } from '../../src/ui/client.js'
 import { RoleSignal } from '../../src/ui/role-signal.js'
 import { setActiveSessionId } from '../../src/ui/state/view.js'
 import { setItems } from '../../src/ui/state/transcript.js'
@@ -600,4 +602,80 @@ it('rejects the entire delivery if a passing re-review cites the superseded dige
   expect(record.final).toBe(false)
   expect(record.branches).toMatchObject([{ approved: false }, { approved: true }])
   for (const branch of record.branches) expect(branch).not.toHaveProperty('result')
+})
+
+const dock = (current: TeamSnapshot, source: RunOverview['source'] = 'live') => {
+  const snapshot: RunOverview = { ownerSessionId: owner, source, team: current, runs: [] }
+  return <ResearchNetwork compact snapshot={snapshot} team={current} outcome={selectCollaborationOutcome(snapshot)}/>
+}
+
+it('shows both paths in the Team dock before expansion and keeps them mounted when inspecting roles', async () => {
+  const get = vi.fn().mockResolvedValue({ ownerSessionId: owner, source: 'live', team: parallelChecks(), runs: [] })
+  const client = { get } as unknown as WorkbenchClient
+  render(<TeamOverview client={client} sessionId={owner}/>)
+  await act(async () => {})
+  const compact = document.querySelector('.run-overview[data-expanded="false"] > .research-dock')!
+  expect(compact.querySelector('header')?.textContent).toContain('2 项执行中')
+  expect(compact.querySelectorAll('.dock-stage')).toHaveLength(6)
+  const pulses = () => [...compact.querySelectorAll('[data-running-task] .research-pulse:first-child')]
+  const initial = pulses()
+  expect(initial).toHaveLength(2)
+  for (const [id, message] of [['check', 'Worker 01'], ['median_check', 'Worker 03'], ['dispatch', 'Orchestrator'], ['plan', 'Planner']]) {
+    fireEvent.click(researchNode(id!))
+    expect(inspector().textContent).toContain(message)
+    expect(pulses()[0]).toBe(initial[0])
+    expect(pulses()[1]).toBe(initial[1])
+  }
+  click('完整讨论')
+  expect(inspector().querySelectorAll('[data-live="true"]')).toHaveLength(2)
+  click('收起成员详情')
+  expect(inspector()).toBeNull()
+  expect(get).toHaveBeenCalledTimes(1)
+  click('打开编排视图')
+  expect(document.querySelector('.research-dock')).toBeNull()
+  expect(document.querySelector('.research-network')).toBeTruthy()
+  fireEvent.click(document.querySelector('dialog button[aria-label="返回 DAWN 对话"]')!)
+  expect(document.querySelector('.research-dock')).toBeTruthy()
+})
+
+it('reverses only the corrective transfer, follows re-review and stops after joint acceptance or interruption', () => {
+  const repair = parallelTeam(running(3))
+  const view = render(dock(repair))
+  const activity = () => document.querySelector('.research-dock [data-running-task]')
+  expect(activity()?.getAttribute('data-running-task')).toBe('analyze_r1')
+  expect(activity()?.getAttribute('data-return')).toBe('true')
+  expect(document.querySelector('.research-dock')?.textContent).toContain('1/2 条审阅通过')
+  expect(document.querySelector('.research-dock')?.textContent).toContain('返工中')
+  fireEvent.click(researchNode('analyze_r1'))
+  expect(inspector().textContent).toContain('Denominator includes missing observations')
+  view.rerender(dock(parallelTeam(running(4))))
+  expect(activity()?.getAttribute('data-running-task')).toBe('review_r1')
+  expect(activity()?.getAttribute('data-return')).toBe('false')
+  expect(document.querySelector('.research-dock')?.textContent).toContain('复审中')
+  view.rerender(dock(parallelTeam()))
+  expect(activity()).toBeNull()
+  expect(document.querySelector('.research-dock[data-delivered="true"]')?.textContent).toContain('2/2 条审阅通过')
+  expect(document.querySelector('.research-dock')?.textContent).toContain('第 1 次复审通过')
+  view.rerender(dock({ ...repair, approvedPlanPaused: true }))
+  expect(document.querySelector('.research-dock')?.textContent).toContain('已暂停')
+  expect(activity()).toBeNull()
+  view.rerender(dock(repair, 'disk'))
+  expect(document.querySelector('.research-dock')?.textContent).toContain('历史记录')
+  expect(activity()).toBeNull()
+  expect(invoke).not.toHaveBeenCalled()
+})
+
+it('also supports one approved chain in the dock and never marks a mismatched final digest delivered', () => {
+  const view = render(dock(running(4)))
+  expect(document.querySelectorAll('.dock-branch')).toHaveLength(1)
+  expect(document.querySelectorAll('.dock-stage')).toHaveLength(3)
+  fireEvent.click(researchNode('review_r1'))
+  expect(inspector().textContent).toContain('第 1 次复审')
+  const invalid = team()
+  invalid.tasks.at(-1)!.receipt!.versions!.inputs[0] = output(false)
+  view.rerender(dock(invalid))
+  expect(document.querySelector('.research-dock[data-delivered="false"]')?.textContent).toContain('0/1 条审阅通过')
+  expect(document.querySelector('.research-pulse')).toBeNull()
+  view.rerender(dock(team()))
+  expect(document.querySelector('.research-dock[data-delivered="true"]')?.textContent).toContain('1/1 条审阅通过')
 })

@@ -201,6 +201,7 @@ export interface 会话开关 {
 }
 
 export type AgentEvent =
+  | { kind: "research_summary"; sessionId: SessionId; item: import("../protocol/events.js").ResearchSummaryItem }
   | {kind:"run_overview_changed";sessionId:SessionId;observerId:string;revision:number}
   | {kind:"session_progress";sessionId:SessionId;progress:import("../protocol/session-progress.js").SessionProgress}
   | {kind:"analysis_route";sessionId:SessionId;route:import("../protocol/analysis-route.js").AnalysisRoute}
@@ -560,6 +561,7 @@ export interface ContextUsage {
  * 续接的文字条目保留它显示提问时间；全文搜索拿它给结果排序、写日期。
  */
 export type RestoredItem =
+  | { kind: "research_summary"; item: import("../protocol/events.js").ResearchSummaryItem; at: number }
   | { kind: "text"; who: "user" | "agent"; text: string; provider?: string; model?: string; at?: number; images?: readonly string[];
       progress?: true; branchEntryId?: string; thinking?: string; thinkingSegments?: { text: string; afterToolCallId?: string }[] }
   | { kind: "tool"; id: string; name: string; input: unknown; result?: string; caseResults?: import("../protocol/cases.js").案例[]; skillRead?: import("../protocol/skill-reads.js").SkillReadReceipt; isError?: boolean; truncated?: boolean; fullOutputPath?: string; at?: number }

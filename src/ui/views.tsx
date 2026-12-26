@@ -6337,6 +6337,30 @@ function TranscriptRowImpl({
   onOpenWeb?: ((url: string) => void) | undefined
 }) {
   useStore($lang)
+  if (item.type === "researchSummary") {
+    // Receipts contain member-authored text and paths. Do not activate embedded links or commands.
+    const [title, ...branches] = item.text.split("\n\n")
+    return <article className="turn agent" data-research-summary={item.id} data-authored="1" aria-live="polite">
+      <div className="who">{title}</div>
+      <div className="bubble md">{branches.map((branch, index) => {
+        const [subject, ...details] = branch.split("\n")
+        const review = details.find(line => line.startsWith("Reviewer · "))
+        const results = details.filter(line => line.startsWith("主要结果 · "))
+        const rest = details.filter(line => !results.includes(line))
+        const renderLines = (lines: string[]) => lines.map((line, j) => <span key={j} style={{display:"block"}}>{line}</span>)
+        return <section key={index} style={{ overflowWrap: "anywhere", marginBlock: "0.75em" }}>
+          <strong>{subject}</strong>
+          {renderLines(results)}
+          {review && <span style={{display:"block",fontSize:"0.92em"}}>{review.split(" · ").slice(0,2).join(" · ")}</span>}
+          {rest.length > 0 && <details open={搜索命中 || !results.length || undefined}>
+            <summary style={{cursor:"pointer",fontSize:"0.92em"}}>{t("查看详情")}</summary>
+            {renderLines(rest)}
+          </details>}
+        </section>
+      })}</div>
+      <div className="turn-actions"><CopyButton text={item.text} label={t("复制这段回答")} /></div>
+    </article>
+  }
   if (item.type === "notice") {
     if (item.failed) return <FailedNotice text={item.text} {...(item.rawError ? { rawError: item.rawError } : {})} />
     // Collapse only a successful local startup. Keep search hits, remote targets and failures visible.

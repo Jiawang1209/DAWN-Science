@@ -12230,7 +12230,7 @@ dialog.history-files { width: min(880px, 90vw); max-width: 90vw; }
 
 
 /* A single live scene for approved, independently reviewed research branches. */
-.research-network, .research-summary, .research-proposal {
+.research-network, .research-summary, .research-proposal, .research-dock {
   --research-rule: color-mix(in srgb, var(--dawn-signal-mute) 21%, transparent);
   --research-soft: color-mix(in srgb, var(--dawn-signal-glow) 35%, var(--dawn-signal-bg));
   color: var(--dawn-signal-ink);
@@ -12388,4 +12388,77 @@ dialog.history-files { width: min(880px, 90vw); max-width: 90vw; }
 .research-stream .plan-card-actions {
   position: sticky; bottom: 0; background: var(--dawn-signal-bg); padding: 10px 0;
   border-top: 1px solid var(--research-rule); flex-wrap: wrap;
+}
+
+/* Inline view for approved scientific work in the Team dock. */
+.research-dock {
+  flex: none; min-width: 0; background: var(--dawn-signal-bg);
+  border: 1px solid var(--research-rule); border-radius: var(--dawn-radius-lg);
+  font-size: var(--dawn-fs-meta); overflow: hidden;
+}
+.research-dock > header, .dock-roles, .dock-branch > div:first-child {
+  display: flex; align-items: center; gap: 8px; color: var(--dawn-signal-mute);
+}
+.research-dock > header {
+  justify-content: space-between; background: var(--research-soft); padding: 9px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.research-dock > header strong { font-size: var(--dawn-fs-sub); color: var(--dawn-signal-ink); }
+.research-dock > header strong[data-running="true"], .dock-branch small[data-running="true"] { color: var(--dawn-signal-flow); }
+.research-dock > header strong::before {
+  content: ""; display: inline-block; vertical-align: .12em; width: 7px; height: 7px;
+  background: currentColor; border-radius: var(--dawn-radius-full); margin-right: 8px;
+}
+.research-dock[data-delivered="true"] > header strong,
+.dock-branch[data-finished="true"] > div:first-child small { color: var(--dawn-signal-fix); }
+.dock-roles { gap: 3px; padding: 4px 8px; flex-wrap: wrap; }
+.dock-roles .btn { padding: 4px; color: var(--dawn-signal-ink); font-size: var(--dawn-fs-meta); border-radius: var(--dawn-radius-sm); }
+.dock-roles .dock-transfer { width: 20px; }
+.dock-request { padding: 10px 12px; overflow-wrap: anywhere; }
+.dock-request > div:first-child { display: flex; align-items: center; gap: 8px; }
+.dock-request .dock-transfer { width: 30px; }
+.dock-request > p { margin: 6px 0; color: var(--dawn-signal-mute); }
+.research-dock[data-preparing="planning"] .dock-request > p {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.dock-request .plan-card { min-width: 0; margin: 10px 0 0; }
+.dock-roles .btn:last-child { margin-left: auto; color: var(--dawn-signal-flow); }
+.research-dock .btn:focus-visible { outline: 2px solid var(--dawn-signal-flow); }
+.dock-branch { padding: 9px 12px 12px; border-top: 1px solid var(--research-rule); }
+.dock-branch > div:first-child span {
+  flex: 1; color: var(--dawn-signal-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dock-branch > div:first-child :is(b, small) { flex: none; font-size: var(--dawn-fs-meta); }
+.dock-stages {
+  margin-top: 8px; display: grid; align-items: center;
+  grid-template-columns: repeat(3,clamp(18px, 7cqi, 28px) minmax(0,1fr));
+}
+.dock-stage.btn {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; justify-items: center;
+  padding: 5px 1px; min-width: 0; border-radius: var(--dawn-radius-md); color: var(--dawn-signal-mute);
+  font-size: var(--dawn-fs-meta); line-height: 1.45; border: 1px solid var(--research-rule);
+}
+.dock-stage strong { display: flex; align-items: center; gap: 3px; font-size: var(--dawn-fs-sub); }
+.dock-stage svg { width: 13px; height: 13px; }
+.dock-stage small { max-width: 100%; white-space: nowrap; font-size: var(--dawn-fs-meta); overflow: hidden; text-overflow: ellipsis; }
+.dock-stage[data-passed="true"] strong { color: var(--dawn-signal-fix); }
+.dock-stage.btn[data-running="true"], .dock-roles .btn[aria-pressed="true"] {
+  color: var(--dawn-signal-flow); border-color: currentColor; background: var(--research-soft);
+}
+.dock-stage.btn[aria-pressed="true"] { outline: 2px solid var(--dawn-signal-ink); outline-offset: 1px; }
+.dock-transfer { width: 100%; color: var(--dawn-signal-mute); overflow: visible; opacity: .5; }
+.dock-transfer[data-running-task] { opacity: 1; color: var(--dawn-signal-flow); }
+.dock-transfer[data-return="true"] { color: var(--dawn-signal-return); }
+.research-dock .research-inspector {
+  border: 0; border-top: 1px solid var(--research-rule); height: auto; max-height: min(38vh, 300px);
+}
+.research-dock .research-inspector > header { height: 38px; padding: 0 10px; background: var(--research-soft); }
+.research-dock .research-stream { padding: 0 12px 8px; min-height: 0; }
+.research-dock :is(.research-entry, .research-contract) { padding: 8px 0; }
+.research-dock .research-contract p { margin: 0; }
+.research-dock .research-stream > :last-child { border: none; }
+@container (max-width: 310px) {
+  .dock-branch { padding-inline: 8px; }
+  .dock-stage small { font-size: var(--dawn-fs-badge); }
+  .dock-stage strong { font-size: var(--dawn-fs-meta); }
 }

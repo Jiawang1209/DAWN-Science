@@ -100,3 +100,22 @@ it('never suggests a new submission after sealing or cancellation and tells busy
  expect(sealed).toMatchObject({retryable:false,phase:'sealed',sealedState:'accepted'})
  expect(sealed.instruction).not.toContain('修正后可在本轮再次提交')
 })
+
+it('resolves only turn-local evidence labels, preserving the real tool ID and host checks', async () => {
+ const actual:RouteToolEvidence = {toolCallId:'call_00_B9pEd47paA3140',name:'bash',status:'done',execution:'ran',result:'8.25'}
+ const contract=TaskContractSchema.parse({submission:'tool',access:'workspace-exec',requireExecution:true})
+ const make=()=>new TaskSubmission(contract,root(),()=>[actual])
+ const first=make()
+ const ref=first.shortRef(actual)
+ expect(ref).toBe('E1')
+ expect(first.shortRef({...actual,status:'error',execution:'failed'})).toBeUndefined()
+ expect(first.checkpoint().evidenceCatalog.entries[0]).toMatchObject({shortRef:'E1',toolCallId:actual.toolCallId})
+ const payload={...result(),execution:{state:'completed',note:'ran',toolCallIds:[ref]}}
+ expect((await make().submit(payload)).isError).toBe(true)
+ expect((await first.submit(payload)).isError).not.toBe(true)
+ expect(first.result()?.execution.toolCallIds).toEqual([actual.toolCallId])
+ expect(first.receipt()?.result?.execution.toolCallIds).toEqual([actual.toolCallId])
+ const collision=new TaskSubmission(contract,root(),()=>[actual,{...actual,toolCallId:'E1'}])
+ collision.shortRef(actual)
+ expect((await collision.submit(payload)).isError).toBe(true)
+})

@@ -71,7 +71,7 @@ export type TaskReceipt=z.infer<typeof TaskReceiptSchema>
 export const TaskScopeSchema=z.object({version:z.literal(1),tier:z.enum(['allow-all','ask-risky','deny-risky']),
   access:TaskAccessSchema,tools:z.array(z.string()).max(64),inputs:paths,outputs:paths}).strict()
 export type TaskScope=z.infer<typeof TaskScopeSchema>
-export const TaskSettingsSchema=z.object({contract:TaskContractSchema.optional(),scope:TaskScopeSchema,versions:TaskInputVersionsSchema.optional()}).strict().superRefine(({contract,scope,versions},ctx)=>{
+export const TaskSettingsSchema=z.object({contract:TaskContractSchema.optional(),scope:TaskScopeSchema,versions:TaskInputVersionsSchema.optional(),isolatedExecution:z.literal(true).optional()}).strict().superRefine(({contract,scope,versions},ctx)=>{
   const readiness=scienceReadinessIssue(contract?.acceptance)
   if(readiness)ctx.addIssue({code:'custom',message:readiness})
   if(versions&&(!contract||versions.inputs.length!==contract.inputs.length||contract.inputs.some(p=>!versions.inputs.some(v=>v.path===p))||contract.inputs.length+contract.outputs.length>64))ctx.addIssue({code:'custom',message:'内容版本须覆盖全部契约输入，阶段文件总数不能超过 64'})

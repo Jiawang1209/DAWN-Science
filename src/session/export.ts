@@ -38,6 +38,9 @@ export function 转录成markdown(头: 导出头, items: readonly TranscriptItem
       行.push(`> 工具 ${it.name}（${it.status}${耗}）`, "")
     } else if (it.type === "notice") {
       行.push(`> 提示：${it.text.trim()}`, "")
+    } else if (it.type === "researchSummary") {
+      // Retain the receipt literally, including text that resembles Markdown links.
+      行.push(it.text.split("\n").map(line => "    " + line).join("\n"), "")
     } else if (it.type === "plan") {
       // 先出方案（2026-09-27）：批准的整段放进去——实验记录里要有「当时定的是什么」；别的状态只留一行
       const 态 =

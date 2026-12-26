@@ -767,6 +767,35 @@ export function 对话描边图标({ className }: 图标属性 = {}) {
   )
 }
 
+export function 调度图标() {
+  return <描边壳>
+    <rect x="6" y="1.5" width="4" height="4" rx="1.1" />
+    <rect x="1.5" y="10.5" width="4" height="4" rx="1.1" />
+    <rect x="10.5" y="10.5" width="4" height="4" rx="1.1" />
+    <path d="M8 5.5V8m-4.5 2.5V9a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1.5" />
+  </描边壳>
+}
+
+export function 规划图标() {
+  return <描边壳>
+    <path d="M5 2.8H3.7a1.4 1.4 0 0 0-1.4 1.4v8.7a1.4 1.4 0 0 0 1.4 1.4h8.6a1.4 1.4 0 0 0 1.4-1.4V4.2a1.4 1.4 0 0 0-1.4-1.4H11M5.5 7.6h5m-5 3h3.2" />
+    <rect x="5.4" y="1.4" width="5.2" height="3" rx="1" />
+  </描边壳>
+}
+
+export function 审阅图标() {
+  return <描边壳>
+    <path d="M8 1.3c1.6 1.1 3.6 1.9 5.7 2.3v3.5c0 3.5-2.2 6-5.7 7.6-3.5-1.6-5.7-4.1-5.7-7.6V3.6C4.4 3.2 6.4 2.4 8 1.3Z" />
+    <path d="m5.6 7.8 1.6 1.6 3.3-3.3" />
+  </描边壳>
+}
+
+export function 链接图标() {
+  return <描边壳>
+    <path d="m6.2 9.8 3.6-3.6M5.4 6.7 3 9.1a2.8 2.8 0 0 0 4 4l2.4-2.4m1.2-1.4L13 6.9a2.8 2.8 0 0 0-4-4L6.6 5.3" />
+  </描边壳>
+}
+
 export function 终端描边图标() {
   return (
     <描边壳>

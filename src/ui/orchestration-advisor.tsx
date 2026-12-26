@@ -9,6 +9,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {TranscriptItem} from '../protocol/index.js'
 import {TaskArrangementView} from './task-arrangement-view.js'
 import {Button} from './primitives.js'
+import {下拉图标} from './icons.js'
 import {t,tf} from './i18n/index.js'
 type Plan=Extract<TranscriptItem,{type:'plan'}>
 export function OrchestrationAdvisor({task,plan,busy=false,planning=false,replyVersion,unsupported,onGenerate,onStop,ownerSessionId,client,modelChoices=[],sessionModel}:{
@@ -89,16 +90,16 @@ export function OrchestrationAdvisor({task,plan,busy=false,planning=false,replyV
     <input className="control" type="checkbox" checked={fourRole} disabled={locked}
       onChange={e=>configure(e.target.checked,models)}/>{t("四角色科研协作")}
    </label>
-   <p className="hint">{t("默认沿用当前模型，各角色独立工作，无需新建 Bot。")}</p>
+   {!fourRole?<p className="hint">{t("默认沿用当前模型，各角色独立工作，无需新建 Bot。")}</p>:null}
    {fourRole?<RoleModelPicker models={models} options={options} sessionModel={sessionModel} disabled={locked} onChange={roles=>configure(true,roles)}/>:null}
-   {fourRole?<details>
-    <summary>{t("四个角色如何分工")}</summary>
+   {fourRole?<details className="role-model-help">
+    <summary>{t("四个角色如何分工")}<下拉图标/></summary>
     <p><strong>Orchestrator</strong> · {t("按你批准的方案调度、停止、重新派发和交付。")}</p>
     <p><strong>Planner</strong> · {t("设计研究方法，拆解任务，按反馈修订方案。")}</p>
     <p><strong>Worker</strong> · {t("核查数据，在授权范围内执行代码和修正产物。")}</p>
     <p><strong>Reviewer</strong> · {t("独立核对方法、代码和结果，可否决、退回并复审。")}</p>
+    <p className="hint">{t("Planner 按任务拆分独立分支。可在方案卡调整返工上限。批准后并行推进，只返工被退回的分支，全部审阅通过后汇总。")}</p>
    </details>:null}
-   {fourRole?<p className="hint">{t("Planner 按任务拆分独立分支。可在方案卡调整返工上限。批准后并行推进，只返工被退回的分支，全部审阅通过后汇总。")}</p>:null}
   </div>
   <label>{t("任务目标")}
    <textarea className="control" aria-label={t("任务目标")} placeholder={fourRole?t("请写明输入文件、分析方法和预期产物"):undefined} value={goal} maxLength={16000} rows={3} onChange={e=>{edited.current=true;setGoal(e.target.value);setSent(false)}} disabled={sending||stopping}/>

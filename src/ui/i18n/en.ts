@@ -16,6 +16,7 @@
  * 一个漏网的中文串在英文界面上很刺眼，而刺眼正是它该有的样子。
  */
 export const EN: Readonly<Record<string, string>> = {
+  "主会话汇总": "Chat summary",
   "返工": "Revise",
   "复审": "Re-review",
   "收起成员详情": "Hide member details",

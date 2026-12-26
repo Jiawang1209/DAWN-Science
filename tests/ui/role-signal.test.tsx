@@ -8,6 +8,7 @@ import type { RunOverview } from '../../src/protocol/run-overview.js'
 import { reviewHandoff } from '../../src/runtime/review-handoff.js'
 import { selectCollaborationOutcome } from '../../src/ui/collaboration-outcome.js'
 import { ResearchNetwork } from '../../src/ui/research-network.js'
+import { scriptLanguage } from '../../src/ui/research-dock.js'
 import { RunOverview as TeamOverview } from '../../src/ui/run-overview.js'
 import type { WorkbenchClient } from '../../src/ui/client.js'
 import { RoleSignal } from '../../src/ui/role-signal.js'
@@ -609,6 +610,13 @@ const dock = (current: TeamSnapshot, source: RunOverview['source'] = 'live') => 
   return <ResearchNetwork compact snapshot={snapshot} team={current} outcome={selectCollaborationOutcome(snapshot)}/>
 }
 
+it('labels analysis languages from declared scripts without guessing from data or mixed outputs', () => {
+  expect(scriptLanguage(['out/foo.py', 'out/bar.csv'])).toBe('Python')
+  expect(scriptLanguage(['out/foo.R', 'out/bar.csv'])).toBe('R')
+  expect(scriptLanguage(['out/foo.py', 'out/foo.r'])).toBeUndefined()
+  expect(scriptLanguage(['out/foo.py.csv'])).toBeUndefined()
+})
+
 it('shows both paths in the Team dock before expansion and keeps them mounted when inspecting roles', async () => {
   const get = vi.fn().mockResolvedValue({ ownerSessionId: owner, source: 'live', team: parallelChecks(), runs: [] })
   const client = { get } as unknown as WorkbenchClient
@@ -617,6 +625,7 @@ it('shows both paths in the Team dock before expansion and keeps them mounted wh
   const compact = document.querySelector('.run-overview[data-expanded="false"] > .research-dock')!
   expect(compact.querySelector('header')?.textContent).toContain('2 项执行中')
   expect(compact.querySelectorAll('.dock-stage')).toHaveLength(6)
+  expect(compact.querySelectorAll('.dock-wires')).toHaveLength(2)
   const pulses = () => [...compact.querySelectorAll('[data-running-task] .research-pulse:first-child')]
   const initial = pulses()
   expect(initial).toHaveLength(2)
@@ -646,6 +655,14 @@ it('reverses only the corrective transfer, follows re-review and stops after joi
   expect(activity()?.getAttribute('data-return')).toBe('true')
   expect(document.querySelector('.research-dock')?.textContent).toContain('1/2 条审阅通过')
   expect(document.querySelector('.research-dock')?.textContent).toContain('返工中')
+  const feedback = document.querySelector<HTMLButtonElement>('.dock-feedback')!
+  expect(feedback.textContent).toContain('Reviewer 01 → Worker 02')
+  expect(feedback.textContent).toContain('Denominator includes missing observations')
+  const pulse = researchPulse('analyze_r1')
+  fireEvent.click(feedback)
+  expect(inspector().dataset.focusTask).toBe('review_r1')
+  expect(inspector().querySelector('.research-entry')?.getAttribute('data-kind')).toBe('revise')
+  expect(researchPulse('analyze_r1')).toBe(pulse)
   fireEvent.click(researchNode('analyze_r1'))
   expect(inspector().textContent).toContain('Denominator includes missing observations')
   view.rerender(dock(parallelTeam(running(4))))
@@ -655,8 +672,12 @@ it('reverses only the corrective transfer, follows re-review and stops after joi
   view.rerender(dock(parallelTeam()))
   expect(activity()).toBeNull()
   expect(document.querySelector('.research-dock[data-delivered="true"]')?.textContent).toContain('2/2 条审阅通过')
+  fireEvent.click(researchNode('summary'))
+  expect(inspector().querySelectorAll('[data-summary-task]')).toHaveLength(2)
+  expect(inspector().querySelector('[data-summary-task="analyze"]')).toBeNull()
   expect(document.querySelector('.research-dock')?.textContent).toContain('第 1 次复审通过')
   view.rerender(dock({ ...repair, approvedPlanPaused: true }))
+  expect(document.querySelector('.dock-feedback, .dock-stage[data-running="true"], .research-summary')).toBeNull()
   expect(document.querySelector('.research-dock')?.textContent).toContain('已暂停')
   expect(activity()).toBeNull()
   view.rerender(dock(repair, 'disk'))
@@ -674,8 +695,11 @@ it('also supports one approved chain in the dock and never marks a mismatched fi
   const invalid = team()
   invalid.tasks.at(-1)!.receipt!.versions!.inputs[0] = output(false)
   view.rerender(dock(invalid))
+  fireEvent.click(researchNode('summary'))
+  expect(inspector().querySelector('[data-summary-task]')).toBeNull()
   expect(document.querySelector('.research-dock[data-delivered="false"]')?.textContent).toContain('0/1 条审阅通过')
   expect(document.querySelector('.research-pulse')).toBeNull()
   view.rerender(dock(team()))
   expect(document.querySelector('.research-dock[data-delivered="true"]')?.textContent).toContain('1/1 条审阅通过')
+  expect(inspector().querySelector('[data-summary-task="analyze_r1"]')?.textContent).toContain('mean = 15')
 })

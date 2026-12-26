@@ -34,7 +34,7 @@ export function CollaborationOutcomePanel({snapshot,outcome,onInspect,children,c
   {deliveryNotice?<p className="collaboration-delivery-notice" role="status">{t("本次执行已结束，尚无正式提交回执；先检查过程和提交反馈，再决定后续安排。")}</p>:null}
   {outcome.blocker?<div className="collaboration-outcome-blocker"><strong>{t("当前阻碍")}</strong><p data-authored="1">{outcome.blocker}</p></div>:null}
   {outcome.routeSync==="pending"||outcome.routeSync==="conflict"?<p className="collaboration-route-note" role="status">{outcome.routeSync==="pending"?t("路线回写待同步；与成果验收分别记录。"):t("路线回写存在冲突；与成果验收分别记录。")}</p>:null}
-  {team&&!compact?<ResearchSummary team={team} outcome={outcome}/>:null}
+  {team?.approvedPlan?.reviewCycle?.additional&&!compact?<ResearchSummary team={team} outcome={outcome}/>:null}
   {team?<ReviewCycleProgress key={team.id} snapshot={snapshot} team={team} outcome={outcome} onInspect={onInspect}/>:null}
   {nextAction}
   <details className="collaboration-outcome-inspection"><summary>{compact?t("展开成果版本与检查入口"):t("成果版本与执行额度")}</summary>{artifacts}{budgetDetails}</details>

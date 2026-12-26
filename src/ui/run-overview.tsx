@@ -18,7 +18,7 @@ import type {RunOverview as Snapshot} from '../protocol/run-overview.js'
 import type {WorkbenchClient} from './client.js'
 import {t,tf} from './i18n/index.js'
 import {Button} from './primitives.js'
-import {关闭图标,下拉图标} from './icons.js'
+import {关闭图标,下拉图标,放大预览图标,刷新图标} from './icons.js'
 import {RunHistory} from './run-explanation.js'
 import {RunBudgetPanel} from './run-budget.js'
 import {CollaborationHandoff} from './collaboration-handoff.js'
@@ -118,8 +118,21 @@ export function RunOverview({planningGoal,client,sessionId,onView,team,onPrepare
  useEffect(()=>{setDetailsTeam(undefined)},[sessionId,expanded,ownedTeam?.id])
  const canFold=(roleView||batchView)&&!current?.teamIssue&&!current?.observationIssue&&(outcome?.state==='accepted'||outcome?.state==='history')
  const folded=canFold&&!inspecting&&detailsTeam!==ownedTeam?.id
- const content=<section data-role-view={roleView||preparing} ref={sectionRef} className="run-overview collaboration-panel" data-expanded={expanded} data-inspecting={inspecting} aria-label={t("运行总览")}>
-  <header className="collaboration-heading"><div><span className="collaboration-eyebrow">{t("对话协作台")}</span><h3>{roleView||preparing?t("四角色编排"):expanded?t("流程工作台"):t("协作")}</h3></div><div className="collaboration-heading-actions"><Button ref={topExpandTrigger} variant="outline" size="sm" disabled={!sessionId} aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded} onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>{expanded?t("返回 DAWN 对话"):t("编排视图")}</Button><Button variant="ghost" size="sm" onClick={refresh}>{t("刷新运行记录")}</Button></div></header>
+ const dockChart=!expanded&&(hasCycle||preparing)
+ const content=<section data-role-view={hasCycle||preparing} ref={sectionRef} className="run-overview collaboration-panel" data-expanded={expanded} data-inspecting={inspecting} aria-label={t("运行总览")}>
+  <header className="collaboration-heading">
+   <div><span className="collaboration-eyebrow">{t("对话协作台")}</span><h3>{hasCycle||preparing?t("四角色编排"):expanded?t("流程工作台"):t("协作")}</h3></div>
+   <div className="collaboration-heading-actions">
+    <Button ref={topExpandTrigger} variant={dockChart?"ghost":"outline"} size="sm" disabled={!sessionId}
+      aria-label={expanded?t("返回 DAWN 对话"):t("打开编排视图")} aria-expanded={expanded}
+      onClick={()=>{if(!expanded)openedFromTop.current=true;setInspection(undefined);update({expanded:!expanded})}}>
+     {dockChart?<放大预览图标/>:null}<span>{expanded?t("返回 DAWN 对话"):t("编排视图")}</span>
+    </Button>
+    <Button variant="ghost" size={dockChart?"icon":"sm"} aria-label={t("刷新运行记录")} onClick={refresh}>
+     {dockChart?<刷新图标/>:t("刷新运行记录")}
+    </Button>
+   </div>
+  </header>
   {!sessionId?<p className="hint">{t("开始任务后查看运行记录")}</p>:error?<p role="alert">{error}</p>:!current?<p className="hint">{t("正在读取运行记录")}</p>:<>
    {!expanded&&hasCycle&&ownedTeam&&outcomeSnapshot&&outcome&&(!preparing||outcome.state==='active'||outcome.state==='stopping')?<ResearchNetwork compact key={ownedTeam.id} snapshot={outcomeSnapshot} team={ownedTeam} outcome={outcome}/>:null}
    {preparing&&sessionId&&autoArrangement?<Preparation key={'prepare:'+sessionId+':'+(proposal?.planId??'')}

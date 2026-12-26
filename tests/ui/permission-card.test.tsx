@@ -34,6 +34,29 @@ describe("PermissionCard", () => {
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith("permission-1", "once")
   })
 
+  it.each(["拒绝", "以后都允许", "这一轮先不做"])("聚焦「%s」时不越过原生按钮执行默认允许", (label) => {
+    const onAnswer = vi.fn()
+    render(<PermissionCard permission={权限} onAnswer={onAnswer} />)
+    const button = screen.getByRole("button", { name: label })
+    button.focus()
+    const nativeActivation = fireEvent.keyDown(button, { key: "Enter" })
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(nativeActivation).toBe(true)
+    fireEvent.click(button)
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith("permission-1", 权限.options.find(option => option.name === label)?.optionId)
+  })
+
+  it("没有单次允许选项时卡片回车不会授予长期权限", () => {
+    const onAnswer = vi.fn()
+    const permission = { ...权限, options: 权限.options.filter(option => option.kind !== "allow_once") }
+    render(<PermissionCard permission={permission} onAnswer={onAnswer} />)
+    const card = screen.getByRole("group")
+    card.focus()
+    fireEvent.keyDown(card, { key: "Enter" })
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(card.getAttribute("aria-keyshortcuts")).toBe("Escape")
+  })
+
   it("Esc 本轮先不做", () => {
     const onAnswer = vi.fn()
     const { container } = render(<PermissionCard permission={权限} onAnswer={onAnswer} />)

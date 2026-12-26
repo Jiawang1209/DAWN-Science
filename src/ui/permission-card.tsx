@@ -13,9 +13,8 @@ export function PermissionCard({
   onAnswer: (requestId: string, optionId?: string) => void
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
-  const allow =
-    permission.options.find((option) => option.kind === "allow_once") ??
-    permission.options.find((option) => option.kind.startsWith("allow"))
+  // 卡片快捷键只能代表本次批准，长期授权必须明确选择对应按钮。
+  const allow = permission.options.find((option) => option.kind === "allow_once")
 
   return (
     <div
@@ -29,17 +28,18 @@ export function PermissionCard({
         if (!(event.target instanceof Element) || !event.target.closest("button")) cardRef.current?.focus()
       }}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || 在组词(event)) return
+        if (event.defaultPrevented) return
 
         const 是快捷键 = event.key === "Enter" || event.key === "Escape"
         const 有修饰键 = event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
-        if (是快捷键 && (event.repeat || 有修饰键)) {
+        if (是快捷键 && (event.repeat || 有修饰键 || 在组词(event))) {
           // Enter 落在按钮上时浏览器会模拟 click；无效组合也得取消默认激活。
           if (event.key === "Enter") event.preventDefault()
           return
         }
 
-        if (event.key === "Enter" && allow) {
+        // 焦点在具体选项上时，让原生按钮执行它自己的操作。
+        if (event.key === "Enter" && event.target === event.currentTarget && allow) {
           event.preventDefault()
           onAnswer(permission.requestId, allow.optionId)
         } else if (event.key === "Escape") {
@@ -56,7 +56,7 @@ export function PermissionCard({
         {permission.options.map((option) => (
           <Button
             key={option.optionId}
-            variant={option.kind.startsWith("allow") ? "primary" : "outline"}
+            variant={option.kind === "allow_once" ? "primary" : "outline"}
             size="sm"
             onClick={() => onAnswer(permission.requestId, option.optionId)}
           >

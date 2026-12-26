@@ -83,7 +83,7 @@ test("**菜单不自称沙箱**，并写明了硬拒清单任何档都拒", asyn
 test.describe("问一句", () => {
   test.use({ dawnOptions: { gitInit: true, toolCall: { toolName: "bash", args: { command: "rm old.txt" }, perTurn: true, say: "我去删掉它。" } } })
 
-  test("**卡弹出来；允许 → 真删了；拒绝 → 没删、模型拿到理由**", async ({ dawn }) => {
+  test("**卡弹出来；允许 → 真删了；拒绝 → 没删、模型拿到理由**", async ({ dawn }, info) => {
     const { page, workspace } = dawn
     await expect(page.locator(".app-shell")).toBeVisible()
     writeFileSync(join(workspace, "old.txt"), "之前就有")
@@ -136,6 +136,18 @@ test.describe("问一句", () => {
     await 工具2.locator(".tool-head").click()
     await expect(工具2.locator(".tool-head")).toHaveAttribute("aria-expanded", "true")
     await expect(工具2.locator(".tool-result")).toContainText("人拒绝了")
+    expect(existsSync(join(workspace, "old.txt"))).toBe(true)
+
+    // 第三轮：用键盘拒绝。卡片不得将按钮上的回车解释成默认允许。
+    await 输入框.fill("本轮将使用拒绝按钮")
+    await 输入框.press("Enter")
+    const reject = 卡.getByRole("button", { name: "拒绝", exact: true })
+    await reject.focus()
+    await expect(reject).toBeFocused()
+    await 卡.screenshot({ path: info.outputPath("permission-focus.png"), scale: "css" })
+    await page.keyboard.press("Enter")
+    await expect(卡).toHaveCount(0)
+    await expect(page.locator('.response-process[data-complete="true"]')).toHaveCount(3)
     expect(existsSync(join(workspace, "old.txt"))).toBe(true)
   })
 })

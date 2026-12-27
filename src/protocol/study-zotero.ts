@@ -1,8 +1,16 @@
 export type ZoteroFields = { title: string; journal: string; authors: string; year: string; abstract: string }
 export type ZoteroRow = ZoteroFields & { doi: string; key: string; version: number }
-export type ZoteroPreview = { id: string; user: string; rows: ZoteroRow[]; total: number; partial: boolean }
+export type ZoteroPreview = {
+  desktop?: boolean
+  id: string
+  user: string
+  rows: ZoteroRow[]
+  total: number
+  partial: boolean
+}
 export type ZoteroRequest =
   | { op: 'read'; user: string }
+  | { op: 'desktop' }
   | { op: 'disconnect' }
   | { op: 'write'; id: string; key: string; doi: string; changes: Partial<ZoteroFields> }
 export type ZoteroResult = { ok: boolean; preview?: ZoteroPreview }

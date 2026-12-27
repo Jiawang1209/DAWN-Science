@@ -55,6 +55,8 @@ export function manuscript(ledger: Ledger, sources: Map<string, Source>, en: boo
               .join(' · ')
           })
           return {
+            // Used only to associate a revisable Word paragraph with this claim.
+            ...({ claimId: claim.id } as { claimId?: string }),
             status,
             text: claim.text.trim(),
             citation: refs.citation(claim),

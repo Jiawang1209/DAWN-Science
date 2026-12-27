@@ -1,3 +1,4 @@
+import { WordReviewPane } from './word-review.js'
 import { useCitationStyle } from './style-loader.js'
 import { applyStyle } from './style-data.js'
 import { wordSources } from './word-sources.js'
@@ -108,6 +109,7 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
             )}
           </small>
         )}
+        <WordReviewPane key={String(supportedOnly)} draft={plain} ledger={ledger} edit={edit} />
         <p>
           {draft.scope} · {l('略去论断', 'Omitted claims')} {draft.omitted}
         </p>

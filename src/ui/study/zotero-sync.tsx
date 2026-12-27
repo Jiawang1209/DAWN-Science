@@ -4,6 +4,8 @@ import { zoteroDOI, type ZoteroFields, type ZoteroPreview, type ZoteroRow } from
 import { message, x } from './common.js'
 import { emptyPaper } from './model.js'
 import type { StudyPaper } from './types.js'
+import { downloadText } from './storage.js'
+import { journalRIS } from './zotero-ris.js'
 import './zotero-sync.css'
 
 export interface SyncProps {
@@ -71,6 +73,7 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
     !(push && remote && (key === 'authors' || key === 'year') && target?.[key])
   const valid =
     selected &&
+    !(push && preview?.desktop) &&
     !selected.conflict &&
     !!source &&
     chosen.length &&
@@ -84,12 +87,12 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
     search('')
     report('')
   }
-  async function read() {
+  async function read(desktop = false) {
     if (!api || busy) return
     reset()
     working(true)
     try {
-      const data = await api.zotero({ op: 'read', user })
+      const data = await api.zotero(desktop ? { op: 'desktop' } : { op: 'read', user })
       set(data.preview)
     } catch (error) {
       report(message(error))
@@ -123,31 +126,48 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
   }
   return (
     <section className="study-zsync">
-      <p>
-        {x(
-          '按 DOI 逐篇同步个人库的期刊题录。选取仅含 API 密钥的 .txt 后，主进程直接连接 api.zotero.org，最多保留密钥 10 分钟。关闭或断开会清除。',
-          'Sync personal journal articles by DOI. Select a .txt containing only the API key. The main process contacts api.zotero.org. It forgets the key on disconnect, close or after 10 minutes.',
-        )}
-      </p>
       <div className="study-row">
-        <input
-          className="control"
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder={x('Zotero 用户编号', 'Zotero user ID')}
-          aria-label={x('Zotero 用户编号', 'Zotero user ID')}
-          disabled={busy || !!preview}
-          value={user}
-          onChange={(e) => editUser(e.target.value.trim())}
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy || !/^[1-9]\d{0,14}$/.test(user)}
-          onClick={() => void read()}
-        >
-          {busy ? x('处理中…', 'Working…') : x('选择密钥文件并读取', 'Choose key file and read')}
+        <Button size="sm" variant="outline" disabled={busy || !!preview} onClick={() => void read(true)}>
+          {x('读取本机 Zotero', 'Read Zotero desktop')}
         </Button>
+        <small>
+          {x(
+            '本机只读，需在 Zotero 高级设置中允许通信。可导出单篇 RIS，不发送密钥。',
+            'Read-only, no API key. Enable local communication in Zotero advanced settings. Export individual RIS records.',
+          )}
+        </small>
+      </div>
+      {!preview?.desktop && (
+        <p>
+          {x(
+            '按 DOI 逐篇同步个人库的期刊题录。选取仅含 API 密钥的 .txt 后，主进程直接连接 api.zotero.org，最多保留密钥 10 分钟。关闭或断开会清除。',
+            'Sync personal journal articles by DOI. Select a .txt containing only the API key. The main process contacts api.zotero.org. It forgets the key on disconnect, close or after 10 minutes.',
+          )}
+        </p>
+      )}
+      <div className="study-row">
+        {!preview?.desktop && (
+          <>
+            <input
+              className="control"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder={x('Zotero 用户编号', 'Zotero user ID')}
+              aria-label={x('Zotero 用户编号', 'Zotero user ID')}
+              disabled={busy || !!preview}
+              value={user}
+              onChange={(e) => editUser(e.target.value.trim())}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !/^[1-9]\d{0,14}$/.test(user)}
+              onClick={() => void read()}
+            >
+              {busy ? x('处理中…', 'Working…') : x('选择密钥文件并读取', 'Choose key file and read')}
+            </Button>
+          </>
+        )}
         {(preview || busy) && (
           <Button
             size="sm"
@@ -170,8 +190,11 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
       {preview && (
         <>
           <strong>
-            Zotero · {preview.rows.length} / {preview.total}　{x('可识别 DOI 的云端记录', 'Online records with DOI')} ·{' '}
-            {preview.rows.filter((r) => !!r.doi).length}
+            Zotero · {preview.rows.length} / {preview.total}　
+            {preview.desktop
+              ? x('本机含 DOI 的记录', 'Desktop records with DOI')
+              : x('可识别 DOI 的云端记录', 'Online records with DOI')}{' '}
+            · {preview.rows.filter((r) => !!r.doi).length}
           </strong>
           {preview.partial && (
             <small>{x('仅载入部分记录，禁止向 Zotero 新增。', 'Partial library. New uploads disabled.')}</small>
@@ -199,7 +222,7 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
                 onClick={() => {
                   pick(pair.doi)
                   select([])
-                  direction(!pair.remote)
+                  direction(!pair.remote && !preview.desktop)
                   report('')
                 }}
               >
@@ -241,18 +264,44 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
                   >
                     Zotero → DAWN
                   </Button>
-                  <Button
-                    size="sm"
-                    variant={push ? 'primary' : 'outline'}
-                    disabled={busy || !local}
-                    onClick={() => {
-                      direction(true)
-                      select([])
-                    }}
-                  >
-                    DAWN → Zotero
-                  </Button>
+                  {preview.desktop ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !local}
+                      onClick={() => {
+                        if (local)
+                          downloadText(
+                            'DAWN-journal.ris',
+                            'application/x-research-info-systems;charset=utf-8',
+                            journalRIS(local),
+                          )
+                      }}
+                    >
+                      {x('导出 DAWN 题录 RIS', 'Export DAWN record as RIS')}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={push ? 'primary' : 'outline'}
+                      disabled={busy || !local}
+                      onClick={() => {
+                        direction(true)
+                        select([])
+                      }}
+                    >
+                      DAWN → Zotero
+                    </Button>
+                  )}
                 </div>
+                {preview.desktop && !!local && (
+                  <small>
+                    {x(
+                      'RIS 导出题名、作者、期刊、年份、DOI 和摘要。请在 Zotero 中手工导入，已有题录请勿重复导入。',
+                      'RIS includes title, authors, journal, year, DOI and abstract. Import in Zotero manually and avoid duplicates.',
+                    )}
+                  </small>
+                )}
                 <small>
                   {push
                     ? x(

@@ -5,8 +5,6 @@ import {
   citations,
   singlePrompt,
   bindAnswer,
-  auditLine,
-  auditSummary,
   distillPrompt,
   purposes,
   topicTerms,
@@ -20,12 +18,15 @@ import { downloadText } from './storage.js'
 import { safeCsv } from './synthesis-export.js'
 import type { ResearchProps } from './research.js'
 import type { EvidenceNote } from './research-model.js'
+import { outcomeKeys } from './compare-outcomes.js'
+import { checkDraft, crossPrompt, facets, questionFromDraft, sourceGroups } from './cross-study.js'
 import './distill.css'
 const title = (kind: Purpose) =>
   ({
     design: x('设计与方法', 'Methods'),
     sample: x('样本与时段', 'Sample & period'),
     result: x('主要发现', 'Findings'),
+    mechanism: x('机制与解释', 'Mechanisms'),
     limit: x('局限与展望', 'Limitations'),
   })[kind]
 const kindName = (kind: Digest['kind']) =>
@@ -36,10 +37,10 @@ const kindName = (kind: Digest['kind']) =>
     observation: x('观测研究', 'Observation'),
     unclear: x('待判断', 'Unclassified'),
   })[kind]
-type Props = ResearchProps & { create: (name: string, evidence: EvidenceNote[]) => void }
+type Props = ResearchProps & { create: (name: string, evidence: EvidenceNote[], notes?: string) => void }
 const batch = 20
 const maxSelected = 24
-type Review = { answer: string; sources: Citation[]; question: string }
+type Review = { cross?: boolean; answer: string; sources: Citation[]; question: string }
 export interface DigestSession {
   current?: {
     topic: string
@@ -166,13 +167,11 @@ export function DistillDesk(props: Props) {
     amend(-1)
   }, [review])
   const selectedReview = useMemo(
-    () =>
-      review &&
-      auditSummary(review.answer, review.sources).map((original, i) =>
-        edits[i] === undefined ? original : auditLine(edits[i]!, review.sources),
-      ),
+    () => review && checkDraft(review.answer, review.sources, edits, !!review.cross),
     [review, edits],
   )
+  const count = sourceGroups(selection)
+  const checked = questionFromDraft(selectedReview ?? [], accepted, selection, x('zh', 'en') === 'en')
   const missing = selection.filter(
     (source) => !selectedReview?.some((r) => r.valid && r.cites.some((h) => h.id === source.id)),
   )
@@ -184,7 +183,8 @@ export function DistillDesk(props: Props) {
     setReview(undefined)
     warn('')
   }
-  async function draft() {
+  async function draft(cross = false) {
+    if (cross && count < 2) return
     if (!ready || !selection.length || props.busy) return
     const controller = new AbortController()
     ctrl.current = controller
@@ -194,7 +194,7 @@ export function DistillDesk(props: Props) {
     advance(0)
     const en = x('zh', 'en') === 'en'
     try {
-      if (separate) {
+      if (separate && !cross) {
         const lines: string[] = []
         for (const source of selection) {
           controller.signal.throwIfAborted()
@@ -206,9 +206,9 @@ export function DistillDesk(props: Props) {
           setReview({ answer: lines.join('\n'), question, sources: selection })
         }
       } else {
-        const { instructions, material } = distillPrompt(selection, question, en)
+        const { instructions, material } = (cross ? crossPrompt : distillPrompt)(selection, question, en)
         const answer = await props.ask(instructions, material, controller.signal)
-        if (!controller.signal.aborted) setReview({ answer, question, sources: selection })
+        if (!controller.signal.aborted) setReview({ answer, question, sources: selection, cross })
       }
     } catch (e) {
       if (!controller.signal.aborted) warn(message(e))
@@ -236,7 +236,7 @@ export function DistillDesk(props: Props) {
       '',
       x('以下为未核实的研究线索。请回查原页。', 'Unverified research notes. Check the original pages.'),
     ]
-    for (const r of selectedReview?.filter((e, i) => e.valid && e.statement && accepted.includes(i)) ?? [])
+    for (const r of checked.reviewed)
       lines.push(
         '',
         '- ' +
@@ -317,10 +317,7 @@ export function DistillDesk(props: Props) {
           <small>
             {strict
               ? x('同一句须命中全部词组，每组含同义词。', 'Match every group, including synonyms.')
-              : x(
-                  '匹配任一词。主要发现仅保留命中项，其他角度优先显示。',
-                  'Match any term for findings, prioritize for other roles.',
-                )}{' '}
+              : x('同句命中任一关注词或同义词。', 'Match any term or synonym in one sentence.')}{' '}
             {topicTerms(focus).join(' / ')}
           </small>
         )}
@@ -348,7 +345,7 @@ export function DistillDesk(props: Props) {
           {rows.map(({ paper, kind, limited }) => {
             const items = all.filter((h) => h.paperId === paper.id)
             return (
-              <article className="digest-paper" key={paper.id}>
+              <article className="digest-paper" data-paper={paper.id} key={paper.id}>
                 <h3>{paper.title}</h3>
                 <small>
                   {[
@@ -426,12 +423,22 @@ export function DistillDesk(props: Props) {
             setReview(undefined)
           }}
         />
-        <label className="study-check">
-          <input type="checkbox" checked={separate} onChange={(e) => perSource(e.target.checked)} disabled={working} />
-          {x('逐句请求', 'Separate requests')} ·{' '}
-          {separate ? (working ? completed + ' / ' : '') + selection.length : selection.length ? 1 : 0}{' '}
-          {x('次模型调用', 'model calls')}
-        </label>
+        <div className="digest-modes">
+          <label className="study-check">
+            <input
+              type="checkbox"
+              checked={separate}
+              onChange={(e) => perSource(e.target.checked)}
+              disabled={working}
+            />
+            {x('逐句请求', 'Separate requests')} ·{' '}
+            {separate ? (working ? completed + ' / ' : '') + selection.length : selection.length ? 1 : 0}{' '}
+            {x('次模型调用', 'model calls')}
+          </label>
+          <small>
+            {count} {x('篇可区分来源', 'distinct publications')}
+          </small>
+        </div>
         <div className="ex-tools">
           {working ? (
             <Button size="sm" onClick={() => ctrl.current?.abort()}>
@@ -445,6 +452,20 @@ export function DistillDesk(props: Props) {
               onClick={() => void draft()}
             >
               {x('AI 凝练', 'Synthesize')}
+            </Button>
+          )}
+          {!working && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!ready || count < 2 || props.busy}
+              title={x(
+                '选择至少两篇不同文献。单次调用，对照发现、边界、可能机制和待验证问题。',
+                'Select at least two distinct papers. One model call to compare outcomes and limits.',
+              )}
+              onClick={() => void draft(true)}
+            >
+              {x('跨篇归纳', 'Compare papers')}
             </Button>
           )}
           <Button
@@ -473,6 +494,17 @@ export function DistillDesk(props: Props) {
             Markdown
           </Button>
         </div>
+        {review && !!checked.reviewed.length && (
+          <div className="ex-tools">
+            <Button
+              size="xs"
+              disabled={!ready || changing !== -1}
+              onClick={() => props.create(review.question.slice(0, 300), checked.evidence, checked.notes)}
+            >
+              {x('保存已核结论与依据', 'Save reviewed claims and evidence')} · {checked.reviewed.length}
+            </Button>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="ex-scroll">
           {selectedReview ? (
@@ -481,6 +513,38 @@ export function DistillDesk(props: Props) {
                 {x('逐句核查', 'Sentence checks')} · {selectedReview.filter((r) => r.flagged).length}{' '}
                 {x('处提醒', 'warnings')}
               </strong>
+              {review?.cross && (
+                <div className="digest-cross">
+                  <strong>{x('跨篇归纳', 'Comparison')}</strong>
+                  <div>
+                    {x(
+                      '每行至少引用两篇不同文献。指标和方向仅按关键词筛查，请另查样地、对照与尺度。修订时保留 [S编号] 及分类。',
+                      'Cite at least two papers per line. Keyword checks only. Verify sites, controls and scales. Keep IDs and labels.',
+                    )}
+                  </div>
+                  <details>
+                    <summary>{x('对照各句的指标词', 'Compare outcome terms')}</summary>
+                    {review.sources.map((h) => (
+                      <div key={h.id}>
+                        <button type="button" className="ex-link" onClick={() => props.open(h.paperId, h.page, h.text)}>
+                          {h.id} · {goLabel(h.page)}
+                        </button>
+                        　{outcomeKeys(h.text).join(' / ') || x('未识别，请查看原句', 'Unknown, check excerpt')}
+                      </div>
+                    ))}
+                  </details>
+                  <small>
+                    {facets
+                      .map(
+                        (f, i) =>
+                          f[x('zh', 'en') === 'en' ? 1 : 0] +
+                          ' ' +
+                          selectedReview.filter((r) => r.facet === i && !r.blocked).length,
+                      )
+                      .join(' · ')}
+                  </small>
+                </div>
+              )}
               {!!missing.length && (
                 <p className="digest-warning">
                   {x('未引用原句', 'Uncited') + ' · ' + missing.map((h) => h.id).join(' / ')}
@@ -502,13 +566,14 @@ export function DistillDesk(props: Props) {
                     ))}
                   </div>
                   {changing === i ? (
-                    <input
+                    <textarea
                       className="control"
+                      rows={4}
                       aria-label={x('修订表述和引文编号', 'Edit statement and citations')}
                       value={r.line}
                       maxLength={2400}
                       onChange={(e) => {
-                        revise((prev) => ({ ...prev, [i]: e.target.value }))
+                        revise((prev) => ({ ...prev, [i]: e.target.value.replace(/[\r\n]+/g, ' ') }))
                         approve(accepted.filter((v) => v !== i))
                       }}
                     />
@@ -532,9 +597,40 @@ export function DistillDesk(props: Props) {
                         : !r.valid
                           ? x('缺失或未知来源', 'Missing or unknown reference')
                           : '',
+                      r.single ? x('跨篇结论需要至少两篇不同来源', 'Cite two distinct publications') : '',
+                      r.unlabeled ? x('请保留分类、破折号与有效表述', 'Keep a category, dash and claim') : '',
+                      r.risk === 'vague' ? x('请补上双方具体指标。', 'Name each outcome before accepting.') : '',
+                      r.risk === 'outcome'
+                        ? x(
+                            '未识别出相同指标，请选同指标原句，或改写为差异与边界',
+                            'No matching outcome detected. Cite similar measures or describe limits.',
+                          )
+                        : '',
+                      r.risk === 'direction'
+                        ? x('方向不明或不一致，请复核比较组', 'Inconsistent or unclear direction. Check groups.')
+                        : '',
+                      r.risk === 'bridge'
+                        ? x('不能据此推断因果或研究空白', 'Unsupported causal link or research gap')
+                        : '',
+                      r.risk === 'mechanism'
+                        ? x(
+                            '请引用机制与解释原句，并明确为假设',
+                            'Cite an explanation excerpt and mark as hypothetical',
+                          )
+                        : '',
                       r.newValues.length ? x('数字或符号待核 ', 'Check values ') + r.newValues.join(' / ') : '',
+                      r.omitted.length
+                        ? x('原句中未保留的数值 ', 'Omitted figures ') + r.omitted.slice(0, 8).join(' / ')
+                        : '',
+                      r.orderedPairs.length
+                        ? x('原句按顺序列值，请对照各组与数值', 'Check each group against the ordered values')
+                        : '',
                       r.mixing ? x('跨句拼接数值', 'Mixed values') : '',
-                      r.reversal ? x('方向或显著性待核', 'Check direction or significance') : '',
+                      r.reversal ? x('请修订指标、方向或显著性', 'Check outcome, direction or significance') : '',
+                      r.scopeDrift ? x('请保留指标的适用范围', 'Retain the scope of the measure') : '',
+                      r.expansions.length
+                        ? x('原句未定义缩写，请保留原缩写 ', 'Remove unsupported expansion ') + r.expansions.join(' / ')
+                        : '',
                       r.terms.length ? x('术语或单位待核 ', 'Check terms or units ') + r.terms.join(' / ') : '',
                       r.qualifications
                         ? x('注意不确定性、区间或无显著差异', 'Check qualifiers, intervals and non-significant results')
@@ -562,9 +658,7 @@ export function DistillDesk(props: Props) {
                     <label>
                       <input
                         type="checkbox"
-                        disabled={
-                          working || !r.valid || !r.statement || !!r.newValues.length || r.mixing || changing === i
-                        }
+                        disabled={working || r.blocked || changing === i}
                         title={
                           r.newValues.length || r.mixing
                             ? x('先修订与来源不符的数值或引文', 'First correct the unsupported figures or citations')

@@ -111,3 +111,53 @@ test('distillation keeps cited excerpts separate from generated lines, prompts f
   await expect(study.locator('.ex-entry').first()).toContainText(statement)
   expect(dawn.requests).toHaveLength(1)
 })
+
+test.describe('cross-paper evidence', () => {
+  test.use({
+    dawnOptions: {
+      showHome: true,
+      reply: '[S1][S2] 差异与边界 — 两处样地的方向不同，不能直接合并。\n[S1] 共同发现 — 两篇均有改善。',
+    },
+  })
+  test('reviewed synthesis persists with exact sources, never the rejected comparison', async ({ dawn }, info) => {
+    const { page, app } = dawn
+    const open = async () => {
+      const event = app.waitForEvent('window')
+      await page.getByRole('button', { name: '文献模式', exact: true }).click()
+      return await event
+    }
+    const study = await open()
+    const btn = (name: string) => study.getByRole('button', { name, exact: true })
+    await study
+      .getByTestId('study-import')
+      .setInputFiles([
+        await paper('First experiment', 'Biomass declined in grazed valley plots.'),
+        await paper('Second experiment', 'Biomass increased in mountain plots.'),
+      ])
+    await expect(study.locator('.study-row-paper')).toHaveCount(2)
+    await btn('研究探索').click()
+    await btn('证据凝练').click()
+    await expect(btn('跨篇归纳')).toBeDisabled()
+    await btn('每篇取首句').click()
+    await study.getByLabel('凝练问题').fill('不同生境的生物量是否可比？')
+    await btn('跨篇归纳').click()
+    await btn('同意并继续').click()
+    const decisions = study.getByLabel('已核对，附入导出')
+    await expect(decisions).toHaveCount(2)
+    await expect(decisions.last()).toBeDisabled()
+    await decisions.first().check()
+    await study.screenshot({ path: info.outputPath('cross.png') })
+    await study.getByRole('button', { name: /保存已核结论与依据/ }).click()
+    await expect(study.getByLabel('研究笔记')).toHaveValue(/两处样地/)
+    await expect(study.locator('.ex-meta').getByText('本机保存').first()).toBeVisible()
+    await study.close()
+    const reopened = await open()
+    await reopened.getByRole('button', { name: '研究探索', exact: true }).click()
+    await reopened.getByRole('button', { name: '研究问题', exact: true }).click()
+    await expect(reopened.getByLabel('研究笔记')).toHaveValue(/\[S1\]\[S2\]/)
+    await expect(reopened.getByLabel('研究笔记')).not.toHaveValue(/均有改善/)
+    await expect(reopened.locator('.ex-entry blockquote')).toHaveCount(2)
+    await expect(reopened.locator('.ex-entry').filter({ hasText: 'valley' })).toHaveCount(1)
+    expect(dawn.requests).toHaveLength(1)
+  })
+})

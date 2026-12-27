@@ -154,3 +154,52 @@ describe('Zotero personal Web API', () => {
     db.disconnect()
   })
 })
+
+describe('Zotero desktop loopback API', () => {
+  const desktop = { op: 'desktop' }
+  function localPage(key: string, server: string, total: number) {
+    const r = readResult([{ ...row, key }], total)
+    r.headers.set('Zotero-API-Version', '3')
+    r.headers.set('Zotero-Server-ID', server)
+    return r
+  }
+  it('opens only after native confirmation, uses a fixed read endpoint without tokens and never promotes local versions to a write', async () => {
+    const pick = vi.fn(async () => secret)
+    const confirm = vi.fn(async () => true)
+    const confirmDesktop = vi.fn(async () => true).mockResolvedValueOnce(false)
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(localPage(row.key, 'one', 1))
+    const host = new ZoteroSession({ access: () => true, confirm, confirmDesktop, pick, send })
+    expect(await host.run(desktop)).toEqual({ ok: false })
+    await expect(host.run({ ...desktop, url: 'https://outside.test' })).rejects.toThrow()
+    expect(send).not.toHaveBeenCalled()
+    const preview = (await host.run(desktop)).preview!
+    expect(preview.desktop).toBe(true)
+    expect(preview.rows[0]?.authors).toBe('Wang, Li')
+    expect(JSON.stringify(preview)).not.toContain('private')
+    expect(pick).not.toHaveBeenCalled()
+    const [url, init] = send.mock.calls[0]!
+    expect(url).toBe(
+      'http://127.0.0.1:23119/api/users/0/items/top?itemType=journalArticle&limit=100&format=json&start=0',
+    )
+    expect(init).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'error' })
+    expect(new Headers(init!.headers).has('Zotero-API-Key')).toBe(false)
+    await expect(host.run({ ...patch, id: preview.id })).rejects.toThrow()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('detects a change of server across pages and requires a new cloud read after switching to desktop', async () => {
+    const pick = vi.fn(async () => secret)
+    const confirm = vi.fn(async () => true)
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(readResult([row]))
+      .mockResolvedValueOnce(localPage(row.key, 'one', 2))
+      .mockResolvedValueOnce(localPage('Z123ABCD', 'two', 2))
+    const host = new ZoteroSession({ access: () => true, confirm, confirmDesktop: async () => true, pick, send })
+    const prev = (await host.run(read)).preview!
+    await expect(host.run(desktop)).rejects.toThrow('重新读取')
+    expect(new Headers(send.mock.calls[2]![1]!.headers).get('Zotero-Server-ID')).toBe('one')
+    await expect(host.run({ ...patch, id: prev.id })).rejects.toThrow()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+})

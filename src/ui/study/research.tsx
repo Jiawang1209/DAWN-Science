@@ -68,8 +68,8 @@ export function Research(props: ResearchProps) {
     track(query)
     switchTab('tracking')
   }
-  const create = (name: string, evidence: EvidenceNote[] = []) => {
-    const q: Question = { id: crypto.randomUUID(), name, topic, evidence, notes: '', phase: 'open' }
+  const create = (name: string, evidence: EvidenceNote[] = [], notes='') => {
+    const q: Question = { id: crypto.randomUUID(), name, topic, evidence, notes, phase: 'open' }
     ledger.edit((s) => ({ ...s, questions: [q, ...s.questions] }))
     setQuestion(q.id)
     switchTab('questions')
@@ -565,7 +565,7 @@ function QuestionDesk(
                   <article className="ex-entry" key={i}>
                     <div className="ex-meta">
                       <button className="ex-link" disabled={!p} onClick={() => props.open(e.paperId, e.page, e.quote)}>
-                        {e.title} · {goLabel(e.page)}
+                        {e.sourceLabel && '['+e.sourceLabel+'] '}{e.title} · {goLabel(e.page)}
                       </button>
                       <select
                         aria-label={x('证据用途', 'Evidence role')}

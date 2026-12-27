@@ -123,6 +123,26 @@ test('groups shared controls, links conflicting values, and downloads editable W
   await dialog.getByRole('button', { name: '关闭' }).click()
   await expect(study.getByText('已核对论断 0 / 1')).toBeVisible()
   await expect(study.getByText('改动后需复核')).toBeVisible()
+  // Review an independently edited Word paragraph, never a cached field result.
+  const updated = '两组共享同一对照，方向仍需分别报告。'
+  const xml = await dynamic.file('word/document.xml')!.async('string')
+  expect(xml).toContain('DSW_')
+  dynamic.file('word/document.xml', xml.replace(line, updated))
+  await button('论文与组会').click()
+  await modal.locator('.syn-word-compare summary').click()
+  await modal.getByLabel('选择 Word 修订稿').setInputFiles({
+    name: 'review.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: await dynamic.generateAsync({ type: 'nodebuffer' }),
+  })
+  await expect(modal.locator('.syn-word-list')).toContainText(updated)
+  await expect(modal.locator('.syn-manuscript')).toContainText(line)
+  await modal.getByLabel(/采纳正文/).check()
+  await study.screenshot({ path: info.outputPath('word-revisions.png') })
+  await button('采纳并重置依据判定 · 1').click()
+  await expect(modal.locator('.syn-manuscript')).toContainText(updated)
+  await button('返回修改').click()
+  await expect(study.getByText('已核对论断 0 / 1')).toBeVisible()
   expect(errors).toEqual([])
   await expect(page.locator('.app-home')).toBeVisible()
 })

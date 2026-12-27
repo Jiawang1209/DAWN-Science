@@ -5,6 +5,8 @@ import type { HandLink } from './reference-index.js'
 import type { StudyPaper } from './types.js'
 
 export type EvidenceNote = {
+  /** Stable within the originating synthesis. Never renumber after a removal. */
+  sourceLabel?:string
   paperId: string
   page: number
   quote: string
@@ -80,7 +82,7 @@ export function questionReport(rows: Question[], papers: StudyPaper[]) {
       const status = current && evidencePresent(current, note.quote) ? '' : ' · check source'
       out.push(
         '',
-        '- ' + note.role + ' · ' + note.title + ' · ' + (note.page ? 'PDF p. ' + note.page : 'abstract') + status,
+        '- ' + (note.sourceLabel ? '['+note.sourceLabel+'] ' : '') + note.role + ' · ' + note.title + ' · ' + (note.page ? 'PDF p. ' + note.page : 'abstract') + status,
         '',
         '> ' + note.quote.replace(/\n/g, '\n> '),
       )

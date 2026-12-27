@@ -30,6 +30,18 @@ describe('upgrading a locally saved PDF', () => {
     const latest = indexText(updated, 1, 'user correction', 'edited')
     expect(pageUpgrade(latest, updated.priorLayout!, true).changed).toHaveLength(0)
   })
+  it('updates only selected, nonempty, unchanged fields and keeps layout history on metadata-only changes', () => {
+    const old = { ...paper, title: 'My title', authors: 'Edited', priorLayout: [page(1, 'backup')] }
+    const fresh = { ...paper, title: 'Extracted', authors: '', doi: '10.1234/one' }
+    const preview = pageUpgrade(old, old.pages, false, fresh)
+    expect(preview.suggestions.map((s) => s.field)).toEqual(['title', 'doi'])
+    expect(updatedVersion(old, preview)).toBe(old)
+    const result = updatedVersion(old, preview, ['authors', 'doi'])
+    expect(result).toMatchObject({ ...old, modified: result.modified, doi: fresh.doi })
+    expect(() => updatedVersion({ ...old, doi: 'new' }, preview, ['doi'])).toThrow()
+    expect(updatedVersion({ ...old, title: 'mine' }, preview, ['doi']).title).toBe('mine')
+    expect(pageUpgrade(old, old.pages, true, fresh).suggestions).toEqual([])
+  })
   it('rejects stale previews and changed page counts', () => {
     expect(() => updatedVersion(indexText(paper, 1, 'rewritten', 'edited'), pageUpgrade(paper, parsed))).toThrow()
     expect(() => pageUpgrade(paper, parsed.slice(1))).toThrow()

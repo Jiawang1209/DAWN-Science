@@ -3,7 +3,16 @@ import { Button } from '../primitives.js'
 import { Modal, goLabel, x } from './common.js'
 import type { StudyPaper, StudyPage } from './types.js'
 
+const fields = {
+  title: ['题名', 'Title'],
+  authors: ['作者', 'Authors'],
+  year: ['年份', 'Year'],
+  doi: ['DOI', 'DOI'],
+  abstract: ['摘要', 'Abstract'],
+} as const
+type Key = keyof typeof fields
 export interface ReparsePreview {
+  suggestions: { field: Key; before: string; after: string }[]
   id: string
   title: string
   before: StudyPage[]
@@ -12,7 +21,12 @@ export interface ReparsePreview {
   protected: number
   restoring: boolean
 }
-export function pageUpgrade(p: StudyPaper, parsed: StudyPage[], restoring = false): ReparsePreview {
+export function pageUpgrade(
+  p: StudyPaper,
+  parsed: StudyPage[],
+  restoring = false,
+  metadata?: StudyPaper,
+): ReparsePreview {
   const map = new Map(parsed.map((page) => [page.page, page]))
   if (!restoring && (map.size !== p.pages.length || p.pages.some((pg) => !map.has(pg.page))))
     throw Error(x('页数发生变化，已保留原记录', 'The page count changed. Kept the existing record.'))
@@ -34,17 +48,41 @@ export function pageUpgrade(p: StudyPaper, parsed: StudyPage[], restoring = fals
     changed.push(old.page)
     return next
   })
-  return { id: p.id, title: p.title, before: p.pages, after, changed, protected: protectedPages, restoring }
+  const suggestions =
+    !restoring && metadata
+      ? (Object.keys(fields) as Key[]).flatMap((field) => {
+          const before = p[field],
+            after = metadata[field].trim()
+          return after && before.trim() !== after ? [{ field, before, after }] : []
+        })
+      : []
+  return {
+    suggestions,
+    id: p.id,
+    title: p.title,
+    before: p.pages,
+    after,
+    changed,
+    protected: protectedPages,
+    restoring,
+  }
 }
 
-export function updatedVersion(paper: StudyPaper, preview: ReparsePreview) {
+export function updatedVersion(paper: StudyPaper, preview: ReparsePreview, selected: Key[] = []) {
   if (paper.id !== preview.id || paper.pages !== preview.before)
     throw Error(x('本文已更新，请重新预览', 'The paper changed. Preview again.'))
-  if (!preview.changed.length) return paper
+  const edits: Partial<Pick<StudyPaper, Key>> = {}
+  for (const s of preview.suggestions) {
+    if (!selected.includes(s.field)) continue
+    if (paper[s.field] !== s.before) throw Error(x('题录已更新，请重新预览', 'Metadata changed. Preview again.'))
+    edits[s.field] = s.after
+  }
+  if (!preview.changed.length) return Object.keys(edits).length ? { ...paper, ...edits, modified: Date.now() } : paper
   const changed = new Set(preview.changed)
   const { priorLayout: _old, ...rest } = paper
   return {
     ...rest,
+    ...edits,
     modified: Date.now(),
     pages: preview.after,
     ...(!preview.restoring ? { priorLayout: paper.pages.filter((p) => changed.has(p.page)) } : {}),
@@ -56,9 +94,10 @@ export function UpgradePreview({
   close,
 }: {
   plan: ReparsePreview
-  apply: () => Promise<void>
+  apply: (fields: Key[]) => Promise<void>
   close: () => void
 }) {
+  const [selected, select] = useState<Key[]>([])
   const [index, choose] = useState(0)
   const [saving, wait] = useState(false)
   const n = plan.changed[index]
@@ -76,10 +115,48 @@ export function UpgradePreview({
       </p>
       <p>
         {x(
-          '仅更新原生文本和版面。保留原 PDF、OCR、人工校正、笔记和题录。原文变化时需要重新核对摘录和证据。',
-          'Only native text and layout change. The PDF, OCR, corrections, notes and metadata stay intact. Recheck evidence when its source changes.',
+          '默认只更新原生文本和版面。保留原 PDF、OCR、人工校正、笔记和未勾选的题录。原文变化时需要重新核对摘录和证据。',
+          'By default only native text and layout change. The PDF, OCR, corrections, notes and unselected fields stay intact. Recheck evidence when its source changes.',
         )}
       </p>
+      {!!plan.suggestions.length && (
+        <details>
+          <summary>
+            {x('逐项核对题录', 'Compare metadata')} · {plan.suggestions.length}
+          </summary>
+          <small>
+            {x(
+              '默认全部保留。勾选后才会替换该项。恢复上次解析只恢复页面，不撤销题录修改。',
+              'Select fields to replace. Restoring previous pages does not undo metadata edits.',
+            )}
+          </small>
+          {plan.suggestions.map(({ field, before, after }) => (
+            <section key={field}>
+              <label className="study-check">
+                <input
+                  type="checkbox"
+                  disabled={saving}
+                  checked={selected.includes(field)}
+                  onChange={(e) =>
+                    select(e.target.checked ? [...selected, field] : selected.filter((f) => f !== field))
+                  }
+                />
+                {x('采用新', 'Replace ') + x(fields[field][0], fields[field][1])}
+              </label>
+              <div className="study-before-after">
+                <section>
+                  <strong>{x('当前', 'Current')}</strong>
+                  <pre>{before || '—'}</pre>
+                </section>
+                <section>
+                  <strong>{x('采用后', 'Proposed')}</strong>
+                  <pre>{after}</pre>
+                </section>
+              </div>
+            </section>
+          ))}
+        </details>
+      )}
       {!!n && (
         <>
           <select
@@ -116,17 +193,21 @@ export function UpgradePreview({
         <Button size="sm" variant="outline" disabled={saving} onClick={close}>
           {x('关闭', 'Close')}
         </Button>
-        {!!n && (
+        {(!!n || !!selected.length) && (
           <Button
             size="sm"
             variant="primary"
             disabled={saving}
             onClick={() => {
               wait(true)
-              void apply()
+              void apply(selected)
             }}
           >
-            {plan.restoring ? x('确认恢复', 'Restore') : x('采用新版解析', 'Apply new text')}
+            {plan.restoring
+              ? x('确认恢复', 'Restore')
+              : !n
+                ? x('更新选中题录', 'Update selected fields')
+                : x('采用新版解析', 'Apply new text')}
           </Button>
         )}
       </div>

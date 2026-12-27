@@ -33,6 +33,7 @@ const request = z.discriminatedUnion('op', [
       changes: fields,
     })
     .strict(),
+  z.object({ op: z.literal('desktop') }).strict(),
   z.object({ op: z.literal('disconnect') }).strict(),
 ])
 const responseItem = z.object({
@@ -110,6 +111,7 @@ async function boundedJSON(r: Response, maxBytes: number) {
 type Options = {
   access: (write: boolean) => boolean
   pick: () => Promise<string | undefined>
+  confirmDesktop?: () => Promise<boolean>
   confirm: (detail: { message: string; detail: string }) => Promise<boolean>
   send?: typeof fetch
 }
@@ -174,14 +176,44 @@ export class ZoteroSession {
     if (!response.ok) throw Error('Zotero HTTP ' + response.status + '，请检查个人用户编号、密钥权限和请求内容')
     return response
   }
-  private async read(user: string, signal: AbortSignal): Promise<ZoteroResult> {
+  // Only read from the fixed loopback API. Cloud and local item keys and
+  // versions must never share write capabilities.
+  private async desktop(route: string, signal: AbortSignal, serverID: string) {
+    this.verify(false, signal)
+    const result = await (this.options.send ?? fetch)('http://127.0.0.1:23119/api/users/0/items' + route, {
+      method: 'GET',
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      headers: {
+        'Zotero-API-Version': '3',
+        Accept: 'application/json',
+        ...(serverID ? { 'Zotero-Server-ID': serverID } : {}),
+      },
+    }).catch(() => {
+      throw Error('请启动 Zotero，并在高级设置中允许本机应用通信')
+    })
+    if (result.status === 412) throw Error(outdated)
+    if (!result.ok || result.headers.get('Zotero-API-Version') !== '3')
+      throw Error('无法使用本机 Zotero API，请检查高级设置中的通信权限')
+    return result
+  }
+  private async read(user: string, signal: AbortSignal, desktop = false): Promise<ZoteroResult> {
     clearTimeout(this.timer)
     this.active = undefined
     this.verify(false, signal)
-    const secret = await this.options.pick().catch(() => {
-      throw Error(noCredential)
-    })
-    if (!secret) return { ok: false }
+    let secret = ''
+    if (desktop) {
+      if (!(await this.options.confirmDesktop?.())) return { ok: false }
+    } else {
+      secret =
+        (await this.options.pick().catch(() => {
+          throw Error(noCredential)
+        })) ?? ''
+      if (!secret) return { ok: false }
+    }
+    let serverID = ''
     let bytes = 0,
       version = -1,
       total = -1
@@ -190,12 +222,15 @@ export class ZoteroSession {
       keepDate = new Set<string>(),
       seen = new Set<string>()
     while (rows.length < 5000) {
-      const response = await this.api(
-        user,
-        secret,
-        signal,
-        '/top?itemType=journalArticle&limit=100&format=json&start=' + rows.length,
-      )
+      const route = '/top?itemType=journalArticle&limit=100&format=json&start=' + rows.length
+      const response = desktop
+        ? await this.desktop(route, signal, serverID)
+        : await this.api(user, secret, signal, route)
+      if (desktop) {
+        const id = response.headers.get('Zotero-Server-ID') ?? ''
+        if (rows.length && serverID !== id) throw Error(outdated)
+        serverID = id
+      }
       const v = numberHeader(response, 'Last-Modified-Version')
       const n = numberHeader(response, 'Total-Results')
       if (version !== -1 && (version !== v || total !== n)) throw Error(outdated)
@@ -230,6 +265,7 @@ export class ZoteroSession {
     }
     signal.throwIfAborted()
     const preview = { id: randomUUID(), user, rows, total, partial: rows.length < total }
+    if (desktop) return { ok: true, preview: { ...preview, desktop: true } }
     this.active = { preview, secret, version, keepCreators, keepDate }
     this.timer = setTimeout(() => this.disconnect(), ttl)
     this.timer.unref()
@@ -247,6 +283,7 @@ export class ZoteroSession {
     this.pending = new AbortController()
     const signal = this.pending.signal
     try {
+      if (job.op === 'desktop') return await this.read('0', signal, true)
       if (job.op === 'read') return await this.read(job.user, signal)
       this.verify(true, signal)
       const state = this.active

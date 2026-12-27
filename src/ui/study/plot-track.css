@@ -1,0 +1,108 @@
+.study-plot .study-plot-image img {
+  max-height: 49vh;
+}
+.study-plot[data-tracing='true'] .study-plot-image img {
+  max-height: 39vh;
+}
+.study-plot .study-plot-image {
+  margin: 14px auto;
+}
+.study-plot .plot-calibration {
+  position: absolute;
+  pointer-events: none;
+  border: 1px dashed color-mix(in srgb, var(--dawn-accent-ink) 65%, transparent);
+}
+.study-plot-dot.plot-candidate {
+  background: var(--dawn-surface-panel);
+  outline: 1px solid var(--dawn-accent-ink);
+  border: 2px solid var(--dawn-accent-ink);
+}
+.study-plot .study-plot-dot[data-check='true'] {
+  border: 2px solid var(--dawn-danger);
+  outline: 1px solid var(--dawn-surface-elevated);
+}
+.study-plot .study-plot-dot[data-muted='true'] {
+  opacity: 0.35;
+}
+.study-plot .study-plot-dot[data-active='true'] {
+  z-index: 3;
+  outline: 3px solid var(--dawn-ink);
+  border: 1px solid white;
+  opacity: 1;
+}
+.plot-track {
+  display: grid;
+  gap: var(--dawn-space-2);
+  margin-block: var(--dawn-space-3);
+}
+.plot-track-controls,
+.study-dialog .plot-track-controls label,
+.plot-buttons {
+  display: flex;
+  flex-direction: row;
+  gap: var(--dawn-space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.plot-track-controls .plot-track-series {
+  margin-left: auto;
+}
+.plot-track-controls .control {
+  max-width: 116px;
+  min-width: 0;
+}
+.plot-track-review {
+  border: 1px solid var(--dawn-stroke-2);
+  border-radius: var(--dawn-radius-md);
+  background: var(--dawn-surface-panel);
+  padding: var(--dawn-space-3);
+  display: grid;
+  gap: var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+}
+.plot-swatch {
+  width: 13px;
+  height: 13px;
+  outline: 1px solid var(--dawn-stroke-2);
+  border-radius: 50%;
+}
+.study-plot .study-plot-rows {
+  max-height: 40vh;
+}
+.study-plot .study-plot-rows tr[data-moving='true'],
+.study-plot .study-plot-rows tbody tr:hover {
+  background: var(--dawn-inset);
+}
+.study-plot .study-plot-rows tr[data-dropped='true'] td:not(:last-child) {
+  text-decoration: line-through;
+  opacity: 0.56;
+}
+.study-plot .study-plot-rows :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.study-plot .plot-buttons {
+  justify-content: flex-end;
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.plot-check {
+  color: var(--dawn-danger);
+  display: block;
+}
+@media (min-width: 790px) {
+  .study-dialog .study-plot {
+    grid-template-columns: minmax(0, 1fr) minmax(315px, 34%);
+  }
+}
+.study-plot .study-plot-rows td:nth-child(3),
+.study-plot .study-plot-rows td:nth-child(4) {
+  white-space: nowrap;
+}
+.study-plot .study-plot-rows thead {
+  position: sticky;
+  top: 0;
+  background: var(--dawn-surface-elevated);
+}
+.study-plot .study-plot-rows .plot-check {
+  max-width: 106px;
+}

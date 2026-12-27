@@ -405,7 +405,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       const parsed = await parsePDF(blob, key, paper.title, tick, signal)
       signal.throwIfAborted()
       const latest = catalog.current.find((p) => p.id === id)
-      if (latest) propose(pageUpgrade(latest, parsed.pages))
+      if (latest) propose(pageUpgrade(latest, parsed.pages, false, parsed))
     })
   }
   function ocr(id: string) {
@@ -880,11 +880,11 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         <UpgradePreview
           plan={preview}
           close={() => propose(undefined)}
-          apply={async () => {
+          apply={async (fields) => {
             try {
               const original = catalog.current.find((p) => p.id === preview.id)
               if (original) {
-                const updated = updatedVersion(original, preview)
+                const updated = updatedVersion(original, preview, fields)
                 await writeRecords([['papers', updated.id, updated]])
                 if (catalog.current.find((p) => p.id === updated.id) === original) put([updated])
                 else

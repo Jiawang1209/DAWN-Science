@@ -7,6 +7,36 @@ const scientificPairs: Term[] = [
   ['grasses', '禾本科植物'],
   ['clipping', '刈割'],
   ['vegetation height', '植被高度'],
+  ['soil respiration rate', '土壤呼吸速率'],
+  ['plant functional diversity', '植物功能多样性'],
+  ['species evenness', '物种均匀度'],
+  ['aboveground net primary productivity', '地上净初级生产力'],
+  ['net primary production', '净初级生产量'],
+  ['gross primary production', '总初级生产量'],
+  ['water use efficiency', '水分利用效率'],
+  ['drought resistance', '抗旱性'],
+  ['resilience', '恢复力'],
+  ['functional richness', '功能丰富度'],
+  ['exclosure', '围封'],
+  ['native plant abundance', '本地植物多度'],
+  ['plant abundance', '植物多度'],
+  ['plant communities', '植物群落'],
+  ['species richness', '物种丰富度'],
+  ['seismo-fault', '地震断层'],
+  ['community composition', '群落组成'],
+  ['native plant cover', '本地植物盖度'],
+  ['bunchgrasses', '丛生禾草'],
+  ['grazing paddock', '放牧小区'],
+  ['denitrification', '反硝化'],
+  ['nitrification', '硝化'],
+  ['specific root length', '比根长'],
+  ['plot types', '样地类型'],
+  ['sedges', '莎草类'],
+  ['legumes', '豆科植物'],
+  ['plant cover', '植被盖度'],
+  ['soil organic matter', '土壤有机质'],
+  ['soil total nitrogen', '土壤全氮'],
+  ['forb', '非禾本科草本植物'],
   ['abiotic', '非生物'],
   ['biotic', '生物'],
   ['drought', '干旱'],
@@ -17,7 +47,6 @@ const scientificPairs: Term[] = [
   ['pikas', '鼠兔'],
   ['plant species abundance', '植物物种多度'],
   ['species abundance', '物种多度'],
-  ['species richness', '物种丰富度'],
   ['species diversity', '物种多样性'],
   ['root/shoot ratio', '根冠比'],
   ['aboveground biomass', '地上生物量'],
@@ -50,7 +79,11 @@ const scientificPairs: Term[] = [
 export function termsFor(text: string, userTerms: Term[] = loadTerms()) {
   const unique = new Map<string, Term>()
   for (const term of [...scientificPairs, ...userTerms]) unique.set(term.en.trim().toLowerCase(), term)
-  return matchingTerms(text, 'zh', [...unique.values()]).slice(0, 40)
+  const input =
+    /\bnative plant cover\b/i.test(text) && !/\bplant cover\b/i.test(text.replace(/\bnative plant cover\b/gi, ''))
+      ? [...unique.values()].filter((t) => t.en.toLowerCase() !== 'plant cover')
+      : [...unique.values()]
+  return matchingTerms(text, 'zh', input).slice(0, 40)
 }
 export function wordingRisks(source: string, output: string) {
   const chinese = /[\u3400-\u9fff]/.test(output)
@@ -60,13 +93,20 @@ export function wordingRisks(source: string, output: string) {
       if (
         !output.includes(zh) &&
         !output.toLowerCase().includes(en.toLowerCase()) &&
-        (/^(?:pikas?|forbs|grasses|clipping|vegetation height|plant height|litter|abiotic|root\/shoot ratio|species richness|species composition|alpine meadow-steppe|alpine shrub-meadow|species abundance|plant species abundance|standard deviation|standard error)$/.test(
+        (/^(?:native plant abundance|plant abundance|seismo-fault|native plant cover|bunchgrasses|grazing paddock|denitrification|pikas?|forbs|grasses|clipping|vegetation height|plant height|litter|abiotic|root\/shoot ratio|species richness|species composition|alpine meadow-steppe|alpine shrub-meadow|species abundance|plant species abundance|standard deviation|standard error)$/.test(
           en,
         ) ||
           (en.includes('ground biomass') && /生物量/.test(output) && !/[上下]生物量/.test(output)))
       )
         risks.push(en + ' → ' + zh)
     }
+  if (
+    chinese &&
+    /\bcommunit(?:y|ies)\b/i.test(source) &&
+    /社区/.test(output) &&
+    /\b(?:species|plant|grassland|disturb\w*|scenario\w*|plots?)\b/i.test(source)
+  )
+    risks.push('community → 群落？')
   const units = (s: string) =>
     [
       ...s

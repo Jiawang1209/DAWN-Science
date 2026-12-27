@@ -10,14 +10,15 @@ const compact = (s: string) =>
     .trim()
 const machineTitle = /^(?:untitled(?: document)?|microsoft word\s*[-–].*|\S+\s+\d+\.\.\d+|.+\.(?:pdf|docx?))$/i
 const affiliation =
-  /^(?:[⁰¹²³⁴⁵⁶⁷⁸⁹1-9]|\*|correspond|received|published|institute|department|university|school |abstract)/i
+  /^(?:[⁰¹²³⁴⁵⁶⁷⁸⁹1-9]|\*|correspond|received|published|institute|department|university|school |faculty |laboratory |abstract|,\d)/i
 
 function printedByline(sheet: ExtractedSheet | undefined) {
-  const blocks = sheet?.blocks.slice(0, 24) ?? []
+  const blocks = sheet?.blocks.slice(0, 120) ?? []
   const height = (b: (typeof blocks)[number]) => b.rect[3] - b.rect[1]
   let start = -1
   for (const [i, b] of blocks.entries()) {
-    if (structureChapter(b.text) || b.rect[1] > 0.42) break
+    if (structureChapter(b.text) && start >= 0) break
+    if (b.rect[1] > 0.42 || /\n/.test(b.text) || /^\w?\d{6,}$/.test(b.text)) continue
     if (b.kind !== 'heading' || b.text.length < 7 || /doi.org|^https?:|^©/.test(b.text)) continue
     if (start < 0 || height(b) > height(blocks[start]!) * 1.05) start = i
   }
@@ -46,6 +47,8 @@ function printedByline(sheet: ExtractedSheet | undefined) {
     .replace(/([a-zA-Z])¨\s*/g, '$1\u0308')
     .normalize('NFC')
     .replace(/(?<=\p{L})[⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+(?:[,，][⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+)*/gu, '')
+    .replace(/(?<=\p{Ll})ID(?=[,\s*]|$)/gu, '')
+    .replace(/,\s*[a-z](?=,\s*[A-Z])/g, '')
     .replace(/[*†‡☯¤]/g, '')
     .replace(/\s+\.(?=,|$)/g, '')
     .replace(/,?\s+and\s+/g, ', ')
@@ -59,7 +62,7 @@ function articleAbstract(first: string) {
   if (!header) return ''
   const rest = first.slice(header.index + header[0].length, header.index + header[0].length + 8000)
   const stop = rest.search(
-    /\n\s*(?:key\s*words\b|关键词|(?:1[.、]?\s*)?(?:introduction\b|引言|前言)|citation\s*:|published by\b|copyright\s*:|editor\s*:|1\.?\s+[A-Z])/i,
+    /\n\s*(?:key\s*words\b|subjects\b|competing interests\b|关键词|(?:1[.、]?\s*)?(?:introduction\b|引言|前言)|citation\s*:|published by\b|copyright\s*:|editor\s*:|1\.?\s+[A-Z])/i,
   )
   if (stop < 0 || stop < 45) return ''
   return compact(rest.slice(0, stop).replace(/\n\s*Correspondence to:[^\n]*\n\s*\([^\n]*@[^\n]+\)\s*\n/gi, '\n'))
@@ -75,7 +78,12 @@ export function studyFrontMatter(
 ) {
   const first = pages
     .slice(0, 2)
-    .map((p) => p.text.slice(0, 24000))
+    .map((p, i) => {
+      const raw = p.text.slice(0, 24000)
+      if (i === 0) return raw.replace(/\n\s*How to cite this article\b[\s\S]{0,1800}$/i, '')
+      // A continuing funding sidebar may precede the next page's introduction.
+      return raw.replace(/^[\s\S]{0,900}?\bCompeting interests:[\s\S]{0,600}?(?=\n\s*(?:1\.?\s+)?Introduction\b)/i, '')
+    })
     .join('\n')
   const page = pages[0]?.text.slice(0, 20000) ?? ''
   const front = page.split(/\n\s*(?:(?:1\.?\s+)?Introduction\b|References\b|参考文献|引言|前言)/i)[0]!
@@ -84,8 +92,9 @@ export function studyFrontMatter(
       /(?:^|\n)\s*Citation\s*:\s*([\s\S]{1,1200}?)(?=\n\s*(?:Editor:|Received\b|Published\b|Copyright:|\n)|$)/i,
     )?.[1] ?? ''
   const citeDoi = citation
+    .replace(/doi\.\s*org\//gi, 'doi.org/')
     .replace(/([./_-])\r?\n(?=[a-z0-9][a-z0-9._-]*\d)/g, '$1')
-    .match(/\bdoi:\s*(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)/i)?.[1]
+    .match(/(?:\bdoi:\s*|doi\.org\/)(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)/i)?.[1]
   const byline = printedByline(sheet)
   const original = typeof info?.Title === 'string' ? info.Title.trim() : ''
   const title = original && !machineTitle.test(original) ? original : byline?.title || name.replace(/\.pdf$/i, '')
@@ -97,7 +106,14 @@ export function studyFrontMatter(
     ''
   const citationId = citeDoi && !/\.[gt]\d+$/i.test(citeDoi) ? frontMatterDoi('doi:' + citeDoi) : ''
   const doi = citationId || frontMatterDoi(first)
-  const authors = (typeof info?.Author === 'string' ? info.Author.trim() : '') || byline?.authors || ''
+  const embedded = typeof info?.Author === 'string' ? info.Author.trim() : ''
+  const printed = byline?.authors || ''
+  // PDF author strings may single out just the corresponding author.
+  const authors =
+    printed &&
+    (!embedded || (!/[,;]/.test(embedded) && printed.length > embedded.length * 1.2) || embedded.includes('#_#'))
+      ? printed
+      : embedded
   return {
     title: title.slice(0, 1000),
     authors: authors.replace(/\s+\.(?=,|$)/g, '').slice(0, 600),

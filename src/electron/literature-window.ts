@@ -80,6 +80,14 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     let request: AbortController | undefined
     const zotero=new ZoteroSession({
       access:options.canSyncZotero,
+      confirmDesktop:async()=>{
+        const result=await dialog.showMessageBox(win,{
+          type:'question',message:'从正在运行的 Zotero 读取本机期刊题录？',
+          detail:'仅连接 127.0.0.1:23119，最多读取 5,000 条个人库期刊记录。不会获取附件或笔记、发送密钥、写入 Zotero 或自动加入 DAWN。',
+          buttons:['取消','读取本机题录'],defaultId:0,cancelId:0,noLink:true
+        })
+        return result.response===1
+      },
       pick:async()=>{
         const result=await dialog.showOpenDialog(win,{
           title:'读取 Zotero 个人题录，选择仅含 Zotero API 密钥的文本，将用于 api.zotero.org',

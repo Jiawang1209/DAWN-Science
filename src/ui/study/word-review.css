@@ -1,0 +1,24 @@
+.syn-word-compare {
+  border-block: 1px solid var(--dawn-rule);
+  padding-block: var(--dawn-space-2);
+}
+.syn-word-compare summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.syn-word-compare p {
+  margin-block: var(--dawn-space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.syn-word-list {
+  max-height: 26vh;
+  overflow: auto;
+}
+.syn-word-list article {
+  padding: var(--dawn-space-2);
+  border-top: 1px solid var(--dawn-rule);
+}
+.syn-word-list article p {
+  user-select: text;
+}

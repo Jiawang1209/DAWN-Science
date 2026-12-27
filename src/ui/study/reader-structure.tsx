@@ -43,16 +43,56 @@ const asClip = (hit: StudyHit): StudyClip => ({
   ...(hit.rect ? { rects: [hit.rect] } : {}),
 })
 
-// Repeated column labels are optional on continuation pages. Never discard
-// identical numeric observations just because the first row happens to match.
+type Continuation = { hit: StudyHit; start: number }
+type Review = { draft: string; continuations: Continuation[]; rows: number }
+type JoinedClip = StudyClip & { tableReview?: Review }
+const textHeader = (cells: string[]) =>
+  cells.some((v) => /\p{L}/u.test(v)) && !cells.some((v) => /^[−+±\d.–<≥>≤-]/.test(v.trim()))
+const exactRow = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v.trim() === b[i]!.trim())
+
+/** Header rows are allowed to span multiple levels. Never skip a numeric
+ * repeat, or silently swap identically named columns. Reorder only a
+ * uniquely labelled, single tier when the reader explicitly joins. */
+export function studyContinuation(rows: string[][], next: string[][]) {
+  const header = rows[0],
+    incoming = next[0]
+  if (!header || !incoming || next.some((r) => r.length !== header.length)) return
+  const names = header.map((s) => s.trim()),
+    other = incoming.map((s) => s.trim())
+  const unique = (r: string[]) => textHeader(r) && r.every(Boolean) && new Set(r).size === r.length
+  let aligned = next
+  let reordered = false
+  if (unique(names) && unique(other) && !exactRow(names, other)) {
+    const map = names.map((v) => other.indexOf(v))
+    if (!map.includes(-1)) {
+      if ((rows[1] && textHeader(rows[1])) || (next[1] && textHeader(next[1]))) return
+      aligned = next.map((row) => map.map((j) => row[j]!))
+      reordered = true
+    } else return
+  }
+  let skip = 0
+  while (
+    skip < 4 &&
+    skip < rows.length - 1 &&
+    skip < aligned.length - 1 &&
+    textHeader(rows[skip]!) &&
+    exactRow(rows[skip]!, aligned[skip]!)
+  )
+    skip++
+  // A shared top label does not make two differently labelled sub-tables compatible.
+  if (
+    skip &&
+    rows[skip] &&
+    aligned[skip] &&
+    textHeader(rows[skip]!) &&
+    textHeader(aligned[skip]!) &&
+    !exactRow(rows[skip]!, aligned[skip]!)
+  )
+    return
+  return { data: [...rows, ...aligned.slice(skip)], skip, reordered }
+}
 export function combineStudyTables(rows: string[][], next: string[][]) {
-  const header = rows[0]
-  if (!header || !next.length || next.some((row) => row.length !== header.length)) return
-  const repeated =
-    header.every((v, i) => v.trim() === next[0]![i]!.trim()) &&
-    header.some((v) => /\p{L}/u.test(v)) &&
-    !header.some((v) => /^[−+\d.-]/.test(v.trim()))
-  return [...rows, ...(repeated ? next.slice(1) : next)]
+  return studyContinuation(rows, next)?.data
 }
 
 function Candidate({
@@ -64,7 +104,7 @@ function Candidate({
   back,
 }: Pick<Props, 'paper' | 'onClip' | 'locate'> & {
   hit: StudyHit
-  source?: string | undefined
+  source?: Review | undefined
   back: () => void
 }) {
   const isTable = hit.unit === 'table'
@@ -77,11 +117,13 @@ function Candidate({
         : hit.text,
     [hit, isTable],
   )
-  const [draft, set] = useState(source ?? original)
+  const [draft, set] = useState(source?.draft ?? original)
   const [verified, verify] = useState(!!source)
   const [saved, save] = useState(!!source)
   const [raw, rawMode] = useState(false)
-  const [joined, join] = useState<StudyHit[]>([])
+  const [continuations, join] = useState<Continuation[]>(source?.continuations ?? [])
+  const [mappedRows, setMappedRows] = useState(source?.rows ?? 0)
+  const joined = continuations.map((row) => row.hit)
   const [lookAhead, look] = useState(false)
   const last = joined.at(-1) ?? hit
   const candidates = useMemo(
@@ -90,9 +132,12 @@ function Candidate({
   )
   const editor = useRef<HTMLTextAreaElement>(null)
   const rows = useMemo(() => (isTable ? structureTable(draft) : undefined), [draft, isTable])
-  const changed = joined.some((item) => !paper.pages[item.page - 1]?.text.includes(item.text))
+  const changed = joined.some(
+    (item) => item.paperId !== paper.id || !paper.pages[item.page - 1]?.text.includes(item.text),
+  )
   const valid = !changed && (!isTable || !!rows) && !!draft.trim() && draft.length <= 9800 && hit.text.length <= 20000
-  const change = (text: string) => {
+  const change = (text: string, append = false) => {
+    if (joined.length && !append && (raw || !small || structureTable(text)?.length !== mappedRows)) setMappedRows(0)
     set(text)
     verify(false)
     save(false)
@@ -102,15 +147,25 @@ function Candidate({
     ? x('跨页表格', 'Joined table') + ' · ' + goLabel(hit.page) + ' – ' + goLabel(last.page)
     : ''
   const copy = (joinedLabel ? joinedLabel + ' · ' + x('已核对', 'Reviewed') + '\n' : prefix(hit)) + draft
-  const download = () => {
-    if (!rows || !verified || !valid) return
+  const mapped = !!joined.length && mappedRows === rows?.length
+  const download = (withPages: boolean) => {
+    if (!rows || !verified || !valid || (withPages && !mapped)) return
     const file =
       paper.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) +
       '-p' +
       hit.page +
       (joined.length ? '-p' + last.page : '') +
-      '-table.csv'
-    downloadText(file, 'text/csv;charset=utf-8', safeCsv(rows))
+      (withPages ? '-rows.csv' : '-table.csv')
+    const tagged = withPages
+      ? [
+          ['PDF page', ...rows[0]!.map((_v, i) => 'C' + (i + 1))],
+          ...rows.map((row, i) => [
+            String(continuations.findLast((part) => part.start <= i)?.hit.page ?? hit.page),
+            ...row,
+          ]),
+        ]
+      : rows
+    downloadText(file, 'text/csv;charset=utf-8', safeCsv(tagged))
   }
   return (
     <>
@@ -136,6 +191,14 @@ function Candidate({
               'Check indices, fractions and operators. Correct the text or enter LaTeX.',
             )}
       </p>
+      {!isTable && original.includes(') / (') && (
+        <p className="caveat">
+          {x(
+            '分式按原页横线和字形位置重建。括号表示推断的范围，请核对分子、分母、根号和上划线。',
+            'Rebuilt from line and glyph positions. Parentheses indicate inferred scope. Check operands, radicals and overbars.',
+          )}
+        </p>
+      )}
       <details>
         <summary>{x('原始候选', 'Original candidate')}</summary>
         <pre>{hit.text}</pre>
@@ -166,6 +229,14 @@ function Candidate({
               ))}
             </div>
           )}
+          {!!joined.length && !mapped && (
+            <p className="hint">
+              {x(
+                '整表文本或行数已变更，不能附加原页码。可重置后重新拼接。',
+                'The table text or row count changed. Reset and rejoin to export page numbers.',
+              )}
+            </p>
+          )}
           {changed && (
             <p role="alert" className="caveat">
               {x('续页文字有变化，请重置为候选后重新拼接。', 'A continuation changed. Reset and join again.')}
@@ -180,8 +251,8 @@ function Candidate({
             <>
               <p className="hint">
                 {x(
-                  '先查看下一页，确认表号、单位及列顺序。仅匹配列数，重复的文字表头会自动略去。',
-                  'Check the table, units and column order. Only the width is matched. Repeated text headers are skipped.',
+                  '先核对表号、单位和列顺序。重复表头将略去，唯一列名可按首页顺序对齐。',
+                  'Verify the table number, units and columns. Repeated headers are skipped. Unique labels may be reordered.',
                 )}
               </p>
               {!candidates.length && (
@@ -191,11 +262,20 @@ function Candidate({
               )}
               {candidates.map((candidate, i) => {
                 const next = structureTable(candidate.text)
-                const merged = next && combineStudyTables(rows, next)
+                const plan = next && studyContinuation(rows, next)
+                const merged = plan?.data
                 const combined = merged?.map((row) => row.join('\t')).join('\n')
                 return (
                   <div key={i}>
-                    <pre>{candidate.text.slice(0, 160)}</pre>
+                    <pre>{candidate.text.slice(0, 200)}</pre>
+                    {plan && (
+                      <p className="hint">
+                        {plan.skip
+                          ? x('相同表头 · 略过 ' + plan.skip + ' 行', 'Matching header · skip ' + plan.skip + ' rows')
+                          : x('仅列数相同，请逐列检查', 'Width match only. Check each column.')}
+                        {plan.reordered && x(' · 将按列名调序', ' · Reorder by name')}
+                      </p>
+                    )}
                     <div className="study-reader-action-row">
                       <Button size="xs" variant="text" onClick={() => locate(candidate)}>
                         {x('查看原页', 'View source')} · {goLabel(candidate.page)}
@@ -206,13 +286,14 @@ function Candidate({
                         disabled={!combined || combined.length > 9800}
                         onClick={() => {
                           if (!combined) return
-                          change(combined)
-                          join([...joined, candidate])
+                          change(combined, true)
+                          setMappedRows(!joined.length || mapped ? merged!.length : 0)
+                          join([...continuations, { hit: candidate, start: rows.length }])
                           look(false)
                           locate(candidate)
                         }}
                       >
-                        {combined ? x('追加此表', 'Append rows') : x('列数不一致', 'Column mismatch')}
+                        {combined ? x('追加此表', 'Append rows') : x('列数或表头不一致', 'Column or header mismatch')}
                       </Button>
                     </div>
                   </div>
@@ -310,15 +391,22 @@ function Candidate({
           variant="primary"
           disabled={!valid || !verified || saved}
           onClick={() => {
-            onClip({ ...asClip(hit), note: copy }, 'save')
+            const clip: JoinedClip = { ...asClip(hit), note: copy }
+            if (rows && joined.length) clip.tableReview = { draft, continuations, rows: mappedRows }
+            onClip(clip, 'save')
             save(true)
           }}
         >
           {saved ? x('已存为摘录', 'Saved') : x('存为摘录', 'Save excerpt')}
         </Button>
         {isTable && (
-          <Button size="sm" variant="outline" disabled={!valid || !verified} onClick={download}>
+          <Button size="sm" variant="outline" disabled={!valid || !verified} onClick={() => download(false)}>
             {x('导出 CSV', 'Export CSV')}
+          </Button>
+        )}
+        {mapped && (
+          <Button size="sm" variant="outline" disabled={!valid || !verified} onClick={() => download(true)}>
+            {x('附页码导出 CSV', 'CSV with pages')}
           </Button>
         )}
         <Button
@@ -342,6 +430,7 @@ function Candidate({
           variant="ghost"
           onClick={() => {
             join([])
+            setMappedRows(0)
             look(false)
             change(original)
           }}
@@ -398,10 +487,20 @@ export function StudyStructure({ paper, page, marks, locate, onClip, edit }: Pro
         m.page === hit.page &&
         m.text === hit.text &&
         m.note &&
-        heading.test(m.note) &&
+        (heading.test(m.note) || (hit.unit === 'table' && !!(m as JoinedClip).tableReview)) &&
         (!hit.rect || !m.rects || hit.rect.every((v, i) => v === m.rects?.[0]?.[i])),
     )
-    return mark?.note?.replace(heading, '')
+    if (!mark?.note) return
+    const record = (mark as JoinedClip).tableReview
+    if (
+      record &&
+      Array.isArray(record.continuations) &&
+      typeof record.draft === 'string' &&
+      record.continuations.every((part) => typeof part?.hit?.text === 'string') &&
+      mark.note.endsWith('\n' + record.draft)
+    )
+      return record
+    if (heading.test(mark.note)) return { draft: mark.note.replace(heading, ''), continuations: [], rows: 0 }
   }
   return (
     <section className="study-reader-structure" aria-label={x('文献结构', 'Paper structure')}>

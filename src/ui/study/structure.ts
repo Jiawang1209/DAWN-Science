@@ -72,7 +72,12 @@ export function structureHeading(line: string) {
 export function structureFormula(line: string) {
   if (line.length > 600 || !line.trim() || /[。！？]/.test(line)) return false
   const value = line.replace(/^\s*(?:eq(?:uation)?\.?|公式)\s*\(?\d+\)?[:：]?\s*/i, '').trim()
-  if (value.includes('\u2028') && value.includes('=') && /[（(]\d+[a-z]?[)）]$/i.test(value)) return true
+  if (
+    (value.includes('\u2028') || value.includes(') / (')) &&
+    value.includes('=') &&
+    /[（(]\d+[a-z]?[)）]$/i.test(value)
+  )
+    return true
   if ((/^[−\-+<≥>≤]?\d/.test(value) || !/[\d]/.test(value)) && !/[=∑∫√∂∇∞≈∝∈∏^_]/.test(value)) return false
   return isPdfFormula(value) || /^(?:\$\$.+\$\$|\\\[.+\\\]|\\(?:frac|sum|int|sqrt)[_{^].*)$/.test(value)
 }
@@ -127,13 +132,52 @@ const caption = /^(?:(?:fig(?:ure)?|table)\.?|图|表)\s*[sS]?\d+/i
 const inline =
   /^(?:【|\[)?(abstract|introduction|materials and methods|methods|results|discussion|conclusions?|摘\s*要|引言|方法|结果|讨论|结论)(?:】|\]|[:：]|[.]\s)\s*/i
 type Block = { unit: Exclude<StudyUnit, 'sentence'>; text: string; start: number }
+// A labelled inline calculation is also a passage. Keep its original
+// paragraph for sentence search and index a second, exact substring only.
+// No interpretation of broken glyphs, implied operators or stacked fractions.
+function* inlineCalculations(text: string, start: number): Generator<Block> {
+  if (!text.includes('=')) return
+  for (const cue of text.matchAll(/(?:\b(?:formula|equation)|[公算]式)\s*[:：]\s*/giu)) {
+    const offset = cue.index + cue[0].length
+    const raw = text.slice(offset, offset + 401).split(/[\n;；，。!?！？]|[.,](?!\d)/u, 1)[0]!
+    if (raw.length > 400) continue
+    const expression = raw.trimEnd()
+    const rhs = /^(?:\[[\p{L}][\p{L}\p{N}_]*\]|\p{L}[\p{L}\p{N}_]*)\s*=\s*(.+)$/u.exec(expression)?.[1]
+    // A scalar estimate (including a signed value, CI or ± SE) is not a calculation.
+    if (!rhs || !/\p{L}/u.test(rhs) || !/[+\-−*/×÷^]/.test(rhs)) continue
+    const tokens = rhs.match(/\p{L}[\p{L}\p{N}_]*|\d+(?:\.\d+)?|[()[\]+\-−*/×÷^]/gu)
+    if (!tokens || tokens.join('') !== rhs.replace(/\s/g, '')) continue
+    const stack: string[] = []
+    let operand = true
+    const valid = tokens.every((t) => {
+      if (t === '(' || t === '[') {
+        if (!operand) return false
+        stack.push(t === '(' ? ')' : ']')
+      } else if (t === ')' || t === ']') {
+        if (operand || stack.pop() !== t) return false
+      } else if (/^[+\-−*/×÷^]$/.test(t)) {
+        if (operand) return false
+        operand = true
+      } else {
+        if (!operand) return false
+        operand = false
+      }
+      return true
+    })
+    if (valid && !operand && !stack.length) yield { unit: 'formula', text: expression, start: start + offset }
+  }
+}
+
 function* pageBlocks(page: StudyPage): Generator<Block> {
   const headings = page.origin === 'native' ? new Set(page.layout?.headings) : undefined
   let buffer = '',
     start = 0,
     table = false
   function* flush(): Generator<Block> {
-    if (buffer) yield { unit: table && structureTable(buffer) ? 'table' : 'paragraph', text: buffer, start }
+    if (buffer) {
+      yield { unit: table && structureTable(buffer) ? 'table' : 'paragraph', text: buffer, start }
+      if (!table && !caption.test(buffer)) yield* inlineCalculations(buffer, start)
+    }
     buffer = ''
     table = false
   }

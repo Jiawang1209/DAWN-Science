@@ -367,3 +367,205 @@ it('fits log and reversed linear axes, blocking malformed, degenerate or extrapo
   expect(plotAxis(0.1, 0.9, '1', '10', 'linear')?.(0.95)).toBeUndefined()
   expect(plotAxis(0.1, 0.9, '1', '10x', 'linear')).toBeUndefined()
 })
+
+it('fits a sparse total to the nearest right-aligned columns and keeps wrapped text in the same record', () => {
+  const columns = [50, 162, 291, 381, 510]
+  const data = [
+    ['Site', 'Method', 'Trips', 'Photos', 'Date'],
+    ['A', 'Grid', '12', '42', 'July'],
+    ['B', 'Transect', '13', '43', 'April'],
+    ['Total', '', '25', '85', ''],
+  ]
+  const sheet = extractStudySheet(
+    1,
+    data.flatMap((r, k) => r.flatMap((t, j) => (t ? [span(t, columns[j]!, 660 - 17 * k)] : []))),
+    viewport,
+  )
+  expect(structureTable(sheet.blocks.find((b) => b.kind === 'table')!.text)).toEqual(data)
+  const rows = [
+    ['Attribute', 'Stand A', 'Stand B', 'Stand C'],
+    ['Plots', '18', '42', '20'],
+    ['Elevation', '112', '208', '304'],
+    ['Species', 'Alpha,', 'Beta,', 'Plant ex-'],
+    ['', 'Gamma', 'Delta', 'ample'],
+    ['Annual precipita-', '12', '7', '10'],
+    ['tion (mm)', '', '', ''],
+  ]
+  const sites = extractStudySheet(
+    2,
+    [
+      span('Table 3. Study sites', 50, 685),
+      ...rows.flatMap((r, k) => r.flatMap((t, j) => (t ? [span(t, 50 + 128 * j, 660 - 17 * k)] : []))),
+    ],
+    viewport,
+  )
+  expect(structureTable(sites.blocks.find((b) => b.kind === 'table')!.text)?.slice(-2)).toEqual([
+    ['Species', 'Alpha, Gamma', 'Beta, Delta', 'Plant example'],
+    ['Annual precipitation (mm)', '12', '7', '10'],
+  ])
+})
+
+it('recovers a merged group label only with recurring neighbouring text and preserves two header levels', () => {
+  const rows = [
+    ['', 'Early', '', 'Late', ''],
+    ['Site', 'Trait', 'Value', 'Error', 'n'],
+    ['Control', 'Shoot mass 1', '20', '2', '14'],
+    ['', 'Shoot mass 2', '24', '5', '14'],
+    ['Warm Shoot mass 1', '', '35', '2', '14'],
+  ]
+  const items = rows.flatMap((r, k) =>
+    r.flatMap((t, j) =>
+      t ? [{ ...span(t, 55 + 105 * j, 650 - 18 * k), ...(k === 4 && j === 0 ? { width: 165 } : {}) }] : [],
+    ),
+  )
+  const sheet = extractStudySheet(1, items, viewport)
+  const raw = sheet.blocks.find((b) => b.kind === 'table')!.text
+  const grid = structureTable(raw)
+  expect(grid?.slice(0, 2)).toEqual(rows.slice(0, 2))
+  expect(grid?.at(-1)).toEqual(['Warm', 'Shoot mass 1', '35', '2', '14'])
+})
+
+it('reconstructs a marked fraction only from a measured rule and keeps the neighbouring radical out of the first display', () => {
+  const items = [
+    span('A =', 315, 581, 10),
+    span('p', 369, 589, 10),
+    span('q', 370, 574, 10),
+    span('(1)', 540, 581, 10),
+    span('B =', 315, 522, 10),
+    span('√', 353, 544, 10),
+    span('√', 353, 535, 10),
+    span('√', 353, 526, 10),
+    span('x', 365, 530, 10),
+    span('n', 366, 514, 10),
+    span('(2)', 540, 522, 10),
+  ]
+  const rules = [583.5, 545, 524.5].map((y) => ({ left: 359 / 600, right: 393 / 600, y: (800 - y) / 800 }))
+  const without = extractStudySheet(1, items, viewport)
+  expect(without.blocks.every((b) => !b.text.includes(') / ('))).toBe(true)
+  const sheet = extractStudySheet(1, items, viewport, rules)
+  const formulas = searchStudyStructure([{ ...paper, pages: assembleStudyPages([sheet]) }], '', { unit: 'formula' })
+  expect(formulas.map((f) => f.text)).toEqual(['A =(p) / (q) (1)', 'B =√((x) / (n)) (2)'])
+  expect(formulas[0]!.rect![3]).toBeLessThan(formulas[1]!.rect![1])
+})
+it('aligns reordered unique headings, checks changed units and preserves repeated measurements after multi-tier labels', () => {
+  const data = [
+    ['Site', 'Mass (g)'],
+    ['B', '9'],
+  ]
+  expect(
+    combineStudyTables(data, [
+      ['Mass (g)', 'Site'],
+      ['3', 'A'],
+    ]),
+  ).toEqual([...data, ['A', '3']])
+  expect(
+    combineStudyTables(data, [
+      ['Site', 'Mass (kg)'],
+      ['A', '3'],
+    ]),
+  ).toBeUndefined()
+  const merged = [
+    ['Site', 'Spring', ''],
+    ['', 'Mass', 'Cover'],
+    ['A', '3', '20'],
+  ]
+  expect(combineStudyTables(merged, merged)).toEqual([...merged, merged[2]])
+  expect(combineStudyTables(merged, [merged[0]!, ['', 'Mass', 'Height'], ['A', '3', '20']])).toBeUndefined()
+})
+
+it('joins a coordinate grid along opposing compass axes without merging ordinary numeric records', () => {
+  const rows = [
+    ['', 'I', 'II'],
+    ['West-', '12° 8′ 3″S,', '18° 3′ 6″S,'],
+    ['coast', '113° 4′ 5″W', '116° 3′ 2″W'],
+    ['North', '54°N,', '52°N,'],
+    ['', '12°E', '17°E'],
+    ['Min', '5°N', '6°N'],
+    ['', '8°S', '9°S'],
+  ]
+  const items = rows.flatMap((r, k) => r.flatMap((t, j) => (t ? [span(t, 50 + 130 * j, 680 - 16 * k)] : [])))
+  const grid = structureTable(extractStudySheet(1, items, viewport).blocks.find((b) => b.kind === 'table')!.text)
+  expect(grid).toEqual([
+    rows[0],
+    ['West-coast', '12° 8′ 3″S, 113° 4′ 5″W', '18° 3′ 6″S, 116° 3′ 2″W'],
+    ['North', '54°N, 12°E', '52°N, 17°E'],
+    rows[5],
+    rows[6],
+  ])
+})
+
+it('retains lowered unit letters when raised significance markers start a baseline', () => {
+  const items = ['Measure', 'Unit', 'Mean', 'Range', 'Test'].map((t, i) => span(t, 50 + 100 * i, 680, 10))
+  for (let k = 1; k < 5; k++) {
+    const y = 680 - 18 * k
+    items.push(
+      span('Site ' + k, 50, y, 10),
+      span('g', 150, y, 10),
+      span('dry', 154.8, y - 2, 7),
+      span(String(k), 250, y, 10),
+      span('2', 350, y, 10),
+      span('**', 450, y + 3.8, 7),
+    )
+  }
+  const grid = structureTable(extractStudySheet(1, items, viewport).blocks.find((b) => b.kind === 'table')!.text)
+  expect(grid?.slice(1).map((r) => r.slice(1, 3))).toEqual([
+    ['gdry', '1'],
+    ['gdry', '2'],
+    ['gdry', '3'],
+    ['gdry', '4'],
+  ])
+})
+
+it('keeps wrapped titles and URL fragments together in reference tables, preserving the next observation', () => {
+  const rows = [
+    ['Wetland', 'Water', 'Atlas', '1980–1990', 'Daily', 'Map (2020)'],
+    ['cover', 'level', '', '', '', ''],
+    ['change', 'Flow', 'Atlas', '1980–1990', 'Daily', 'Map (2020)'],
+    ['', 'Soil', 'A and', '1980–1990', 'Monthly', 'https://data.'],
+    ['', '', 'B', '(A)', '', 'org'],
+    ['', 'Annual', 'Record', '2000–2022', 'Monthly', 'Report (2023)'],
+    ['', 'surface', '', '', '', ''],
+    ['', 'water', '', '', '', ''],
+    ['', 'depth', '', '', '', ''],
+  ]
+  const items = [
+    span('Table 4. Datasets', 45, 700),
+    ...rows.flatMap((r, k) => r.flatMap((t, j) => (t ? [span(t, 45 + 90 * j, 680 - 14 * k, 9)] : []))),
+  ]
+  const grid = structureTable(extractStudySheet(1, items, viewport).blocks.find((b) => b.kind === 'table')!.text)
+  expect(grid).toEqual([
+    ['Wetland cover change', 'Water level', 'Atlas', '1980–1990', 'Daily', 'Map (2020)'],
+    ['', 'Flow', 'Atlas', '1980–1990', 'Daily', 'Map (2020)'],
+    ['', 'Soil', 'A and B', '1980–1990 (A)', 'Monthly', 'https://data.org'],
+    ['', 'Annual surface water depth', 'Record', '2000–2022', 'Monthly', 'Report (2023)'],
+  ])
+})
+
+it('indexes a labelled inline calculation without removing its exact paragraph, sentence or source characters', () => {
+  const calculation = '[Out] = ([Upper] − [Lower])/scale'
+  const sentence = 'We corrected the measurements with the formula: ' + calculation + '.'
+  const paragraph = 'The station was calibrated. ' + sentence + ' All values are reported in metres.'
+  const pages = [{ page: 5, text: 'Methods\n\n' + paragraph, origin: 'native' as const }]
+  const papers = [{ ...paper, pages }]
+  const match = searchStudyStructure(papers, '', { unit: 'formula' })
+  expect(match).toHaveLength(1)
+  expect(match[0]).toMatchObject({ page: 5, chapter: 'methods', text: calculation })
+  expect(pages[0]!.text).toContain(match[0]!.text)
+  expect(searchStudyStructure(papers, 'Upper', { unit: 'sentence' })[0]?.text).toBe(sentence)
+  expect(searchStudyStructure(papers, 'Upper', { unit: 'paragraph' })[0]?.text).toBe(paragraph)
+  expect(searchStudyStructure(papers, 'Upper', { unit: 'formula' })).toEqual(match)
+})
+
+it('ignores ordinary statistics, incomplete expressions and broken PDF character maps when adding inline calculations', () => {
+  const text = [
+    'Treatment groups were compared (n = 45; p = 0.041).',
+    'The measured difference (mean = 3.4 ± 1.2) was low.',
+    'The team used an equation: x = −2.8.',
+    'The methods specify a formula: y = a + (b / c.',
+    'The study notes the formula: y = a + b was used.',
+    'The comparison used the formula:\n\n\u0012\n\n\u0013\n\nAngle \u0003 p\n\nOrientation ¼ Cosine\n\n180',
+  ].join('\n\n')
+  const papers = [{ ...paper, pages: [{ page: 3, text, origin: 'native' as const }] }]
+  expect(searchStudyStructure(papers, '', { unit: 'formula' })).toEqual([])
+  expect(searchStudyStructure(papers, 'p = 0.041')).toHaveLength(1)
+})

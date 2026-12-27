@@ -33,7 +33,7 @@ test('an older index is upgraded in a preview, preserving corrected pages and of
       const cursor=tx.objectStore('papers').openCursor()
       cursor.onsuccess=()=>{
         const row=cursor.result!
-        row.update({...row.value,pages:[{page:1,text:'Legacy text order',origin:'native'},{page:2,text:'Verified 1.125 g',origin:'edited'}]})
+        row.update({...row.value,title:'Curated survey',pages:[{page:1,text:'Legacy text order',origin:'native'},{page:2,text:'Verified 1.125 g',origin:'edited'}]})
       }
     })
   }finally{db.close()}
@@ -44,9 +44,15 @@ test('an older index is upgraded in a preview, preserving corrected pages and of
  await expect(dlg).toContainText('Legacy text order')
  await expect(dlg).toContainText('Chapter one, dry mass measured')
  await expect(dlg.getByRole('option')).toHaveCount(1)
+ await dlg.getByText(/逐项核对题录/).click()
+ const title=dlg.getByRole('checkbox',{name:'采用新题名'})
+ await expect(title).not.toBeChecked()
+ await title.check()
+ await expect(dlg).toContainText('Curated survey')
  await study.screenshot({path:info.outputPath('reparse.png')})
  await button('采用新版解析').click()
  await expect(dlg).toHaveCount(0)
+ await expect(study.locator('.study-row-paper')).toContainText('Longitudinal survey')
  const search=study.getByRole('searchbox')
  await search.fill('Chapter one')
  await expect(study.locator('.study-row-paper')).toHaveCount(1)

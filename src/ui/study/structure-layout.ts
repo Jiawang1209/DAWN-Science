@@ -2,6 +2,7 @@ import type { PdfTextItem } from '../../protocol/pdf-layout.js'
 import type { PdfOcrResult } from '../../protocol/pdf-ocr.js'
 import type { PdfRect } from '../../protocol/pdf-reading.js'
 import { structureChapter, structureFormula, structureHeading } from './structure.js'
+import { displayedFractions, type Rule } from './structure-equations.js'
 import type { StudyPage } from './types.js'
 
 type Viewport = { width: number; height: number; transform: number[] }
@@ -63,17 +64,19 @@ function scriptsOnBaseline(runs: Run[], em: number) {
     if (
       base &&
       prior &&
-      dx >= -0.12 * em &&
+      dx >= -0.3 * em &&
       dx < em * 0.2 &&
       height(run) / height(base) < 0.86 &&
       height(run) / height(base) >= 0.42 &&
       !/^[()]+$/.test(base.text) &&
-      /^[0-9−+i=n()\-]{1,5}$/.test(run.text)
+      (/^[0-9−+i=n()\-]{1,5}$/.test(run.text) || (/^[A-Z]$/.test(run.text) && /^[A-Z]$/.test(base.text)))
     ) {
       const shift = (base.rect[3] - run.rect[3]) / height(base)
       if (Math.abs(shift) > 0.1 && Math.abs(shift) < 0.66) {
         const chars = scripts[shift > 0 ? 1 : 2]!
-        run.text = Array.from(run.text, (c) => chars[scripts[0]!.indexOf(c)] ?? c).join('')
+        run.text = /^[A-Z]$/.test(run.text)
+          ? (shift > 0 ? '^' : '_') + run.text
+          : Array.from(run.text, (c) => chars[scripts[0]!.indexOf(c)] ?? c).join('')
         // Snap the bottom to the line for the sweep. The PDF and its glyphs
         // remain untouched. Region lookup uses the union with the base.
         run.rect = [run.rect[0], base.rect[1], run.rect[2], base.rect[3]]
@@ -93,8 +96,28 @@ function baselines(runs: Run[], body: number, em: number) {
   let baseline = -1
   for (const run of runs) {
     if (run.rect[3] - baseline > body * 0.52) {
-      rows.push([])
-      baseline = run.rect[3]
+      // A raised significance marker can start a grid baseline before
+      // the main text. Keep a small lowered suffix with its touching unit,
+      // but do not move a regular-sized label or anything in the next row.
+      const previous = rows.at(-1)
+      const suffix =
+        previous &&
+        previous.length >= 4 &&
+        previous.length <= 256 &&
+        /^[A-Za-z]{1,3}$/.test(run.text) &&
+        run.rect[3] - baseline < body * 0.8 &&
+        previous.filter((cell) => number.test(cell.text)).length >= 2 &&
+        previous.some(
+          (base) =>
+            Math.abs(base.rect[2] - run.rect[0]) < em * 0.12 &&
+            run.rect[3] - base.rect[3] < height(base) * 0.35 &&
+            height(run) < height(base) * 0.86 &&
+            /^[A-Za-z₀-₉]{1,6}$/.test(base.text),
+        )
+      if (!suffix) {
+        rows.push([])
+        baseline = run.rect[3]
+      }
     }
     rows.at(-1)!.push(run)
   }
@@ -104,7 +127,7 @@ function baselines(runs: Run[], body: number, em: number) {
       const prev = segments.at(-1)
       const threshold =
         prev && height(run) < body * 0.85 && height(prev) < body * 0.85 && prev.text.length < 30 && run.text.length < 30
-          ? 0.69
+          ? 0.5
           : 1.05
       if (!prev || run.rect[0] - prev.rect[2] > em * threshold) {
         segments.push({ ...run })
@@ -121,7 +144,9 @@ function baselines(runs: Run[], body: number, em: number) {
   })
 }
 const compact = (row: Run[]) =>
-  row.length >= 2 && row.length <= 48 && row.every((r) => r.text.length <= 48 && !/[。！？]$/.test(r.text))
+  row.length >= 2 &&
+  row.length <= 48 &&
+  row.every((r) => r.text.length <= (row.length > 2 ? 64 : 48) && !/[。！？]$/.test(r.text))
 function aligned(a: Run, b: Run) {
   return (
     Math.min(
@@ -132,21 +157,145 @@ function aligned(a: Run, b: Run) {
   )
 }
 
-// Missing cells are left blank. Never shift the cells to their right into
-// the gap. Ambiguous alignment ends the candidate instead of filling a value.
-function rowValues(row: Run[], base: Run[]) {
-  if (row.length > base.length || row.length < base.length - 1) return
-  const values: string[] = []
-  let at = 0
-  for (const column of base) {
-    const cell = row[at]
-    if (!cell || !aligned(cell, column)) values.push('')
-    else {
-      values.push(cell.text)
-      at++
+// A sparse line can omit *any* columns. Choose the nearest anchor before
+// checking order, so a right-aligned total never slides into the previous cell.
+function rowValues(row: Run[], base: Run[], previous: string[][]) {
+  const values = base.map(() => '')
+  let last = -1
+  for (const cell of row) {
+    let at = -1,
+      delta = 0.032
+    base.forEach((col, i) => {
+      const d = Math.min(
+        Math.abs(col.rect[0] - cell.rect[0]),
+        Math.abs(col.rect[2] - cell.rect[2]),
+        Math.abs(col.rect[0] + col.rect[2] - cell.rect[0] - cell.rect[2]) / 2,
+      )
+      if (d < delta) {
+        at = i
+        delta = d
+      }
+    })
+    const next = base[at + 1]
+    if (at < 0 || at === last) {
+      // Justified text inside a wrapped label can be wide enough to
+      // trigger column separation. Only reconnect pieces within its lane.
+      if (
+        last < 0 ||
+        (at !== -1 && at !== last) ||
+        number.test(cell.text) ||
+        (base[last + 1]
+          ? cell.rect[2] >= base[last + 1]!.rect[0]
+          : !/^https?:\/\//.test(previous.at(-1)?.[last] ?? '') || cell.rect[2] > base[last]!.rect[2] + 0.035) ||
+        cell.rect[0] < base[last]!.rect[0] ||
+        number.test(values[last]!)
+      )
+        return
+      values[last] += ' ' + cell.text
+      continue
+    }
+    if (at < last) return
+    values[at] = cell.text
+    last = at
+    // Some text layers join a group label and the next cell in a
+    // single span. Require recurring text at the second column and an
+    // observed word boundary before splitting. Never split a number.
+    if (next && cell.rect[2] > next.rect[0] + 0.045 && row.length < base.length && !number.test(cell.text)) {
+      const peers = previous
+        .slice(-8)
+        .map((r) => r[at + 1]!)
+        .filter((v) => v && !number.test(v))
+      const offset = cell.text.indexOf(' ')
+      for (let j = offset; j >= 0; j = cell.text.indexOf(' ', j + 1)) {
+        const right = cell.text.slice(j + 1)
+        const prefix = right.match(/^[\p{L}\s-]{8,}/u)?.[0]
+        if (!prefix || peers.filter((v) => v.startsWith(prefix)).length < 2) continue
+        values[at] = cell.text.slice(0, j)
+        values[at + 1] = right
+        last++
+        break
+      }
     }
   }
-  return at === row.length ? values : undefined
+  return values
+}
+
+// Coordinate pairs often occupy two visual lines per site. Require
+// complementary axes in each occupied column, not just degree marks.
+function joinCoordinates(prev: string[], next: string[]) {
+  const axis = (v: string) => v.match(/^\d{1,3}(?:\.\d+)?\s*[°◦](?:[\d\s.′’"“”'″]+)?([NSEW]),?$/i)?.[1]?.toUpperCase()
+  const start = axis(prev[0]!) ? 0 : 1
+  if (prev.length - start < 2 || (start && next[0] && !/-$/.test(prev[0]!))) return false
+  for (let i = start; i < prev.length; i++) {
+    const a = axis(prev[i]!),
+      b = axis(next[i]!)
+    if (!a || !b || 'NS'.includes(a) === 'NS'.includes(b)) return false
+  }
+  if (start) prev[0] += next[0]!
+  for (let i = start; i < prev.length; i++) prev[i] += ' ' + next[i]
+  return true
+}
+
+// A wide reference table may have several wrapped lines in the label
+// and citation cells. Require a dense parent, no newly occupied cells,
+// and a tight line gap. Do not fold a sparse observation into its parent.
+function joinReferenceLine(prev: string[], next: string[]) {
+  const last = prev.length - 1
+  if (last < 4 || prev.filter(Boolean).length < prev.length - 1) return false
+  const filled = next.flatMap((s, i) => (s ? [i] : []))
+  if (!filled.length || filled.length * 2 > prev.length || filled.some((i) => !prev[i])) return false
+  const url = /^https?:\/\//.test(prev[last]!)
+  const citation = /\(\d{4}[a-z]?\),?$/i.test(prev[last]!)
+  if (!url && !citation) return false
+  if (
+    !url &&
+    !filled.every((i) =>
+      i === last ? /\(\d{4}[a-z]?\),?$/.test(next[i]!) : i < 2 && /^\p{Ll}/u.test(next[i]!) && !number.test(prev[i]!),
+    )
+  )
+    return false
+  if (
+    url &&
+    (!next[last] ||
+      filled.some((i) => i < 2 || (i !== last && number.test(next[i]!) && !/^\d{4}[-–]\d{4}$/.test(next[i]!))))
+  )
+    return false
+  for (const i of filled) {
+    const a = prev[i]!,
+      b = next[i]!
+    prev[i] =
+      /\p{Ll}-$/u.test(a) && /^\p{Ll}/u.test(b)
+        ? a.slice(0, -1) + b
+        : a + (url && i === last && /https?:\/\/\S+\.$/.test(a) ? '' : ' ') + b
+  }
+  return true
+}
+
+// Join a continuation only inside an established grid. Preserve separate
+// observations with a blank sample ID, including numeric and summary rows.
+function wrapCells(prev: string[], next: string[]) {
+  const filled = next.flatMap((s, i) => (s ? [i] : []))
+  if (
+    !filled.length ||
+    filled.length === next.length ||
+    filled.some((i) => !prev[i] || number.test(next[i]!) || number.test(prev[i]!))
+  )
+    return false
+  if (
+    !filled.some(
+      (i) =>
+        /[-,，(]$/.test(prev[i]!) ||
+        /[)）]$/.test(next[i]!) ||
+        (!next[0] && /, .+/.test(prev[i]!) && /\p{Ll}/u.test(next[i]!)),
+    )
+  )
+    return false
+  for (const i of filled) {
+    const before = prev[i]!,
+      after = next[i]!
+    prev[i] = /\p{Ll}-$/u.test(before) && /^\p{Ll}/u.test(after) ? before.slice(0, -1) + after : before + ' ' + after
+  }
+  return true
 }
 
 function separateLineNumbers(rows: Run[][]) {
@@ -180,7 +329,7 @@ function separateLineNumbers(rows: Run[][]) {
 function splitColumnTables(rows: Run[][], body: number) {
   if (rows.length > 5000) return rows
   const split = 0.5
-  const inCell = (r: Run) => r.text.length <= 42 && width(r) < 0.21
+  const inCell = (r: Run) => r.text.length <= 64 && width(r) < 0.3
   const sides = rows.map((row) => {
     if (row.some((r) => r.rect[0] < split - 0.02 && r.rect[2] > split + 0.018)) return
     return [row.filter((r) => r.rect[0] < split - 0.02), row.filter((r) => r.rect[0] >= split - 0.02)]
@@ -216,7 +365,17 @@ function splitColumnTables(rows: Run[][], body: number) {
       const row = side[i]!
       if (!row.length) continue
       if (band.length && row[0]!.rect[1] - band.at(-1)![0]!.rect[3] > body * 1.65) flush()
-      if (!compact(row) || !row.every(inCell)) {
+      if (
+        (!compact(row) || !row.every(inCell)) &&
+        !(
+          band.length &&
+          row.length === 1 &&
+          inCell(row[0]!) &&
+          row[0]!.text.length <= 32 &&
+          !caption.test(row[0]!.text) &&
+          !/[.;。]$/.test(row[0]!.text)
+        )
+      ) {
         flush()
         continue
       }
@@ -236,13 +395,71 @@ function assemble(rows: Run[][], body: number) {
     if (compact(row)) {
       let end = i + 1
       const values = [row.map((cell) => cell.text)]
+      let wrappingGroup = false
       while (
         end < rows.length &&
-        compact(rows[end]!) &&
+        (compact(rows[end]!) ||
+          (row.length >= 3 &&
+            (values.length >= 2 || /^(?:https?:\/\/)|\(\d{4}[a-z]?\),?$/i.test(values[0]!.at(-1)!)) &&
+            rows[end]!.length === 1 &&
+            rows[end]![0]!.text.length <= 32 &&
+            !caption.test(rows[end]![0]!.text))) &&
+        rows[end]![0]!.rect[3] > rows[end - 1]![0]!.rect[3] &&
         rows[end]![0]!.rect[1] - rows[end - 1]![0]!.rect[3] < body * 1.65
       ) {
-        const next = rowValues(rows[end]!, row)
+        const next = rowValues(rows[end]!, row, values)
         if (!next) break
+        const prev = values.at(-1)!
+        const tight = rows[end]![0]!.rect[1] - rows[end - 1]![0]!.rect[3] < body * 0.8
+        if (tight && joinReferenceLine(prev, next)) {
+          wrappingGroup ||= !!next[0]
+          end++
+          continue
+        }
+        // A multirow group may extend into the first cell of a second
+        // variable with the exact same source and sampling metadata.
+        if (
+          wrappingGroup &&
+          /^\p{Ll}+$/u.test(next[0]!) &&
+          !!next[1] &&
+          next.slice(2).every((v, k) => v && v === prev[k + 2])
+        ) {
+          prev[0] += ' ' + next[0]
+          next[0] = ''
+        }
+        wrappingGroup = false
+        if ((tight && joinCoordinates(prev, next)) || (values.length >= 2 && wrapCells(prev, next))) {
+          end++
+          continue
+        }
+        if (
+          values.length === 1 &&
+          !next[0] &&
+          next.every((v) => !v || /^\p{Ll}/u.test(v)) &&
+          values[0]!.every((v) => !number.test(v)) &&
+          next.filter(Boolean).length >= 2
+        ) {
+          next.forEach((v, j) => {
+            if (v) values[0]![j] += ' ' + v
+          })
+          end++
+          continue
+        }
+        if (row.length === 2 && rows[end]!.length !== 2) break
+        if (rows[end]!.length === 1) {
+          // Retain a section label when another aligned grid row follows.
+          const upcoming = rows[end + 1]
+          if (
+            !next[0] ||
+            !upcoming ||
+            upcoming.length !== row.length ||
+            !compact(upcoming) ||
+            !upcoming.some((cell) => number.test(cell.text)) ||
+            !rowValues(upcoming, row, []) ||
+            upcoming[0]!.rect[1] - rows[end]![0]!.rect[3] > body * 1.65
+          )
+            break
+        }
         values.push(next)
         end++
       }
@@ -257,8 +474,8 @@ function assemble(rows: Run[][], body: number) {
         // A printed two-tier heading frequently has fewer cells than the
         // numeric rows below it. Attach labels by position; leave subordinate
         // blank cells empty rather than copying a merged value into them.
-        if (row.filter((r) => number.test(r.text)).length >= 2 && row.length >= 3) {
-          const labels = row.map(() => '')
+        if (row.length >= 3 && (observed >= 2 || row.some((r) => number.test(r.text)))) {
+          const tiers: string[][] = []
           const used = new Set<Piece>()
           let boundary = rect[1]
           for (let level = 0; level < 3; level++) {
@@ -272,7 +489,7 @@ function assemble(rows: Run[][], body: number) {
                   p.rect[0] >= rect[0] - 0.03 &&
                   p.rect[2] <= rect[2] + 0.04 &&
                   p.rect[3] <= boundary + body * 0.25 &&
-                  p.rect[3] >= boundary - body * 1.5,
+                  p.rect[3] >= boundary - body * (/^[IVXLCDM]+$/.test(p.text) ? 2.3 : 1.5),
               )
             if (!nearby.length) break
             const baseY = Math.max(...nearby.map((p) => p.rect[3]))
@@ -298,9 +515,11 @@ function assemble(rows: Run[][], body: number) {
               return best
             })
             if (mapped.includes(-1) || new Set(mapped).size !== mapped.length) break
+            const labels = row.map(() => '')
+            tiers.unshift(labels)
             for (const [j, piece] of tier.entries()) {
               const target = mapped[j]!
-              labels[target] = (piece.text + ' ' + labels[target]).trim()
+              labels[target] = piece.text
               used.add(piece)
               boundary = Math.min(boundary, piece.rect[1])
               rect = union(rect, piece.rect)
@@ -309,7 +528,7 @@ function assemble(rows: Run[][], body: number) {
           if (used.size) {
             for (let k = lines.length - 1; k >= Math.max(0, lines.length - 45); k--)
               if (used.has(lines[k]!)) lines.splice(k, 1)
-            values.unshift(labels)
+            values.unshift(...tiers)
           }
         }
         lines.push({ text: values.map((r) => r.join('\t')).join('\n'), kind: 'table', rect })
@@ -378,6 +597,13 @@ function groupEquations(lines: Piece[], body: number) {
       next = marks[i + 1]
     if (prior && inColumn(prior)) top = Math.max(top, (prior.rect[3] + y) / 2)
     if (next && inColumn(next)) bottom = Math.min(bottom, (next.rect[3] + y) / 2)
+    // Surrounding prose may have been split into math-sized fragments
+    // by large justified spaces. Stop at its baseline, not mid-sentence.
+    for (const p of lines) {
+      if (!inColumn(p) || p === main || p.rect[3] <= y + body * 0.85 || p.rect[3] >= bottom) continue
+      if (/^(?:where\b|here\b|with\b|式中|其中)/i.test(p.text) || /\b[a-z]{5,}\s+[a-z]{3,}\b/i.test(p.text))
+        bottom = p.rect[3] - body * 0.3
+    }
     const group = lines.filter(
       (p) =>
         !grouped.has(p) &&
@@ -386,7 +612,10 @@ function groupEquations(lines: Piece[], body: number) {
         p.rect[3] < bottom &&
         p.kind !== 'table' &&
         p.kind !== 'caption' &&
-        (p === main || p === mark || (p.text.length <= 26 && !/[a-z]{4,}/i.test(p.text) && !tag.test(p.text))),
+        !(p.text.startsWith('√') && p.rect[3] > y + body * 0.9 && next && inColumn(next)) &&
+        (p === main ||
+          p === mark ||
+          (p.text.length <= 26 && (!/[a-z]{4,}/i.test(p.text) || /[·∑×−+]/.test(p.text)) && !tag.test(p.text))),
     )
     if (!group.includes(main) || !group.includes(mark)) continue
     const region = group.reduce((box, p) => union(box, p.rect), main.rect)
@@ -471,14 +700,16 @@ function ordered(lines: Piece[]) {
   return { columns: anchors.length, lines: result }
 }
 
-function sheet(page: number, runs: Run[], aspect: number): ExtractedSheet {
+function sheet(page: number, runs: Run[], aspect: number, rules: Rule[] = []): ExtractedSheet {
   const sizes = runs.map(height).sort((a, b) => a - b)
   const body = Math.min(0.07, Math.max(0.002, sizes[Math.floor(sizes.length * 0.5)] ?? 0.013))
   const em = body * aspect
   if (page > 0) scriptsOnBaseline(runs, em)
-  const rows = baselines(runs, body, em)
+  const fractions = displayedFractions(runs, rules)
+  const rows = baselines(fractions.runs, body, em)
   const marginalNumbers = page > 0 ? separateLineNumbers(rows) : []
-  const result = ordered(groupEquations(assemble(splitColumnTables(rows, body), body), body))
+  const lines = groupEquations(assemble(splitColumnTables(rows, body), body), body)
+  const result = ordered(fractions.formulas.length ? [...lines, ...fractions.formulas].sort(byY) : lines)
   const blocks: Piece[] = []
   for (const line of result.lines) {
     const prev = blocks.at(-1)
@@ -501,8 +732,8 @@ function sheet(page: number, runs: Run[], aspect: number): ExtractedSheet {
   return { page, columns: result.columns, blocks, marginalNumbers }
 }
 
-export function extractStudySheet(page: number, items: readonly PdfTextItem[], viewport: Viewport) {
-  return sheet(page, project(items, viewport), viewport.height / viewport.width)
+export function extractStudySheet(page: number, items: readonly PdfTextItem[], viewport: Viewport, rules?: Rule[]) {
+  return sheet(page, project(items, viewport), viewport.height / viewport.width, rules)
 }
 const signature = (block: Piece) =>
   block.edge + ':' + block.text.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ')

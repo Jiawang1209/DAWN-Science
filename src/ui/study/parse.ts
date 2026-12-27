@@ -1,5 +1,8 @@
+import { OPS } from 'pdfjs-dist'
+import { equationRules } from './structure-equations.js'
 import type { PdfTextItem } from '../../protocol/pdf-layout.js'
 import { decodeStudyGlyphs } from './structure-fonts.js'
+import { orderFront } from './structure-sidebar.js'
 import { studyFrontMatter } from './structure-front.js'
 import { emptyPaper } from './model.js'
 import { assembleStudyPages, extractStudySheet, structuredOcrText, type ExtractedSheet } from './structure-layout.js'
@@ -41,7 +44,10 @@ export async function parsePDF(
         if (items.length > 100000 || items.reduce((acc, i) => acc + i.str.length, 0) > 1_000_000)
           throw Error('PDF page exceeds text budget')
         const decoded = await decodeStudyGlyphs(page, items, fonts)
-        const sheet = extractStudySheet(n, decoded, page.getViewport({ scale: 1 }))
+        const viewport = page.getViewport({ scale: 1 })
+        const rules = await equationRules(page, decoded, viewport, OPS)
+        job.throwIfAborted()
+        const sheet = extractStudySheet(n, decoded, viewport, rules)
         chars += sheet.blocks.reduce((size, block) => size + block.text.length + 2, 0)
         if (chars > 8_000_000) throw Error('PDF > 8M characters')
         sheets.push(sheet)
@@ -50,8 +56,10 @@ export async function parsePDF(
       }
     }
     job.throwIfAborted()
-    const pages = assembleStudyPages(sheets)
-    const front = studyFrontMatter(sheets[0], pages, name, info)
+    const ordered = orderFront(sheets)
+    const pages = assembleStudyPages(ordered.sheets)
+    const front = studyFrontMatter(ordered.sheets[0], pages, name, info)
+    if (!front.abstract && ordered.summary) front.abstract = ordered.summary
     return { ...emptyPaper(id, front.title), ...front, fingerprint: id, pages, hasPdf: true }
   } finally {
     controller.abort()

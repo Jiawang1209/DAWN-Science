@@ -1,3 +1,4 @@
+import { wordBookmark } from './word-roundtrip.js'
 import { wordKey, embedSources } from './word-sources.js'
 import { paragraphText, xmlText, type Manuscript } from './synthesis-writing.js'
 import type { StudyMark } from './types.js'
@@ -23,8 +24,20 @@ function fit(figure: Figure, w: number, h: number) {
   return { width: figure.width * scale, height: figure.height * scale }
 }
 export async function wordDocument(draft: Manuscript, figures: Figure[] = [], fields = false) {
-  const { Document, Paragraph, TextRun, ImageRun, Packer, Footer, PageNumber, HeadingLevel, ImportedXmlComponent } =
-    await import('docx')
+  const {
+    Document,
+    Paragraph,
+    TextRun,
+    ImageRun,
+    Packer,
+    Footer,
+    PageNumber,
+    HeadingLevel,
+    ImportedXmlComponent,
+    Bookmark,
+    BookmarkStart,
+    BookmarkEnd,
+  } = await import('docx')
   const { en } = draft
   const keys = new Map(draft.entries.map((entry, i) => [entry.id, wordKey(i)]))
   class FieldRun extends TextRun {
@@ -50,14 +63,26 @@ export async function wordDocument(draft: Manuscript, figures: Figure[] = [], fi
     })
   body.push(new Paragraph({ text: xmlText(draft.title), heading: HeadingLevel.TITLE }), note(draft.scope))
   const appendix: InstanceType<typeof Paragraph>[] = []
+  let bookmarkID = 0
   for (const section of draft.sections) {
     heading(section.name)
     for (const p of section.paragraphs) {
+      const bodyRun = new TextRun(xmlText(p.text))
+      const name = fields && p.claimId ? await wordBookmark(p.claimId, p.text, p.citedIds) : undefined
+      // docx creates a separate numeric sequence per Bookmark. Use one
+      // document-wide sequence so Word can match the ends unambiguously.
+      if (name) bookmarkID++
+      const content = name
+        ? Object.assign(new Bookmark({ id: name, children: [bodyRun] }), {
+            start: new BookmarkStart(name, bookmarkID),
+            end: new BookmarkEnd(bookmarkID),
+          })
+        : bodyRun
       body.push(
         new Paragraph({
           children: [
             ...(p.status ? [new TextRun({ text: '[' + p.status + '] ', bold: true, color: '9B490D' })] : []),
-            new TextRun(xmlText(p.text)),
+            content,
             ...(fields && p.citedIds.length
               ? [
                   new TextRun(' '),

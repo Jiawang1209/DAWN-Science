@@ -49,3 +49,25 @@
     grid-auto-rows: minmax(430px, 65vh);
   }
 }
+.digest-modes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.digest-cross {
+  border: 1px solid var(--dawn-stroke-1);
+  border-radius: 7px;
+  padding: 9px 12px;
+  margin: 8px 0;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.digest-cross strong {
+  color: var(--dawn-accent-ink);
+}
+.digest-layout .ex-entry textarea {
+  width: 100%;
+  line-height: 1.6;
+}

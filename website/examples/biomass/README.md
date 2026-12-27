@@ -13,3 +13,5 @@ Grassland-biomass.pdf 是用同一组数据制作的教学简报。可在阅读�
 在本文件夹下运行 `python3 mean.py` 和 `Rscript --vanilla mean.R`，只需 Python 3 和 R 的标准安装。Windows 上可用 `py -3 mean.py`。脚本会创建 results 目录，重新运行会覆盖 results/a.csv 和 results/b.csv。原始输入和 reference 下的两份文件保持不变。
 
 A 组有效 2 条，缺失 1 条，均值 15 g/m²。B 组有效 4 条，缺失 1 条，均值 21 g/m²。两组的样本均值相差 6 g/m²。
+
+若要直观看到分母的影响，可在装有 Matplotlib 3.6 或更高版本的环境中运行 `python3 compare.py`。绿色柱使用有效样方，橙色柱演示把缺测当零的结果。在 DAWN 编辑器中运行还需安装 `ipykernel`。

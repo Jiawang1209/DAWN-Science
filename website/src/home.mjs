@@ -1,11 +1,33 @@
 import { icon } from "./icons.mjs";
 import { releases, repo } from "./frame.mjs";
 
+const examples = [
+  {
+    id: "network",
+    file: "r-network",
+    tab: "R 网络分析",
+    desc: "在 R 编辑器里用 ggNetView 构建微生物关联网络",
+    link: "网络分析教程",
+    tool: "R　/　ggNetView",
+    title: "构建微生物关联网络",
+    question: "把相关阈值从 0.70 提到 0.75，还剩多少条边？",
+  },
+  {
+    id: "iris",
+    file: "python-ml",
+    tab: "Python 建模",
+    desc: "在 Python IDE 中用五折交叉验证筛选 15 个鸢尾花分类模型",
+    link: "多模型筛选教程",
+    tool: "Python　/　scikit-learn",
+    title: "筛选 15 个分类模型",
+    question: "用五折交叉验证选出模型，再用 30 朵鸢尾花检验预测。",
+  },
+];
 const screens = [
-  ["workbench", "工作台", "项目、会话和土壤 pH 结果图"],
-  ["plot", "R 脚本", "运行 iris 分析脚本并查看散点图"],
-  ["reader", "PDF 阅读", "选中方法原文，带着页码核对结论"],
-  ["workbench-dark", "深色模式", "深色工作台中的图表预览"],
+  ["workbench", "工作台", "项目、会话和土壤 pH 结果图", "workbench", "认识工作台"],
+  ...examples.map(({ file, tab, desc, id, link }) => [file, tab, desc, id, link]),
+  ["reader", "PDF 阅读", "选中方法原文，带着页码核对结论", "reading", "练习核对引文"],
+  ["workbench-dark", "深色模式", "深色工作台中的图表预览", "results", "追溯分析结果"],
 ];
 const steps = [
   ["team", "并行执行", "批准分工后，两个分支分别核查样地数据。随后，Python 处理 A 组，R 处理 B 组。"],
@@ -23,6 +45,17 @@ const paths = [
   ["remote", "就地分析远端数据", "打开 SSH 项目，使用服务器上的解释器和文件。"],
   ["results", "追溯结果的来源", "查看执行记录，保留脚本和已核对的文件版本。"],
 ];
+function example({ id, file, desc, link, tool, title, question }) {
+  return `<figure>
+    <figcaption><div class="kicker">${tool}</div>
+      <h3>${title}</h3><p>${question}</p>
+    </figcaption>
+    ${shot(file, desc)}
+    <div class="buttons">${next(id, link)}
+      <a href="examples/${id}.zip" download aria-label="下载练习包 · ${title}">${icon("download")}下载练习包</a>
+    </div>
+  </figure>`;
+}
 const os = [
   ["macOS", "下载 .dmg。Apple 芯片选 arm64，Intel 处理器选 x64。此版本使用临时签名，未经 Apple 公证。"],
   ["Windows", "x64 系统可选择 .exe 安装版或 portable 便携版。此版本未签名，便携版需手动更新。"],
@@ -51,7 +84,8 @@ export function home(version) {
  </div>
  <figure data-gallery>
  ${shot(screens[0][0], screens[0][2])}
- <figcaption>${switcher(screens, "查看工作台实机界面")}<span>实机界面 · 示例数据</span></figcaption>
+ <figcaption>${switcher(screens, "查看工作台实机界面")}
+ ${screens.map(([file, , , page, label], i) => `<span data-for-image="${file}"${i ? " hidden" : ""}>${next(page, label)}</span>`).join("")}</figcaption>
  </figure>
  </div></section>
  <section class="wrap paths">
@@ -78,9 +112,12 @@ export function home(version) {
  <figcaption aria-live="polite"><p data-note>${steps[0][2]}</p>实机流程演示 · 模拟模型与样地数据</figcaption>
  </figure>
  </div></section>
- <section class="wrap split" id="example">
+ <section class="wrap" id="example">
+ <div class="section-title"><h2>IDE 科研实例</h2>${next("ide", "编辑器指南")}</div>
+ <div class="examples">${examples.map(example).join("")}</div>
+ <div class="split" id="biomass">
  <div class="story">
- <div class="kicker">科研实例　/　样地生物量</div>
+ <div class="kicker">基础练习　/　样地生物量</div>
  <h2>缺测的样方，算不算？</h2>
  <p>两组样地各有一个缺测值 NA。把它当成零，算出的均值会低多少？切换分母，看两组结果如何变化。</p>
  <p>下载模拟数据，用 Python 和 R 各跑一组。再对照参考脚本，检查样方数、单位与均值。</p>
@@ -103,7 +140,7 @@ export function home(version) {
    )
    .join("")}
  <p id="explanation">两组均排除 NA，分别有 2 个和 4 个有效样方。实测零值仍应计入。</p></div>
- </div></section>
+ </div></div></section>
  <section id="download">
  <div class="wrap split">
  <div><div class="kicker">桌面版　/　v${version}</div><h2>开始你的研究项目</h2><p>桌面版无需安装 Node.js。请在发行页核对版本、系统与签名说明，选择对应的安装包。</p>

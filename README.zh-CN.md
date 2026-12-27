@@ -32,6 +32,8 @@ A 组有 2 条有效记录，均值为 **15 g/m²**。B 组有 4 条，均值为
 | --- | --- |
 | [跟踪多步研究任务](website/guide/goals.md) | 在会话中核对任务清单，用 `/goal` 写清交付物和验收条件，暂停后可继续。 |
 | [检查一段分析代码](website/guide/ide.md) | 从会话打开脚本，修改并运行选区。内核运行期间，可以在[笔记本](website/guide/notebook.md)里继续检查变量。 |
+| [用 R 分析微生物网络](website/guide/network.md) | 在 ggNetView 中构建关联网络，找出连接最多的节点，调整相关阈值后复算。 |
+| [用 Python 筛选模型](website/guide/iris.md) | 用五折交叉验证比较 15 个分类模型，再用留出的鸢尾花样本检验入选模型。 |
 | [核对一条文献引用](website/guide/reading.md) | 选中 PDF 原文，把引文和页码带回会话，再回到原页核对数字、单位和研究条件。 |
 | [安排多位成员协作](website/guide/team.md) | 在「团队」坞生成安排，回到会话的方案卡批准。跟踪并行执行、退回和复审，在原会话查看汇总。 |
 | [交付可复查的结果](website/guide/results.md) | 查看执行记录，保留文件版本，整理分析脚本、图表和说明。 |

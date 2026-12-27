@@ -9,7 +9,9 @@ const root = resolve(import.meta.dirname, "..");
 const dist = resolve(root, "dist");
 const content = (file) => readFileSync(file, "utf8");
 const read = (name) => content(resolve(dist, name));
-const files = readdirSync(dist, { recursive: true }).filter((f) => statSync(resolve(dist, f)).isFile());
+const files = readdirSync(dist, { recursive: true })
+  .filter((f) => statSync(resolve(dist, f)).isFile())
+  .map((f) => f.replaceAll(sep, "/"));
 const pages = files.filter((f) => f.endsWith(".html"));
 const version = content(resolve(root, "VERSION")).trim();
 
@@ -77,6 +79,10 @@ test("the static search index contains usable section links", () => {
       .replace(/;$/, ""),
   );
   for (const { url } of entries) checkLink("index.html", "guide/" + url);
+  const indexed = new Set(entries.map(({ url }) => "guide/" + url));
+  for (const page of pages.filter((name) => name.startsWith("guide/"))) {
+    assert.ok(indexed.has(page), "Missing from the search index: " + page);
+  }
   assert.ok(entries.some((e) => e.url.startsWith("team.html#") && e.body.includes("返工")));
   assert.ok(entries.some((e) => e.url.startsWith("quickstart-en.html")));
 });
@@ -99,33 +105,55 @@ test("both READMEs and handbook links also resolve directly in a checkout", () =
     }
   }
 });
-test("only intended public files ship with the site and exercise", async () => {
-  for (const file of files)
-    assert.match(
-      file,
-      /^(?:[\w-]+\.html|guide\/[\w-]+\.html|assets\/[\w-]+\.(?:png|js|css)|examples\/biomass(?:\.zip|\/(?:plots-[ab]\.csv|mean\.(?:py|R)|reference\/[ab]\.csv|Grassland-biomass\.pdf)))$/,
-    );
-  const zip = await JSZip.loadAsync(readFileSync(resolve(dist, "examples/biomass.zip")), {
-    checkCRC32: true,
-  });
-  const expected = [
-    "README.md",
+const exercises = {
+  biomass: [
     "plots-a.csv",
     "plots-b.csv",
     "Grassland-biomass.pdf",
     "mean.py",
     "mean.R",
+    "compare.py",
     "reference/a.csv",
     "reference/b.csv",
-  ];
-  assert.deepEqual(Object.keys(zip.files).sort(), expected.sort());
-  for (const path of expected) {
-    assert.deepEqual(
-      await zip.file(path).async("nodebuffer"),
-      readFileSync(resolve(root, "examples/biomass", path)),
-    );
+  ],
+  iris: ["requirements.txt", "select_model.py"],
+  network: ["network.R"],
+};
+test("only intended public files ship with the site", () => {
+  const examples = Object.entries(exercises).flatMap(([id, names]) => [
+    `examples/${id}.zip`,
+    ...names.map((name) => `examples/${id}/${name}`),
+  ]);
+  assert.deepEqual(files.filter((file) => file.startsWith("examples/")).sort(), examples.sort());
+  for (const file of files.filter((file) => !file.startsWith("examples/"))) {
+    assert.match(file, /^(?:[\w-]+\.html|guide\/[\w-]+\.html|assets\/[\w-]+\.(?:png|js|css))$/);
   }
 });
+test("all exercises can be downloaded from the offline handbook", () => {
+  const linked = new Set();
+  for (const page of pages) {
+    for (const [anchor, id] of read(page).matchAll(/<a\b[^>]*href="(?:\.\.\/)?examples\/([\w-]+)\.zip"[^>]*>/g)) {
+      assert.match(anchor, /\sdownload(?:[\s=>])/, page + " -> " + id);
+      if (page.startsWith("guide/")) linked.add(id);
+    }
+  }
+  assert.deepEqual(linked, new Set(Object.keys(exercises)));
+});
+for (const [id, names] of Object.entries(exercises)) {
+  test(`${id} archive and individual downloads match the source files`, async () => {
+    const zip = await JSZip.loadAsync(readFileSync(resolve(dist, `examples/${id}.zip`)), { checkCRC32: true });
+    const expected = ["README.md", ...names];
+    assert.deepEqual(Object.keys(zip.files).sort(), expected.sort());
+    for (const file of expected) {
+      const path = `examples/${id}/${file}`;
+      const source = readFileSync(resolve(root, path));
+      const entry = zip.file(file);
+      assert.equal(entry.date.toISOString(), "1980-01-01T00:00:00.000Z", path);
+      assert.deepEqual(await entry.async("nodebuffer"), source, path);
+      if (file !== "README.md") assert.deepEqual(readFileSync(resolve(dist, path)), source, path);
+    }
+  });
+}
 test("sample, interactive demonstration and reference outputs agree", () => {
   for (const id of ["a", "b"]) {
     const rows = read("examples/biomass/plots-" + id + ".csv")

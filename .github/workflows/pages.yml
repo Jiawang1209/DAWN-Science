@@ -1,5 +1,7 @@
 name: DAWN Science Pages
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - "website/**"
@@ -12,9 +14,16 @@ on:
 permissions:
   contents: read
 
+# Serialize the entire run so a slower build cannot publish after a newer one.
+concurrency:
+  group: github-pages-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.latest.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,18 +35,27 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm --prefix website ci --ignore-scripts
       - run: npm --prefix website test
+      - name: Only publish the current main commit
+        id: latest
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping superseded Pages build for $GITHUB_SHA"
+          fi
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: steps.latest.outputs.publish == 'true'
         with:
           path: website/dist
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.publish == 'true'
     needs: check
     runs-on: ubuntu-latest
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

@@ -25,6 +25,11 @@ for (const name of [
   "workbench",
   "workbench-dark",
   "plot",
+  "python-ide",
+  "python-ml",
+  "r-network",
+  "network-gephi",
+  "network-adjacent",
   "team",
   "repair",
   "delivery",
@@ -35,24 +40,31 @@ for (const name of [
   copyFileSync(resolve(root, image), resolve(dist, image));
 }
 
-// Publish only the small, reproducible exercise, even if a contributor has run it in place.
-const zip = new JSZip();
-for (const file of [
-  "README.md",
-  "plots-a.csv",
-  "plots-b.csv",
-  "Grassland-biomass.pdf",
-  "mean.py",
-  "mean.R",
-  "reference/a.csv",
-  "reference/b.csv",
-]) {
-  const name = "examples/biomass/" + file;
-  const contents = readFileSync(resolve(root, name));
-  if (file !== "README.md") put(name, contents);
-  zip.file(file, contents, { date: new Date("1980-01-01T00:00:00Z"), createFolders: false });
+// Explicit lists keep generated plots, local environments and trial outputs private.
+const exercises = {
+  biomass: [
+    "plots-a.csv",
+    "plots-b.csv",
+    "Grassland-biomass.pdf",
+    "mean.py",
+    "mean.R",
+    "compare.py",
+    "reference/a.csv",
+    "reference/b.csv",
+  ],
+  iris: ["requirements.txt", "select_model.py"],
+  network: ["network.R"],
+};
+for (const [id, files] of Object.entries(exercises)) {
+  const zip = new JSZip();
+  for (const file of ["README.md", ...files]) {
+    const name = `examples/${id}/${file}`;
+    const contents = readFileSync(resolve(root, name));
+    if (file !== "README.md") put(name, contents);
+    zip.file(file, contents, { date: new Date("1980-01-01T00:00:00Z"), createFolders: false });
+  }
+  put(`examples/${id}.zip`, await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
 }
-put("examples/biomass.zip", await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
 
 // The Markdown contents page is also the manual navigation manifest.
 const index = read("guide/index.md");
@@ -85,16 +97,21 @@ function webLink(path, base) {
   if (path === "README.zh-CN.md") return "readme-zh.html";
   if (path === "website/README.md" || path === "LICENSE" || path.startsWith("docs/"))
     return repo + "/blob/main/" + path;
+  const exercise = path.match(/^(?:website\/|\.\.\/)?examples\/([\w-]+)\/(?:reference\/)?$/);
+  if (exercise && Object.hasOwn(exercises, exercise[1])) return `${base}examples/${exercise[1]}.zip`;
   return path
     .replace(/^website\//, "")
     .replace(/^packaging\//, "assets/")
-    .replace(/examples\/biomass\/(reference\/)?$/, "examples/biomass.zip")
     .replace(/\.md(?=#|$)/, ".html");
 }
 function render(md, base = "") {
   return marked
     .parse(md)
-    .replace(/(href|src)="([^"]+)"/g, (_, attr, path) => `${attr}="${webLink(path, base)}"`)
+    .replace(/(href|src)="([^"]+)"/g, (_, attr, path) => {
+      const target = webLink(path, base);
+      const download = attr === "href" && /^(?:\.\.\/)?examples\/[\w-]+\.zip$/.test(target);
+      return `${attr}="${target}"${download ? " download" : ""}`;
+    })
     .replaceAll("<table>", '<div class="tables"><table>')
     .replaceAll("</table>", "</table></div>")
     .replace(/<img src="([^"]+\.png)"([^>]*)>/g, (tag, src) =>

@@ -194,6 +194,21 @@ blockquote p {
   margin: 20px 0;
   border-radius: 10px;
 }
+article table:has(td img) {
+  table-layout: fixed;
+}
+article table:has(td img) th {
+  text-align: center;
+  white-space: normal;
+  padding-inline: 4px;
+}
+article td:has(img) {
+  padding: 4px;
+}
+article td img {
+  margin: 0;
+  border: 0;
+}
 table {
   width: 100%;
   text-align: left;

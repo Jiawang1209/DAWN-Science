@@ -40,6 +40,13 @@ Rscript --vanilla mean.R
 
 A result of 10 for A warrants a closer look at the denominator. You cannot tell from the number alone whether the code replaced NA with zero or counted all three rows. Check the actual script.
 
+## Run a script in the IDE
+
+Choose either standalone project. Unzip it, open the folder as a project and select the matching interpreter under Settings. Open the script from Files, choose Modify script in the preview and run it with no text selected.
+
+- [R network analysis](../examples/network/) uses the data bundled with ggNetView 0.3.0. Follow the installation notes in the archive. Run `network.R` and change the absolute Spearman correlation threshold from 0.70 to 0.75. The network shrinks from 268 to 142 edges.
+- [Python model selection](../examples/iris/) uses the Iris dataset included with scikit-learn. Install the packages with `python -m pip install -r requirements.txt` in the selected environment. Run `select_model.py` to compare 15 classifiers on the same five folds. Only the selected model is evaluated on the 30 held-out flowers.
+
 ## Work with a team
 
 In a local native session on a supported Mac, open the team dock and select automatic planning with four research roles. Review the proposed inputs, outputs and limits on revisions before approval. The Planner can propose one or two branches. The Orchestrator coordinates each Worker and Reviewer. A reviewer can send work back and review the revision before delivery. Isolated execution currently requires the macOS process sandbox.

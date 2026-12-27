@@ -176,6 +176,7 @@ for (const button of all(".switch button")) {
       img.src = `assets/${image}.png`;
       img.alt = caption;
       $(".zoom", figure).href = img.src;
+      for (const link of all("[data-for-image]", figure)) link.hidden = link.dataset.forImage !== image;
       const note = $("[data-note]", figure);
       if (note) note.textContent = caption;
     }

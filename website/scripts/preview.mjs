@@ -11,6 +11,7 @@ const types = {
   ".png": "image/png",
   ".pdf": "application/pdf",
   ".csv": "text/csv; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".zip": "application/zip",
   ".py": "text/plain; charset=utf-8",
   ".R": "text/plain; charset=utf-8",

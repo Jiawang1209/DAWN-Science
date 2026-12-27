@@ -10,7 +10,7 @@ export function frame({ title, description, version, inside = false, en = false,
   const nav = [
     ["index.html#workbench", "工作台", "Workbench"],
     ["index.html#team", "团队协作", "Teams"],
-    ["index.html#example", "科研实例", "Example"],
+    ["index.html#example", "科研实例", "Examples"],
     ["guide/index.html", "使用手册", "Handbook"],
     ["guide/quickstart-en.html", "English", "Quick start"],
   ];

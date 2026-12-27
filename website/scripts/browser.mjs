@@ -7,7 +7,9 @@ import { pathToFileURL } from "node:url";
 import { preview } from "./preview.mjs";
 
 const root = resolve(import.meta.dirname, "../dist");
-const pages = readdirSync(root, { recursive: true }).filter((file) => file.endsWith(".html"));
+const pages = readdirSync(root, { recursive: true })
+  .filter((file) => file.endsWith(".html"))
+  .map((file) => file.replaceAll("\\", "/"));
 const browser = await chromium.launch({ headless: true });
 const { server, url } = await preview();
 const errors = [];
@@ -39,6 +41,11 @@ try {
           document.querySelector(".bar").scrollWidth > document.querySelector(".bar").clientWidth + 1,
       }));
       assert.deepEqual(info, { overflow: 0, broken: [], navOverflow: false }, name + " at " + width);
+      if (name === "guide/network.html") {
+        const sizes = await page.locator("article td img").evaluateAll((imgs) => imgs.map((i) => i.width));
+        assert.equal(sizes.length, 2);
+        assert.ok(Math.abs(sizes[0] - sizes[1]) <= 1, "Compare layouts at the same scale");
+      }
     }
     console.log(pages.length + " pages at " + width + "px");
   }
@@ -46,6 +53,13 @@ try {
     const mobile = base.startsWith("file:");
     await page.setViewportSize({ width: mobile ? 390 : 1366, height: 844 });
     await page.goto(base + "index.html");
+    async function download(link, id) {
+      const save = page.waitForEvent("download");
+      await link.click();
+      const file = await save;
+      assert.equal(file.suggestedFilename(), id + ".zip");
+      assert.equal(await file.failure(), null);
+    }
     for (const tab of await page.locator("[data-image]").all()) {
       await tab.click();
       const image = await tab.getAttribute("data-image");
@@ -53,6 +67,33 @@ try {
       await shot.evaluate((img) => img.decode());
       assert.equal(await shot.getAttribute("src"), "assets/" + image + ".png");
       assert.equal(await tab.getAttribute("aria-pressed"), "true");
+    }
+    for (const [image, id, query] of [
+      ["r-network", "network", "ggNetView"],
+      ["python-ml", "iris", "五折交叉验证"],
+    ]) {
+      await page.locator(`[data-image="${image}"]`).click();
+      const tutorial = page.locator(".hero figcaption a:visible");
+      assert.equal(await tutorial.getAttribute("href"), `guide/${id}.html`);
+      await page.locator(".hero .zoom").click();
+      assert.equal(await page.locator("#viewer img").getAttribute("src"), base + `assets/${image}.png`);
+      await page.keyboard.press("Escape");
+      const example = page.locator("#example figure").filter({
+        has: page.locator(`img[src="assets/${image}.png"]`),
+      });
+      assert.equal(await example.locator(".more").getAttribute("href"), `guide/${id}.html`);
+      await download(example.locator("a[download]"), id);
+      await tutorial.click();
+      await page.waitForURL(base + `guide/${id}.html`);
+      const screenshot = page.locator("article .zoom img").first();
+      assert.equal(await screenshot.getAttribute("src"), `../assets/${image}.png`);
+      await download(page.locator("article a[download]"), id);
+      await page.goto(base + "index.html");
+      await page.locator("#search").click();
+      await page.locator("#finder input").fill(query);
+      await page.locator(`#hits a[href^="guide/${id}.html"]`).first().click();
+      await page.waitForURL((url) => url.pathname.endsWith(`/guide/${id}.html`));
+      await page.goto(base + "index.html");
     }
     await page.locator("#team .zoom").click();
     assert.ok(await page.locator("#viewer").isVisible());
@@ -67,11 +108,7 @@ try {
       await page.locator(`[data-os="${i}"]`).click();
       assert.ok((await page.locator("[data-system]:visible").innerText()).includes(format));
     }
-    const save = page.waitForEvent("download");
-    await page.locator("#example a[download]").click();
-    const file = await save;
-    assert.equal(file.suggestedFilename(), "biomass.zip");
-    assert.equal(await file.failure(), null);
+    await download(page.locator("#biomass a[download]"), "biomass");
     if (mobile) {
       await page.locator(".menu").click();
       await page.locator("#primary").getByText("使用手册").click();

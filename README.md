@@ -32,6 +32,8 @@ Group A has **2 valid observations and a mean of 15 g/m²**. Group B has **4 val
 | --- | --- |
 | [Track a multi-step analysis](website/guide/goals.md) | Set a goal with `/goal`, define what counts as done and check the task list as the work progresses. |
 | [Work with code](website/guide/ide.md) | Open a script beside the conversation, edit a selection and run it in a live R or Python kernel. Continue from the notebook while that kernel is running. |
+| [Analyze a microbial network in R](website/guide/network.md) | Build an association network with ggNetView and see which connections survive a higher correlation threshold. |
+| [Select a model in Python](website/guide/iris.md) | Compare 15 classifiers using five-fold cross-validation, then evaluate the selected model on held-out Iris samples. |
 | [Check a citation](website/guide/reading.md) | Select a passage in a PDF, bring the source and page into the conversation, and return to the original text to check the claim. |
 | [Coordinate a team](website/guide/team.md) | Approve a plan, follow parallel workers and see review requests, revisions and the final summary in the original conversation. |
 | [Keep a result](website/guide/results.md) | Inspect recorded inputs and execution details, save a file version and assemble scripts, figures and tables for handoff. |

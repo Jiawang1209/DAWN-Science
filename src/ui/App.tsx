@@ -2751,7 +2751,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
 
   /** 走全局那个确认框，包成一个 Promise：确认 / 第三个选项 / 取消三条路各回一个词（技能屏、已归档屏共用） */
   const 问一句 = useCallback(
-    (req: { title: string; detail: React.ReactNode; confirmLabel: string; altLabel?: string | undefined }) =>
+    (req: { title: string; detail: React.ReactNode; safety?: React.ReactNode; confirmLabel: string; altLabel?: string | undefined }) =>
       new Promise<"confirm" | "alt" | "cancel">((resolve) => {
         let 答了 = false
         const 答 = (v: "confirm" | "alt" | "cancel") => {
@@ -2762,6 +2762,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         setConfirming({
           title: req.title,
           detail: req.detail,
+          safety: req.safety,
           confirmLabel: req.confirmLabel,
           onConfirm: () => 答("confirm"),
           ...(req.altLabel ? { altLabel: req.altLabel, onAlt: () => 答("alt") } : {}),
@@ -2834,10 +2835,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     [client],
   )
 
-  /**
-   * 移除项目。**先问后端要真数字**——界面手里的会话列表与账本都是局部的，
-   * 摆一个猜出来的数字比不摆更坏。
-   */
   /**
    * 改名 / 置顶 / 挪位置。
    *
@@ -2999,11 +2996,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     [client, 重取会话],
   )
 
-  /**
-   * 移除项目。**收哪个项目由调用方给**（2026-08-11）——
-   * 侧栏现在是一列项目，删的不一定是当前那个。
-   * 不给就删当前那个（项目概览里那个入口就是这么调的）。
-   */
   /**
    * **批量删除**（2026-08-12，作者：*「会话越来越多了，能否给我来一个
    * 批量处理的选项，我可以批量删除」*）。
@@ -3169,83 +3161,64 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     [client],
   )
 
-  const askDeleteProject = useCallback((projectId?: string) => {
-    const pid = projectId ?? $activeProjectId.get()
-    if (!pid) return
-    const 名 = projects.find((p) => p.projectId === pid)?.name ?? pid
-    client
-      .get<{ sessions: number; runs: number; workspace: string;retained?:{count:number;bytes:number;revision:string} }>("deletionImpact", { projectId: pid })
-      .then((impact) => {
-        setConfirming({
-          title: tf("从工作台移除项目「{0}」？", 名),
-          detail: (
-            <>
-              {tf(
-                "会一并移除它名下的 {0} 个会话与 {1} 条账本记录。账本是按项目组织的，项目没了它就没有归属。",
-                impact.sessions,
-                impact.runs,
-              )}
-              {impact.retained?.count?<p>{tf("还会删除应用内的 {0} 组关键结果留存（{1} MiB）。工作区原文件保留。",impact.retained.count,(impact.retained.bytes/1024/1024).toFixed(2))}</p>:null}
-            </>
-          ),
-          safety: (
-            <>
-              <b>{t("磁盘上的文件夹不会被删除。")}</b>
-              <br />
-              {impact.workspace}
-            </>
-          ),
-          confirmLabel: t("移除项目"),
-          onConfirm: () => {
-            const pageRevision = appPageRevision()
-            client
-              .get("deleteProject", { projectId: pid,...(impact.retained?.count?{deleteRetained:true,retainedRevision:impact.retained.revision}:{}) })
-              .then(() => {
-                removeWorkspaceFolder(impact.workspace)
-                设刚选的工作区(current => current === impact.workspace ? undefined : current)
-                /**
-                 * **删的是当前那个才清空选中**（2026-08-11）。
-                 * 侧栏现在能删任意一个——把别的项目删掉却把人从他正看着的
-                 * 会话里踢出去，那是另一种「界面自己动了」。
-                 */
-                const 删的是当前 = $activeProjectId.get() === pid
-                if (删的是当前) {
-                  setActiveProjectId(undefined)
-                  setActiveSessionId(undefined)
-                  if (appPageRevision() === pageRevision) setView("conversation")
-                }
-                /**
-                 * **把会话列表也清掉**（2026-08-11 补）。
-                 *
-                 * 此前只重取了项目：项目从下拉框里消失了，
-                 * **它的会话却还留在侧栏上**——点进去是一段属于已删项目的对话。
-                 * 会话列表只在「有当前项目」时重取，而这一刻恰恰没有了，
-                 * 于是没有任何东西会去清它。
-                 */
-                if (删的是当前) {
-                  setSessions([])
-                  // 终端也归项目所有：项目没了，dock 里那个也不该继续指着它
-                  setDockSessionId(undefined)
-                  setDockOpen(false)
-                }
-                /**
-                 * **任务与临时会话都要重取**（T3-a，2026-08-12）。
-                 *
-                 * 侧栏那两栏是从任务长出来的。只重取项目的话，
-                 * **被删掉那些对话的行还挂在侧栏上**，而且它们的路径还会
-                 * 把那个已经不存在的项目继续撑在那儿——
-                 * 与 2026-08-11 补的那条（「项目没了会话还留着」）是同一种病。
-                 */
-                void loadTempSessions(client)
-                void loadTasks(client)
-                return loadProjects(client)
-              })
-              .catch(fail)
-          },
-        })
-      })
-      .catch(fail)
-  }, [client, projects])
+  // 首页和侧栏共用同一份影响清单。调用方在各自可见的页面上显示失败原因。
+  const askDeleteProject = useCallback(async (pid: string) => {
+    const revision = appPageRevision()
+    const 名 = $projects.get().find(p => p.projectId === pid)?.name ?? pid
+    const impact = await client.get<ResponseOf<"deletionImpact">>("deletionImpact", { projectId: pid })
+    if (appPageRevision() !== revision) return
+    const answer = await 问一句({
+      title: tf("从工作台移除项目「{0}」？", 名),
+      detail: (
+        <>
+          {tf(
+            "会一并移除它名下的 {0} 个会话与 {1} 条账本记录。账本是按项目组织的，项目没了它就没有归属。",
+            impact.sessions,
+            impact.runs,
+          )}
+          {impact.retained?.count ? <p>{tf(
+            "还会删除应用内的 {0} 组关键结果留存（{1} MiB）。工作区原文件保留。",
+            impact.retained.count,
+            (impact.retained.bytes / 1024 / 1024).toFixed(2),
+          )}</p> : null}
+        </>
+      ),
+      safety: (
+        <>
+          <b>{t("磁盘上的文件夹不会被删除。")}</b>
+          <br />
+          {impact.workspace}
+        </>
+      ),
+      confirmLabel: t("移除项目"),
+    })
+    if (answer !== "confirm" || appPageRevision() !== revision) return
+    await client.get("deleteProject", {
+      projectId: pid,
+      ...(impact.retained?.count ? { deleteRetained: true, retainedRevision: impact.retained.revision } : {}),
+    })
+    removeWorkspaceFolder(impact.workspace)
+    设刚选的工作区(current => current === impact.workspace ? undefined : current)
+    // 空白会话也可能已选中这个目录。显式清空它，防止下一条消息重新挂回已移除的项目。
+    setHomeWorkspaceIntent(current => current?.path === impact.workspace && !current.remote ? { path: undefined } : current)
+
+    // 清掉选中前先更新候选列表，避免默认项目逻辑把已移除的第一项选回来。
+    setProjects($projects.get().filter(p => p.projectId !== pid))
+    if ($activeProjectId.get() === pid) {
+      // 临时对话可能仍借用前一个正式项目作为侧栏选中项。
+      const active = $activeSessionId.get()
+      const temporary = active && $tempSessions.get().some(s => s.sessionId === active)
+      setActiveProjectId(undefined)
+      setSessions([])
+      if (!temporary) {
+        setActiveSessionId(undefined)
+        setDockSessionId(undefined)
+        setDockOpen(false)
+        if ($appPage.get() === "workbench" && appPageRevision() === revision) setView("conversation")
+      }
+    }
+    await Promise.all([loadTempSessions(client), loadTasks(client), loadProjects(client)])
+  }, [client, 问一句])
 
   /* ── 底部终端（2026-08-11） ──────────────────────────────────── */
 
@@ -5934,7 +5907,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   })() : null
   const relocationServer=connections.find(c=>c.id===relocating?.connectionId)
   return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider onStudyReference={literature.fromDock} client={client} origin={literature.origin} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
-    {appPage === 'home'  ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
+    {/* 工作台在首页时处于 hidden / inert，两个入口的移除确认都要能接收焦点。 */}
+    <ConfirmDialog request={confirming} onCancel={() => setConfirming(undefined)} />
+    {appPage === 'home' ? <div className="app-shell app-home-shell" inert={!!confirming || (向导中 && !跳过向导)}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
         workspaceMode={dockOpen ? 'terminal' : 'conversation'}
         onEnterMode={mode => {
@@ -5953,6 +5928,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           if (appPageRevision() === revision) await enterServerProject(server, path)
         }}
         onCreateProject={() => setHomeProjectDialog({ revision: appPageRevision() })}
+        onRemoveProject={askDeleteProject}
         onEditProject={project => setHomeProjectDialog({ project, revision: appPageRevision() })}
         onToggleFavorite={async project => {
           const saved = await client.get<ProjectSummary>('updateProject', { projectId: project.projectId, favorite: !project.favorite })
@@ -6179,7 +6155,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         setHomeProjectDialog(undefined)
         if (shouldEnter) enterHomeProject(saved)
       }} /> : null}
-      <ConfirmDialog request={confirming} onCancel={() => setConfirming(undefined)} />
       <NoticeDialog notice={key没过} onClose={() => 设key没过(undefined)} />
 
       {/**
@@ -6320,7 +6295,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           projectSessions={sessions.filter((x) => x.kind !== "pty")}
           agents={agentIds}
           agentLabel={agentLabel}
-          onDeleteProject={askDeleteProject}
+          onDeleteProject={id => void askDeleteProject(id).catch(fail)}
           onEditProject={project => setHomeProjectDialog({ project, revision: appPageRevision() })}
           onProjectLayout={id => setLayoutTarget({ projectId: id })}
           activeProjectId={projectId}

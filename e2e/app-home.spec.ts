@@ -1,10 +1,110 @@
 import { test, expect, CANNED_REPLY } from './fixtures.js'
 import { basename, join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import Database from 'better-sqlite3'
 
 test.describe('App homepage', () => {
   test.use({ dawnOptions: { showHome: true } })
+
+  test('首页移除已经选中但尚未发言的项目，不把下一句发到旧目录', async ({ dawn }) => {
+    const { page, workspace } = dawn
+    const home = page.locator('.app-home')
+    await home.locator('.app-home-project').first().click()
+    await expect(page.locator('main.main .composer textarea')).toBeVisible()
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    await home.getByRole('button', { name: /项目操作：/ }).click()
+    await page.getByRole('menuitem', { name: /删除项目：/ }).click()
+    await page.getByRole('dialog', { name: /从工作台移除项目/ }).getByRole('button', { name: '移除项目' }).click()
+    await expect(home).toContainText('还没有项目')
+    await home.getByRole('button', { name: '进入工作台' }).click()
+    await page.locator('main.main .composer textarea').fill('移除后的新消息')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByText(CANNED_REPLY, { exact: false }).last()).toBeVisible()
+    const tasks = await page.evaluate(async () => (await window.dawn!.invoke('listTasks', {})).data) as { workspace?: string; title?: string }[]
+    const created = tasks.find(task => task.title === '移除后的新消息')
+    expect(created).toBeDefined()
+    expect(created?.workspace).not.toBe(workspace)
+  })
+
+  test('首页移除本地项目保留磁盘文件和正在编辑的普通对话', async ({ dawn }) => {
+    const { page, workspace } = dawn
+    const home = page.locator('.app-home')
+    const file = join(workspace, 'keep.py')
+    writeFileSync(file, 'print(42)\n')
+    await home.getByRole('button', { name: '新建对话', exact: true }).click()
+    const field = page.locator('main.main .composer textarea')
+    await field.fill('未关联项目的会话')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByText(CANNED_REPLY, { exact: false }).last()).toBeVisible()
+    await field.fill('不要清空这份草稿')
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    await home.getByRole('button', { name: /项目操作：/ }).click()
+    await page.getByRole('menuitem', { name: /删除项目：/ }).click()
+    const dialog = page.getByRole('dialog', { name: /从工作台移除项目/ })
+    await expect(dialog).toContainText('0 个会话')
+    await dialog.getByRole('button', { name: '移除项目', exact: true }).click()
+    await expect(home).toContainText('还没有项目')
+    await expect(home.getByRole('region', { name: '最近会话' })).toContainText('未关联项目的会话')
+    expect(readFileSync(file, 'utf8')).toBe('print(42)\n')
+    await home.getByRole('button', { name: '进入工作台' }).click()
+    await expect(field).toHaveValue('不要清空这份草稿')
+  })
+
+  test('首页可直接移除目录丢失的当前项目，先确认影响，取消和移除都留在首页', async ({ dawn }, info) => {
+    const { page, dir } = dawn
+    const home = page.locator('.app-home')
+    await expect(home.locator('.app-home-project')).toBeVisible()
+    const path = await page.evaluate(async parentDirectory => {
+      const created = await window.dawn!.invoke('createProject', { parentDirectory, name: '草地调查', scienceLayout: false })
+      if (!created.ok) throw new Error(JSON.stringify(created.error))
+      return (created.data as { workspace: string }).workspace
+    }, dir)
+    writeFileSync(join(path, '样地.csv'), 'plot,cover\n1,65\n')
+    await page.reload()
+    const project = home.locator('.app-home-project-card').filter({ hasText: '草地调查' })
+    await project.locator('.app-home-project').click()
+    await page.locator('.composer textarea').fill('整理样地记录')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByText(CANNED_REPLY, { exact: false }).last()).toBeVisible()
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    const history = home.getByRole('region', { name: '最近会话' })
+    await expect(history).toContainText('整理样地记录')
+
+    // Simulate a folder moved in Finder, without deleting any test data.
+    const moved = join(dir, '已转移的草地调查')
+    renameSync(path, moved)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(project).toContainText('目录丢失')
+    const more = project.getByRole('button', { name: '项目操作：草地调查' })
+    const remove = page.getByRole('menuitem', { name: '删除项目：草地调查' })
+    await more.click()
+    await expect(remove).toHaveText('移除项目')
+    await expect(remove).toBeInViewport()
+    await page.screenshot({ path: info.outputPath('home-remove-missing.png'), animations: 'disabled' })
+    await remove.click()
+    const dialog = page.getByRole('dialog', { name: '从工作台移除项目「草地调查」？' })
+    await expect(dialog).toContainText('1 个会话')
+    await expect(dialog).toContainText('磁盘上的文件夹不会被删除')
+    await expect(dialog).toContainText(path)
+    await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+    await page.screenshot({ path: info.outputPath('home-remove-confirm.png'), animations: 'disabled' })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(history).toContainText('整理样地记录')
+    await more.click()
+    await remove.click()
+    await dialog.getByRole('button', { name: '移除项目', exact: true }).click()
+    await expect(project).toHaveCount(0)
+    await expect(home).toBeVisible()
+    await expect(history).toContainText('还没有会话')
+    await expect(home.locator('.app-home-project-card')).toHaveCount(1)
+    expect(existsSync(path)).toBe(false)
+    expect(readFileSync(join(moved, '样地.csv'), 'utf8')).toBe('plot,cover\n1,65\n')
+    await page.reload()
+    await expect(home.locator('.app-home-project-card')).toHaveCount(1)
+    await expect(project).toHaveCount(0)
+    await expect(history).toContainText('还没有会话')
+  })
 
   test('groups recent work by local date and keeps long titles and timestamps usable', async ({ dawn }, info) => {
     const { page } = dawn

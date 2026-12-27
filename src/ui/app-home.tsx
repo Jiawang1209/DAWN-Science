@@ -28,6 +28,7 @@ export interface AppHomeProps {
   onEnterWorkbench: () => void
   onCreateProject?: (() => void) | undefined
   onEditProject?: ((project: ProjectSummary) => void) | undefined
+  onRemoveProject?: ((projectId: string) => Promise<void>) | undefined
   onToggleFavorite?: ((project: ProjectSummary) => Promise<void>) | undefined
 }
 
@@ -67,7 +68,7 @@ function sessionCount(count: number) {
   return count === 1 ? t("1 个会话") : tf("{0} 个会话", count)
 }
 
-function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit }: {
+function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit, onRemove }: {
   project: ProjectSummary
   hue: number | undefined
   last: { iso: string; label: string } | undefined
@@ -75,6 +76,7 @@ function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit 
   onOpen: () => void
   onFavorite: (() => void) | undefined
   onEdit: (() => void) | undefined
+  onRemove: (() => void) | undefined
 }) {
   const { name, favorite, workspace, description, totalSessionCount } = project
   return <article className="app-home-project-card">
@@ -93,7 +95,7 @@ function HomeProjectCard({ project, hue, last, busy, onOpen, onFavorite, onEdit 
     {onFavorite && <Button variant="ghost" size="row-action" disabled={busy} aria-pressed={!!favorite}
       aria-label={favorite ? tf("取消收藏项目：{0}", name) : tf("收藏项目：{0}", name)}
       onClick={onFavorite}><收藏图标 /></Button>}
-    {onEdit && <ProjectActions name={name} path={workspace} disabled={busy} onEdit={onEdit} />}
+    {(onEdit || onRemove) && <ProjectActions name={name} path={workspace} disabled={busy} onEdit={onEdit} onDelete={onRemove} />}
   </article>
 }
 
@@ -122,7 +124,7 @@ const contours = <svg className="app-home-contours" aria-hidden="true" viewBox="
 </svg>
 
 /** Backend summaries are not written into the active project's session store. */
-export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onNewRemoteSession, onChooseProject, onNewChat, workspaceMode = 'conversation', onEnterMode, onEnterWorkbench, onCreateProject, onEditProject, onToggleFavorite }: AppHomeProps) {
+export function AppHome({ client, projects: knownProjects, connections = [], onProjectsLoaded, ready, onOpenProject, onOpenSession, onNewRemoteSession, onChooseProject, onNewChat, workspaceMode = 'conversation', onEnterMode, onEnterWorkbench, onCreateProject, onEditProject, onRemoveProject, onToggleFavorite }: AppHomeProps) {
   const locale = useStore($lang) === 'zh' ? 'zh-CN' : 'en-US'
   const relative = useMemo(() => new Intl.RelativeTimeFormat(locale), [locale])
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([])
@@ -262,6 +264,7 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
               onOpen={() => onOpenProject(project)}
               onFavorite={onToggleFavorite && (() => void act(() => onToggleFavorite(project)))}
               onEdit={onEditProject && (() => onEditProject(project))}
+              onRemove={onRemoveProject && (() => void act(() => onRemoveProject(project.projectId)))}
             />)}
           </div>
         })}</ButtonHints> : <p className="hint">{t("还没有项目，打开一个文件夹即可开始。")}</p>}

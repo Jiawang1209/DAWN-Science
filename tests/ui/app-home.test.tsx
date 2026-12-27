@@ -14,6 +14,22 @@ function fixture(projects: ProjectSummary[], rows: Record<string, SessionSummary
 }
 
 describe('App homepage', () => {
+  it('removes by project ID even for a missing directory and shows a failure without opening the project', async () => {
+    const { props } = fixture([project('a'), project('b')], { b: [session('recent', 'b')] })
+    const onRemoveProject = vi.fn().mockRejectedValue(new Error('移除失败，项目记录仍保留'))
+    render(<FolderIssues.Provider value={[{ path: '/research/b', reason: 'missing' }]}>
+      <AppHome {...props} onEditProject={vi.fn()} onRemoveProject={onRemoveProject} />
+    </FolderIssues.Provider>)
+    const actions = await screen.findByRole('button', { name: '项目操作：Project b' })
+    fireEvent.click(actions)
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除项目：Project b' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('移除失败，项目记录仍保留')
+    expect(onRemoveProject).toHaveBeenCalledWith('b')
+    expect(props.onOpenProject).not.toHaveBeenCalled()
+    expect(screen.getByTitle('Chat recent')).toBeTruthy()
+    expect(actions.hasAttribute('disabled')).toBe(false)
+  })
+
   it('matches recent conversation titles to the folder and server, clearing the warning after recovery', async () => {
     const remote = { connectionId: 'server', label: '研究服务器', cwd: '/research/a/results', projectPath: '/research/a' }
     const { props } = fixture([project('a'), project('scratch', true)], {

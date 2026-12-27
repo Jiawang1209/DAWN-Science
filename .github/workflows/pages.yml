@@ -22,8 +22,6 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    outputs:
-      publish: ${{ steps.latest.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,9 +33,27 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm --prefix website ci --ignore-scripts
       - run: npm --prefix website test
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          path: website/dist
+
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      # Recheck here even when only the publish job is rerun.
       - name: Only publish the current main commit
         id: latest
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,23 +63,7 @@ jobs:
           else
             echo "::notice::Skipping superseded Pages build for $GITHUB_SHA"
           fi
-      - uses: actions/upload-pages-artifact@v4
-        if: steps.latest.outputs.publish == 'true'
-        with:
-          path: website/dist
-
-  publish:
-    if: github.ref == 'refs/heads/main' && needs.check.outputs.publish == 'true'
-    needs: check
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@v5
       - name: Publish checked static files
         id: deployment
+        if: steps.latest.outputs.publish == 'true'
         uses: actions/deploy-pages@v4

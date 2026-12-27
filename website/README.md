@@ -40,7 +40,7 @@ npm --prefix website run test:browser
 
 1. 首次配置时，在仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。检查 `github-pages` 环境的部署规则，限制为 `main`。
 2. 将网站源文件及[工作流](../.github/workflows/pages.yml)合入 `main`。之后每次推送到远端 `main` 都会自动触发 **DAWN Science Pages**。工作流安装网站依赖、构建并检查静态文件，确认提交仍是远端 `main` 的最新版本后，发布 `website/dist/`。
-3. 连续推送时，以最新提交为准。涉及网站的拉取请求只做检查。更新网站无需升版、打标签或重新打包桌面应用。
+3. 连续推送或单独重跑发布任务时，工作流会在部署前核对远端 `main`，跳过已被新提交取代的版本。涉及网站的拉取请求只做检查。更新网站无需升版、打标签或重新打包桌面应用。
 4. 发布后，打开[官网](https://jiawang1209.github.io/DAWN-Science/)核验首页、手册搜索、下载链接及练习包。如果变更域名或项目路径，同步更新中英文 README 导航及 `src/frame.mjs` 中的站点地址。
 
 需要手动重试时，在 **Actions → DAWN Science Pages → Run workflow** 选择 `main`。需要回退时，在 `main` 恢复上一版站点源文件并推送。

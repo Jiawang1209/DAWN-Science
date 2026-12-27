@@ -167,28 +167,40 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
     await run('python', 'import math\nperf_check = sum(range(10001))')
     await run('R', 'perf_check <- sum(0:10000)')
     if (workload && !['control', 'papers'].includes(workload)) throw Error('Unknown workload')
+    if (process.env.DAWN_STUDY_PERF_PYTHON && !['forest', 'mantel'].includes(process.env.DAWN_STUDY_PERF_PYTHON))
+      throw Error('Unknown Python workload')
     const load = workload ? ecologyLoad(workspace, run) : undefined
-    const activity: { busy: boolean; kernel?: boolean; t: number }[] = []
+    const activity: { busy: boolean; kernel: boolean; pressure: boolean; t: number }[] = []
     const signals: Promise<unknown>[] = []
     if (load) {
       mark('warmup')
       await load.warm()
-      Object.assign(report, { workload, jobs: load.jobs, activity })
+      Object.assign(report, {
+        workload,
+        pythonLoad: process.env.DAWN_STUDY_PERF_PYTHON === 'mantel' ? 'mantel' : 'forest',
+        jobs: load.jobs,
+        activity,
+      })
       // A hidden renderer can retire before the slow kernel finishes. Record
       // transitions as they arrive, including the first one on a cold load.
       app.on('window', (win) => {
         signals.push(
           (async () => {
-            await win.exposeFunction('recordTestActivity', (busy: boolean, kernel: boolean, t: number) => {
-              activity.push({ busy, kernel, t })
-            })
+            await win.exposeFunction(
+              'recordTestActivity',
+              (busy: boolean, kernel: boolean, pressure: boolean, t: number) => {
+                activity.push({ busy, kernel, pressure, t })
+              },
+            )
             await win.waitForFunction(() => !!window.literature, null, { timeout: 10000 })
             await win.evaluate(() => {
               const record = (
-                window as typeof window & { recordTestActivity: (busy: boolean, kernel: boolean, t: number) => Promise<void> }
+                window as typeof window & {
+                  recordTestActivity: (busy: boolean, kernel: boolean, pressure: boolean, t: number) => Promise<void>
+                }
               ).recordTestActivity
-              window.literature!.onAnalysisBusy((busy, kernel) => {
-                void record(busy, !!kernel, Date.now())
+              window.literature!.onAnalysisBusy((busy, kernel, high) => {
+                void record(busy, !!kernel, !!high, Date.now())
               })
             })
           })().catch(() => {}),

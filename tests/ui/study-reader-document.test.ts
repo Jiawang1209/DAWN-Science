@@ -4,6 +4,7 @@ import { Blob as NodeBlob } from "node:buffer"
 const calls=vi.hoisted(()=>({terminate:vi.fn(),create:vi.fn(),destroy:vi.fn(),document:vi.fn(),stop:vi.fn()}))
 vi.mock("pdfjs-dist",()=>({PDFWorker:{create:calls.create},getDocument:calls.document}))
 vi.mock("pdfjs-dist/build/pdf.worker.mjs?worker",()=>({default:class{terminate(){calls.terminate()}}}))
+import { mountDockWorkers } from '../../src/ui/study/dock-worker.js'
 import { openStudyDocument, studyDocumentCleanup } from "../../src/ui/study/reader-document.js"
 
 const pdf = new NodeBlob(["test"]) as unknown as Blob
@@ -112,4 +113,72 @@ it("lets a sequential importer await only the document it just aborted", async (
   release()
   await closed
   expect(calls.terminate).toHaveBeenCalledOnce()
+})
+
+it('hands off only a fully destroyed document worker and evicts on use count, idle, and shelf changes', async () => {
+  vi.useFakeTimers()
+  const unmount = mountDockWorkers()
+  try {
+    for (let i = 0; i < 6; i++) {
+      const c = new AbortController()
+      await openStudyDocument(pdf, c.signal, true, undefined, true)
+      expect(calls.create).toHaveBeenCalledTimes(i < 5 ? 1 : 2)
+      c.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls.stop).toHaveBeenCalledTimes(i + 1)
+    }
+    expect(calls.terminate).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(calls.terminate).toHaveBeenCalledTimes(2)
+    const c = new AbortController()
+    await openStudyDocument(pdf, c.signal, true, undefined, true)
+    c.abort()
+    unmount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.terminate).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('never pools a failed or timed-out transport, or a worker from a previous project', async () => {
+  vi.useFakeTimers()
+  const unmount = mountDockWorkers()
+  const old = new AbortController()
+  const release = holdFirstCleanup()
+  let end = () => {}
+  try {
+    await openStudyDocument(pdf, old.signal, true, undefined, true)
+    old.abort()
+    end = mountDockWorkers()
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.terminate).toHaveBeenCalledOnce()
+    const late = holdFirstCleanup()
+    const c = new AbortController()
+    await openStudyDocument(pdf, c.signal, true, undefined, true)
+    c.abort()
+    await vi.advanceTimersByTimeAsync(250)
+    late()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.terminate).toHaveBeenCalledTimes(2)
+    calls.document.mockImplementationOnce(() => ({
+      promise: Promise.resolve({ numPages: 1 }),
+      destroy: async () => {
+        throw Error('cleanup')
+      },
+    }))
+    const d = new AbortController()
+    await openStudyDocument(pdf, d.signal, true, undefined, true)
+    d.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.terminate).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    unmount()
+    end()
+    vi.useRealTimers()
+  }
 })

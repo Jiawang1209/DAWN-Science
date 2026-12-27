@@ -372,6 +372,18 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
   }, [count, box, wholePage, zoom, sizes, initialSheet])
   const { layout } = chart
   const range = readerPages(layout, top, box.height, current, inDock)
+  // Opening a procedure shrinks the viewport and often removes the next
+  // page entirely. Avoid decoding that page while quickly switching papers.
+  // Never delay the requested page, a citation, or a scroll to another page.
+  const [settled, settle] = useState(!inDock)
+  const nextPage = range.start + 1
+  const edge = (top ?? layout.offsets[current - 1] ?? 0) + box.height - (layout.offsets[nextPage] ?? 0)
+  const deferEdge = !settled && nextPage === range.end && edge < (layout.sizes[nextPage] ?? 0) / 3
+  useEffect(() => {
+    if (!doc || !inDock || settled) return
+    const timer = setTimeout(() => settle(true), window.literatureHost?.dockPressure?.() ? 340 : 160)
+    return () => clearTimeout(timer)
+  }, [doc, inDock, settled])
   const isVisible = (n: number) => n > range.start && n <= range.end + 1
   const captureRegion = useCallback((region: PdfRegion) => {
     setCrop(false)
@@ -1041,6 +1053,8 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
           ref={viewport}
           role="region"
           aria-label={l('原文阅读区', 'Paper view')}
+          onWheel={deferEdge ? () => settle(true) : undefined}
+          onPointerDownCapture={deferEdge ? () => settle(true) : undefined}
           onScroll={scroll}
           onMouseUp={(e) => {
             if (!(e.target as Element).closest('.pdf-region-selector')) select()
@@ -1056,6 +1070,9 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
                 const n = range.start + i + 1
                 const size = sizes.get(n) ?? chart.sheet
                 const scale = chart.scale(size)
+                if (deferEdge && n !== current && target?.page !== n && n === nextPage + 1) {
+                  return <div key={n} aria-hidden="true" style={{ height: size.height * scale + (n < count ? 12 : 0) }} />
+                }
                 const parsed = rows.get(n)
                 const ocrLayer = parsed?.origin === 'ocr' ? parsed.ocr : undefined
                 return (

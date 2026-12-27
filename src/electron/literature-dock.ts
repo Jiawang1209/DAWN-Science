@@ -1,3 +1,4 @@
+import { receiveDockBytes } from '../protocol/dock-bytes.js'
 import type { DockRequest, DockResult, LiteratureBridge } from '../protocol/literature-window.js'
 
 type Post = (request: DockRequest, ports: MessagePort[]) => void
@@ -49,6 +50,9 @@ export function callDock<T extends DockResult>(post: Post, request: DockRequest,
 export function dockLifetime(retire: () => void) {
   let reader = false
   let independent = false
+  // Retire a bulk importer's large PDF caches before switching back
+  // from the IDE. Wait for the reply and ALL writes, even if cancelled.
+  let bulk = false
   let next = 0
   let idle: ReturnType<typeof setTimeout> | undefined
   const outstanding = new Set<number>()
@@ -59,10 +63,11 @@ export function dockLifetime(retire: () => void) {
       idle = setTimeout(() => {
         idle = undefined
         if (!independent && !reader && !outstanding.size) retire()
-      }, 1500)
+      }, bulk ? 60 : 1500)
   }
   return {
-    start() {
+    start(largeImport = false) {
+      bulk ||= largeImport
       const ticket = ++next
       outstanding.add(ticket)
       update()
@@ -137,7 +142,9 @@ export function dockInbox() {
       running = true
       void (async () => {
         try {
-          const value = await visit!(request)
+          const value = request.op === 'read' && !request.textOnly
+            ? await receiveDockBytes(accept => visit!(request, accept))
+            : await visit!(request)
           if (closed) return
           if (request.op === 'read' && !request.omitMarks) watched.add(request.paperId)
           const transfers = value && 'pdf' in value ? [value.pdf.buffer] : []

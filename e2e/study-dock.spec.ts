@@ -167,3 +167,43 @@ test('a normal project preview stays lightweight until the user requests deep re
   await expect.poll(() => dawn.app.windows().length, { timeout: 8000 }).toBe(1)
   expect(dawn.requests).toHaveLength(0)
 })
+
+test('a dock worker handoff never mixes up page images, selectable text or the project draft', async ({ dawn }) => {
+  const { page, workspace } = dawn
+  const channels = ['red', 'green', 'blue', 'amber', 'rose', 'teal']
+  const { rgb } = await import('pdf-lib')
+  for (const [i, name] of channels.entries()) {
+    const pdf = await PDFDocument.create()
+    const cover = pdf.addPage([360, 450])
+    cover.drawRectangle({ x: 0, y: 0, width: 360, height: 450, color: rgb((i + 1) / 8, 0.8, 0.5) })
+    cover.drawText('Transect ' + name, { x: 30, y: 320, size: 18 })
+    writeFileSync(join(workspace, name + '.pdf'), await pdf.save())
+  }
+  await 在项目里开会话(page)
+  const composer = page.locator('main.main textarea.composer-field')
+  await composer.fill('Check community data')
+  await 进坞(page, '文件')
+  for (const name of channels) {
+    await page
+      .locator('.tree-row[data-file-kind=pdf]')
+      .filter({ hasText: name + '.pdf' })
+      .click({ modifiers: ['ControlOrMeta'] })
+  }
+  await page.getByRole('button', { name: '在文献坞精读', exact: true }).click()
+  const dock = page.locator('.dock-reading')
+  await expect(dock.getByRole('tab')).toHaveCount(channels.length)
+  for (const i of [2, 3, 0, 1, 5, 4, 0]) {
+    const name = channels[i]!
+    await dock.getByRole('tab', { name: name + '.pdf', exact: true }).click()
+    await expect(dock.locator('.pdf-text-layer[data-ready=true]').first()).toContainText('Transect ' + name)
+    const red = await dock
+      .locator('canvas[data-rendered=true]')
+      .first()
+      .evaluate((el) => (el as HTMLCanvasElement).getContext('2d')!.getImageData(10, 10, 1, 1).data[0]!)
+    expect(Math.abs(red - ((i + 1) * 255) / 8)).toBeLessThan(3)
+  }
+  await page.getByRole('button', { name: /^面板/ }).first().click()
+  await expect(dock).toHaveCount(0)
+  await expect.poll(() => page.workers().length).toBe(0)
+  await expect(composer).toHaveValue('Check community data')
+})

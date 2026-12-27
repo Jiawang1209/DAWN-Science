@@ -3,10 +3,12 @@
 export function studyActivity() {
   let busy = false
   let kernel = false
+  let pressure = false
   const sleeping = new Set<() => void>()
 
-  function update(active: boolean, running = false) {
-    const wake = (kernel && !running) || (busy && !active)
+  function update(active: boolean, running = false, high = false) {
+    const wake = (kernel && !running) || (busy && !active) || (pressure && !high)
+    pressure = high && running
     busy = active
     kernel = running
     if (wake) for (const finish of sleeping) finish()
@@ -19,15 +21,18 @@ export function studyActivity() {
       // Count actual elapsed work since the last yield, excluding the delay
       // itself. Expensive pages back off longer, but the queue always advances.
       const elapsed = performance.now() - resumed
-      const delay = kernel
-        ? first
-          ? Math.min(64, Math.max(24, elapsed * 3))
-          : Math.min(200, Math.max(100, elapsed * 10))
-        : busy
-          ? first
-            ? 24
-            : 100
-          : 0
+      const delay =
+        pressure && !first
+          ? Math.min(500, Math.max(250, elapsed * 24))
+          : kernel
+            ? first
+              ? Math.min(64, Math.max(24, elapsed * 3))
+              : Math.min(200, Math.max(100, elapsed * 10))
+            : busy
+              ? first
+                ? 24
+                : 100
+              : 0
       await new Promise<void>((resolve) => {
         const finish = () => {
           clearTimeout(timer)

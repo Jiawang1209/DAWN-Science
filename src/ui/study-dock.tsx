@@ -6,6 +6,8 @@ import { 关闭图标 } from './icons.js'
 import { LiteratureIcon } from './literature-handoff.js'
 import { usePdfReadingContext } from './pdf-reading-context.js'
 import { kindLabel, message, x } from './study/common.js'
+import { receiveDockBytes } from '../protocol/dock-bytes.js'
+import { mountDockWorkers } from './study/dock-worker.js'
 import { dockPdf } from './study/dock-pdf.js'
 import { StudyReader } from './study/reader.js'
 import type { StudyAsk, StudyClip, StudyMark, StudyPaper, StudyReaderProps } from './study/types.js'
@@ -57,8 +59,12 @@ function Shelf({ owner }: { owner: Owner }) {
   useLayoutEffect(() => {
     if (!reading) return
     const host = window.literatureHost
+    const unmount = mountDockWorkers()
     host?.setDockReading(true)
-    return () => host?.setDockReading(false)
+    return () => {
+      unmount()
+      host?.setDockReading(false)
+    }
   }, [reading])
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -166,7 +172,9 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
     const read = async () => {
       const request = ++order
       try {
-        const doc = await host.dockRead(id, !!pdf)
+        const doc = pdf
+          ? await host.dockRead(id, true)
+          : await receiveDockBytes((accept) => host.dockRead(id, false, undefined, accept))
         if (request !== order || controller.signal.aborted || !valid()) return
         if (!pdf) {
           if (!doc.pdf?.byteLength) throw Error(x('无法读取原始 PDF', 'Original PDF unavailable.'))

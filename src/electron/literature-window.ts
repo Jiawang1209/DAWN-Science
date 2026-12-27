@@ -52,8 +52,15 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   let loading: Promise<void> | undefined
   let target: LiteratureTarget | null = null
   let localSession: string | undefined
-  const analysis = options.kernelActivity.bind((busy, kernelRunning) => {
-    if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy, kernelRunning)
+  let pressure = false
+  function setPressure(high: boolean) {
+    if (pressure === high) return
+    pressure = high
+    if (!host.isDestroyed()) host.webContents.send(channels.dockPressure, high)
+  }
+  const analysis = options.kernelActivity.bind((busy, kernelRunning, high) => {
+    setPressure(high)
+    if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy, kernelRunning, high)
   })
   let modelSession: string | null = null
   let contextEpoch = 0
@@ -214,6 +221,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       cancelPage()
       if (study !== win) return
       analysis.disconnect()
+      setPressure(false)
       lifetime = undefined
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
       pickColumns = undefined
@@ -455,7 +463,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       if (event.ports.length !== (parsed.op === 'project' ? 2 : 1)) throw Error()
       const win = open(preferences, true)
       const service = lifetime!
-      const ticket = service.start()
+      const ticket = service.start(parsed.op === 'project' && parsed.source.projectPapers.files.length >= 5)
       pending = { service, ticket }
       await loading
       if (win.isDestroyed() || study !== win || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
@@ -610,7 +618,12 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     }
   })
   host.webContents.on('did-finish-load', () => {
-    if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
+    if (study && !study.isDestroyed()) {
+      host.webContents.send(channels.active, true)
+      // Reloading the workbench replaces its preload, not a running
+      // Python job. Restore the current tier even without a transition.
+      if (pressure) host.webContents.send(channels.dockPressure, true)
+    }
   })
   host.once('closed', () => {
     analysis.disconnect()

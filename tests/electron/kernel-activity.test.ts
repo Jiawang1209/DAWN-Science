@@ -9,7 +9,7 @@ describe('literature scheduling during workbench kernel runs', () => {
     reader.connect()
     const slow = Promise.withResolvers<number>()
     const r = activity.track(() => {
-      expect(notify).toHaveBeenLastCalledWith(true, true)
+      expect(notify).toHaveBeenLastCalledWith(true, true, false)
       return slow.promise
     })
     reader.setWorkbenchBusy(true)
@@ -17,15 +17,15 @@ describe('literature scheduling during workbench kernel runs', () => {
     await expect(python).resolves.toBe(42)
     reader.setWorkbenchBusy(false)
     expect(notify.mock.calls).toEqual([
-      [false, false],
-      [true, true],
+      [false, false, false],
+      [true, true, false],
     ])
     slow.resolve(11)
     await expect(r).resolves.toBe(11)
     expect(notify.mock.calls).toEqual([
-      [false, false],
-      [true, true],
-      [false, false],
+      [false, false, false],
+      [true, true, false],
+      [false, false, false],
     ])
   })
 
@@ -39,11 +39,11 @@ describe('literature scheduling during workbench kernel runs', () => {
     await activity.track(async () => undefined)
     reader.setWorkbenchBusy(false)
     expect(notify.mock.calls).toEqual([
-      [false, false],
-      [true, false],
-      [true, true],
-      [true, false],
-      [false, false],
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [true, false, false],
+      [false, false, false],
     ])
   })
 
@@ -61,11 +61,11 @@ describe('literature scheduling during workbench kernel runs', () => {
     slow.resolve()
     await run
     expect(notify.mock.calls).toEqual([
-      [true, true],
-      [true, true],
+      [true, true, false],
+      [true, true, false],
     ])
     reader.connect()
-    expect(notify).toHaveBeenLastCalledWith(false, false)
+    expect(notify).toHaveBeenLastCalledWith(false, false, false)
   })
 
   it('keeps activity received during a cold load without pushing to an unready reader', () => {
@@ -74,10 +74,10 @@ describe('literature scheduling during workbench kernel runs', () => {
     reader.setWorkbenchBusy(true)
     expect(notify).not.toHaveBeenCalled()
     reader.connect()
-    expect(notify).toHaveBeenLastCalledWith(true, false)
+    expect(notify).toHaveBeenLastCalledWith(true, false, false)
     reader.disconnect()
     reader.connect()
-    expect(notify).toHaveBeenLastCalledWith(false, false)
+    expect(notify).toHaveBeenLastCalledWith(false, false, false)
   })
 
   it('preserves execution results and failures if a notification races a window close', async () => {
@@ -98,13 +98,13 @@ describe('literature scheduling during workbench kernel runs', () => {
       }),
     ).rejects.toBe(failure)
     expect(notify.mock.calls).toEqual([
-      [false, false],
-      [true, true],
-      [false, false],
-      [true, true],
-      [false, false],
-      [true, true],
-      [false, false],
+      [false, false, false],
+      [true, true, false],
+      [false, false, false],
+      [true, true, false],
+      [false, false, false],
+      [true, true, false],
+      [false, false, false],
     ])
   })
 })

@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld("dawn", {
 })
 
 import { sendProject } from './literature-stream.js'
+import { sendDockBytes } from '../protocol/dock-bytes.js'
 import { callDock } from './literature-dock.js'
 import type { DockDocument, DockRequest } from '../protocol/literature-window.js'
 import { literatureChannels as literature, type LiteratureHost, type LiteratureReference } from '../protocol/literature-window.js'
@@ -160,7 +161,10 @@ function postDock(request: DockRequest, ports: MessagePort[]) {
   ipcRenderer.postMessage(literature.dock, { request, preferences: literaturePreferences() }, ports)
 }
 
+let dockPressure = false
+ipcRenderer.on(literature.dockPressure, (_, high: boolean) => { dockPressure = high === true })
 const literatureHost: LiteratureHost = {
+  dockPressure: () => dockPressure,
   async openDockProject(source, pull) {
     if (project) throw Error('请等待当前项目文献传输完成')
     const { port1, port2 } = new MessageChannel()
@@ -176,8 +180,10 @@ const literatureHost: LiteratureHost = {
       project = undefined
     }
   },
-  dockRead: (paperId, textOnly = false, marks) =>
-    callDock<DockDocument>(postDock, { op: 'read', paperId, textOnly, omitMarks: marks === 'omit' }).done,
+  async dockRead(paperId, textOnly = false, marks, accept) {
+    const request = { op: 'read', paperId, textOnly, omitMarks: marks === 'omit' } as const
+    return sendDockBytes(await callDock<DockDocument>(postDock, request).done, accept)
+  },
   dockSave: mark => callDock<void>(postDock, { op: 'save', mark }).done,
   dockText: (paperId, page, text, origin, ocr, before) =>
     callDock<void>(postDock, { op: 'text', paperId, page, text, origin, ocr, before }).done,

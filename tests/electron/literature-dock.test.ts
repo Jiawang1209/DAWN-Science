@@ -139,7 +139,7 @@ describe('workbench and study window protocol', () => {
     expect(inbox.watched.has(paperId)).toBe(false)
     inbox.bind(receive, vi.fn())
     const data = await waiting.done
-    expect(receive).toHaveBeenCalledExactlyOnceWith(read)
+    expect(receive).toHaveBeenCalledExactlyOnceWith(read, expect.any(Function))
     expect([...data.pdf]).toEqual([37, 80, 68, 70])
     expect(data.marks).toEqual([mark])
     expect(inbox.watched.has(paperId)).toBe(true)
@@ -197,4 +197,32 @@ describe('workbench and study window protocol', () => {
     const closed = callDock<void>((_, [reply]) => reply!.close(), save)
     await expect(closed.done).rejects.toThrow('关闭')
   })
+})
+
+it('reclaims an idle bulk importer early but never races readers, writes or promotion', () => {
+  vi.useFakeTimers()
+  try {
+    const retire = vi.fn()
+    const service = dockLifetime(retire)
+    const batch = service.start(true)
+    const write = service.start()
+    service.finish(batch)
+    vi.advanceTimersByTime(3000)
+    expect(retire).not.toHaveBeenCalled()
+    service.finish(write)
+    vi.advanceTimersByTime(50)
+    service.reading(true)
+    vi.advanceTimersByTime(3000)
+    expect(retire).not.toHaveBeenCalled()
+    service.reading(false)
+    vi.advanceTimersByTime(60)
+    expect(retire).toHaveBeenCalledOnce()
+    const promoted = dockLifetime(retire)
+    promoted.finish(promoted.start(true))
+    promoted.promote()
+    vi.advanceTimersByTime(3000)
+    expect(retire).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -86,11 +86,13 @@ ipcRenderer.on(channels.evidence, (_: IpcRendererEvent, item: LinkedEvidence) =>
 
 let analysisBusy = false
 let kernelRunning = false
+let pressure = false
 const analysisListeners = new Set<Parameters<LiteratureBridge['onAnalysisBusy']>[0]>()
-ipcRenderer.on(channels.analysisBusy, (_: IpcRendererEvent, busy: boolean, running: boolean = false) => {
+ipcRenderer.on(channels.analysisBusy, (_: IpcRendererEvent, busy: boolean, running: boolean = false, high = false) => {
+  pressure = high
   kernelRunning = running
   analysisBusy = busy || kernelRunning
-  for (const cb of analysisListeners) cb(analysisBusy, kernelRunning)
+  for (const cb of analysisListeners) cb(analysisBusy, kernelRunning, pressure)
 })
 
 const api: LiteratureBridge = {
@@ -100,7 +102,7 @@ const api: LiteratureBridge = {
   },
   onAnalysisBusy(callback) {
     analysisListeners.add(callback)
-    callback(analysisBusy, kernelRunning)
+    callback(analysisBusy, kernelRunning, pressure)
     return () => { analysisListeners.delete(callback) }
   },
   async readProject(id) {

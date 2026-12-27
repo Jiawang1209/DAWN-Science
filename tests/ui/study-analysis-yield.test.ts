@@ -64,3 +64,28 @@ it('hands a private buffer to one reader and reloads only for another open', asy
   expect(new Uint8Array(await source.arrayBuffer())).toEqual(bytes)
   expect(reload).toHaveBeenCalledOnce()
 })
+
+it('gives a saturated Python job more time only for the bulk queue and wakes on recovery', async () => {
+  const activity = studyActivity()
+  const step = activity.job(new AbortController().signal)
+  activity.update(true, true, true)
+  const first = step(true)
+  await vi.advanceTimersByTimeAsync(24)
+  await first
+  const progress = vi.fn()
+  const waiting = step(false).then(progress)
+  await vi.advanceTimersByTimeAsync(249)
+  expect(progress).not.toHaveBeenCalled()
+  activity.update(true, true, false)
+  await waiting
+  expect(vi.getTimerCount()).toBe(0)
+  expect(activity.active()).toBe(true)
+  const normal = step(false)
+  await vi.advanceTimersByTimeAsync(100)
+  await normal
+  activity.update(true, true, true)
+  await vi.advanceTimersByTimeAsync(200)
+  const bounded = step(false)
+  await vi.advanceTimersByTimeAsync(500)
+  await bounded
+})

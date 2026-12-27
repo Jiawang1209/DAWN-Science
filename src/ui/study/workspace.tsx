@@ -21,6 +21,7 @@ import {
   返回图标,
   下载图标,
 } from '../icons.js'
+import { sendDockBytes } from '../../protocol/dock-bytes.js'
 import { studyActivity } from './analysis-yield.js'
 import { decodePdfBytes } from '../pdf-bytes.js'
 import { importReferences } from './duplicates.js'
@@ -675,7 +676,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   useEffect(() => {
     if (indexing) return
     return window.literature?.onDock?.(
-      (request) => onDock.current(request),
+      async (request, accept) => sendDockBytes(await onDock.current(request), accept),
       (id) => { if (dockProject.current === id) processing.current?.abort.abort() },
     )
   }, [indexing])

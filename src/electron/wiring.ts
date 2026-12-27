@@ -98,6 +98,7 @@ import { 待装技能 } from "../memory/pending-skills.js"
 export const DEFAULT_TERMINAL_SCROLLBACK_CHARS = 200_000
 
 export interface CreateWorkbenchOptions {
+  onLocalPythonActivity?: (session: string, running: boolean) => void
   /**
    * 临时会话的目录根。**测试必须给**——不给就落到开发机的 `~/DAWN/scratch`。
    */
@@ -713,6 +714,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       }))
       内核变化记账(runRecorder, 对话, 变化)
       内核变化出声(events, 对话, 变化)
+      if (变化.language === "python") opts.onLocalPythonActivity?.(对话, 变化.state === "busy" && 变化.服务器 === undefined)
     },
   })
 

@@ -114,12 +114,13 @@ export type DockRequest =
       ocr?: PdfOcrResult | undefined
       before?: string | undefined
     }
+export type AcceptPdf = (pdf: DockDocument['pdf']) => void
 export type DockResult = string[] | DockDocument | void
 export interface LiteratureBridge {
-  onDock(handle: (request: DockRequest) => Promise<DockResult>, stop: (id: string) => void): () => void
+  onDock(handle: (request: DockRequest, accept?: AcceptPdf) => Promise<DockResult>, stop: (id: string) => void): () => void
   dockChanged(paperId: string): void
   /** busy includes workbench activity and every pending runInKernel dispatch. */
-  onAnalysisBusy(callback: (busy: boolean, kernelRunning?: boolean) => void): () => void
+  onAnalysisBusy(callback: (busy: boolean, kernelRunning?: boolean, pressure?: boolean) => void): () => void
   readProject(id: string): Promise<ProjectChunk>
   cancelProject(id: string): void
   zotero(request: import('./study-zotero.js').ZoteroRequest): Promise<import('./study-zotero.js').ZoteroResult>
@@ -150,8 +151,9 @@ export type LiteratureReviewRequest = LiteratureReviewRoute & {
   images: { data: string; mimeType: string }[]
 }
 export interface LiteratureHost {
+  dockPressure?(): boolean
   openDockProject(source: DockProject, pull: () => Promise<ProjectChunk>): Promise<string[]>
-  dockRead(paperId: string, textOnly?: boolean, marks?: 'omit'): Promise<DockDocument>
+  dockRead(paperId: string, textOnly?: boolean, marks?: 'omit', accept?: AcceptPdf): Promise<DockDocument>
   dockSave(mark: StudyMark): Promise<void>
   dockText(paperId: string, page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult, before?: string): Promise<void>
   dockOcr(pngBase64: string): Promise<PdfOcrResult>
@@ -187,6 +189,7 @@ export const literatureChannels = {
   dock: 'dawn:literature:dock',
   dockChanged: 'dawn:literature:dockChanged',
   dockReading: 'dawn:literature:dockReading',
+  dockPressure: 'dawn:literature:dockPressure',
   dockSettled: 'dawn:literature:dockSettled',
   dockReview: 'dawn:literature:dockReview',
   dockImport: 'dawn:literature:dockImport',

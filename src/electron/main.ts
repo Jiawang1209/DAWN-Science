@@ -830,6 +830,7 @@ app.whenReady().then(() => {
           })
     const 假的前台 = "前台" in 桌面出口 ? () => (桌面出口 as { 前台(): boolean | undefined }).前台() : () => undefined
     workbench = createWorkbench({
+      onLocalPythonActivity: kernelActivity.localPython,
       sessionDiagnostic: 启动日志,
       configPath: CONFIG,
       dbPath: DB,

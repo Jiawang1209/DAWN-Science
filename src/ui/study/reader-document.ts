@@ -1,4 +1,5 @@
 import { getDocument, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist'
+import { dockWorkers } from './dock-worker.js'
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?worker'
 
 // The dock has one active reader. Its successor waits only for *that*
@@ -10,7 +11,7 @@ export function studyDocumentCleanup(signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Every open pane or one-off import owns one worker. Aborting the caller's
+ * Each document has exclusive use of a worker. Aborting the caller's
  * signal closes it even while PDF.js is still streaming the first page.
  * Blob.arrayBuffer() returns a private copy that PDF.js can transfer.
  */
@@ -31,7 +32,11 @@ export async function openStudyDocument(
   const bytes = importData ?? (await blob.arrayBuffer())
   signal.throwIfAborted()
   const assets = new URL('./pdf-assets/', document.baseURI).href
-  const port = new PdfWorker()
+  const shelf = inDock ? dockWorkers() : undefined
+  const size = bytes.byteLength
+  const prior = shelf?.take(size)
+  const port = prior?.port ?? new PdfWorker()
+  let opened = false
   let worker: PDFWorker | undefined
   let task: ReturnType<typeof getDocument> | undefined
   let closed = false
@@ -56,19 +61,27 @@ export async function openStudyDocument(
     const loading = task
     const done = new Promise<void>((resolve) => {
       let released = false
-      const finish = () => {
+      const finish = (clean = false) => {
         if (released) return
         released = true
         clearTimeout(timer)
         try {
-          release()
+          // PDF.js only destroys its own auto-created worker. An explicit
+          // worker is reusable after successful transport teardown, never
+          // after failed loading, interrupted setup, rejection, or timeout.
+          if (clean && opened && shelf && worker) {
+            shelf.release({ port, worker, uses: (prior?.uses ?? 0) + 1, bytes: (prior?.bytes ?? 0) + size })
+          } else release()
         } finally {
           resolve()
         }
       }
-      const timer = setTimeout(finish, 250)
+      const timer = setTimeout(() => finish(), 250)
       try {
-        void loading.destroy().then(finish, finish)
+        void loading.destroy().then(
+          () => finish(true),
+          () => finish(),
+        )
       } catch {
         finish()
       }
@@ -82,7 +95,7 @@ export async function openStudyDocument(
   }
   signal.addEventListener('abort', close, { once: true })
   try {
-    worker = PDFWorker.create(importData ? { port, verbosity: 0 } : { port })
+    worker = prior?.worker ?? PDFWorker.create(importData ? { port, verbosity: 0 } : { port })
     task = getDocument({
       worker,
       fontExtraProperties,
@@ -99,6 +112,7 @@ export async function openStudyDocument(
     })
     const doc = await task.promise
     signal.throwIfAborted()
+    opened = true
     return doc
   } catch (error) {
     close()

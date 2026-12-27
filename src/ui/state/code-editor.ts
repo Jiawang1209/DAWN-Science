@@ -265,7 +265,7 @@ export function createCodeEditorStore(services: EditorServices) {
       ticket(scopeKey)
       select(scopeKey, linked.document.id)
     },
-    prepareLinkedEdit(scopeKey: string, text: string) {
+    prepareLinkedEdit(scopeKey: string, text: string, reviewOnly = false) {
       // Match actual retained one-shot snapshots, not marker-looking prose in a question.
       const canonical = (value: string) => value.replace(/\r\n?/g, '\n')
       const userText = canonical(text)
@@ -277,7 +277,7 @@ export function createCodeEditorStore(services: EditorServices) {
       const attached = $editRequests.get().filter(request => request.source !== 'linked' && request.scopeKey === scopeKey && userText.includes(scriptEditMarker(request.id)))
       if (userText.includes('<!-- dawn-plot:')) {
         const plot = attached[0]
-        if (attached.length !== 1 || (plot?.source !== 'plot' && plot?.source !== 'selection')) throw new Error(t("附件已失效，请移除后重新选择"))
+        if (attached.length !== 1 || (plot?.source !== 'plot' && plot?.source !== 'selection' && plot?.source !== 'literature')) throw new Error(t("附件已失效，请移除后重新选择"))
         checkEdit(plot.id, scopeKey)
       }
       // A partially edited attachment must never fall through to the newly focused pane.
@@ -288,6 +288,16 @@ export function createCodeEditorStore(services: EditorServices) {
       })) throw new Error(t("输入框已有脚本请求，请先发送或清空，再带入新的代码"))
       // A dismissed or read-only reference must not silently attach future drafts.
       const selection = attached[0]
+      if (reviewOnly) {
+        if (!selection || !userText.includes('<!-- dawn-plot:')) throw new Error(t("附件已失效，请移除后重新选择"))
+        // Mixing a paper with a conventional selection/plot is a one-turn review.
+        // Neither a persistent script link nor an automatic redraw may be created.
+        if (selection.source !== 'literature') {
+          const { redrawCellId: _redraw, ...snapshot } = selection
+          $editRequests.set($editRequests.get().map(r => r === selection ? { ...snapshot, source: 'literature' } : r))
+        }
+        return text
+      }
       if (selection?.source === 'selection' && userText.includes('<!-- dawn-plot:')) {
         const doc = get(selection.documentId)
         if (doc.scope.kind === 'native' && doc.scope.sessionId) this.linkScript(doc.id, selection.label)
@@ -305,9 +315,17 @@ export function createCodeEditorStore(services: EditorServices) {
       $editRequests.set([...$editRequests.get().slice(-31), request])
       return request.prompt
     },
-    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' | 'selection' = 'edit', selection?:CodeSelection, redrawCellId?:string) {
+    prepareEdit(id: string, label: string, action: 'edit' | 'insert' | 'plot' | 'selection' | 'literature' = 'edit', selection?:CodeSelection, redrawCellId?:string, studyReview?:ScriptEditRequest['studyReview']) {
       const doc = get(id)
       if (doc.saving || doc.running) throw new Error(t("脚本正在保存或运行，请稍后带入对话"))
+      if (action === 'literature') {
+        if ($editPreview.get()) throw Error(t("请先完成当前差异审阅"))
+        const request = createScriptEditRequest(selection ? {...doc, selection} : doc, label, undefined, true)
+        request.source = 'literature'
+        if (studyReview) request.studyReview = studyReview
+        $editRequests.set([...$editRequests.get().slice(-31), request])
+        return request
+      }
       const create = action === 'insert' ? createScriptInsertRequest : createScriptEditRequest
       const request = create(selection?{...doc,selection}:doc, doc.path ?? label)
       if (action === 'selection') request.source = 'selection'

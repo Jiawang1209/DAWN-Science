@@ -55,7 +55,7 @@ export function watchChatEdits(
     if (!previous?.length || reply?.type !== "turn" || reply.who !== "agent" || !reply.final) return
     if (previous.some((item) => item.id === reply.id && item.type === "turn" && item.final)) return
     const request = scriptEditForReply(store.$editRequests.get(), items, doc.scope.key, reply.id)
-    if (!request?.source || request.documentId !== doc.id) return
+    if (!request?.source || request.source === "literature" || request.documentId !== doc.id) return
     if (request.source === "selection" || request.source === "plot") {
       const user = items.findLast(item => item.type === "turn" && item.who === "user")
       const instruction = user?.type === "turn" ? splitPlot(user.text)?.instruction : undefined

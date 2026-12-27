@@ -14,7 +14,7 @@ import {
 } from './distill.js'
 import { Button } from '../primitives.js'
 import { x, goLabel, message } from './common.js'
-import { downloadText } from './storage.js'
+import { downloadText, visitPapers } from './storage.js'
 import { safeCsv } from './synthesis-export.js'
 import type { ResearchProps } from './research.js'
 import type { EvidenceNote } from './research-model.js'
@@ -70,7 +70,8 @@ function resume(props: Props) {
   if (
     saved.rows.some(({ paper }) => {
       const p = byId.get(paper.id)!
-      return p.pages !== paper.pages || p.abstract !== paper.abstract || p.doi !== paper.doi || p.title !== paper.title
+      const changed = p.deferred ? p.deferred !== paper.deferred : p.pages !== paper.pages
+      return changed || p.abstract !== paper.abstract || p.doi !== paper.doi || p.title !== paper.title
     })
   )
     return
@@ -113,25 +114,33 @@ export function DistillDesk(props: Props) {
       strict === saved.strict
     )
       return () => ctrl.current?.abort()
-    let live = true
+    const controller = new AbortController()
+    const { signal } = controller
     clear()
     show([])
-    let i = start
     const collect: Digest[] = []
-    const step = () => {
-      if (!live) return
-      const tick = performance.now()
-      while (i < start + size && performance.now() - tick < 12) collect.push(distill(papers[i++]!, focus, strict))
-      show([...collect])
-      if (i < start + size) setTimeout(step, 0)
-    }
-    const timer = setTimeout(step, 0)
+    const timer = setTimeout(() => {
+      void visitPapers(
+        papers.slice(start, start + size),
+        signal,
+        props.active,
+        (full, row) => {
+          // Keep the catalog identity for resume checks and release page layouts
+          // after extracting each paper's evidence.
+          collect.push({ ...distill(full, focus, strict), paper: row })
+          return true
+        },
+        () => show([...collect]),
+      ).catch((e) => {
+        if (!signal.aborted) warn(message(e))
+      })
+    }, 0)
     return () => {
-      live = false
+      controller.abort()
       clearTimeout(timer)
       ctrl.current?.abort()
     }
-  }, [start, papers, focus, size, strict])
+  }, [start, papers, focus, size, strict, props.active])
   const all = useMemo(() => citations(rows, which), [rows, which])
   const selection = all.filter((h) => marked.includes(h.id))
   const ready = rows.length === size && !working && focus === query.trim()

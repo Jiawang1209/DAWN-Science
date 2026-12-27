@@ -1,3 +1,4 @@
+import { receiveProject } from './literature-stream.js'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   literatureChannels as channels,
@@ -29,7 +30,21 @@ const pending: LiteratureOpen[] = []
 let open: ((source: LiteratureOpen) => void) | undefined
 let target: LiteratureTarget | null = null
 const targets = new Set<(t: LiteratureTarget | null) => void>()
-ipcRenderer.on(channels.open, (_: IpcRendererEvent, source: LiteratureOpen) => {
+const transfers = new Map<string, ReturnType<typeof receiveProject>>()
+window.addEventListener('pagehide', () => {
+  for (const stream of transfers.values()) stream.cancel()
+})
+ipcRenderer.on(channels.open, (event: IpcRendererEvent, source: LiteratureOpen) => {
+  if (source.projectPapers) {
+    const { id, files } = source.projectPapers
+    const port = event.ports[0]
+    if (!port || transfers.has(id) || transfers.size >= 2) {
+      port?.postMessage('stop')
+      port?.close()
+      return
+    }
+    transfers.set(id, receiveProject(port, files.length, () => transfers.delete(id)))
+  }
   if (open) open(source)
   else pending.push(source)
 })
@@ -45,7 +60,27 @@ ipcRenderer.on(channels.evidence, (_: IpcRendererEvent, item: LinkedEvidence) =>
   else queuedEvidence.push(item)
 })
 
+let analysisBusy = false
+const analysisListeners = new Set<(busy: boolean) => void>()
+ipcRenderer.on(channels.analysisBusy, (_: IpcRendererEvent, busy: boolean) => {
+  analysisBusy = busy
+  for (const cb of analysisListeners) cb(busy)
+})
+
 const api: LiteratureBridge = {
+  onAnalysisBusy(callback) {
+    analysisListeners.add(callback)
+    callback(analysisBusy)
+    return () => { analysisListeners.delete(callback) }
+  },
+  async readProject(id) {
+    const stream = transfers.get(id)
+    if (!stream) throw Error('项目文献传输已停止，请重新打开')
+    return stream.pull()
+  },
+  cancelProject(id) {
+    transfers.get(id)?.cancel()
+  },
   zotero: (request) => ipcRenderer.invoke(channels.zotero,request),
   columns: (target) => ipcRenderer.invoke(channels.columns, target.id),
   onEvidence(callback) {

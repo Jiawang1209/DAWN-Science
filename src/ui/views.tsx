@@ -4226,6 +4226,11 @@ export function ConversationView({
    * 剪贴板来的没有路径，握着 File 等发送时取字节。
    */
   const selectionQuotes = useStore($selectionQuotes)[session.sessionId] ?? []
+  const hasPaper = selectionQuotes.some(q => q.source.kind === "literature")
+  const joint = hasPaper && plotAttachment && session.kind === 'native' && prepareMessage &&
+    /<!-- dawn-(?:run|script-edit):[\w-]+ -->$/.test(plotAttachment.context)
+  const [jointConsent, setJointConsent] = useState<{ attachment: typeof plotAttachment, quotes: typeof selectionQuotes }>()
+  const confirmedJoint = joint && jointConsent?.attachment === plotAttachment && jointConsent?.quotes === selectionQuotes
   const quoteSourceJump = useStore($selectionQuoteJump)
   const failedDraft = useStore($failedDrafts)[session.sessionId]
   /** 点开看大图的那张（2026-08-25，学 Codex）；undefined = 没开 */
@@ -5340,7 +5345,15 @@ export function ConversationView({
            * `/plan 问题` = 打开开关 + 发「问题」；只打 `/plan` = 只打开开关。
            * 这类会话没有先出方案（D7）→ 说原因、字留在框里，不悄悄按普通方式发出去。
            */
-          if (selectionQuotes.some(q => q.source.kind === "literature") && (plotAttachment || /<!-- dawn-(?:run|script-edit):/.test(text))) {
+          if (joint && !confirmedJoint) {
+            设发送出错(t("请确认本次同时发送文献引用与代码或图形"))
+            return
+          }
+          if (plotAttachment?.study && (!prepareMessage || session.kind !== 'native' || 待发图.length + plotAttachment.study.images.length > 5)) {
+            设发送出错(t("请回到原会话，图片总数不能超过 5 张"))
+            return
+          }
+          if (hasPaper && !confirmedJoint && (plotAttachment || /<!-- dawn-(?:run|script-edit):/.test(text))) {
             设发送出错(t("请将文献引用与绘图、脚本请求分开发送，草稿已保留"))
             return
           }
@@ -5409,7 +5422,7 @@ export function ConversationView({
            * 而不是内部那个布尔值：内核会话的 `busy` 恒为真却从不显示「停止」，
            * 上一版只写 `busy` 当场误伤了它，两条内核 e2e 全红。
            */
-          if (plotAttachment) text = withPlot(text, plotAttachment)
+          if (plotAttachment) text = withPlot(text, plotAttachment, confirmedJoint ? selectionQuotes : [])
           if (prepareMessage && !原话.startsWith("/")) {
             try { text = prepareMessage(text) }
             catch (error) {
@@ -5432,7 +5445,8 @@ export function ConversationView({
            * 而屏幕上什么都没有，那正是作者看见的「没有任何反应」。
            */
           const 这次的引用 = takeSelectionQuotes(session.sessionId)
-          const 这次的图 = plotAttachment?.image ? [...待发图, plotAttachment.image] : 待发图
+          const 这次的图 = plotAttachment?.study ? [...待发图, ...plotAttachment.study.images] : plotAttachment?.image ? [...待发图, plotAttachment.image] : 待发图
+          if (confirmedJoint) setJointConsent(undefined)
           if (plotAttachment) setPlotAttachment(session.sessionId)
           const 这次的文件 = activeFiles(preparedScript?.instruction ?? text, 待发文件)
           设待发图([])
@@ -5475,7 +5489,7 @@ export function ConversationView({
              * 「这一句是怎么发出去的」的断言都要跟着改，而它们关心的不是这个。
              */
             if (scriptEnvelope) 终文 += scriptEnvelope
-            终文 = formatConversationSelectionQuotes(这次的引用, 终文)
+            if (!confirmedJoint) 终文 = formatConversationSelectionQuotes(这次的引用, 终文)
             return 这次的图.length > 0
               ? onSend(终文, 这次的图.map(报给协议), ...(送法 ? [送法] : []))
               : 送法
@@ -5515,6 +5529,10 @@ export function ConversationView({
         {splitChat && !questionTakeover ? attachments : null}
         <div className="composer-card" hidden={questionTakeover}>
         <SelectionQuoteCards quotes={selectionQuotes} onRemove={id => removeSelectionQuote(session.sessionId, id)} />
+        {joint && <label className="lit-joint-confirm">
+          <input className="control" type="checkbox" checked={!!confirmedJoint}
+          onChange={e=>setJointConsent(e.target.checked ? {attachment:plotAttachment, quotes:selectionQuotes} : undefined)} />
+          {t("同时发送以上引用与代码或图形，修改前查看差异")}</label>}
         <ComposerEnvironment remote={session.remote}>
             {session.remote || onPickWorkspace || workspace ? (
               <WorkspaceEntry key={session.sessionId}
@@ -5550,13 +5568,16 @@ export function ConversationView({
             {plotAttachment.image ? <Button type="button" variant="ghost" size="inline" onClick={() => 设看大图(plotAttachment.image)}>
               <img src={plotAttachment.image.预览} alt={t("当前图形")} />
             </Button> : null}
+            {plotAttachment.study?.images.map((img,i) => <Button key={i} type="button" variant="ghost" size="inline" onClick={() => 设看大图(img)}>
+              <img src={img.预览} alt={img.名} title={img.名}/>
+            </Button>)}
             <details key={plotAttachment.label}>
               <summary><code>{plotAttachment.kind === 'selection' ? '</> ' : ''}{plotAttachment.label}</code></summary>
               {plotAttachment.preview && (plotAttachment.kind === "selection" || plotAttachment.previewIsCode)
                 ? <pre data-wrap="true"><code><CodeLines text={plotAttachment.preview} /></code></pre>
                 : <ScriptSnapshot text={plotAttachment.preview ?? plotAttachment.context.replace(/<!-- dawn-(?:script-edit|run):[\w-]+ -->$/, "").trim()} />}
             </details>
-            <Button type="button" variant="ghost" size="icon" aria-label={plotAttachment.kind === 'selection' ? t("移除代码引用") : t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><关闭图标 /></Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={plotAttachment.study ? t("移除文献附件") : plotAttachment.kind === 'selection' ? t("移除代码引用") : t("移除绘图附件")} onClick={() => setPlotAttachment(session.sessionId)}><关闭图标 /></Button>
           </div> : null}
           {!splitChat ? attachments : null}
           {看大图 ? <附图大图 src={大图来源(看大图) ?? ""} 名={看大图.名} onClose={() => 设看大图(undefined)} /> : null}

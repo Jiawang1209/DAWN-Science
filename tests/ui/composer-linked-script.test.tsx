@@ -25,6 +25,26 @@ describe('linked script at the composer submission boundary', () => {
     id: crypto.randomUUID(), text: 'Research excerpt',
     source: {kind:'literature' as const,label:'Paper',literature:{paperId:'p',page:2}},
   })
+  it('explicitly combines a validated selection and a paper without persistent linking or automatic edits', async () => {
+    const store = createCodeEditorStore({ read: vi.fn(), save: vi.fn(), run: vi.fn() })
+    const id = store.openSource({ key:'s',owner:{sessionId:'linked'},sessionId:'linked',kind:'native',label:'local' },'source','print(1)','python')
+    const request = store.prepareEdit(id,'a.py','selection',{from:0,to:8,text:'print(1)'})
+    stageSelectionQuestion(session.sessionId,studyQuote())
+    setPlotAttachment(session.sessionId,{kind:'selection',label:'a.py',action:'改写',context:request.prompt})
+    const { onSend,send }=setup({prepareMessage:text=>store.prepareLinkedEdit('s',text,true)})
+    await send('帮我修改')
+    expect(onSend).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox',{name:/同时发送以上引用/}))
+    await send('帮我修改')
+    expect(onSend).toHaveBeenCalledTimes(1)
+    const text=onSend.mock.calls[0]![0]
+    expect(text).toContain('Research excerpt')
+    expect(text).toContain(request.prompt)
+    expect(store.$editRequests.get()[0]?.source).toBe('literature')
+    expect(store.linkedScript('s')).toBeUndefined()
+    expect($plotAttachments.get().linked).toBeUndefined()
+    expect($selectionQuotes.get().linked).toEqual([])
+  })
   it.each(['plot','run','script-edit'])('keeps the draft intact when mixing a literature quote with %s', async mode => {
     const quote = studyQuote()
     stageSelectionQuestion(session.sessionId, quote, undefined, {data:'YWJj',mimeType:'image/png'})

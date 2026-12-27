@@ -29,7 +29,8 @@ export function reviewedRange(before: string, after: string, from: number | unde
 
 export interface ScriptEditRequest {
   redrawCellId?: string
-  source?: 'linked' | 'insert' | 'plot' | 'selection'
+  studyReview?: { sources: string[], figure: boolean }
+  source?: 'linked' | 'insert' | 'plot' | 'selection' | 'literature'
   id: string
   documentId: string
   scopeKey: string
@@ -141,7 +142,7 @@ export function createScriptInsertRequest(doc: CodeDocument, label: string, id: 
   }
 }
 
-export function createScriptEditRequest(doc: CodeDocument, label: string, id: string = crypto.randomUUID()): ScriptEditRequest {
+export function createScriptEditRequest(doc: CodeDocument, label: string, id: string = crypto.randomUUID(), reviewOnly = false): ScriptEditRequest {
   if (!doc.selection || doc.selection.to <= doc.selection.from) throw new Error(t("请先选择要修改的代码"))
   validateContext(doc, id)
   rawRange(doc.text, doc.selection)
@@ -156,9 +157,8 @@ export function createScriptEditRequest(doc: CodeDocument, label: string, id: st
     tf("用户所指的脚本与选区：{0}，L{1}–{2}。", JSON.stringify(label), selection.fromLine, selection.toLine),
     t("完整草稿（包含未保存修改）："),
     fenced(doc.text, language, fence),
-    t("讨论的选区："),
-    fenced(selection.text, language, fence),
-    scriptEditGuidance(),
+    ...(reviewOnly && selection.text === doc.text ? [] : [t("讨论的选区："), fenced(selection.text, language, fence)]),
+    reviewOnly ? t("请返回一个完整脚本代码块，保留无关代码。先看差异，不要调用工具、写入文件或运行代码。") : scriptEditGuidance(),
     scriptEditMarker(id),
   ].join('\n\n')
   return { id, documentId: doc.id, scopeKey: doc.scope.key, sessionId: doc.scope.sessionId, language: doc.language, label, baseline: doc.text, selection, prompt }

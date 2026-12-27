@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../primitives.js'
 import { cleanDoi } from '../../literature/bibliography-text.js'
-import { goLabel, Modal, x } from './common.js'
+import { visitPapers } from './storage.js'
+import { goLabel, message, Modal, x } from './common.js'
 import type { StudyPaper } from './types.js'
 
 export function doiMentions(p: StudyPaper) {
@@ -23,6 +24,7 @@ export function doiMentions(p: StudyPaper) {
   return found
 }
 interface Props {
+  active: () => boolean
   paper: StudyPaper
   papers: StudyPaper[]
   network: () => void
@@ -30,32 +32,45 @@ interface Props {
   go: (id: string, page?: number, text?: string) => void
   query: (doi: string) => void
 }
-export function Citations({ paper, papers, go, close, query, network }: Props) {
+export function Citations({ paper, papers, go, close, query, network, active }: Props) {
   const [mode, choose] = useState<'out' | 'in' | 'missing'>('out')
   const [term, narrow] = useState('')
-  const links = useMemo(() => {
+  const outgoing = useMemo(() => {
     const known = new Map<string, StudyPaper[]>()
     for (const p of papers) {
       const doi = cleanDoi(p.doi)
       if (doi) known.set(doi, [...(known.get(doi) ?? []), p])
     }
-    const outgoing = [...doiMentions(paper)].map(([doi, hit]) => ({
+    return [...doiMentions(paper)].map(([doi, hit]) => ({
       doi,
       hit,
       from: paper,
       targets: known.get(doi) ?? [],
     }))
-    const id = cleanDoi(paper.doi)
-    const incoming = id
-      ? papers
-          .filter((p) => p.id !== paper.id)
-          .flatMap((p) => {
-            const hit = doiMentions(p).get(id)
-            return hit ? [{ doi: id, hit, from: p, targets: [p] }] : []
-          })
-      : []
-    return { out: outgoing, in: incoming, missing: outgoing.filter((item) => !item.targets.length) }
   }, [papers, paper])
+  const [incoming, received] = useState<typeof outgoing>()
+  const [error, fail] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const id = cleanDoi(paper.doi)
+    const matches: typeof outgoing = []
+    received(undefined)
+    fail('')
+    void visitPapers(id ? papers.filter((p) => p.id !== paper.id) : [], signal, active, (p, row) => {
+      const hit = doiMentions(p).get(id)
+      if (hit) matches.push({ doi: id, hit, from: row, targets: [row] })
+      return true
+    })
+      .then(() => {
+        if (!signal.aborted) received(matches)
+      })
+      .catch((e) => {
+        if (!signal.aborted) fail(message(e))
+      })
+    return () => controller.abort()
+  }, [papers, paper, active])
+  const links = { out: outgoing, in: incoming ?? [], missing: outgoing.filter((item) => !item.targets.length) }
   return (
     <Modal title={x('库内引文线索', 'DOI connections')} close={close}>
       <strong>{paper.title}</strong>
@@ -73,7 +88,7 @@ export function Citations({ paper, papers, go, close, query, network }: Props) {
               : key === 'in'
                 ? x('提到本文', 'Mentions this paper')
                 : x('库内缺失', 'Missing')}{' '}
-            · {links[key].length}
+            · {key === 'in' && !incoming ? '…' : links[key].length}
           </Button>
         ))}
       </div>
@@ -87,6 +102,8 @@ export function Citations({ paper, papers, go, close, query, network }: Props) {
         onChange={(e) => narrow(e.target.value)}
       />
       {mode === 'in' && !paper.doi && <p>{x('先为这篇论文补充 DOI。', 'Add the DOI of this paper first.')}</p>}
+      {error && <p role="alert">{error}</p>}
+      {mode === 'in' && !incoming && !error && <p role="status">{x('正在查找库内引文…', 'Checking references…')}</p>}
       <div className="study-catalog">
         {links[mode]
           .filter((r) => r.hit.context.toLowerCase().includes(term.toLowerCase()))

@@ -17,7 +17,9 @@ import {
 import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
 import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
 import { duplicateIndex } from './duplicates.js'
-import { downloadText } from './storage.js'
+import { downloadText, readOne, type MarkOwner } from './storage.js'
+import { incomplete } from './catalog.js'
+import { useTextSearch } from './use-text-search.js'
 import type { StudyPaper, StudyMark } from './types.js'
 
 export function EditPaper({
@@ -265,7 +267,45 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
   )
 }
 
+function Revisions({ paper }: { paper: StudyPaper }) {
+  const [loaded, load] = useState<StudyPaper>()
+  const [error, fail] = useState(false)
+  const count = paper.deferred?.revisions ?? paper.edits?.length ?? 0
+  if (!count) return null
+  const edits = paper.edits ?? loaded?.edits
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open && !edits) {
+          fail(false)
+          void readOne('papers', paper.id)
+            .then((original) => (original ? load(original) : fail(true)))
+            .catch(() => fail(true))
+        }
+      }}
+    >
+      <summary>
+        {x('文本更正记录', 'Text revisions')} · {count}
+      </summary>
+      {error ? (
+        <p role="alert">{x('读取失败', 'Could not read revisions')}</p>
+      ) : (
+        edits?.map((item, i) => (
+          <p key={i}>
+            {goLabel(item.page)} · {new Date(item.at).toLocaleString()}
+            <br />
+            {item.before.slice(0, 120)} → {item.after.slice(0, 120)}
+          </p>
+        ))
+      )}
+    </details>
+  )
+}
+
 export interface CollectionProps extends MarksProps {
+  owners: MarkOwner[]
+  active: () => boolean
+  pending: boolean
   upload: (folder?: boolean, attach?: string) => void
   add: () => void
   references: (paper: StudyPaper) => void
@@ -322,15 +362,17 @@ export function StudyCollection(props: CollectionProps) {
   const counts = useMemo(() => {
     const topics = new Map<string, number>()
     const ids = new Set<string>()
-    let incomplete = 0
+    let missing = 0
     for (const p of active) {
       ids.add(p.id)
-      if (!p.hasPdf || p.pages.some((pg) => !pg.text.trim())) incomplete++
+      if (incomplete(p)) missing++
       for (const t of p.topics ?? []) topics.set(t, (topics.get(t) ?? 0) + 1)
     }
-    return { topics, ids, incomplete }
+    return { topics, ids, incomplete: missing }
   }, [active])
-  const markCount = useMemo(() => marks.filter((m) => counts.ids.has(m.paperId)).length, [marks, counts])
+  const markCount = useMemo(() => props.owners.filter((m) => counts.ids.has(m.paperId)).length, [props.owners, counts])
+  const { hits, pending, scan } = useTextSearch(papers, query, props.active)
+  const partial = props.pending || pending
   const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
   const duplicates = useMemo(() => duplicateIndex(papers), [papers])
   const filtered = useMemo(
@@ -343,9 +385,9 @@ export function StudyCollection(props: CollectionProps) {
             (filter !== 'star' || p.starred) &&
             (filter !== 'duplicates' || duplicates.ids.has(p.id)) &&
             (filter !== 'recent' || props.pages[p.id]) &&
-            (filter !== 'incomplete' || !p.hasPdf || p.pages.some((pg) => !pg.text.trim())) &&
+            (filter !== 'incomplete' || incomplete(p)) &&
             (!screen || (p.decisions?.findLast((d) => d.topic === topic)?.status ?? 'new') === screen) &&
-            matches(p, query),
+            (hits?.has(p.id) || matches(p, query)),
         )
         .sort((a, b) =>
           sort === 'year'
@@ -354,7 +396,7 @@ export function StudyCollection(props: CollectionProps) {
               ? a.title.localeCompare(b.title)
               : b.modified - a.modified,
         ),
-    [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates],
+    [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates, hits],
   )
   const current = filtered.find((p) => p.id === focus) ?? filtered[0]
   const reason = current ? (reasons[current.id] ?? '') : ''
@@ -475,8 +517,13 @@ export function StudyCollection(props: CollectionProps) {
             </label>
           )}
         </div>
+        {pending && (
+          <small role={scan?.error ? 'alert' : 'status'}>
+            {scan?.error ?? x('正在检索全文…', 'Searching full text…')} {scan ? scan.done + ' / ' + scan.total : ''}
+          </small>
+        )}
         {notebook ? (
-          <Notebook {...props} marks={marks.filter((m) => markIds.has(m.paperId))} />
+          !partial && <Notebook {...props} marks={marks.filter((m) => markIds.has(m.paperId))} />
         ) : (
           <>
             <div className="study-filters">
@@ -496,7 +543,7 @@ export function StudyCollection(props: CollectionProps) {
                 <option value="year">{x('发表年份', 'Year')}</option>
                 <option value="title">{x('标题', 'Title')}</option>
               </select>
-              {filtered.length > 0 && (
+              {!partial && filtered.length > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -588,7 +635,7 @@ export function StudyCollection(props: CollectionProps) {
               {filtered.length > visible && (
                 <Button onClick={() => more(visible + 80)}>{x('显示更多', 'Show more')}</Button>
               )}
-              {!filtered.length && (
+              {!partial && !filtered.length && (
                 <div className="study-welcome">
                   <div className="study-motif">
                     <研究文稿图标 />
@@ -695,13 +742,16 @@ export function StudyCollection(props: CollectionProps) {
           <section>
             <strong>{x('解析情况', 'Parsing')}</strong>
             <p>
-              {coverage(current)} · OCR {current.pages.filter((pg) => pg.origin === 'ocr').length}
+              {coverage(current)} · OCR{' '}
+              {current.deferred?.ocr ?? current.pages.filter((pg) => pg.origin === 'ocr').length}
             </p>
-            {current.hasPdf && current.pages.some((pg) => pg.text.length <= 32 && pg.origin === 'native') && (
-              <Button size="sm" variant="outline" disabled={props.processing} onClick={() => props.ocr(current.id)}>
-                {x('本机 OCR 空白及少字页', 'OCR sparse pages locally')}
-              </Button>
-            )}
+            {current.hasPdf &&
+              (current.deferred?.sparse ??
+                current.pages.some((pg) => pg.text.length <= 32 && pg.origin === 'native')) && (
+                <Button size="sm" variant="outline" disabled={props.processing} onClick={() => props.ocr(current.id)}>
+                  {x('本机 OCR 空白及少字页', 'OCR sparse pages locally')}
+                </Button>
+              )}
             {current.hasPdf && (
               <div className="study-actions">
                 <Button
@@ -712,7 +762,7 @@ export function StudyCollection(props: CollectionProps) {
                 >
                   {x('重新解析全文', 'Reparse PDF')}
                 </Button>
-                {!!current.priorLayout?.length && (
+                {(current.deferred?.restore ?? !!current.priorLayout?.length) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -724,20 +774,12 @@ export function StudyCollection(props: CollectionProps) {
                 )}
               </div>
             )}
-            {current.edits?.length ? (
-              <details>
-                <summary>
-                  {x('文本更正记录', 'Text revisions')} · {current.edits.length}
-                </summary>
-                {current.edits.map((item, i) => (
-                  <p key={i}>
-                    {goLabel(item.page)} · {new Date(item.at).toLocaleString()}
-                    <br />
-                    {item.before.slice(0, 120)} → {item.after.slice(0, 120)}
-                  </p>
-                ))}
-              </details>
-            ) : null}
+            <Revisions key={current.modified} paper={current} />
+            {hits?.get(current.id)?.map((hit) => (
+              <button className="study-hit" key={hit.page} onClick={() => go(current.id, hit.page, query.trim())}>
+                <strong>{goLabel(hit.page)}</strong> {hit.snippet}
+              </button>
+            ))}
             {searchPages.slice(0, 12).map((pg) => {
               const at = pg.text.toLowerCase().indexOf(query.trim().toLowerCase())
               return (
@@ -818,7 +860,7 @@ export function StudyCollection(props: CollectionProps) {
           )}
           {current.hasPdf && (
             <section>
-              {current.pages
+              {(current.deferred?.headings ?? current.pages)
                 .filter((pg) => pg.heading && chapterOf(pg.heading))
                 .slice(0, 8)
                 .map((pg) => (

@@ -13,7 +13,15 @@ import {
 import { Modal, x, message, goLabel } from './common.js'
 import './corpus.css'
 
-export default function Corpus({ close, bring }: { close: () => void; bring: (files: File[], page?: number) => void }) {
+export default function Corpus({
+  close,
+  bring,
+  active,
+}: {
+  active: () => boolean
+  close: () => void
+  bring: (files: File[], page?: number) => void
+}) {
   const [all, setAll] = useState<Match[]>([]),
     [found, results] = useState<Match[]>([])
   const [query, input] = useState(''),
@@ -67,9 +75,16 @@ export default function Corpus({ close, bring }: { close: () => void; bring: (fi
     results([])
     const timer = setTimeout(() => {
       if (!db.current) return
-      void corpusSearch(db.current, all, query, ctl.signal, (n) => {
-        if (!ctl.signal.aborted) scan(n)
-      })
+      void corpusSearch(
+        db.current,
+        all,
+        query,
+        ctl.signal,
+        (n) => {
+          if (!ctl.signal.aborted) scan(n)
+        },
+        active,
+      )
         .then((rows) => {
           if (!ctl.signal.aborted) results(rows)
         })
@@ -84,7 +99,7 @@ export default function Corpus({ close, bring }: { close: () => void; bring: (fi
       clearTimeout(timer)
       ctl.abort()
     }
-  }, [all, query])
+  }, [all, query, active])
   async function perform(fn: () => Promise<void>) {
     if (busy || !db.current) return
     lock(true)
@@ -120,7 +135,7 @@ export default function Corpus({ close, bring }: { close: () => void; bring: (fi
       stop(false)
       progress({ added: 0, skipped: 0, failed: 0, done: 0, errors: [] })
       try {
-        await ingestCorpus(db.current!, pdfs, controller.signal, progress, () => hold.current)
+        await ingestCorpus(db.current!, pdfs, controller.signal, progress, () => hold.current, active)
       } finally {
         job.current = undefined
         stop(controller.signal.aborted)

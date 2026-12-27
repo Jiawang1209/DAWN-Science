@@ -1,3 +1,4 @@
+import { yieldToAnalysis } from './catalog.js'
 import { getDocument, PDFWorker } from 'pdfjs-dist'
 import WorkerPort from 'pdfjs-dist/build/pdf.worker.mjs?worker'
 import { fingerprint, parsePDF } from './parse.js'
@@ -84,12 +85,14 @@ export async function corpusSearch(
   value: string,
   signal: AbortSignal,
   tick: (n: number) => void,
+  active: () => boolean = () => false,
 ) {
   const needle = searchForm(value)
   if (!needle) return all
   const hits: Match[] = []
   let at = 0
   while (at < all.length) {
+    if (active()) await yieldToAnalysis(active, signal)
     signal.throwIfAborted()
     const rows = all.slice(at, at + 128)
     const bits = await batch<Uint8Array>(db, 'filters', rows)
@@ -121,6 +124,7 @@ export async function ingestCorpus(
   signal: AbortSignal,
   onProgress: (state: ImportStats) => void,
   pause: () => boolean,
+  active: () => boolean = () => false,
 ) {
   const seen = new Set((await getRecords(db)).map((row) => row.id))
   const state: ImportStats = { done: 0, added: 0, skipped: 0, failed: 0, errors: [] }
@@ -135,6 +139,7 @@ export async function ingestCorpus(
   }
   const pauseIfNeeded = async () => {
     signal.throwIfAborted()
+    if (active()) await yieldToAnalysis(active, signal)
     if (!pause()) return
     await flush()
     while (pause() && !signal.aborted) await new Promise((r) => setTimeout(r, 100))

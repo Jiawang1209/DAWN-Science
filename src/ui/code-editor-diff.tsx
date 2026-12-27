@@ -4,6 +4,7 @@ import { reviewedRange, type ReviewRun, scriptEditDiff, scriptEditResult, type S
 import { blockStarts, acceptBlocks, type PreparedRevision, type Revision } from './code-revisions.js'
 import { Button } from './primitives.js'
 import { 关闭图标 } from './icons.js'
+import { reviewCue } from './literature-checks.js'
 import { t, tf } from './i18n/index.js'
 
 /** Keep three lines around each change. Hidden rows are never removed from the candidate. */
@@ -122,7 +123,7 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
   }, [request, code, mode])
   const failure = problem ?? review.error
   const unavailable = Boolean((review.lines && omitted.length >= blockStarts(review.lines).length) || failure || !review.changed || !((review.added ?? 0) + (review.deleted ?? 0)))
-  const target = canRun && !omitted.length ? review.target : undefined
+  const target = canRun && request.source !== 'literature' && !omitted.length ? review.target : undefined
   const fromLine = request.selection.fromLine ?? request.baseline.slice(0, request.selection.from).split('\n').length
   const toLine = request.selection.toLine ?? fromLine + request.selection.text.split('\n').length - 1
   return createPortal(<dialog ref={dialog} className="code-editor-diff" aria-label={t("审阅脚本修改")}
@@ -136,6 +137,11 @@ export function CodeEditorDiff({ request, code, onApply, onClose, problem, targe
       <span>{tf("修改目标：{0}", targetLabel ?? request.label)}</span>
       <span>{request.source === 'insert' ? tf("仅插入新代码，起始位置 L{0}", fromLine) : request.source === 'linked' ? t("基于发送时的完整草稿") : tf("原选区：L{0}–{1}", fromLine, toLine)}</span>
     </div>
+    {request.source==='literature' && <div className="lit-diff-check">
+      {request.studyReview && <details><summary>{tf("文献参考 {0}",request.studyReview.sources.length)}</summary>
+        {request.studyReview.sources.map((source,i)=><div key={i}>{source}</div>)}</details>}
+      <p>{reviewCue(code,!!request.studyReview?.figure)}</p>
+    </div>}
     {(!request.source || request.source === 'selection') ? <fieldset className="code-editor-diff-modes">
       <legend>{t("应用范围")}</legend>
       <label>

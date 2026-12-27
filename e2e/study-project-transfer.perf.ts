@@ -90,6 +90,12 @@ test('transfer literature methods and figures from four project PDFs to independ
     await expect(dialog).toContainText(filename)
     await dialog.getByLabel('分析语言').selectOption(language)
   }
+  const original = '# existing project script\nprint(54321)'
+  const source = () =>
+    editor.evaluate((el) => {
+      const node = el as HTMLElement & { cmTile: { root: { view: { state: { sliceDoc(): string } } } } }
+      return node.cmTile.root.view.state.sliceDoc()
+    })
   const send = async (label: string, language: string, fileKind: RegExp) => {
     const draft = dialog.locator('.study-draft')
     await expect(draft).toBeVisible()
@@ -103,8 +109,32 @@ test('transfer literature methods and figures from four project PDFs to independ
     if (!(await card.isVisible())) await page.getByRole('button', { name: /^文献参考 \d+$/ }).click()
     await page.screenshot({ path: info.outputPath(label + '-review.png') })
     await expect(card).toBeVisible({ timeout: 6500 })
-    await card.click()
-    await expect(editor).toContainText('sha256', { timeout: 6000 })
+    if (language === 'Python') {
+      // Review a local method as an append, then a local figure as a selection
+      // replacement, both in the same existing unsaved project script.
+      expect(await source()).toBe(original)
+      const replace = label === '04-scatter'
+      if (replace) {
+        await editor.focus()
+        await editor.press('ControlOrMeta+a')
+        await editor.press('ArrowRight')
+        await editor.press(process.platform === 'darwin' ? 'Control+l' : 'Alt+l')
+      }
+      await page.locator('.lit-sidecar').getByRole('button', { name: '对照当前脚本' }).click()
+      const review = page.getByRole('dialog', { name: '对照当前脚本' })
+      await review.getByRole('button', { name: replace ? '预览替换选区' : '预览追加到脚本末尾' }).click()
+      const diff = page.getByRole('dialog', { name: '审阅脚本修改' })
+      await expect(diff).toBeVisible()
+      expect(await source()).toBe(original)
+      await page.screenshot({ path: info.outputPath(label + '-local-diff.png') })
+      await diff.getByRole('button', { name: '应用到原脚本', exact: true }).click()
+      const prefix = replace ? '# existing project script\n' : original + '\n\n'
+      await expect.poll(source).toBe(prefix + code.trimEnd())
+      save(label + '-applied.py', await source())
+    } else {
+      await card.click()
+      await expect(editor).toContainText('sha256', { timeout: 6000 })
+    }
     await expect(page.getByLabel('脚本保存路径', { exact: true })).toHaveValue(language === 'R' ? /\.R$/i : /\.py$/i)
     await expect(chat).toHaveValue('请保留当前项目的分析草稿')
     const before = readdirSync(workspace)
@@ -119,6 +149,11 @@ test('transfer literature methods and figures from four project PDFs to independ
       copyFileSync(join(workspace, file), info.outputPath(file))
       console.log('file', file)
       await page.screenshot({ path: info.outputPath(label + '-done.png') })
+      if (language === 'Python') {
+        await editor.press('ControlOrMeta+z')
+        await expect.poll(source).toBe(original)
+        expect(dawn.requests).toHaveLength(requests)
+      }
       return file
     } finally {
       save('kernel.txt', await output())
@@ -141,6 +176,9 @@ test('transfer literature methods and figures from four project PDFs to independ
   await shot('02-map')
   const derived = await send('02-diversity', 'R', /^dawn-diversity-.*\.csv$/)
   expect(readFileSync(join(workspace, derived), 'utf8').trim().split('\n')).toHaveLength(71)
+  await page.getByLabel('切换脚本', { exact: true }).click()
+  await page.locator('.studio-tabs button').first().click()
+  await expect.poll(source).toBe(original)
   await open(/alpine grassland AGB/i)
   await methods('forest', '03-forest')
   await choose(derived, 'Python')
@@ -190,7 +228,9 @@ test('transfer literature methods and figures from four project PDFs to independ
     await dialog.locator('summary').filter({ hasText: '轴标题、配色与字号' }).click()
     await dialog
       .getByLabel('图标题', { exact: true })
-      .fill(trend ? 'Mite diversity along the moisture gradient' : 'Mite diversity by shrub density and microtopography')
+      .fill(
+        trend ? 'Mite diversity along the moisture gradient' : 'Mite diversity by shrub density and microtopography',
+      )
     await dialog.getByLabel('X 轴标题').fill(trend ? 'Substrate water content (g/L)' : 'Shrub density')
     await dialog.getByLabel('Y 轴标题').fill('Shannon diversity (ln)')
     await shot(label + '-style')

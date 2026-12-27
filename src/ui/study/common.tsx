@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { $lang } from '../i18n/index.js'
+import { textCount, pageCount } from './catalog.js'
 import { Button } from '../primitives.js'
 import { 关闭图标 } from '../icons.js'
 import type { StudyPaper, StudyMarkKind } from './types.js'
@@ -19,7 +20,7 @@ export const kindLabel = (kind: StudyMarkKind) =>
   })[kind]
 export const coverage = (p: StudyPaper) => {
   if (!p.hasPdf) return p.abstract ? x('仅摘要', 'Abstract') : x('仅题录', 'Metadata')
-  return p.pages.filter((pg) => pg.text.trim()).length + ' / ' + p.pages.length + x(' 页可检索', ' searchable')
+  return textCount(p) + ' / ' + pageCount(p) + x(' 页可检索', ' searchable')
 }
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)

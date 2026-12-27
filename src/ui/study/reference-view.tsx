@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../primitives.js'
-import { goLabel, x } from './common.js'
-import { downloadText } from './storage.js'
+import { goLabel, x, message } from './common.js'
+import { downloadText, visitPapers } from './storage.js'
 import type { ReadyResearch } from './research.js'
 import type { StudyPaper } from './types.js'
 import { createIndex, sharedReferences, type Network, type Relation, type HandLink } from './reference-index.js'
@@ -95,31 +95,33 @@ export function ReferenceDesk(props: ReadyResearch) {
     [title, search] = useState(''),
     [note, explain] = useState('')
   const index = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers])
+  const [failure, fail] = useState('')
   useEffect(() => {
     set(undefined)
+    fail('')
+    const controller = new AbortController()
+    const { signal } = controller
     const { graph, index: scan, add } = createIndex(papers)
-    let i = 0,
-      live = true
-    const step = () => {
-      if (!live) return
-      const start = performance.now()
-      while (i < papers.length) {
-        scan(papers[i++]!)
-        if (performance.now() - start > 10) {
-          setTimeout(step, 0)
-          return
-        }
-      }
-      for (const r of state.links)
-        if (index.has(r.from) && index.has(r.to)) add({ ...r, label: r.note, page: 0, text: r.note })
-      set(graph)
-    }
-    const timer = setTimeout(step, 0)
+    const timer = setTimeout(() => {
+      void visitPapers(papers, signal, props.active, (paper) => {
+        scan(paper)
+        return true
+      })
+        .then(() => {
+          if (signal.aborted) return
+          for (const r of state.links)
+            if (index.has(r.from) && index.has(r.to)) add({ ...r, label: r.note, page: 0, text: r.note })
+          set(graph)
+        })
+        .catch((e) => {
+          if (!signal.aborted) fail(message(e))
+        })
+    }, 0)
     return () => {
-      live = false
+      controller.abort()
       clearTimeout(timer)
     }
-  }, [papers, index, state.links])
+  }, [papers, index, state.links, props.active])
   const current = index.get(initialPaper) ?? papers[0]
   const missing = useMemo(() => (network ? sharedReferences(network) : []), [network])
   const ranking = useMemo(
@@ -134,6 +136,7 @@ export function ReferenceDesk(props: ReadyResearch) {
             .sort((a, b) => b.n - a.n || b.p.year.localeCompare(a.p.year)),
     [network, papers],
   )
+  if (failure) return <p role="alert">{failure}</p>
   if (!network) return <p className="ex-empty">{x('正在本机核对参考文献…', 'Indexing references on this device…')}</p>
   if (!current)
     return (

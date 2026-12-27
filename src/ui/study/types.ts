@@ -24,6 +24,16 @@ export interface StudyPaper {
   abstract: string
   tags: string[]
   pages: StudyPage[]
+  /** Catalog projection only. A deferred paper must be loaded before using its text. */
+  deferred?: {
+    pages: number
+    searchable: number
+    ocr: number
+    sparse: boolean
+    restore: boolean
+    revisions: number
+    headings: { page: number; heading: string }[]
+  }
   /** One previous native parsing result. Omitted from search and model material. */
   priorLayout?: StudyPage[]
   hasPdf: boolean
@@ -61,7 +71,11 @@ export interface StudyReaderProps {
   page: number
   marks: StudyMark[]
   onPage: (page: number) => void
-  onApply?: (clip: StudyClip, plan:'method'|'figure',procedure?:import('./procedure.js').ProcedureSelection) => void
+  onApply?: (
+    clip: StudyClip,
+    plan: 'method' | 'figure',
+    procedure?: import('./procedure.js').ProcedureSelection,
+  ) => void
   onClip: (clip: StudyClip, action: 'save' | 'ask' | 'pin' | 'quote' | 'translate') => void
   onText: (page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult) => void
   ocr: (pngBase64: string) => Promise<PdfOcrResult>

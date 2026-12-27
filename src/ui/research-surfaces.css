@@ -341,3 +341,74 @@
 .lit-review .control { width: 100%; }
 .lit-review textarea { height: 28vh; resize: vertical; font-family: var(--dawn-font-mono); }
 .lit-review .lit-actions { justify-content: space-between; }
+.lit-revision {
+  width: min(850px, 92vw);
+  font-size: var(--dawn-fs-sub);
+  line-height: 1.55;
+  overflow: auto;
+}
+.lit-revision-modes, .lit-revision label, .lit-joint-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-2);
+  flex-wrap: wrap;
+}
+.lit-revision-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: var(--dawn-space-3);
+}
+.lit-revision-grid > * {
+  margin: 0;
+  min-width: 0;
+  border: var(--dawn-hairline) solid var(--dawn-stroke-3);
+  border-radius: var(--dawn-radius-md);
+  padding: var(--dawn-space-3);
+}
+.lit-revision section > * + * { margin-top: var(--dawn-space-2); }
+.lit-revision summary, .lit-revision label { cursor: pointer; }
+.lit-revision .lit-paper-checks label { flex-wrap: nowrap; }
+.lit-revision .lit-paper-checks { max-height: 15vh; overflow: auto; }
+.lit-revision summary, .lit-revision figcaption, .lit-paper-checks span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lit-revision figcaption { color: var(--dawn-text-2); }
+.lit-revision pre {
+  max-height: 22vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--dawn-font-mono);
+}
+.lit-revision img {
+  display: block;
+  width: 100%;
+  height: clamp(125px, 23vh, 280px);
+  object-fit: contain;
+}
+.lit-revision footer { border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); padding-top: var(--dawn-space-3); }
+.lit-revision footer > span { color: var(--dawn-text-2); }
+.lit-revision [role=alert] { color: var(--dawn-text-1); font-weight: var(--dawn-weight-semibold); }
+.lit-revision input.control[type="checkbox"], .lit-joint-confirm input.control[type="checkbox"] {
+  width: auto;
+  min-height: auto;
+  padding: 0;
+}
+.lit-joint-confirm {
+  color: var(--dawn-text-2);
+  font-size: var(--dawn-fs-sub);
+  padding: var(--dawn-space-2);
+}
+.lit-diff-check {
+  padding: var(--dawn-space-2) var(--dawn-space-3);
+  border-left: 2px solid var(--dawn-accent);
+  font-size: var(--dawn-fs-sub);
+  color: var(--dawn-text-2);
+  max-height: 18vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.lit-diff-check summary { cursor: pointer; }
+.lit-diff-check p { margin: var(--dawn-space-1) 0 0; }

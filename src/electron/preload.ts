@@ -139,6 +139,7 @@ contextBridge.exposeInMainWorld("dawn", {
   },
 })
 
+import { sendProject } from './literature-stream.js'
 import { literatureChannels as literature, type LiteratureHost, type LiteratureReference } from '../protocol/literature-window.js'
 
 function literaturePreferences() {
@@ -151,7 +152,30 @@ function literaturePreferences() {
   } catch { return null }
 }
 
+let project: { id: string; cancel(): void } | undefined
+window.addEventListener('pagehide', () => project?.cancel())
 const literatureHost: LiteratureHost = {
+  columns: id => ipcRenderer.invoke(literature.columns, id),
+  setAnalysisBusy: busy => ipcRenderer.invoke(literature.analysisBusy, busy),
+  async openProject(source, pull) {
+    if (project) throw Error('请等待当前项目文献传输完成')
+    const { port1, port2 } = new MessageChannel()
+    const { done, cancel } = sendProject(port1, source.projectPapers.files.length, pull)
+    project = { id: source.projectPapers.id, cancel }
+    try {
+      try {
+        ipcRenderer.postMessage(literature.project, { source, preferences: literaturePreferences() }, [port2])
+      } catch {
+        cancel()
+      }
+      await done
+    } finally {
+      project = undefined
+    }
+  },
+  cancelProject(id) {
+    if (project?.id === id) project.cancel()
+  },
   open: source => ipcRenderer.invoke(literature.open, source, literaturePreferences()),
   setTarget: (target, sessionId) => ipcRenderer.invoke(literature.target, target, sessionId),
   evidence: item => ipcRenderer.invoke(literature.evidence, item, literaturePreferences()),

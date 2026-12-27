@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react"
-import { projectPaperBytes, projectPaperLimit, type ProjectPapers } from "../protocol/literature-window.js"
+import { useLayoutEffect, useMemo, useState } from "react"
+import { useStore } from "@nanostores/react"
+import { projectPaperBlock, projectPaperBytes, projectPaperLimit, type ProjectChunk, type ProjectPapers } from "../protocol/literature-window.js"
 import { 扫引用, 护住粘贴的艾特 } from "../files/mentions.js"
 import { relativeFilePath } from "./file-navigation.js"
 import type { FileContent, 行操作 } from "./files.js"
-import { usePdfReadingContext } from "./pdf-reading-context.js"
+import { createProjectTransfer, usePdfReadingContext } from "./pdf-reading-context.js"
 import { Button } from "./primitives.js"
 import { t, tf } from "./i18n/index.js"
 
@@ -39,7 +40,7 @@ export async function projectPaperBundle(
   client: NonNullable<ReturnType<typeof usePdfReadingContext>>["client"] | undefined,
   signal: AbortSignal,
   progress: (file: string, index: number) => void,
-): Promise<ProjectPapers> {
+) {
   if (!paths.length || paths.length > projectPaperLimit || paths.some((path) => !projectPdf(root, path)))
     throw Error(t("请在当前项目内选择 1 到 20 篇 PDF"))
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([identity, root])))
@@ -51,72 +52,97 @@ export async function projectPaperBundle(
       .at(-1)
       ?.replace(/[\u0000-\u001f]/g, " ")
   const label = leaf(root)?.slice(0, 96) || "PDF"
-  const files: ProjectPapers["files"] = []
-  let bytes = 0
-  for (const [i, path] of paths.entries()) {
-    signal.throwIfAborted()
-    const name = leaf(path) || "paper.pdf"
-    progress(name, i + 1)
-    const content = await read(path)
-    if (content.kind !== "pdf") throw Error(tf("无法读取为 PDF：{0}", name))
-    const { range } = content
-    try {
+  const selected = paths.slice()
+  const files = selected.map((path) => ({ name: leaf(path) || "paper.pdf" }))
+  const projectPapers: ProjectPapers = { id: crypto.randomUUID(), label, key, files }
+  // The study window pulls only when ready to consume the next block. Keep
+  // exactly one preview alive, and never send a range token or backend path.
+  async function* packets(): AsyncGenerator<ProjectChunk, void> {
+    let bytes = 0
+    for (const [i, path] of selected.entries()) {
       signal.throwIfAborted()
-      bytes += range?.length ?? content.bytes
-      if (bytes > projectPaperBytes) throw Error(t("所选 PDF 总计超过 100 MiB，请分批打开，或在文献库直接导入"))
-      let base64 = content.base64
-      if (range) {
-        if (!client) throw Error(t("请在文献窗口直接导入这份大型 PDF"))
-        // Multiple of three: each intermediate base64 block is unpadded.
-        const chunks: string[] = [],
-          block = 768 * 1024
-        for (let begin = 0; begin < range.length; begin += block) {
-          signal.throwIfAborted()
-          const end = Math.min(begin + block, range.length)
-          const { data } = await client.get<{ data: string }>("readPdfRange", { token: range.token, begin, end })
-          if (data.length !== 4 * Math.ceil((end - begin) / 3)) throw Error(tf("无法读取为 PDF：{0}", name))
-          chunks.push(data)
-        }
-        base64 = chunks.join("")
+      const name = files[i]!.name
+      progress(name, i + 1)
+      const content = await read(path)
+      if (content.kind !== "pdf") throw Error(tf("无法读取为 PDF：{0}", name))
+      const { range } = content
+      let released = false
+      const release = () => {
+        if (!range || !client || released) return
+        released = true
+        signal.removeEventListener("abort", release)
+        void client.get("closePdfRange", { token: range.token }).catch(() => {})
       }
-      if (!base64) throw Error(tf("无法读取为 PDF：{0}", name))
-      files.push({ name, base64 })
-    } finally {
-      if (range && client) await client.get("closePdfRange", { token: range.token }).catch(() => {})
+      if (range && client) signal.addEventListener("abort", release, { once: true })
+      try {
+        signal.throwIfAborted()
+        const length = range?.length ?? content.bytes
+        if (!Number.isSafeInteger(length) || length <= 0) throw Error(tf("无法读取为 PDF：{0}", name))
+        bytes += length
+        if (bytes > projectPaperBytes) throw Error(t("所选 PDF 总计超过 100 MiB，请分批打开，或在文献库直接导入"))
+        if (range && !client) throw Error(t("请在文献窗口直接导入这份大型 PDF"))
+        for (let begin = 0; begin < length; begin += projectPaperBlock) {
+          signal.throwIfAborted()
+          const end = Math.min(begin + projectPaperBlock, length)
+          const data = range
+            ? (await client!.get<{ data: string }>("readPdfRange", { token: range.token, begin, end })).data
+            : content.base64.slice((begin / 3) * 4, Math.ceil(end / 3) * 4)
+          signal.throwIfAborted()
+          const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
+          if (data.length % 4 || (data.length / 4) * 3 - padding !== end - begin)
+            throw Error(tf("无法读取为 PDF：{0}", name))
+          // Release before parsing starts, even if the next pull is minutes away.
+          if (end === length) release()
+          yield { data, end: end === length }
+        }
+      } finally {
+        release()
+      }
     }
   }
-  signal.throwIfAborted()
-  return { label, key, files }
+  const stream = packets()
+  return {
+    projectPapers,
+    async pull() {
+      signal.throwIfAborted()
+      const packet = await stream.next()
+      if (packet.done) throw Error("PDF transfer finished")
+      return packet.value
+    },
+    close: () => stream.return(),
+  }
 }
 
 export function useProjectLiterature({ identity, root, read, paths, insert, note }: OpenOptions) {
   const context = usePdfReadingContext()
   const owner = JSON.stringify([identity, root, context?.sessionId])
   const [selection, select] = useState<string[]>([])
-  const [progress, inform] = useState("")
-  const active = useRef<AbortController | undefined>(undefined)
+  const shared = context?.transfer
+  const transfer = useMemo(() => shared ?? createProjectTransfer(), [shared])
+  const progress = useStore(transfer)?.progress ?? ""
   useLayoutEffect(() => {
     select((rows) => (rows.length ? [] : rows))
-    inform("")
-    return () => {
-      active.current?.abort()
-      active.current = undefined
-    }
-  }, [owner])
+    const job = transfer.get()
+    if (job && job.owner !== owner) job.controller.abort()
+    if (!shared) return () => transfer.get()?.controller.abort()
+  }, [owner, shared, transfer])
   const host = window.literatureHost
   if (!host || !read || !root || !paths) return
   function toggle(path: string) {
-    if (active.current) return
+    if (transfer.get()) return
     if (selection.includes(path)) select(selection.filter((p) => p !== path))
     else if (selection.length >= projectPaperLimit) note(t("请在当前项目内选择 1 到 20 篇 PDF"))
     else select([...selection, path])
   }
   async function open(batch: string[]) {
-    if (active.current || !host || !read) return
+    if (transfer.get() || !host || !read) return
     const controller = new AbortController()
-    active.current = controller
+    const inform = (progress: string) => {
+      if (!controller.signal.aborted) transfer.set({ owner, controller, progress })
+    }
     try {
-      const projectPapers = await projectPaperBundle(
+      inform(tf("准备文献 {0}/{1} · {2}", 0, batch.length, "PDF"))
+      const source = await projectPaperBundle(
         identity,
         root,
         batch,
@@ -125,16 +151,22 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
         controller.signal,
         (name, i) => inform(tf("准备文献 {0}/{1} · {2}", i, batch.length, name)),
       )
-      controller.signal.throwIfAborted()
-      await host.open({ projectPapers, origin: context?.origin })
-      if (!controller.signal.aborted && batch === selection) select([])
+      const cancel = () => host.cancelProject(source.projectPapers.id)
+      controller.signal.addEventListener("abort", cancel, { once: true })
+      try {
+        controller.signal.throwIfAborted()
+        await host.openProject({ projectPapers: source.projectPapers, origin: context?.origin }, source.pull)
+        if (!controller.signal.aborted && batch === selection) select([])
+      } finally {
+        controller.signal.removeEventListener("abort", cancel)
+        // A late preview response still enters the generator's finally block.
+        void source.close().catch(() => {})
+      }
     } catch (e) {
       if (!controller.signal.aborted) note(e instanceof Error ? e.message : String(e))
     } finally {
-      if (active.current === controller) {
-        active.current = undefined
-        inform("")
-      }
+      controller.abort()
+      if (transfer.get()?.controller === controller) transfer.set(undefined)
     }
   }
   return {
@@ -144,7 +176,8 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
     progress,
     allows: (path: string) => projectPdf(root, path),
     clear: () => {
-      if (active.current) active.current.abort()
+      const job = transfer.get()
+      if (job) job.controller.abort()
       else select([])
     },
     insert: insert

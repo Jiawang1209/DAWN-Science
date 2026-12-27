@@ -16,10 +16,17 @@ export interface LiteratureTarget {
 export const studyMissing = ['', 'NA', 'N/A', 'NaN', 'null', 'NULL'] as const
 export const projectPaperLimit = 20
 export const projectPaperBytes = 100 * 1024 * 1024
+// 3-byte alignment permits slicing small inline previews without decoding on the host.
+export const projectPaperBlock = 768 * 1024
+export interface ProjectChunk {
+  data: string
+  end: boolean
+}
 export interface ProjectPapers {
+  id: string
   label: string
   key: string
-  files: { name: string; base64: string }[]
+  files: { name: string }[]
 }
 export interface LiteratureOpen {
   origin?: string | undefined
@@ -78,6 +85,9 @@ export interface LinkedEvidence extends AnalysisExcerpt {
   fingerprint: string
 }
 export interface LiteratureBridge {
+  onAnalysisBusy(callback: (busy: boolean) => void): () => void
+  readProject(id: string): Promise<ProjectChunk>
+  cancelProject(id: string): void
   zotero(request: import('./study-zotero.js').ZoteroRequest): Promise<import('./study-zotero.js').ZoteroResult>
   columns(target: LiteratureTarget): Promise<StudyDataset | null>
   onEvidence(callback: (excerpt: LinkedEvidence) => void): () => void
@@ -97,6 +107,10 @@ export interface LiteratureBridge {
 /** Exposed in the analysis window only. Delivery is acknowledged after
  * checking the displayed project/session again in the receiving renderer. */
 export interface LiteratureHost {
+  columns(targetId: string): Promise<StudyDataset | null>
+  setAnalysisBusy(busy: boolean): Promise<void>
+  openProject(source: { projectPapers: ProjectPapers; origin?: string | undefined }, pull: () => Promise<ProjectChunk>): Promise<void>
+  cancelProject(id: string): void
   open(source?: LiteratureOpen): Promise<void>
   setTarget(target: LiteratureTarget | null, localSession?: string): Promise<void>
   evidence(excerpt: AnalysisExcerpt): Promise<void>
@@ -113,6 +127,7 @@ declare global {
 
 export const literatureChannels = {
   open: 'dawn:literature:open',
+  project: 'dawn:literature:project',
   columns: 'dawn:literature:columns',
   evidence: 'dawn:literature:evidence',
   catalog: 'dawn:literature:catalog',
@@ -120,6 +135,7 @@ export const literatureChannels = {
   attachment: 'dawn:literature:attachment',
   search: 'dawn:literature:search',
   active: 'dawn:literature:active',
+  analysisBusy: 'dawn:literature:analysisBusy',
   target: 'dawn:literature:target',
   send: 'dawn:literature:send',
   delivered: 'dawn:literature:delivered',

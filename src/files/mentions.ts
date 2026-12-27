@@ -1,4 +1,4 @@
-import { splitLinkedScriptPrompt, splitPlot } from "../protocol/script-context.js"
+import { splitLinkedScriptPrompt, splitPlot, splitStudyReview } from "../protocol/script-context.js"
 import { 认内核快捷, type 快捷语言 } from "../kernel/shortcuts.js"
 
 /**
@@ -38,7 +38,7 @@ export const 尾随标点 = /[.,;:!?。，；：！？)）\]】」』>]+$/
  * 只认形状，不验存在——存在与否在发送那一刻问文件系统。
  */
 export function 扫引用(text: string, options?: { repeated: boolean }): 引用[] {
-  text = splitLinkedScriptPrompt(text)?.instruction ?? text
+  text = splitLinkedScriptPrompt(text)?.instruction ?? splitStudyReview(text)?.instruction ?? text
   const 见过 = new Set<string>()
   const 出: 引用[] = []
   for (const m of text.matchAll(引用令牌)) {
@@ -88,7 +88,7 @@ export async function 展开引用(text: string, 查: 查路径, host?: string):
     refs.push({ path: r.path, kind })
   }
   if (refs.length === 0) return { text, refs }
-  const linked = splitLinkedScriptPrompt(text)
+  const linked = splitLinkedScriptPrompt(text) ?? splitStudyReview(text)
   const instruction = linked?.instruction ?? text
   const envelope = linked ? text.slice(instruction.length) : ""
   return { text: `${instruction}\n\n${refs.map((r) => 引用标记(r, host)).join("\n")}${envelope}`, refs }
@@ -108,7 +108,7 @@ export function 护住粘贴的艾特(text: string): string {
 }
 /** 生成的脚本包保存原始代码；其中的 word-joiner 不是输入框粘贴标记。 */
 export function 剥掉粘贴标记(text: string): string {
-  const linked = splitLinkedScriptPrompt(text)
+  const linked = splitLinkedScriptPrompt(text) ?? splitStudyReview(text)
   if (!linked) return text.replaceAll(粘贴标记, "")
   return linked.instruction.replaceAll(粘贴标记, "") + text.slice(linked.instruction.length)
 }

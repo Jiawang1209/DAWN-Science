@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { BrowserWindow, dialog, Menu, type IpcMainInvokeEvent } from 'electron'
 import { inspectStudyDataset } from '../files/literature-import.js'
 import { PdfOcrService } from '../files/image-ocr.js'
-import { literatureChannels as channels, type LiteratureTarget } from '../protocol/literature-window.js'
+import { literatureChannels as channels, type LiteratureTarget, type StudyDataset } from '../protocol/literature-window.js'
 import { textContextMenuItems } from './text-context-menu.js'
 import {
   analysisExcerpt,
@@ -38,6 +38,8 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   let loading: Promise<void> | undefined
   let target: LiteratureTarget | null = null
   let localSession: string | undefined
+  let analysisBusy = false
+  let pickColumns: ((parent: BrowserWindow, id: unknown) => Promise<StudyDataset | null>) | undefined
   const receipts = new Map<string, (error?: string) => void>()
 
   function checkHost(event: IpcMainInvokeEvent) {
@@ -136,11 +138,13 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     contents.on('did-finish-load', () => {
       if (!host.isDestroyed()) host.webContents.send(channels.active, true)
       contents.send(channels.target, target)
+      contents.send(channels.analysisBusy, analysisBusy)
     })
     win.once('closed', () => {
       cancelPage()
       if (study !== win) return
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
+      pickColumns = undefined
       study = undefined
       target = null
       localSession = undefined
@@ -148,8 +152,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       if (!host.isDestroyed()) host.webContents.send(channels.active, false)
     })
     let picking = false
-    contents.ipc.handle(channels.columns, async (event, id: unknown) => {
-      check(event)
+    pickColumns = async (parent, id) => {
       const sessionId = localSession
       const signal = jobs.signal
       const root = sessionId && options.localWorkspace(sessionId)
@@ -162,7 +165,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       if (picking) throw Error('请先完成本次选择')
       picking = true
       try {
-        const result = await dialog.showOpenDialog(win, {
+        const result = await dialog.showOpenDialog(parent, {
           title: '从当前项目选择数据，仅读取列名和统计概览',
           properties: ['openFile', 'noResolveAliases'],
           defaultPath: root,
@@ -181,6 +184,10 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       } finally {
         picking = false
       }
+    }
+    contents.ipc.handle(channels.columns, (event, id: unknown) => {
+      check(event)
+      return pickColumns!(win, id)
     })
     contents.ipc.handle(channels.send, (event, id: unknown, raw: unknown) => {
       check(event)
@@ -285,9 +292,49 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     return win
   }
 
+  ipc.handle(channels.columns, (event, id: unknown) => {
+    checkHost(event)
+    if (!pickColumns || !study || study.isDestroyed()) throw Error('请先打开文献窗口')
+    return pickColumns(host, id)
+  })
+  ipc.handle(channels.analysisBusy, (event, busy: unknown) => {
+    checkHost(event)
+    if (typeof busy !== 'boolean' || busy === analysisBusy) return
+    analysisBusy = busy
+    if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy)
+  })
+  // Hand off a fresh, renderer-to-renderer port. No PDF bytes, paths or
+  // workbench commands are ever routed through this handler.
+  ipc.on(channels.project, async (event, packet: unknown) => {
+    const port = event.ports[0]
+    if (!port) return
+    try {
+      if (event.ports.length !== 1 || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
+        throw Error()
+      const { source, preferences } = packet as { source: unknown; preferences: unknown }
+      const parsed = literatureOpen.parse(source)
+      if (!parsed.projectPapers) throw Error()
+      const win = study ?? open(preferences)
+      await loading
+      if (win.isDestroyed() || study !== win || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
+        throw Error()
+      win.webContents.postMessage(channels.open, parsed, [port])
+      if (!options.hidden) {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+      }
+    } catch {
+      for (const pending of event.ports) {
+        pending.postMessage('stop')
+        pending.close()
+      }
+    }
+  })
   ipc.handle(channels.open, async (event, raw: unknown, preferences: unknown) => {
     checkHost(event)
     const source = raw === undefined ? undefined : literatureOpen.parse(raw)
+    if (source?.projectPapers) throw Error('请从项目文件夹打开文献')
     const win = study ?? open(preferences)
     await loading
     if (win.isDestroyed()) throw Error('文献窗口已关闭')
@@ -329,7 +376,11 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   host.webContents.on('did-start-loading', () => {
     target = null
     localSession = undefined
-    if (study && !study.isDestroyed()) study.webContents.send(channels.target, null)
+    analysisBusy = false
+    if (study && !study.isDestroyed()) {
+      study.webContents.send(channels.target, null)
+      study.webContents.send(channels.analysisBusy, false)
+    }
   })
   host.webContents.on('did-finish-load', () => {
     if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)

@@ -1,11 +1,12 @@
 import { z } from 'zod'
-import { projectPaperBytes, projectPaperLimit } from '../protocol/literature-window.js'
+import { projectPaperLimit } from '../protocol/literature-window.js'
 
 const page = z.number().int().nonnegative().max(100_000)
 const paperId = z.string().min(1).max(512)
 const projectPapers = z
   .object({
-    // Already-authorized preview bytes only. No reusable capability or path.
+    // Only the manifest travels through the main process. Never accept payloads here.
+    id: z.uuid(),
     label: z
       .string()
       .min(1)
@@ -20,7 +21,6 @@ const projectPapers = z
               .string()
               .max(512)
               .regex(/^[^/\\\u0000-\u001f]+\.pdf$/i),
-            base64: z.string().min(1).max(140_000_000),
           })
           .strict(),
       )
@@ -28,14 +28,6 @@ const projectPapers = z
       .max(projectPaperLimit),
   })
   .strict()
-  .refine(({ files }) => {
-    let total = 0
-    for (const { base64 } of files) {
-      if (base64.length % 4) return false
-      total += (base64.length / 4) * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0)
-    }
-    return total <= projectPaperBytes
-  })
 export const literatureOpen = z
   .object({
     // Passed by the analysis renderer from an already-authorized preview. A

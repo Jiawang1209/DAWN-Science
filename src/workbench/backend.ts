@@ -29,6 +29,7 @@ import type { ResponseOf } from '../protocol/index.js'
 import { TransferBatches } from "../remote/transfer-batches.js"
 import { missingFile } from "../remote/transfer-io.js"
 import {DeliveryService, type DeliveryOptions} from '../delivery/service.js'
+import { splitStudyReview } from '../protocol/script-context.js'
 import { withSessionContext } from './session-input-context.js'
 import { RoleModelsSchema } from '../protocol/planner.js'
 import { arrangementRequestContent, isFourRoleRequest } from '../protocol/task-arrangement.js'
@@ -4407,7 +4408,10 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
       // 你不在场时在内核里跑过的（笔记本，spec §4）：拼进模型看的那份，转录里仍只是你那句话
       // An isolated Planner may use a different provider. Keep incidental notebook
       // output for the next ordinary turn and preserve the host planning header.
-      const 攒的 = as === "user" && !fourRole ? 缓冲前缀(sessionId) : undefined
+      // A paper review carries its own explicit source material. Leave unrelated
+      // kernel output for the next analysis turn and keep it out of title generation.
+      const review = as === 'user' ? splitStudyReview(data) : undefined
+      const 攒的 = as === "user" && !fourRole && !review ? 缓冲前缀(sessionId) : undefined
       const 带前缀 = withSessionContext(发出去的, 攒的)
       /**
        * **忙着发的话先进待发单，送到那一刻才进转录**（2026-09-23，学自 Codex）。
@@ -4457,8 +4461,8 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
             ...(objective ? { objective } : {}),
             ...(附图.length ? { images: 附图 } : {}),
           })
-          不在场缓冲.delete(sessionId)
-          autoTitles.start(sessionId, data)
+          if (!review) 不在场缓冲.delete(sessionId)
+          autoTitles.start(sessionId, review?.instruction ?? data)
           const withdrawn = 交回排着的(sessionId, 没排回, (停止次数.get(sessionId) ?? 0) !== 停过)
           return withdrawn.length ? { withdrawn } : {}
         }
@@ -4488,13 +4492,13 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
           sessions.write(sessionId, 带前缀, as, 附图, behavior, queueId, !!direct, roleModels)
         }
         // **写成功了才清**：写失败（没租约、会话不在）时那几段还得留着，下一次再带
-        if (!fourRole) 不在场缓冲.delete(sessionId)
+        if (!fourRole && !review) 不在场缓冲.delete(sessionId)
         // 用户的发言回灌进事件流，**界面不做本地乐观追加**——
         // 事件流是对话的唯一事实来源，两条路各写一半迟早对不上。
         // PTY 会话由中枢自行忽略：终端本来就会回显，再补一条是重复。
         if (as === "user" && queueId) {
           // 转录与记账都等 `queue_delivered`；名字照定（会话一般早有名字，这里只是不漏）
-          autoTitles.start(sessionId, data)
+          autoTitles.start(sessionId, review?.instruction ?? data)
         } else if (as === "user") {
           /**
            * **第一句话定名字**（2026-08-10）。写在这里而不是运行时里：
@@ -4505,7 +4509,7 @@ export function createWorkbenchBackend(opts: WorkbenchBackendOptions): DesktopBa
            * 先读后写有窗口，而「第二句话把标题改掉了」的症状是
            * 侧栏上的名字会自己变，人会以为点错了会话。
            */
-          autoTitles.start(sessionId, data)
+          autoTitles.start(sessionId, review?.instruction ?? data)
           /**
            * **转录里存缩略图，不存原图**（协议 4.14，2026-08-13）。
            *

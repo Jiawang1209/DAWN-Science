@@ -30,7 +30,9 @@ import { commonPaper, type StudyDoc } from './workspace-helpers.js'
 import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook } from './collection.js'
 import { StudyDiscussion, useStudyAI } from './assistant.js'
-import { readAll, readOne, writeRecords, downloadText } from './storage.js'
+import { catalogRow, pageCount } from './catalog.js'
+import { useContent } from './use-content.js'
+import { readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
 import { buildMaterials, emptyPaper, indexText, studyBibliography } from './model.js'
 import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps } from './types.js'
 
@@ -61,21 +63,45 @@ const loading = () => <Loader label={x('正在打开…', 'Opening…')} />
 type Job = { abort: AbortController; label: string; paused: boolean }
 const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
 export function StudyWorkspace() {
-  const [ready, setReady] = useState<{ papers: StudyPaper[]; marks: StudyMark[] }>()
+  const [ready, setReady] = useState<Directory>()
   const [err, error] = useState('')
+  const active = useRef(false)
+  const isAnalyzing = useMemo(() => () => active.current, [])
   useEffect(() => {
     document.title = x('DAWN Science · 文献', 'DAWN Science · Literature')
-    void Promise.all([readAll('papers'), readAll('marks')])
-      .then(([papers, marks]) => setReady({ papers, marks }))
-      .catch((e) => error(message(e)))
-  }, [])
-  return ready ? <Desk initial={ready} /> : err ? <p role="alert">{err}</p> : loading()
+    const controller = new AbortController()
+    const off = window.literature?.onAnalysisBusy?.((busy) => {
+      active.current = busy
+    })
+    void readDirectory(controller.signal, isAnalyzing, setReady).catch((e) => {
+      if (!controller.signal.aborted) error(message(e))
+    })
+    return () => {
+      controller.abort()
+      off?.()
+    }
+  }, [isAnalyzing])
+  return err ? <p role="alert">{err}</p> : ready ? <Desk initial={ready} active={isAnalyzing} /> : loading()
 }
 
-function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[] } }) {
-  const [papers, list] = useState(initial.papers)
-  const catalog = useRef(papers)
-  const [marks, updateMarks] = useState(() => initial.marks.sort((a, b) => b.createdAt - a.createdAt))
+function Desk({ initial, active }: { initial: Directory; active: () => boolean }) {
+  const [rows, list] = useState(initial.papers)
+  const catalog = useRef(rows)
+  const [owners, updateMarks] = useState(initial.owners)
+  const received = useRef(initial)
+  const indexing = initial.papers.length + initial.owners.length < initial.total || received.current !== initial
+  const indexingRef = useRef(indexing)
+  useEffect(() => {
+    // Keep edits to already visible rows as subsequent directory pages arrive.
+    const before = received.current
+    if (before !== initial) {
+      received.current = initial
+      catalog.current = [...catalog.current, ...initial.papers.slice(before.papers.length)]
+      list(catalog.current)
+      updateMarks((prev) => [...prev, ...initial.owners.slice(before.owners.length)])
+    }
+    indexingRef.current = initial.papers.length + initial.owners.length < initial.total
+  }, [initial])
   const [nav, navigate] = useState(savedNav)
   const projectTopics = useRef<Record<string, string>>(nav.projectTopics ?? {})
   // Per-window provenance, separate from reusable library topics and persisted navigation.
@@ -103,7 +129,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [screen, screening] = useState(false)
   const [group, discuss] = useState(false)
   const [mapping, map] = useState(false)
-  const [preview, propose] = useState<ReparsePreview>()
+  const [preview, propose] = useState<ReparsePreview & { source: StudyPaper; summary: StudyPaper }>()
   const [metadata, edit] = useState<StudyPaper>()
   const [target, to] = useState<LiteratureTarget | null>(null)
   const [handoff, stage] = useState<Transfer>()
@@ -120,6 +146,43 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     attach = useRef('')
+  const notebook = view === 'library' && filter === 'notes'
+  const demand = useMemo(() => {
+    const ids = new Set<string>()
+    if (view === 'read') {
+      ids.add(nav.active)
+      if (side) ids.add(side.id)
+      if (selected.includes(nav.active)) for (const id of selected) ids.add(id)
+    }
+    if (screen) for (const id of selected) ids.add(id)
+    if (citations) ids.add(citations.id)
+    if (view === 'extract' || view === 'review' || (view === 'explore' && tab === 'terms') || notebook) {
+      const selection = new Set(selected)
+      const annotated = notebook ? new Set(owners.map((o) => o.paperId)) : undefined
+      for (const row of rows) {
+        if (row.archived || (nav.topic && !row.topics?.includes(nav.topic))) continue
+        if (
+          annotated
+            ? annotated.has(row.id)
+            : selected.length
+              ? selection.has(row.id)
+              : row.decisions?.findLast((d) => d.topic === nav.topic)?.status !== 'exclude'
+        )
+          ids.add(row.id)
+      }
+    }
+    if (view === 'explore' && tab === 'questions') {
+      for (const q of research.state?.questions ?? []) {
+        if (q.topic === nav.topic) for (const note of q.evidence) ids.add(note.paperId)
+      }
+    }
+    return ids
+  }, [view, nav.active, nav.topic, selected, side?.id, rows, owners, screen, citations, notebook, research.state, tab])
+  const needMarks =
+    view === 'read' || view === 'extract' || view === 'review' || (view === 'explore' && tab === 'terms') || notebook
+  const content = useContent(rows, owners, demand, needMarks, active, view !== 'explore' || tab !== 'terms')
+  const { papers, marks } = content
+  const waitingForText = !!content.loading
   const visible = useMemo(() => papers.filter((p) => !p.archived), [papers])
   const ordered = useMemo(
     () => (nav.topic ? visible.filter((p) => p.topics?.includes(nav.topic)) : visible),
@@ -142,6 +205,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const forReader = useMemo(() => marks.filter((m) => m.paperId === main?.id), [marks, main?.id])
   const chronological = nav.tabs.map((id) => papers.find((p) => p.id === id)).filter((p): p is StudyPaper => !!p)
   const viewerOpen = view === 'read' && !!main
+  // Hydrating the rest of a project batch must not unmount a ready reader.
+  // Keep group actions unavailable until the entire selection is readable.
+  const keepReader = waitingForText && !group && !side && !!main && !main.deferred &&
+    owners.filter(m => m.paperId === main.id).length === forReader.length
   const page = nav.pages[nav.active] ?? 1
   const handleError = (e: unknown) => problem((prev) => [...prev, message(e)])
   useEffect(() => {
@@ -159,7 +226,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   }, [nav])
   const put = (rows: StudyPaper[]) => {
     const ids = new Set(rows.map((p) => p.id))
-    catalog.current = [...rows, ...catalog.current.filter((p) => !ids.has(p.id))]
+    const summaries = rows.map(catalogRow)
+    if (rows.length === 1 && summaries[0] !== rows[0] && demand.has(rows[0]!.id))
+      content.rememberPaper(summaries[0]!, rows[0]!)
+    catalog.current = [...summaries, ...catalog.current.filter((p) => !ids.has(p.id))]
     list(catalog.current)
   }
   function addToTopic(topic: string) {
@@ -176,7 +246,9 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     void writeRecords([['papers', row.id, row]]).catch(handleError)
   }
   function editMark(m: StudyMark, remove = false) {
-    updateMarks((prev) => [...(remove ? [] : [m]), ...prev.filter((item) => item.id !== m.id)])
+    const owner = { id: m.id, paperId: m.paperId }
+    if (!remove) content.rememberMark(owner, m)
+    updateMarks((prev) => [...(remove ? [] : [owner]), ...prev.filter((item) => item.id !== m.id)])
     restore(remove ? m : undefined)
     void writeRecords([['marks', m.id, remove ? null : m]]).catch(handleError)
   }
@@ -184,15 +256,25 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
     notify(x('已保存到摘录与笔记', 'Saved to notebook'))
   }
+  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined } | null>(null)
+  useEffect(() => {
+    const page = pendingPage.current
+    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text)
+  }, [indexing, rows])
   function open(id: string, n?: number, text?: string) {
+    pendingPage.current = null
     map(false)
     discuss(false)
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) {
+      if (indexingRef.current) {
+        pendingPage.current = { id, n, text }
+        return
+      }
       notify(x('本地库中未找到该版本', 'Version unavailable in this library'))
       return
     }
-    const next = Math.max(1, Math.min(n ?? nav.pages[id] ?? 1, paper.pages.length || 1))
+    const next = Math.max(1, Math.min(n ?? nav.pages[id] ?? 1, pageCount(paper) || 1))
     if (view !== 'read') previous(view)
     navigate((v) => ({
       ...v,
@@ -243,7 +325,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     if (directory) el.setAttribute('webkitdirectory', '')
     el.click()
   }
-  async function runJob(action: (tick: (part: string) => Promise<void>, signal: AbortSignal) => Promise<void>) {
+  async function runJob(action: (tick: (part: string, firstProjectPaper?: boolean) => Promise<void>, signal: AbortSignal) => Promise<void>) {
     if (processing.current) {
       notify(x('请等待当前解析结束后重试', 'Wait for the active import'))
       return
@@ -251,14 +333,23 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     const job: Job = { abort: new AbortController(), label: '', paused: false }
     const signal = job.abort.signal
     processing.current = job
-    const tick = async (label: string) => {
+    const tick = async (label: string, firstProjectPaper = false) => {
       job.label = label
       setBusy({ label, paused: job.paused })
-      await wait(0)
+      // Even the foreground paper yields between pages. Once it is readable,
+      // keep subsequent bulk work at lower priority during active analysis.
+      await wait(active() ? (firstProjectPaper ? 24 : 100) : 0)
       while (job.paused && !signal.aborted) await wait(120)
       signal.throwIfAborted()
     }
     try {
+      // Deduplication needs a complete directory. A queued project transfer
+      // keeps its place while an older library finishes indexing.
+      while (indexingRef.current) {
+        await tick(x('正在准备文献目录…', 'Preparing directory…'))
+        await wait(100)
+      }
+      signal.throwIfAborted()
       await action(tick, signal)
     } catch (e) {
       if (signal.aborted) notify(x('已停止，已保存完成的内容', 'Stopped, completed items retained'))
@@ -277,11 +368,21 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       }
     }
   }
+  async function projectFile(id: string, name: string, signal: AbortSignal) {
+    const parts: Uint8Array<ArrayBuffer>[] = []
+    for (;;) {
+      signal.throwIfAborted()
+      const { data, end } = await window.literature!.readProject(id)
+      signal.throwIfAborted()
+      parts.push(decodePdfBytes(data))
+      if (end) return new File(parts, name, { type: 'application/pdf' })
+    }
+  }
   function ingest(
-    files: (File | { name: string; base64: string })[],
+    files: (File | { name: string })[],
     link = '',
     n?: number,
-    incoming?: { origin: string | undefined; project?: { group: string; key: string } },
+    incoming?: { origin: string | undefined; project?: { group: string; key: string; id: string } },
   ) {
     const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json)$/i.test(f.name))
     if (!choices.length) {
@@ -290,11 +391,16 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     }
     const project = incoming?.project
     const topic = incoming ? (project?.group ?? '') : nav.topic
+    const release = () => { if (project) window.literature?.cancelProject(project.id) }
     void runJob(async (tick, signal) => {
+      if (project) signal.addEventListener('abort', release, { once: true })
       const { parsePDF, fingerprint } = await import('./parse.js')
       const incomingIds = new Set<string>()
+      // Open the first usable paper immediately. Completing a long batch must
+      // not navigate a second time or reset the reader's page, selection or topic.
+      let firstSelection: string[] | undefined
       const include = (id: string) => {
-        setFocus(id)
+        if (!firstSelection) setFocus(id)
         if (!incoming) {
           if (choices.length === 1) open(id, n)
           return
@@ -310,17 +416,26 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           }))
         }
         incomingIds.add(id)
+        if (project && choices.length > 1 && !firstSelection) {
+          firstSelection = [id]
+          navigate(v => ({ ...v, topic }))
+          setFilter('all')
+          search('')
+          select(firstSelection)
+          split(undefined)
+          selectQuote(undefined)
+          open(id, n)
+        }
       }
       let count = 0,
         skipped = 0
       for (const [i, choice] of choices.entries()) {
         const title = i + 1 + ' / ' + choices.length + ' · ' + choice.name
         await tick(title)
+        // A transfer error terminates this batch. A parsing error applies to
+        // one file only and must not prevent the next one from being read.
+        const file = choice instanceof File ? choice : await projectFile(project!.id, choice.name, signal)
         try {
-          const file =
-            'base64' in choice
-              ? new File([decodePdfBytes(choice.base64)], choice.name, { type: 'application/pdf' })
-              : choice
           const topicRow = (p: StudyPaper) => (topic ? { ...p, topics: [...new Set([...(p.topics ?? []), topic])] } : p)
           if (!/\.pdf$/i.test(file.name)) {
             if (file.size > 8_000_000) throw Error('Bibliography > 8 MB')
@@ -346,7 +461,8 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
             include(old.id)
             continue
           }
-          const parsed = await parsePDF(file, hash, file.name, (part) => tick(title + ' · ' + part), signal)
+          const foreground = !!project && incomingIds.size === 0
+          const parsed = await parsePDF(file, hash, file.name, (part) => tick(title + ' · ' + part, foreground), signal)
           signal.throwIfAborted()
           const existing = link ? catalog.current.find((p) => p.id === link) : undefined
           if (link && (!existing || existing.hasPdf)) throw Error(x('附件目标已变更', 'Reference changed'))
@@ -363,7 +479,11 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           handleError(choice.name + ' · ' + message(error))
         }
       }
-      if (incomingIds.size) {
+      if (firstSelection && incomingIds.size > 1) {
+        const ids = [...incomingIds]
+        navigate(v => ({ ...v, tabs: [...new Set([...v.tabs, ...ids.slice(1)])] }))
+        select(previous => previous === firstSelection ? ids : previous)
+      } else if (!firstSelection && incomingIds.size) {
         const ids = [...incomingIds]
         navigate((v) => ({ ...v, topic, tabs: [...new Set([...v.tabs, ...ids])] }))
         search('')
@@ -375,7 +495,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       }
       if (count + skipped)
         notify(x('已导入 ' + count + ' 篇，复用 ' + skipped + ' 篇', 'Imported ' + count + ' · reused ' + skipped))
-    })
+    }).finally(release)
   }
   function receiveCatalog(rows: LiteratureCatalogEntry[]) {
     discover(undefined)
@@ -443,10 +563,11 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   }
   function reparse(id: string, restore: boolean) {
     void runJob(async (tick, signal) => {
-      const paper = catalog.current.find((p) => p.id === id)
-      if (!paper) return
+      const current = catalog.current.find((p) => p.id === id)
+      const paper = await readOne('papers', id)
+      if (!paper || !current) return
       if (restore && paper.priorLayout) {
-        propose(pageUpgrade(paper, paper.priorLayout, true))
+        propose({ ...pageUpgrade(paper, paper.priorLayout, true), source: paper, summary: current })
         return
       }
       const blob = await readOne('files', id)
@@ -457,13 +578,14 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         throw Error(x('PDF 版本不一致，未替换解析', 'Different PDF version. No changes applied.'))
       const parsed = await parsePDF(blob, key, paper.title, tick, signal)
       signal.throwIfAborted()
-      const latest = catalog.current.find((p) => p.id === id)
-      if (latest) propose(pageUpgrade(latest, parsed.pages, false, parsed))
+      const summary = catalog.current.find((p) => p.id === id)
+      const latest = await readOne('papers', id)
+      if (summary && latest) propose({ ...pageUpgrade(latest, parsed.pages, false, parsed), source: latest, summary })
     })
   }
   function ocr(id: string) {
     void runJob(async (tick, signal) => {
-      const paper = catalog.current.find((p) => p.id === id)
+      const paper = await readOne('papers', id)
       const blob = await readOne('files', id)
       if (!paper || !blob) throw Error('PDF unavailable')
       const { recogniseBlankPages } = await import('./parse.js')
@@ -473,7 +595,8 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         (part) => tick('OCR · ' + part),
         signal,
         async (pg) => {
-          const original = catalog.current.find((p) => p.id === id)!
+          const original = await readOne('papers', id)
+          if (!original) throw Error('Paper unavailable')
           if (original.pages[pg.page - 1]?.origin !== 'native') return
           const next = indexText(original, pg.page, pg.text, 'ocr', pg.ocr)
           put([next])
@@ -486,9 +609,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const onOpen = useRef<(item: LiteratureOpen) => void>(() => {})
   onOpen.current = (item) => {
     if (processing.current && (item.base64 || item.projectPapers)) {
-      if (waiting.current)
+      if (waiting.current) {
+        if (item.projectPapers) window.literature?.cancelProject(item.projectPapers.id)
         handleError(x('已有文献在排队，请稍后重新打开。', 'A transfer is already queued. Try again later.'))
-      else {
+      } else {
         waiting.current = item
         notify(x('已排队，当前任务结束后打开文献。', 'Queued until the active task finishes.'))
       }
@@ -501,7 +625,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       const used = new Set([...nav.topics, ...Object.values(projectTopics.current)])
       let group = existing ?? base
       for (let n = 2; !existing && used.has(group); n++) group = base + ' (' + n + ')'
-      ingest(files, '', undefined, { origin: item.origin, project: { group, key } })
+      ingest(files, '', undefined, { origin: item.origin, project: { group, key, id: item.projectPapers.id } })
     } else if (item.base64) {
       const filename = (item.path ?? '').split(/[/\\]/).pop() || 'paper.pdf'
       ingest(
@@ -528,6 +652,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     return () => {
       unbind?.()
       drop?.()
+      if (waiting.current?.projectPapers) window.literature?.cancelProject(waiting.current.projectPapers.id)
       waiting.current = null
       processing.current?.abort.abort()
     }
@@ -562,8 +687,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         }
       },
       onText: (n, text, origin, result) => {
-        const source = catalog.current.find((item) => item.id === p.id)
-        if (source) update(indexText(source, n, text, origin, result))
+        update(indexText(p, n, text, origin, result))
       },
       onApply: (clip, plan, procedure) => {
         stage({
@@ -708,8 +832,38 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           </Button>
         </div>
       )}
+      {indexing && (
+        <div className="study-job" role="status">
+          <span>
+            {x('正在读取文献目录', 'Reading directory')} · {initial.papers.length + initial.owners.length} /{' '}
+            {initial.total}
+          </span>
+        </div>
+      )}
+      {content.loading && (
+        <div className="study-job" role={content.loading.error ? 'alert' : 'status'}>
+          <span>
+            {content.loading.error ?? x('正在读取所需全文与摘录', 'Loading selected papers and notes')} ·{' '}
+            {content.loading.done} / {content.loading.total}
+          </span>
+          {(screen || citations) && (
+            <Button
+              size="sm"
+              onClick={() => {
+                screening(false)
+                linkPapers(undefined)
+              }}
+            >
+              {x('取消', 'Cancel')}
+            </Button>
+          )}
+        </div>
+      )}
       {view === 'library' && (
         <StudyCollection
+          owners={owners}
+          pending={indexing || waitingForText}
+          active={active}
           references={linkPapers}
           screening={() => screening(true)}
           discuss={() => {
@@ -746,9 +900,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           add={() => edit(emptyPaper(crypto.randomUUID(), ''))}
         />
       )}
-      {view === 'explore' && (
+      {view === 'explore' && !waitingForText && !indexing && (
         <Suspense fallback={loading()}>
           <Research
+            active={active}
             key={nav.topic}
             papers={pool}
             all={visible}
@@ -790,9 +945,9 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           />
         </Suspense>
       )}
-      {corpus && <Suspense fallback={loading()}><Corpus close={() => showCorpus(false)} bring={(files, n) => ingest(files, '', n)} /></Suspense>}
+      {corpus && <Suspense fallback={loading()}><Corpus active={active} close={() => showCorpus(false)} bring={(files, n) => ingest(files, '', n)} /></Suspense>}
       <AnalysisEvidence papers={papers} open={open} visible={records} close={() => showRecords(false)} />
-      {viewerOpen && (
+      {viewerOpen && (!waitingForText || keepReader) && (
         <>
           <div className="study-tabs">
             <Button size="icon" variant="ghost" aria-label={x('返回上一视图', 'Back')} onClick={() => show(back)}>
@@ -907,7 +1062,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
                       initialGroup={group}
                       paper={main}
                       others={
-                        chosen.length > 1 && chosen.some((p) => p.id === main.id)
+                        !waitingForText && chosen.length > 1 && chosen.some((p) => p.id === main.id)
                           ? chosen
                           : second && second.id !== main.id
                             ? [main, second]
@@ -927,7 +1082,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           )}
         </>
       )}
-      {(view === 'extract' || view === 'review') && (
+      {(view === 'extract' || view === 'review') && !waitingForText && !indexing && (
         <div className="study-synthesis">
           <div className="study-scope">
             <Button size="sm" variant="ghost" onClick={() => show('library')}>
@@ -976,11 +1131,13 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           close={() => propose(undefined)}
           apply={async (fields) => {
             try {
-              const original = catalog.current.find((p) => p.id === preview.id)
-              if (original) {
-                const updated = updatedVersion(original, preview, fields)
+              const expected = catalog.current.find((p) => p.id === preview.id)
+              if (expected !== preview.summary)
+                throw Error(x('本文已更新，请重新预览', 'The paper changed. Preview again.'))
+              if (expected) {
+                const updated = updatedVersion(preview.source, preview, fields)
                 await writeRecords([['papers', updated.id, updated]])
-                if (catalog.current.find((p) => p.id === updated.id) === original) put([updated])
+                if (catalog.current.find((p) => p.id === updated.id) === expected) put([updated])
                 else
                   notify(
                     x('文献刚刚发生变动，请重新检查。', 'The document changed during the update. Please check it.'),
@@ -994,7 +1151,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           }}
         />
       )}
-      {screen && (
+      {screen && !waitingForText && !indexing && (
         <Suspense fallback={loading()}>
           <Screen
             topic={nav.topic}
@@ -1006,9 +1163,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           />
         </Suspense>
       )}
-      {citations && (
+      {citations && !waitingForText && !indexing && (
         <Citations
-          paper={citations}
+          active={active}
+          paper={papers.find(p => p.id === citations.id) ?? citations}
           network={() => {
             setAnchor(citations.id)
             if (!poolIds.has(citations.id)) {
@@ -1033,10 +1191,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           }}
         />
       )}
-      {discovery && (
+      {discovery && !indexing && (
         <Discover
           doi={doi}
-          papers={papers}
+          papers={rows}
           initial={discovery}
           accept={receiveCatalog}
           commit={async (expected,next)=>{

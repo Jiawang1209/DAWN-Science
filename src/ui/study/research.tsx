@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Loader } from '../primitives.js'
 import type { LiteratureCatalogEntry } from '../../protocol/literature-window.js'
 import { x, message, goLabel } from './common.js'
-import { downloadText } from './storage.js'
+import { downloadText, visitPapers } from './storage.js'
 import {
   gapStatement,
   questionReport,
@@ -21,6 +21,7 @@ import './research.css'
 
 export type ResearchTab = 'digest' | 'search' | 'network' | 'questions' | 'tracking' | 'terms'
 export interface ResearchProps {
+  active: () => boolean
   papers: StudyPaper[]
   all: StudyPaper[]
   marks: StudyMark[]
@@ -68,7 +69,7 @@ export function Research(props: ResearchProps) {
     track(query)
     switchTab('tracking')
   }
-  const create = (name: string, evidence: EvidenceNote[] = [], notes='') => {
+  const create = (name: string, evidence: EvidenceNote[] = [], notes = '') => {
     const q: Question = { id: crypto.randomUUID(), name, topic, evidence, notes, phase: 'open' }
     ledger.edit((s) => ({ ...s, questions: [q, ...s.questions] }))
     setQuestion(q.id)
@@ -193,41 +194,48 @@ function SearchDesk(
   const { papers, query, input, unit, unitOf, chapter, scope, current } = props
   const [rows, setRows] = useState<StudyHit[]>([])
   const [done, progress] = useState(0)
+  const [failure, failed] = useState('')
   const [role, mark] = useState<EvidenceNote['role']>('basis')
   const [cap, limit] = useState(80)
   const [gapsOnly, gaps] = useState(false)
   const byId = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers])
   useEffect(() => {
-    let valid = true,
-      i = 0
+    const controller = new AbortController()
+    const { signal } = controller
     const hits: StudyHit[] = []
-    const run = () => {
-      if (!valid) return
-      const started = performance.now()
-      while (i < papers.length && hits.length <= cap) {
-        const paper = papers[i++]!
-        hits.push(
-          ...searchStudyStructure([paper], query, {
-            unit,
-            ...(chapter ? { chapter } : {}),
-            ...(gapsOnly ? { accept: gapStatement } : {}),
-            limit: cap + 1 - hits.length,
-          }),
-        )
-        if (performance.now() - started > 12) break
-      }
-      progress(i)
-      if (i >= papers.length || hits.length > cap) setRows(hits)
-      else setTimeout(run, 0)
-    }
     setRows([])
     progress(0)
-    const timer = setTimeout(run, 120)
+    failed('')
+    const timer = setTimeout(() => {
+      void visitPapers(
+        papers,
+        signal,
+        props.active,
+        (paper) => {
+          hits.push(
+            ...searchStudyStructure([paper], query, {
+              unit,
+              ...(chapter ? { chapter } : {}),
+              ...(gapsOnly ? { accept: gapStatement } : {}),
+              limit: cap + 1 - hits.length,
+            }),
+          )
+          return hits.length <= cap
+        },
+        progress,
+      )
+        .then(() => {
+          if (!signal.aborted) setRows(hits)
+        })
+        .catch((e) => {
+          if (!signal.aborted) failed(message(e))
+        })
+    }, 120)
     return () => {
-      valid = false
+      controller.abort()
       clearTimeout(timer)
     }
-  }, [papers, unit, chapter, query, cap, gapsOnly])
+  }, [papers, unit, chapter, query, cap, gapsOnly, props.active])
   const counting = done < papers.length && rows.length <= cap
   const shown = rows.slice(0, cap)
   return (
@@ -292,15 +300,17 @@ function SearchDesk(
       )}
       <div className="ex-meta">
         <small>
-          {counting
-            ? x('正在扫描', 'Searching') + ' ' + done + '/' + papers.length
-            : x('显示', 'Showing') +
-              ' ' +
-              shown.length +
-              (rows.length > cap ? ' +' : '') +
-              ' · ' +
-              new Set(shown.map((r) => r.paperId)).size +
-              x(' 篇', ' papers')}
+          {failure
+            ? ''
+            : counting
+              ? x('正在扫描', 'Searching') + ' ' + done + '/' + papers.length
+              : x('显示', 'Showing') +
+                ' ' +
+                shown.length +
+                (rows.length > cap ? ' +' : '') +
+                ' · ' +
+                new Set(shown.map((r) => r.paperId)).size +
+                x(' 篇', ' papers')}
         </small>
         {current && (
           <>
@@ -322,7 +332,8 @@ function SearchDesk(
         )}
       </div>
       <div className="ex-scroll">
-        {!counting && !shown.length && (
+        {failure && <p role="alert">{failure}</p>}
+        {!failure && !counting && !shown.length && (
           <p className="ex-empty">
             {x(
               '当前范围没有匹配文本。可更换章节或检索单元，扫描页请先识别。',
@@ -565,7 +576,8 @@ function QuestionDesk(
                   <article className="ex-entry" key={i}>
                     <div className="ex-meta">
                       <button className="ex-link" disabled={!p} onClick={() => props.open(e.paperId, e.page, e.quote)}>
-                        {e.sourceLabel && '['+e.sourceLabel+'] '}{e.title} · {goLabel(e.page)}
+                        {e.sourceLabel && '[' + e.sourceLabel + '] '}
+                        {e.title} · {goLabel(e.page)}
                       </button>
                       <select
                         aria-label={x('证据用途', 'Evidence role')}

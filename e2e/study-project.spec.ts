@@ -162,7 +162,13 @@ test('consecutive same-name projects have independent topics and keep all librar
   })
   await page.evaluate(
     async (batches) => {
-      for (const projectPapers of batches) await window.literatureHost!.open({ projectPapers })
+      for (const { files, ...metadata } of batches) {
+        const { name, base64 } = files[0]!
+        await window.literatureHost!.openProject(
+          { projectPapers: { ...metadata, id: crypto.randomUUID(), files: [{ name }] } },
+          async () => ({ data: base64, end: true }),
+        )
+      }
     },
     [await batch('Biomass measurements', 'a'), await batch('Canopy measurements', 'b')],
   )
@@ -200,5 +206,71 @@ test('consecutive same-name projects have independent topics and keep all librar
     .click()
   await expect(study.locator('.study-row-paper')).toHaveCount(1)
   await expect(study.locator('.study-row-paper')).toContainText('Canopy')
+  expect(dawn.requests).toHaveLength(0)
+})
+
+test('a study reload revokes an outstanding pull and exposes no project path or old port', async ({ dawn }) => {
+  const { app, page } = dawn
+  await 在项目里开会话(page)
+  const opened = app.waitForEvent('window')
+  const id = await page.evaluate(() => {
+    const id = crypto.randomUUID()
+    const projectPapers = { id, key: 'b'.repeat(16), label: 'Meadow', files: [{ name: 'trial.pdf' }] }
+    const trace = document.documentElement.dataset
+    void window.literatureHost!.openProject({ projectPapers }, () => {
+      trace.pulled = 'yes'
+      return new Promise(() => {})
+    }).then(() => { trace.closed = 'completed' }, () => { trace.closed = 'cancelled' })
+    return id
+  })
+  const study = await opened
+  await expect(page.locator('html')).toHaveAttribute('data-pulled', 'yes')
+  await study.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-closed', 'cancelled', { timeout: 5000 })
+  await expect(study.evaluate(id => window.literature!.readProject(id), id)).rejects.toThrow(/已停止/)
+  await expect(study.locator('.study-tab')).toHaveCount(0)
+  expect(dawn.requests).toHaveLength(0)
+})
+
+test('analysis activity and project data preview use the active local destination only', async ({ dawn }) => {
+  const { app, page, workspace } = dawn
+  await 在项目里开会话(page)
+  await expect(page.evaluate(() => window.literatureHost!.columns(crypto.randomUUID()))).rejects.toThrow(/文献窗口/)
+  const opened = app.waitForEvent('window')
+  await page.evaluate(() => window.literatureHost!.open())
+  const study = await opened
+  const targetId = async () => study.evaluate(() => {
+    let token = ''
+    window.literature!.onTarget(target => { token = target?.id ?? '' })()
+    return token
+  })
+  await expect.poll(targetId).not.toBe('')
+  const id = await targetId()
+  await expect(page.evaluate(() => window.literatureHost!.columns(crypto.randomUUID()))).rejects.toThrow(/本地项目/)
+  const csv = join(workspace, 'meadow.csv')
+  writeFileSync(csv, 'Site,Richness\nprivate-site,8\n')
+  await app.evaluate(({ dialog, BrowserWindow }, file) => {
+    const original = dialog.showOpenDialog
+    dialog.showOpenDialog = async (parent) => {
+      dialog.showOpenDialog = original
+      if (!(parent instanceof BrowserWindow) || parent.webContents.getURL().includes('study.html'))
+        throw Error('Expected the workbench as dialog parent')
+      return { filePaths: [file], canceled: false }
+    }
+  }, csv)
+  const result = await page.evaluate(id => window.literatureHost!.columns(id), id)
+  expect(result?.columns.map(c => c.name)).toEqual(['Site', 'Richness'])
+  expect(JSON.stringify(result)).not.toMatch(/private-site|workspace\//)
+  await page.evaluate(() => window.literatureHost!.setAnalysisBusy(true))
+  const busy = () => study.evaluate(() => {
+    let current: boolean | null = null
+    window.literature!.onAnalysisBusy(value => { current = value })()
+    return current
+  })
+  await expect.poll(busy).toBe(true)
+  await page.evaluate(() => window.literatureHost!.setAnalysisBusy(false))
+  await expect.poll(busy).toBe(false)
+  await study.close()
+  await expect(page.evaluate(id => window.literatureHost!.columns(id), id)).rejects.toThrow(/文献窗口/)
   expect(dawn.requests).toHaveLength(0)
 })

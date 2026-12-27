@@ -25,7 +25,7 @@ import { setTempSessions, setProjects } from './state/catalog.js'
 import { 导航图标 } from './icons.js'
 import { LinkedScript, followEditorScript, openEditorFile } from "./linked-script.js"
 import {createAutoArrangementRequester,stopAutoArrangement} from './auto-arrangement-request.js'
-import { $plotAttachments, setPlotAttachment } from './plot-attachment.js'
+import { $plotAttachments, setPlotAttachment, validateStudyAttachment } from './plot-attachment.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
 import { withResearchRules } from './research-rules.js'
 import { outputIndex, resultDraft, recentPlotMessage, type ResultLinks } from './science-results.js'
@@ -3989,7 +3989,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   } : undefined
   const literature = useLiteratureHandoff(codeEditor, editorScope, session?.title,
     session?.remote?.label ?? projects.find(row => row.projectId === session?.projectId)?.name ?? t("本机"),
-    editing, !!session?.remote, 笔记本cells, () => showCodeEditor())
+    editing, !!session?.remote, 笔记本cells, () => showCodeEditor(),
+    busy || 笔记本在跑 || 跑着的会话.size > 0 || 笔记本cells.at(-1)?.status === 'running')
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
   }, [pinnedScope, editorScope?.key])
@@ -6628,7 +6629,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   if (editorScopeRef.current?.key !== editorScope.key) throw new Error(t("会话工作区已变化，请在当前会话重新发送"))
                   // A literature question is scoped to the chosen evidence.
                   // Do not implicitly include unsaved scripts or recent plots.
-                  if ($selectionQuotes.get()[session.sessionId]?.some(q => q.source.kind === "literature")) return text
+                  const attached = $plotAttachments.get()[session.sessionId]
+                  if (attached?.study || $selectionQuotes.get()[session.sessionId]?.some(q => q.source.kind === "literature")) {
+                    if (!attached) return text
+                    if (attached.study) validateStudyAttachment(attached.study, codeEditor.current(editorScope.key), editorScope.key)
+                    return codeEditor.prepareLinkedEdit(editorScope.key, text, true)
+                  }
                   const recent = results && recentPlotMessage(results, text)
                   if (recent !== undefined) return recent
                   const prepared = codeEditor.prepareLinkedEdit(editorScope.key, text)

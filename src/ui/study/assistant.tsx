@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { routeName, StudyModelPicker, unavailableModel } from './model-picker.js'
 import { Button } from '../primitives.js'
 import { 上箭头图标, 停止图标, 加号图标 } from '../icons.js'
 import { buildMaterials, pickSources, sourceStale, type Material } from './model.js'
-import { readOne, writeRecords, type Discussion } from './storage.js'
+import { textCount, withStoredText } from './catalog.js'
+import { readOne, visitPapers, writeRecords, type Discussion } from './storage.js'
 import { goLabel, message, Modal, x } from './common.js'
 import type { StudyAsk, StudyPaper, StudyClip } from './types.js'
+
+const StudyAnswer = lazy(() => import('./answer.js'))
 
 export function useStudyAI() {
   const [approval, show] = useState<{
@@ -122,6 +125,7 @@ export function useStudyAI() {
 }
 
 interface Props {
+  active: () => boolean
   initialGroup: boolean
   paper: StudyPaper
   others: StudyPaper[]
@@ -132,7 +136,7 @@ interface Props {
   save: (clip: StudyClip) => void
   notify: (text: string) => void
 }
-export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask, open, save, notify }: Props) {
+export function StudyDiscussion({ active, initialGroup, paper, others, seed, clear, ask, open, save, notify }: Props) {
   const [wantMulti, setMulti] = useState(initialGroup)
   const multi = wantMulti && others.length > 1
   const papers = multi && others.length > 1 ? others : [paper]
@@ -173,23 +177,35 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
   useEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight
   }, [log, loading])
-  const send = async (question: string) => {
+  const send = async (question: string, fromComposer = false) => {
     if (!log || !question.trim() || loading || log.id !== id) return
     error('')
-    const materials = seed
-      ? {
-          used: [{ id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false }],
-          text: '[S1] ' + paper.title + ' ' + goLabel(seed.page) + '\n' + seed.text,
-        }
-      : buildMaterials(papers, question)
-    if (!materials.used.length) {
-      error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
-      return
-    }
     const controller = new AbortController()
     running.current = controller
     setLoading(true)
     try {
+      // The library initially has only catalog rows. Load a paper only on an explicit question.
+      const limit = 32
+      const sources: StudyPaper[] = []
+      const deferred = !seed && papers.some((row) => row.deferred)
+      if (deferred) {
+        // One excerpt per usable paper gets priority, so later papers cannot displace the first 32.
+        await visitPapers(papers, controller.signal, active, (stored, row) => {
+          if (textCount(row) || row.abstract.trim()) sources.push(withStoredText(row, stored))
+          return sources.length < limit
+        })
+        controller.signal.throwIfAborted()
+      }
+      const materials = seed
+        ? {
+            used: [{ id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false }],
+            text: '[S1] ' + paper.title + ' ' + goLabel(seed.page) + '\n' + seed.text,
+          }
+        : buildMaterials(deferred ? sources : papers, question, limit)
+      if (!materials.used.length) {
+        error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
+        return
+      }
       let model = ''
       const context = (seed ? [] : log.turns)
         .slice(-3)
@@ -212,7 +228,8 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
       await writeRecords([['discussions', id, updated]])
       if (controller.signal.aborted) return
       setLog(updated)
-      setDraft('')
+      // A suggested question or a slow reply must not erase the next draft.
+      if (fromComposer && sessionStorage.getItem(draftKey) === question) setDraft('')
       clear()
     } catch (e) {
       if (!controller.signal.aborted) error(message(e))
@@ -223,7 +240,8 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
   }
   const chip = (source: Material) => {
     const p = papers.find((p) => p.id === source.id)
-    const stale = !p || sourceStale(p, source.page, source.text)
+    const deferred = p?.deferred && source.page > 0
+    const stale = !p || (!deferred && sourceStale(p, source.page, source.text))
     return (
       <Button
         key={source.label}
@@ -233,7 +251,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
         disabled={!p}
         onClick={() => open(source.id, source.page, source.text)}
       >
-        {source.label} · {goLabel(source.page)} {stale && x('待复核', 'Check')}
+        {source.label} · {goLabel(source.page)} {deferred ? x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
       </Button>
     )
   }
@@ -253,7 +271,8 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
             </option>
           )}
         </select>
-        <Button variant="ghost" size="sm" onClick={() => setHistory(!history)}>
+        <span className="study-chat-title" title={paper.title}>{multi ? x('跨篇问答', 'Multiple papers') : paper.title}</span>
+        <Button variant="ghost" size="sm" aria-expanded={history} onClick={() => setHistory(!history)}>
           {x('材料范围', 'Sources')}
         </Button>
       </div>
@@ -261,12 +280,12 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
         {history &&
           papers.map((p) => (
             <div key={p.id} className="study-caption">
-              {p.title} · {p.pages.filter((pg) => pg.text).length} {x('正文页', 'text pages')}
+              {p.title} · {textCount(p)} {x('正文页', 'text pages')}
             </div>
           ))}
         {!log?.turns.length && (
           <div className="study-prompts">
-            <strong>{x('从这篇论文开始', 'Explore the paper')}</strong>
+            <strong>{multi ? x('对照所选文献', 'Compare papers') : x('从这篇论文开始', 'Explore the paper')}</strong>
             {[
               x('提炼研究问题、方法、发现与局限', 'Summarize the question, methods, results and limitations'),
               x('样本量和独立重复如何定义？', 'How are independent replicates defined?'),
@@ -286,7 +305,9 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
               {turn.model} · {new Set(turn.sources.map((s) => s.id)).size}/{papers.length}{' '}
               {x('篇提供材料', 'papers used')}
             </div>
-            <p>{turn.answer}</p>
+            <Suspense fallback={<p>{turn.answer}</p>}>
+              <StudyAnswer text={turn.answer} />
+            </Suspense>
             <div className="study-actions">{pickSources(turn.answer, turn.sources).map(chip)}</div>
             <details>
               <summary>
@@ -328,7 +349,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          void send(draft)
+          void send(draft, true)
         }}
         className="study-composer"
       >
@@ -345,7 +366,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              void send(draft)
+              void send(draft, true)
             }
           }}
         />
@@ -363,6 +384,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
           ) : (
             <Button
               type="submit"
+              className="send-btn"
               variant="primary"
               aria-label={x('发送问题', 'Send question')}
               disabled={!draft.trim() || !log}

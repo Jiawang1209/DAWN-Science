@@ -1,23 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { Button } from '../primitives.js'
 import {
   PDF文件图标,
   上传图标,
-  文件夹描边图标,
-  时钟图标,
   研究文稿图标,
   搜索图标,
-  加号图标,
   星图标,
   铅笔图标,
   网页图标,
-  文本文件图标,
   下载图标,
 } from '../icons.js'
 import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
 import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
-import { duplicateIndex } from './duplicates.js'
-import { downloadText, readOne, type MarkOwner } from './storage.js'
+import type { useLibraryIndex } from './navigation.js'
+import { downloadText, readOne } from './storage.js'
 import { incomplete } from './catalog.js'
 import { useTextSearch } from './use-text-search.js'
 import type { StudyPaper, StudyMark } from './types.js'
@@ -303,16 +299,17 @@ function Revisions({ paper }: { paper: StudyPaper }) {
 }
 
 export interface CollectionProps extends MarksProps {
-  owners: MarkOwner[]
+  index: ReturnType<typeof useLibraryIndex>
+  onCurrent: (id: string) => void
+  scopeRevision: number
+  setScope: (value: string) => void
   active: () => boolean
   pending: boolean
   upload: (folder?: boolean, attach?: string) => void
-  add: () => void
   references: (paper: StudyPaper) => void
   discover: (source: 'library' | 'OpenAlex') => void
   topic: string
   topics: string[]
-  choose: (name: string) => void
   create: () => void
   addToTopic: (name: string) => void
   selected: string[]
@@ -331,7 +328,6 @@ export interface CollectionProps extends MarksProps {
   query: string
   search: (v: string) => void
   filter: string
-  setFilter: (v: string) => void
 }
 export function StudyCollection(props: CollectionProps) {
   const {
@@ -341,11 +337,9 @@ export function StudyCollection(props: CollectionProps) {
     update,
     topic,
     topics,
-    choose,
     selected,
     select,
     filter,
-    setFilter,
     query,
     search,
     focus,
@@ -358,23 +352,15 @@ export function StudyCollection(props: CollectionProps) {
   const [sort, order] = useState('recent')
   const archive = filter === 'archive'
   const notebook = filter === 'notes'
-  const active = useMemo(() => papers.filter((p) => !p.archived), [papers])
-  const counts = useMemo(() => {
-    const topics = new Map<string, number>()
-    const ids = new Set<string>()
-    let missing = 0
-    for (const p of active) {
-      ids.add(p.id)
-      if (incomplete(p)) missing++
-      for (const t of p.topics ?? []) topics.set(t, (topics.get(t) ?? 0) + 1)
-    }
-    return { topics, ids, incomplete: missing }
-  }, [active])
-  const markCount = useMemo(() => props.owners.filter((m) => counts.ids.has(m.paperId)).length, [props.owners, counts])
+  const { duplicates, items } = props.index
+  const { onCurrent, scopeRevision } = props
+  useLayoutEffect(() => {
+    setScreen('')
+    more(80)
+  }, [scopeRevision])
   const { hits, pending, scan } = useTextSearch(papers, query, props.active)
   const partial = props.pending || pending
   const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
-  const duplicates = useMemo(() => duplicateIndex(papers), [papers])
   const filtered = useMemo(
     () =>
       papers
@@ -399,107 +385,28 @@ export function StudyCollection(props: CollectionProps) {
     [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates, hits],
   )
   const current = filtered.find((p) => p.id === focus) ?? filtered[0]
+  // The middle conversation must follow the row actually visible after filtering.
+  const currentId = current?.id ?? ''
+  useLayoutEffect(() => onCurrent(currentId), [currentId, onCurrent])
   const reason = current ? (reasons[current.id] ?? '') : ''
   const input = (v: string) => {
     if (current) rememberReason((prev) => ({ ...prev, [current.id]: v }))
   }
   const markIds = new Set(filtered.map((p) => p.id))
-  const setScope = (value: string, name = '') => {
-    choose(name)
-    setFilter(value)
-    setScreen('')
-    more(80)
-    search('')
-    select([])
+  const toggle = (id: string) => {
+    const next = selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id]
+    if (next.length && !next.includes(currentId)) {
+      const first = next.find(key => markIds.has(key))
+      if (first) setFocus(first)
+    }
+    select(next)
   }
-  const toggle = (id: string) => select(selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id])
-  const items = [
-    { id: 'all', icon: <文件夹描边图标 />, title: x('全部文献', 'All papers'), count: active.length },
-    {
-      id: 'recent',
-      icon: <时钟图标 />,
-      title: x('最近阅读', 'Recently read'),
-      count: active.filter((p) => props.pages[p.id]).length,
-    },
-    { id: 'star', icon: <星图标 />, title: x('收藏', 'Favorites'), count: active.filter((p) => p.starred).length },
-    {
-      id: 'incomplete',
-      icon: <文本文件图标 />,
-      title: x('待补全文', 'Incomplete'),
-      count: counts.incomplete,
-    },
-    {
-      id: 'notes',
-      icon: <研究文稿图标 />,
-      title: x('摘录与笔记', 'Notebook'),
-      count: markCount,
-    },
-    ...(duplicates.ids.size || filter === 'duplicates'
-      ? [
-          {
-            id: 'duplicates',
-            icon: <搜索图标 />,
-            title: x('疑似重复', 'Possible duplicates'),
-            count: duplicates.ids.size,
-          },
-        ]
-      : []),
-    { id: 'archive', icon: <文件夹描边图标 />, title: x('已归档', 'Archived'), count: papers.length - active.length },
-  ]
   const searchPages =
     current && query.trim()
       ? current.pages.filter((pg) => pg.text.toLowerCase().includes(query.trim().toLowerCase()))
       : []
   return (
     <div className="study-library">
-      <nav className="study-shelf" aria-label={x('文献导航', 'Collections')}>
-        <Button variant="primary" size="action" onClick={() => props.upload()}>
-          <加号图标 />
-          {x('导入文献', 'Import papers')}
-        </Button>
-        <div className="study-navlist">
-          {items.map((item) => (
-            <button key={item.id} aria-pressed={!topic && filter === item.id} onClick={() => setScope(item.id)}>
-              {item.icon}
-              <span>{item.title}</span>
-              <small>{item.count}</small>
-            </button>
-          ))}
-        </div>
-        <div className="study-row">
-          <strong>{x('我的专题', 'Collections')}</strong>
-          <Button variant="ghost" size="icon" aria-label={x('新建专题', 'New collection')} onClick={props.create}>
-            <加号图标 />
-          </Button>
-        </div>
-        <div className="study-navlist">
-          {topics.map((t) => (
-            <button key={t} aria-pressed={topic === t} onClick={() => setScope('all', t)}>
-              <文件夹描边图标 />
-              <span>{t}</span>
-              <small>{counts.topics.get(t) ?? 0}</small>
-            </button>
-          ))}
-        </div>
-        <div className="study-secondary">
-          <Button variant="ghost" size="sm" onClick={() => props.discover('OpenAlex')}>
-            <网页图标 />
-            {x('在线检索', 'Online search')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => props.discover('library')}>
-            <文件夹描边图标 />
-            {x('馆藏与 Zotero', 'Libraries & Zotero')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => props.upload(true)}>
-            <上传图标 />
-            {x('导入文件夹', 'Import folder')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={props.add}>
-            <铅笔图标 />
-            {x('手动录入题录', 'Add reference')}
-          </Button>
-        </div>
-      </nav>
       <main className="study-table">
         <div className="study-head">
           <h2>
@@ -711,7 +618,7 @@ export function StudyCollection(props: CollectionProps) {
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      setScope('duplicates')
+                      props.setScope('duplicates')
                       setFocus(other.id)
                     }}
                   >

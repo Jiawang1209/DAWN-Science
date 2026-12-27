@@ -1,0 +1,209 @@
+import { resolve } from 'node:path'
+import type { Locator } from '@playwright/test'
+import { expect, test } from './fixtures.js'
+
+test.use({ dawnOptions: { showHome: true } })
+
+test('literature navigation, discussion and paper share the window without losing the draft', async ({
+  dawn,
+}, info) => {
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  const errors: string[] = []
+  study.on('pageerror', (error) => errors.push(error.message))
+  const wide = { width: 1420, height: 930 }
+  await study.setViewportSize(wide)
+  const navigation = study.getByRole('navigation', { name: '文献导航', exact: true })
+  const mode = (name: string) => navigation.getByRole('button', { name, exact: true })
+  const collapse = study.getByRole('button', { name: '收起侧边栏', exact: true })
+  const expand = study.getByRole('button', { name: '展开侧边栏', exact: true })
+  const sidebar = study.locator('.study .sidebar')
+  const chat = study.locator('.study-rail')
+  const library = study.locator('.study-library')
+  const reader = study.locator('.study-reader')
+  const pdf = reader.locator('canvas[data-rendered=true]').first()
+  const question = chat.getByLabel('文献提问', { exact: true })
+  const shot = async (file: string) => {
+    await study.mouse.move(0, 0)
+    await study.screenshot({ path: info.outputPath(file), scale: 'css', animations: 'disabled' })
+  }
+  const checkCollapsed = async () => {
+    await expect(expand).toBeInViewport()
+    await expect
+      .poll(async () => {
+        const box = await sidebar.boundingBox()
+        return box ? Math.min(box.width, box.x + box.width) : 0
+      })
+      .toBeLessThanOrEqual(1)
+  }
+  const checkColumns = async (right: Locator) => {
+    for (const column of [sidebar, chat, right]) await expect(column).toBeInViewport()
+    // Wait for the sidebar animation, then verify the actual rendered order, not just the DOM order.
+    await expect(async () => {
+      const [a, b, c] = await Promise.all([sidebar.boundingBox(), chat.boundingBox(), right.boundingBox()])
+      if (!a || !b || !c) throw Error('布局中缺少可见列')
+      expect(Math.min(a.width, b.width, c.width)).toBeGreaterThan(100)
+      expect(a.x).toBeGreaterThanOrEqual(-1)
+      expect(a.x + a.width).toBeLessThanOrEqual(b.x + 1)
+      expect(b.x + b.width).toBeLessThanOrEqual(c.x + 1)
+      expect(c.x + c.width).toBeLessThanOrEqual(wide.width + 1)
+      expect(Math.max(a.y, b.y, c.y)).toBeLessThan(Math.min(a.y + a.height, b.y + b.height, c.y + c.height))
+    }).toPass({ timeout: 5000 })
+  }
+
+  await checkColumns(library)
+  await shot('01-library-empty.png')
+  const source = resolve(process.env.DAWN_STUDY_LAYOUT_PDF || 'website/examples/biomass/Grassland-biomass.pdf')
+  await study.getByTestId('study-import').setInputFiles(source)
+  await expect(pdf).toBeInViewport({ timeout: 30_000 })
+  await checkColumns(reader)
+  await expect(question).toBeInViewport()
+  const draft = '这篇论文用了哪些分析方法？请标注原文页码。'
+  await question.fill(draft)
+  await shot('02-reader.png')
+
+  await collapse.click()
+  await checkCollapsed()
+  await expect(question).toHaveValue(draft)
+  await expect(pdf).toBeInViewport()
+  await shot('03-reader-collapsed.png')
+  await expand.click()
+  await checkColumns(reader)
+  await chat.getByRole('button', { name: /^摘录(?:\s*\d+)?$/ }).click()
+  await expect(question).toBeHidden()
+  await chat.getByRole('button', { name: '文献问答', exact: true }).click()
+  await expect(question).toHaveValue(draft)
+  await mode('文献库').click()
+  await expect(library.locator('.study-row-paper')).toHaveCount(1)
+  await checkColumns(library)
+  await shot('04-library.png')
+  await mode('精读').click()
+  await expect(question).toHaveValue(draft)
+  await expect(pdf).toBeInViewport()
+
+  await study.setViewportSize({ width: 800, height: 580 })
+  await checkCollapsed()
+  await expect(question).toBeInViewport()
+  await expect(pdf).toBeInViewport()
+  await shot('05-narrow.png')
+  await expand.click()
+  await expect(mode('文献库')).toBeInViewport()
+  await expect(collapse).toBeInViewport()
+  await shot('06-narrow-navigation.png')
+  await study.keyboard.press('Escape')
+  await checkCollapsed()
+  await expect(question).toHaveValue(draft)
+  await expand.click()
+
+  await study.setViewportSize(wide)
+  await checkColumns(reader)
+  await expect(question).toHaveValue(draft)
+  await expect(pdf).toBeInViewport()
+  expect(dawn.requests).toHaveLength(0)
+  expect(errors).toEqual([])
+})
+
+test.describe('questions from the library', () => {
+  test.use({
+    dawnOptions: {
+      showHome: true,
+      reply:
+        '## 样本设计\n\n| 指标 | 值 |\n| --- | --- |\n| 样地 | 3 |\n\n参见 [S1]。\n\n![alt](https://example.invalid/study.png)',
+    },
+  })
+  test('switching the highlighted paper isolates drafts and fetches only the requested text', async ({ dawn }) => {
+    const opened = dawn.app.waitForEvent('window')
+    await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+    const study = await opened
+    const nav = study.getByRole('navigation', { name: '文献导航' })
+    const chat = study.locator('.study-rail')
+    const question = chat.getByLabel('文献提问')
+    const reader = study.locator('.study-reader')
+    const media: string[] = []
+    await study.route('https://example.invalid/**', (route) => {
+      media.push(route.request().url())
+      return route.abort()
+    })
+    await study.getByTestId('study-import').setInputFiles(resolve('website/examples/biomass/Grassland-biomass.pdf'))
+    await expect(reader.locator('canvas[data-rendered=true]').first()).toBeInViewport()
+    await nav.getByRole('button', { name: '文献库', exact: true }).click()
+    await study.getByTestId('study-import').setInputFiles({
+      name: 'other.bib',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('@article{test,title={Rainfall in forests},abstract={Excluded forest material}}'),
+    })
+    const rows = study.locator('.study-row-paper')
+    const grass = rows.filter({ hasText: 'Biomass across' })
+    const forest = rows.filter({ hasText: 'Rainfall in forests' })
+    await expect(rows).toHaveCount(2)
+    await grass.locator('.study-row-title').click()
+    await forest.getByRole('checkbox').check()
+    await expect(chat.locator('.study-chat-title')).toHaveText('Rainfall in forests')
+    await forest.getByRole('checkbox').uncheck()
+    await question.fill('forest draft')
+    await grass.locator('.study-row-title').click()
+    await expect(question).toHaveValue('')
+    await question.fill('Which grassland plots?')
+    await forest.locator('.study-row-title').click()
+    await expect(question).toHaveValue('forest draft')
+    await nav.getByRole('button', { name: '精读', exact: true }).click()
+    await expect(chat.locator('.study-chat-title')).toHaveText('Rainfall in forests')
+    await expect(question).toHaveValue('forest draft')
+    await nav.getByRole('button', { name: '文献库', exact: true }).click()
+    await grass.locator('.study-row-title').click()
+    await expect(question).toHaveValue('Which grassland plots?')
+    await expect(reader).toHaveCount(0)
+    await chat.getByRole('button', { name: '发送问题' }).click()
+    await study.getByRole('button', { name: '同意并继续' }).click()
+    await expect(chat.getByRole('heading', { name: '样本设计' })).toBeVisible()
+    await expect(chat.getByRole('cell', { name: '样地' })).toBeVisible()
+    await expect(chat.locator('.study-answer img')).toHaveCount(0)
+    expect(dawn.requests).toHaveLength(1)
+    const request = JSON.stringify(dawn.requests[0])
+    expect(request).toContain('Biomass across')
+    expect(request).toContain('PDF p.1')
+    expect(request).not.toContain('Excluded forest material')
+    expect(request).not.toContain('forest draft')
+    await chat.getByRole('button', { name: /^S1/ }).first().click()
+    await expect(reader.locator('canvas[data-rendered=true]').first()).toBeInViewport()
+    await expect(chat.getByRole('cell', { name: '样地' })).toBeVisible()
+    expect(media).toEqual([])
+  })
+})
+
+test.describe('reading during a literature reply', () => {
+  test.use({ dawnOptions: { showHome: true, firstChunkDelayMs: 1800, reply: 'Answer ready [S1].' } })
+  test('a pending reply follows its paper to the reader and never clears a newer draft', async ({ dawn }) => {
+    const opened = dawn.app.waitForEvent('window')
+    await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+    const study = await opened
+    await study.getByTestId('study-import').setInputFiles(resolve('website/examples/biomass/Grassland-biomass.pdf'))
+    const nav = study.getByRole('navigation', { name: '文献导航' })
+    const chat = study.locator('.study-rail')
+    const question = chat.getByLabel('文献提问')
+    const canvas = study.locator('.study-reader canvas[data-rendered=true]').first()
+    await expect(canvas).toBeInViewport()
+    await nav.getByRole('button', { name: '文献库', exact: true }).click()
+    await question.fill('尚未发送的问题')
+    await chat.getByRole('button', { name: '哪些结论需要回看图表？' }).click()
+    await study.getByRole('button', { name: '同意并继续' }).click()
+    await expect.poll(() => dawn.requests.length).toBe(1)
+    await nav.getByRole('button', { name: '精读', exact: true }).click()
+    await expect(canvas).toBeInViewport()
+    await expect(chat.locator('.study-answer')).toHaveText('Answer ready [S1].')
+    await expect(question).toHaveValue('尚未发送的问题')
+    await question.press('Enter')
+    await expect.poll(() => dawn.requests.length).toBe(2)
+    await question.fill('下一条草稿')
+    await expect(chat.locator('.study-answer')).toHaveCount(2)
+    await expect(question).toHaveValue('下一条草稿')
+    const divider = study.getByRole('separator', { name: '调整文献会话宽度' })
+    const before = Number(await divider.getAttribute('aria-valuenow'))
+    await divider.press('ArrowRight')
+    await expect.poll(async () => Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(before)
+    await divider.press('Enter')
+    await expect(divider).toHaveAttribute('aria-valuenow', String(before))
+    await expect(question).toHaveValue('下一条草稿')
+  })
+})

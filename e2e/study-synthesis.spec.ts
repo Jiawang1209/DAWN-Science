@@ -35,7 +35,7 @@ test('extract across papers, check signs, carry decisions through reload and exp
   const errors:string[]=[]
   study.on('pageerror',error=>errors.push(error.message))
   const action=(name:string)=>study.getByRole('button',{name,exact:true})
-  const mode=(name:string)=>study.locator('.study-top').getByRole('button',{name,exact:true})
+  const mode=(name:string)=>study.getByRole('navigation',{name:'文献导航',exact:true}).getByRole('button',{name,exact:true})
   const download=async(name:string,file:string)=>{
     const path=join(dir,file)
     await app.evaluate(({BrowserWindow},target)=>{
@@ -192,9 +192,10 @@ test('AI screening respects refusal, stages proposals only and preserves human d
   await button('回原文核对').click()
   await expect(study.locator('.pdf-evidence-match').first()).toBeInViewport()
   await expect(study.getByRole('spinbutton',{name:'PDF 页码'})).toHaveValue('2')
-  await study.locator('.study-top').getByRole('button',{name:'文献库',exact:true}).click()
+  const navigation = study.getByRole('navigation', { name: '文献导航', exact: true })
+  await navigation.getByRole('button',{name:'文献库',exact:true}).click()
   await action('清除选择').click()
-  await study.locator('.study-top').getByRole('button',{name:'对照提取',exact:true}).click()
+  await navigation.getByRole('button',{name:'对照提取',exact:true}).click()
   await expect(study.locator('.study-scope')).toContainText('未排除 · 1 篇')
   await expect(study.getByRole('table')).toContainText('Screen A')
   await expect(study.getByRole('table')).not.toContainText('Screen B')

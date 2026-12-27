@@ -28,7 +28,8 @@ test('groups shared controls, links conflicting values, and downloads editable W
   const errors: string[] = []
   study.on('pageerror', (error) => errors.push(error.message))
   const button = (name: string) => study.getByRole('button', { name, exact: true })
-  const mode = (name: string) => study.locator('.study-top').getByRole('button', { name, exact: true })
+  const navigation = study.getByRole('navigation', { name: '文献导航', exact: true })
+  const mode = (name: string) => navigation.getByRole('button', { name, exact: true })
   const download = async (name: string, file: string) => {
     const path = join(dir, file)
     await app.evaluate(({ BrowserWindow }, target) => {

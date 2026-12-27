@@ -22,6 +22,16 @@ describe('study model choice', () => {
     expect(() => approvedLiteratureModel(session, 'a/shared', home.revision)).toThrow()
     expect(JSON.stringify(session)).not.toContain('native')
   })
+  it('exposes only the display name of available services without changing the route', () => {
+    const providers = [
+      { ...directory.providers[0]!, name: 'Research', endpoint: 'private-server', apiKey: 'private-token' },
+      { ...directory.providers[1]!, name: 'Hidden', available: [] },
+    ]
+    const state = literatureModels({ ...directory, providers }, null, undefined, undefined, 0)
+    expect(state.providerNames).toEqual({a: 'Research'})
+    expect(JSON.stringify(state)).not.toContain('private-')
+    expect(approvedLiteratureModel(state, 'a/shared', state.revision)).toEqual(first)
+  })
   it('never falls through to another provider on an unsupported session or a removed model', () => {
     expect(literatureModels(directory, 'cli', undefined, undefined, 0).effective).toBeNull()
     const missing = literatureModels(directory, 'a', first, JSON.stringify({...live,model:'old'}), 0)

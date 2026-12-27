@@ -7,7 +7,7 @@
   background: var(--dawn-surface-app);
   font: 14px/1.5 var(--dawn-font-sans);
 }
-.study :where(h2, h3, p, blockquote) {
+.study :where(h2, h3, p, blockquote):where(:not(.study-chat *)) {
   margin: 0;
 }
 .study :where(h2) {
@@ -23,7 +23,7 @@
   color: var(--dawn-text-3);
   font-weight: 400;
 }
-.study :where(button:not(.control, .btn)) {
+.study :where(button:not(.control, .btn, .study-chat *)) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -33,10 +33,10 @@
   background: none;
   font: inherit;
 }
-.study :where(button:not(.control, .btn)):hover {
+.study :where(button:not(.control, .btn, .study-chat *)):hover {
   background: var(--dawn-control-hover);
 }
-.study :where(input:not([type='checkbox']), textarea, select) {
+.study :where(input:not([type='checkbox']), textarea, select):where(:not(.study-chat *)) {
   color: inherit;
   background: var(--dawn-surface-input);
   padding: 7px 9px;
@@ -45,10 +45,10 @@
   font: inherit;
   min-width: 0;
 }
-.study :where(textarea) {
+.study :where(textarea:not(.composer-field)) {
   resize: vertical;
 }
-.study :where(button, input, textarea, select):focus-visible {
+.study :where(button, input, textarea, select):where(:not(.study-chat *)):focus-visible {
   outline: 2px solid var(--dawn-stroke-accent);
   outline-offset: 1px;
 }
@@ -64,7 +64,7 @@
   accent-color: var(--dawn-accent);
   cursor: pointer;
 }
-.study :where(svg:not(.study-sidebar svg, .study-top svg)) {
+.study :where(svg:not(.study-sidebar svg, .study-top svg, .study-chat svg)) {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
@@ -137,44 +137,8 @@
 .study-top > .study-actions > .btn {
   white-space: nowrap;
 }
-.study-top > .study-actions > :not(.study-model-trigger) {
+.study-top > .study-actions > :not(.study-model-pill) {
   flex: none;
-}
-.study-model-trigger {
-  max-width: min(230px, 18vw);
-  min-width: 0;
-  color: var(--dawn-text-2);
-}
-.study-model-trigger span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.study-model-trigger svg:last-child {
-  width: 12px;
-}
-.study-model-search,
-.study-model-option {
-  width: 100%;
-}
-.study-model-option {
-  justify-content: space-between;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.study-model-option small {
-  display: block;
-}
-.study-model-option[aria-pressed='true'] {
-  background: var(--dawn-accent-soft);
-  color: var(--dawn-accent-ink);
-}
-.study-model-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-height: 38vh;
-  overflow: auto;
-  padding: 3px;
 }
 .study-mode-name {
   margin-right: auto;
@@ -258,19 +222,19 @@
   white-space: nowrap;
   text-align: left;
 }
-.study-rail nav {
+.study-rail > nav {
   display: flex;
   align-items: center;
   gap: 5px;
 }
-.study-rail nav button {
+.study-rail > nav button {
   padding: 7px 13px;
   white-space: nowrap;
   border-radius: var(--dawn-radius-md);
   font-weight: 500;
   color: var(--dawn-text-2);
 }
-.study-rail nav button[aria-current],
+.study-rail > nav button[aria-current],
 .study-detail button[aria-pressed='true'] {
   color: var(--dawn-accent-ink);
   background: var(--dawn-accent-soft);
@@ -327,14 +291,12 @@
 }
 .study-table,
 .study-rail,
-.study-chat,
 .study-synthesis {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 .study-table,
-.study-chat,
 .study-synthesis > div:last-child {
   flex: 1;
   min-height: 0;
@@ -384,8 +346,7 @@
   background: var(--dawn-tint);
 }
 .study-list,
-.study-book,
-.study-messages {
+.study-book {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -556,22 +517,11 @@
   height: 52px;
   border-bottom: 1px solid var(--dawn-stroke-1);
 }
-.study-chat-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--dawn-fs-meta);
-  color: var(--dawn-text-3);
-}
-.study-chat > .study-row > :is(select, .btn) {
-  flex: none;
-}
-.study-rail nav {
+.study-rail > nav {
   padding: 10px;
   border-bottom: 1px solid var(--dawn-stroke-1);
 }
-.study-rail nav button {
+.study-rail > nav button {
   font-size: 13px;
   flex: 1;
   justify-content: center;
@@ -581,114 +531,28 @@
   min-height: 140px;
   flex: 1;
 }
-.study-book,
-.study-messages {
+.study-book {
   padding: 15px;
   overflow-wrap: anywhere;
 }
 .study-book .study-row input {
   width: 100%;
 }
-.study-book article,
-.study-messages article {
+.study-book article {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   border-bottom: 1px solid var(--dawn-stroke-1);
   padding: 14px 0;
 }
-.study-book article p,
-.study-messages article p {
+.study-book article p {
   white-space: pre-wrap;
   line-height: 1.7;
   font-size: 14px;
   user-select: text;
 }
-.study-answer.md {
-  min-width: 0;
-  user-select: text;
-  font-size: var(--dawn-ui-size);
-}
-.study-messages .study-answer p {
-  white-space: normal;
-}
-.study-answer.md :is(pre, table) {
-  max-width: 100%;
-  overflow-x: auto;
-}
 .study-book article img {
   max-height: 220px;
-}
-.study-chat > .study-row {
-  padding: 10px 12px 0;
-}
-.study-chat > .study-row select {
-  max-width: 47%;
-}
-.study-rail > .study-welcome {
-  padding: 20px;
-  overflow: auto;
-  min-height: 0;
-}
-.study-rail > .study-welcome svg {
-  width: 28px;
-  height: 28px;
-  color: var(--dawn-accent-ink);
-}
-.study-prompts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-.study-prompts .btn {
-  white-space: normal;
-  min-height: 34px;
-  height: auto;
-  padding-block: 7px;
-  text-align: left;
-}
-.study-question {
-  background: var(--dawn-row-active);
-  padding: 8px 11px;
-  border-radius: var(--dawn-radius-lg);
-  justify-self: end;
-  max-width: 94%;
-  white-space: pre-wrap;
-}
-.study-composer {
-  border: 1px solid var(--dawn-stroke-2);
-  border-radius: var(--dawn-radius-composer);
-  background: var(--dawn-surface-input);
-  padding: 10px;
-  margin: 10px;
-  box-shadow: var(--dawn-shadow-sm);
-}
-.study-composer .send-btn {
-  padding: 0;
-  width: var(--dawn-space-8);
-  min-width: var(--dawn-space-8);
-  height: var(--dawn-space-8);
-  border-radius: var(--dawn-radius-full);
-}
-.study .study-composer textarea:focus-visible {
-  outline: none;
-}
-.study-composer textarea {
-  width: 100%;
-  background: transparent;
-  border: 0;
-  min-height: 70px;
-  max-height: 23vh;
-  outline: none;
-}
-.study-composer:focus-within {
-  border-color: var(--dawn-stroke-accent);
-}
-.study-composer > button {
-  color: var(--dawn-accent-ink);
-  font-size: 12px;
-  text-align: left;
 }
 .study-scope {
   font-size: 13px;

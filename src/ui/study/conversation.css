@@ -1,0 +1,186 @@
+/* The reader is a separate document. Keep adaptations to the resizable middle
+   column here, and use the normal .conversation geometry and theme elsewhere. */
+.study-chat {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  --study-chat-inset: clamp(10px, 4cqi, var(--dawn-space-8));
+}
+.study-chat > .composer,
+.study-chat .turns,
+.study-chat .welcome {
+  padding-inline: var(--study-chat-inset);
+}
+.study-chat .conversation-toolbar {
+  padding-inline: calc(var(--study-chat-inset) + var(--dawn-space-2));
+}
+.study-chat > .composer {
+  flex: none;
+  padding-inline: calc(var(--study-chat-inset) + var(--dawn-thread-scroll-gutter));
+  padding-bottom: var(--dawn-space-3);
+}
+.study-intro {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.study-intro .welcome-title {
+  font-size: var(--dawn-fs-display);
+}
+.study-intro .welcome-mark {
+  width: 48px;
+  height: 48px;
+}
+.study-intro .openers {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.study-intro .openers .btn {
+  width: 100%;
+}
+.study-model-slot {
+  display: contents;
+}
+.study-chat .composer-footer {
+  flex-wrap: nowrap;
+}
+.study-chat .composer-controls {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.study-chat .composer-environment {
+  gap: var(--dawn-space-1);
+}
+.study-chat .composer-location {
+  justify-content: flex-start;
+  flex: 1;
+  padding-inline: var(--dawn-space-1);
+  font-weight: 400;
+  color: var(--dawn-text-3);
+}
+.study-chat .study-material-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dawn-space-1);
+  padding-inline: var(--dawn-space-2);
+  min-width: 0;
+  height: var(--dawn-space-8);
+  border-radius: var(--dawn-radius-sm);
+}
+.study-material-select:hover {
+  background: var(--dawn-control-hover);
+}
+.study-material-select select {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  border: none;
+  padding: 0 var(--dawn-space-4) 0 0;
+  field-sizing: content;
+  text-overflow: ellipsis;
+}
+.study-material-select > svg:last-child {
+  position: absolute;
+  right: var(--dawn-space-2);
+  pointer-events: none;
+}
+.study-chat-foot {
+  text-align: center;
+  font-size: var(--dawn-fs-meta);
+  color: var(--dawn-text-3);
+}
+.study-selected-papers,
+.study-inline-quote {
+  padding: var(--dawn-space-2) var(--dawn-space-4);
+  color: var(--dawn-text-2);
+  font-size: var(--dawn-fs-meta);
+  background: var(--dawn-tint);
+  overflow: auto;
+  max-height: 16vh;
+}
+.study-inline-quote {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-2);
+}
+.study-inline-quote span {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.study-chat-error {
+  color: var(--dawn-danger);
+  padding-inline: var(--study-chat-inset);
+  max-height: 13vh;
+  overflow: auto;
+}
+.study-chat:has(> .turn-nav) .turns {
+  padding-left: var(--dawn-space-8);
+}
+.study-messages .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.study-messages article + article {
+  margin-top: var(--dawn-space-6);
+}
+.study-messages .who .response-identity {
+  margin-block: 0;
+  font-weight: 400;
+}
+.study-messages .stick-pill {
+  background-color: var(--dawn-surface-panel);
+}
+.study-messages .md {
+  min-width: 0;
+  user-select: text;
+}
+.study-text-fallback,
+.study-turn-sources p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.study-turn-sources {
+  font-size: var(--dawn-fs-sub);
+  margin-top: var(--dawn-space-2);
+  color: var(--dawn-text-2);
+}
+.study-turn-sources summary {
+  cursor: pointer;
+  font-size: var(--dawn-fs-meta);
+  color: var(--dawn-text-3);
+}
+.study-turn-sources section {
+  padding-top: var(--dawn-space-2);
+}
+@container (max-width: 375px) {
+  .study-chat .openers {
+    grid-template-columns: 1fr;
+  }
+  .study-chat .opener-content {
+    grid-template-columns: 30px auto 1fr;
+    align-items: center;
+  }
+  .study-chat .opener-symbol {
+    grid-row: auto;
+  }
+  .study-chat .openers .btn {
+    min-height: 0;
+    padding-block: var(--dawn-space-2);
+  }
+  .study-chat .welcome-title {
+    font-size: var(--dawn-fs-title);
+  }
+  .study-chat .turn-nav {
+    display: none;
+  }
+}

@@ -25,7 +25,7 @@ import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook } from './collection.js'
 import { StudySidebar, useLibraryIndex, type View } from './navigation.js'
 import { StudyLayout } from './layout.js'
-import { StudyDiscussion, useStudyAI } from './assistant.js'
+import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
 import { catalogRow, pageCount } from './catalog.js'
 import { useContent } from './use-content.js'
 import { readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
@@ -751,6 +751,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
   // Keep the same conversation mounted while its PDF is being opened.
   const conversation = viewerOpen ? main : libraryPaper
   const multi = !!conversation && chosen.length > 1 && (view === 'library' || selected.includes(conversation.id))
+  const chatTools = { modelSlot: ai.mountModel, upload: () => upload(), importing: !!busy, busy: ai.busy }
   const rail = (view === 'library' || (viewerOpen && discussionPane !== 'closed')) && (
     <aside className="study-rail" aria-label={x('文献会话', 'Literature conversation')}>
       {viewerOpen ? (
@@ -775,6 +776,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
           ask={ai.ask} save={(clip) => remember(main.id, clip)} />
       ) : conversation ? (
         <StudyDiscussion
+          tools={chatTools}
           active={active}
           key={conversation.id + '-' + group}
           initialGroup={group && multi}
@@ -783,17 +785,13 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
             : viewerOpen && second && second.id !== conversation.id ? [conversation, second] : [conversation]}
           seed={conversation.id === main?.id ? seed : undefined}
           clear={() => selectQuote(undefined)}
-          ask={ai.ask}
+          ask={ai.discuss}
           open={open}
           save={(clip) => remember(conversation.id, clip)}
           notify={notify}
         />
       ) : (
-        <div className="study-welcome">
-          <对话图标 />
-          <h3>{x('选择要讨论的文献', 'Choose a paper to discuss')}</h3>
-          <p>{x('在右侧选择一篇文献开始提问，或勾选多篇文献一起讨论。', 'Select a paper on the right, or check several to discuss together.')}</p>
-        </div>
+        <EmptyStudyDiscussion tools={chatTools} />
       )}
     </aside>
   )
@@ -855,7 +853,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
         actions={
           <div className="study-actions">
             {ai.picker}
-            {ai.busy && (
+            {ai.busy && !ai.replying && (
               <Button variant="outline" size="sm" onClick={ai.cancel}>
                 {x('停止 AI', 'Stop AI')}
               </Button>

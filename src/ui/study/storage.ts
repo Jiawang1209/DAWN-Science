@@ -4,7 +4,17 @@ import type { Material } from './model.js'
 
 export interface Discussion {
   id: string
-  turns: { question: string; answer: string; at: number; sources: Material[]; model: string }[]
+  turns: {
+    question: string
+    answer: string
+    at: number
+    // Existing records only contain the reply time and the full route label.
+    askedAt?: number
+    sources: Material[]
+    model: string
+    provider?: string
+    providerName?: string
+  }[]
 }
 type Tables = { papers: StudyPaper; marks: StudyMark; files: Blob; discussions: Discussion }
 export type MarkOwner = Pick<StudyMark, 'id' | 'paperId'>

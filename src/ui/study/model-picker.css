@@ -1,0 +1,68 @@
+.study-top .study-model-pill {
+  max-width: min(230px, 18vw);
+  min-width: 0;
+}
+.study-top .study-model-trigger {
+  max-width: 100%;
+  min-width: 0;
+  color: var(--dawn-text-2);
+}
+.study-top .study-model-trigger .model-caret {
+  transform: rotate(90deg);
+}
+.study-top .study-model-trigger .model-caret.open {
+  transform: rotate(-90deg);
+}
+
+/* The composer and header can both live inside clipped panels. Only the
+   literature menu needs viewport positioning. Shared .model-menu, .row and
+   .svc-mark still own the surface, highlights, spacing and provider marks. */
+.model-menu.study-model-menu {
+  position: fixed;
+  width: min(21rem, calc(100vw - 16px));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.study-model-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 var(--dawn-space-3) var(--dawn-space-2);
+  gap: var(--dawn-space-1);
+}
+.study-model-search {
+  min-width: 0;
+  flex: 1;
+}
+.study-model-menu .row .name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.study-model-menu .model-group-head {
+  overflow-wrap: anywhere;
+}
+.study-model-menu .sub {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.study-model-menu > :not(.study-model-options) {
+  flex-shrink: 0;
+}
+.study-model-options {
+  min-height: 3rem;
+  overflow: auto;
+}
+.study-model-menu > p {
+  margin: var(--dawn-space-2) var(--dawn-space-3) 0;
+  color: var(--dawn-text-3);
+  font-size: var(--dawn-fs-meta);
+  overflow-wrap: anywhere;
+}
+.study-model-menu > p[role='alert'] {
+  color: var(--dawn-danger);
+}

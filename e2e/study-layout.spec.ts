@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Locator } from '@playwright/test'
 import { expect, test } from './fixtures.js'
@@ -37,6 +38,14 @@ test('literature navigation, discussion and paper share the window without losin
       })
       .toBeLessThanOrEqual(1)
   }
+  const checkComposer = async () => {
+    const card = chat.locator('.study-chat.conversation .composer-card')
+    await expect(card.locator('.composer-field')).toBeInViewport()
+    await expect(study.getByRole('button', { name: '文献模型', exact: true })).toHaveCount(1)
+    await expect(card.locator('.composer-controls .model-trigger')).toBeInViewport({ ratio: 0.99 })
+    await expect(card.getByRole('button', { name: '发送问题' })).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
   const checkColumns = async (right: Locator) => {
     for (const column of [sidebar, chat, right]) await expect(column).toBeInViewport()
     // Wait for the sidebar animation, then verify the actual rendered order, not just the DOM order.
@@ -58,7 +67,25 @@ test('literature navigation, discussion and paper share the window without losin
   await study.getByTestId('study-import').setInputFiles(source)
   await expect(pdf).toBeInViewport({ timeout: 30_000 })
   await checkColumns(reader)
-  await expect(question).toBeInViewport()
+  await checkComposer()
+  await question.click()
+  const cdp = await dawn.app.context().newCDPSession(study)
+  await cdp.send('Input.imeSetComposition', { text: 'yangdi', selectionStart: 6, selectionEnd: 6 })
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+    nativeVirtualKeyCode: 13,
+  })
+  await expect(question).toHaveValue('yangdi')
+  await cdp.send('Input.insertText', { text: '样地' })
+  await expect(question).toHaveValue('样地')
+  await cdp.detach()
+  await question.press('Shift+Enter')
+  await expect(question).toHaveValue('样地\n')
+  await expect(chat.locator('.turn.user')).toHaveCount(0)
+  await expect(study.getByRole('button', { name: '同意并继续' })).toHaveCount(0)
   const draft = '这篇论文用了哪些分析方法？请标注原文页码。'
   await question.fill(draft)
   await shot('02-reader.png')
@@ -84,7 +111,7 @@ test('literature navigation, discussion and paper share the window without losin
 
   await study.setViewportSize({ width: 800, height: 580 })
   await checkCollapsed()
-  await expect(question).toBeInViewport()
+  await checkComposer()
   await expect(pdf).toBeInViewport()
   await shot('05-narrow.png')
   await expand.click()
@@ -156,8 +183,23 @@ test.describe('questions from the library', () => {
     await expect(reader).toHaveCount(0)
     await chat.getByRole('button', { name: '发送问题' }).click()
     await study.getByRole('button', { name: '同意并继续' }).click()
-    await expect(chat.getByRole('heading', { name: '样本设计' })).toBeVisible()
-    await expect(chat.getByRole('cell', { name: '样地' })).toBeVisible()
+    await expect(chat.locator('.turn.user .bubble')).toHaveText('Which grassland plots?')
+    await expect(chat.locator('.turn.agent .who .svc-mark')).toBeVisible()
+    const answer = chat.locator('.turn.agent .bubble .study-answer')
+    await expect(answer.getByRole('heading', { name: '样本设计' })).toBeVisible()
+    await expect(answer.getByRole('cell', { name: '样地' })).toBeVisible()
+    await chat.getByRole('button', { name: '查找当前对话' }).click()
+    const find = chat.getByRole('searchbox', { name: '搜索当前会话内容' })
+    await find.fill('样本设计')
+    await expect(chat.locator('.conversation-search-count')).toHaveText('1/1')
+    await find.fill('forest draft')
+    await expect(chat.locator('.conversation-search-count')).toHaveText('0/0')
+    await find.press('Escape')
+    await expect(find).toHaveCount(0)
+    await answer.getByRole('button', { name: '全屏查看表格' }).click()
+    const table = study.getByRole('dialog', { name: '全屏查看表格' })
+    await expect(table.getByRole('cell', { name: '样地' })).toBeVisible()
+    await table.getByRole('button', { name: '退出全屏' }).click()
     await expect(chat.locator('.study-answer img')).toHaveCount(0)
     expect(dawn.requests).toHaveLength(1)
     const request = JSON.stringify(dawn.requests[0])
@@ -168,6 +210,27 @@ test.describe('questions from the library', () => {
     await chat.getByRole('button', { name: /^S1/ }).first().click()
     await expect(reader.locator('canvas[data-rendered=true]').first()).toBeInViewport()
     await expect(chat.getByRole('cell', { name: '样地' })).toBeVisible()
+    await expect(question).toHaveValue('')
+    const edit = chat.getByRole('button', { name: '重新编辑问题' })
+    await edit.click()
+    await expect(question).toHaveValue('Which grassland plots?')
+    await question.fill('下一条草稿')
+    if (await edit.isEnabled()) await edit.click()
+    await expect(question).toHaveValue(/下一条草稿/)
+    const path = resolve(dawn.dir, 'discussion.md')
+    await dawn.app.evaluate(({ BrowserWindow }, target) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('study.html'))!
+      win.webContents.session.once('will-download', (_, item) => item.setSavePath(target))
+    }, path)
+    await chat.getByRole('button', { name: '导出对话' }).click()
+    await expect.poll(() => existsSync(path) && readFileSync(path).length > 0).toBe(true)
+    const exported = readFileSync(path, 'utf8')
+    expect(exported).toContain('Which grassland plots?')
+    expect(exported).toContain('样本设计')
+    expect(exported).toContain('[S1]')
+    expect(exported).not.toContain('下一条草稿')
+    expect(exported).not.toContain('Excluded forest material')
+    expect(dawn.requests).toHaveLength(1)
     expect(media).toEqual([])
   })
 })
@@ -185,6 +248,13 @@ test.describe('reading during a literature reply', () => {
     const canvas = study.locator('.study-reader canvas[data-rendered=true]').first()
     await expect(canvas).toBeInViewport()
     await nav.getByRole('button', { name: '文献库', exact: true }).click()
+    await question.fill('暂时不发送')
+    await question.press('Enter')
+    const approval = study.getByRole('dialog', { name: '确认文献模型' })
+    await approval.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(question).toHaveValue('暂时不发送')
+    await expect(chat.locator('.turn.user')).toHaveCount(0)
+    expect(dawn.requests).toHaveLength(0)
     await question.fill('尚未发送的问题')
     await chat.getByRole('button', { name: '哪些结论需要回看图表？' }).click()
     await study.getByRole('button', { name: '同意并继续' }).click()
@@ -195,6 +265,8 @@ test.describe('reading during a literature reply', () => {
     await expect(question).toHaveValue('尚未发送的问题')
     await question.press('Enter')
     await expect.poll(() => dawn.requests.length).toBe(2)
+    await expect(question).toHaveValue('')
+    await expect(chat.locator('.turn.user').last()).toContainText('尚未发送的问题')
     await question.fill('下一条草稿')
     await expect(chat.locator('.study-answer')).toHaveCount(2)
     await expect(question).toHaveValue('下一条草稿')

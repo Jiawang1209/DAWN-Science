@@ -88,6 +88,8 @@ export interface LinkedEvidence extends AnalysisExcerpt {
 export type LiteratureModel = { provider: string; model: string }
 export type LiteratureModels = {
   choices: LiteratureModel[]
+  /** Optional display labels for listed services. Never used for routing. */
+  providerNames?: Record<string, string>
   follow: LiteratureModel | null
   source: 'session' | 'default' | 'unavailable'
   selected: LiteratureModel | null

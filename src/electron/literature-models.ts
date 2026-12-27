@@ -5,7 +5,7 @@ import type { LiteratureModel, LiteratureModels } from '../protocol/literature-w
 const identifier = z.string().min(1).max(1024).refine(s => s === s.trim() && !/[\u0000-\u001f]/.test(s))
 const modelSchema = z.object({ provider: identifier, model: identifier }).strict()
 type Directory = {
-  providers: { providerId: string; available?: string[] | undefined; models: string[] }[]
+  providers: { providerId: string; name?: string | undefined; available?: string[] | undefined; models: string[] }[]
   agents: { kind: string; provider?: string | undefined; model?: string | undefined; agentId: string }[]
 }
 
@@ -28,13 +28,15 @@ export function literatureModels(
   choice?: unknown,
 ): LiteratureModels {
   const choices: LiteratureModel[] = []
+  const names = new Map<string, string>()
   const seen = new Set<string>()
-  for (const { providerId: provider, available, models } of directory.providers) {
+  for (const { providerId: provider, name, available, models } of directory.providers) {
     for (const model of available ?? models) {
       const key = JSON.stringify([provider, model])
       if (seen.has(key) || !modelSchema.safeParse({ provider, model }).success) continue
       seen.add(key)
       choices.push({ provider, model })
+      if (name?.trim()) names.set(provider, name.trim())
     }
   }
   const find = (item: LiteratureModel | undefined) => item && choices.find(c => same(c, item)) || null
@@ -60,7 +62,7 @@ export function literatureModels(
   const revision = createHash('sha256')
     .update(JSON.stringify([generation, selected, effective, selected ? null : sessionId]))
     .digest('hex')
-  return { choices, follow, source, selected, effective, revision }
+  return { choices, ...(names.size ? { providerNames: Object.fromEntries(names) } : {}), follow, source, selected, effective, revision }
 }
 
 export function approvedLiteratureModel(current: LiteratureModels, label: string, revision?: string) {

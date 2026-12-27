@@ -1,14 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { routeName, StudyModelPicker, unavailableModel } from './model-picker.js'
 import { Button } from '../primitives.js'
-import { 上箭头图标, 停止图标, 加号图标 } from '../icons.js'
-import { buildMaterials, pickSources, sourceStale, type Material } from './model.js'
+import { ButtonHints } from '../topbar.js'
+import { StudyComposer, type ComposerTools } from './composer.js'
+import { StudyTranscript, StudyWelcome, type PendingQuestion } from './conversation.js'
+import { buildMaterials, sourceStale, type Material } from './model.js'
 import { textCount, withStoredText } from './catalog.js'
 import { readOne, visitPapers, writeRecords, type Discussion } from './storage.js'
 import { goLabel, message, Modal, x } from './common.js'
 import type { StudyAsk, StudyPaper, StudyClip } from './types.js'
 
-const StudyAnswer = lazy(() => import('./answer.js'))
+import './conversation.css'
 
 export function useStudyAI() {
   const [approval, show] = useState<{
@@ -18,7 +20,9 @@ export function useStudyAI() {
     stale?: boolean
     accept: (yes: boolean) => void
   } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [modelSlot, mountModel] = useState<HTMLSpanElement | null>(null)
+  const [requestKind, setRequestKind] = useState<'question' | 'task' | null>(null)
+  const busy = requestKind !== null
   const active = useRef<AbortController | null>(null)
   const approved = useRef<string | null>(null)
   // Batch callers reuse one signal across all papers / passages. Never resume
@@ -32,7 +36,7 @@ export function useStudyAI() {
     active.current?.abort()
   }
   useEffect(() => () => active.current?.abort(), [])
-  const ask: StudyAsk = async (instructions, material, signal, onReplyModel) => {
+  const request = async (kind: 'question' | 'task', instructions: string, material: string, signal?: AbortSignal) => {
     if (active.current) throw Error(x('请先等待或停止上一个文献请求。', 'Wait for or stop the current request.'))
     const bridge = window.literature
     if (!bridge) throw Error(x('请在 DAWN 桌面窗口使用模型', 'Open in DAWN desktop'))
@@ -40,7 +44,7 @@ export function useStudyAI() {
     if (prompt.length > 150000) throw Error(x('材料过长，请缩小范围', 'Reduce the selection.'))
     const local = new AbortController()
     active.current = local
-    setBusy(true)
+    setRequestKind(kind)
     const current = signal ? AbortSignal.any([local.signal, signal]) : local.signal
     const abort = () => {
       show(null)
@@ -57,7 +61,12 @@ export function useStudyAI() {
       if (signal) {
         const previous = batches.current.get(signal)
         if (previous !== undefined && previous !== revision)
-          throw Error(x('模型已切换，已停止后续请求。请核对后重试。', 'Model changed. Batch stopped. Check the selection and retry.'))
+          throw Error(
+            x(
+              '模型已切换，已停止后续请求。请核对后重试。',
+              'Model changed. Batch stopped. Check the selection and retry.',
+            ),
+          )
         batches.current.set(signal, revision)
       }
       if (approved.current !== revision) {
@@ -86,14 +95,22 @@ export function useStudyAI() {
       current.throwIfAborted()
       const reply = await bridge.ask(prompt, model, revision)
       current.throwIfAborted()
-      onReplyModel?.(model)
-      return reply
+      const provider = route.effective.provider
+      const label = route.providerNames?.[provider]
+      return { answer: reply, model, provider, ...(typeof label === 'string' ? { providerName: label } : {}) }
     } finally {
       current.removeEventListener('abort', abort)
       active.current = null
-      setBusy(false)
+      setRequestKind(null)
     }
   }
+  const ask: StudyAsk = async (instructions, material, signal, onReplyModel) => {
+    const result = await request('task', instructions, material, signal)
+    onReplyModel?.(result.model)
+    return result.answer
+  }
+  const discuss = (instructions: string, material: string, signal: AbortSignal) =>
+    request('question', instructions, material, signal)
   const dialog = approval ? (
     <Modal title={x('确认文献模型', 'Confirm literature model')} close={() => approval.accept(false)}>
       <p>
@@ -121,42 +138,70 @@ export function useStudyAI() {
       </div>
     </Modal>
   ) : null
-  return { ask, busy, cancel, dialog, picker: <StudyModelPicker busy={busy} onRevision={onRevision} /> }
+  return {
+    ask,
+    discuss,
+    busy,
+    replying: requestKind === 'question',
+    cancel,
+    dialog,
+    mountModel,
+    picker: <StudyModelPicker target={modelSlot} busy={busy} onRevision={onRevision} />,
+  }
 }
 
 interface Props {
+  tools: ComposerTools
   active: () => boolean
   initialGroup: boolean
   paper: StudyPaper
   others: StudyPaper[]
   seed: StudyClip | undefined
   clear: () => void
-  ask: StudyAsk
+  ask: ReturnType<typeof useStudyAI>['discuss']
   open: (id: string, page: number, text?: string) => void
   save: (clip: StudyClip) => void
   notify: (text: string) => void
 }
-export function StudyDiscussion({ active, initialGroup, paper, others, seed, clear, ask, open, save, notify }: Props) {
+export function StudyDiscussion({
+  tools,
+  active,
+  initialGroup,
+  paper,
+  others,
+  seed,
+  clear,
+  ask,
+  open,
+  save,
+  notify,
+}: Props) {
   const [wantMulti, setMulti] = useState(initialGroup)
   const multi = wantMulti && others.length > 1
-  const papers = multi && others.length > 1 ? others : [paper]
+  const papers = useMemo(() => (multi ? others : [paper]), [multi, others, paper])
   const id = JSON.stringify(papers.map((p) => p.id).sort())
   const [log, setLog] = useState<Discussion>()
-  const [loading, setLoading] = useState(false)
+  const [pending, setPending] = useState<PendingQuestion | null>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const draftVersion = useRef(0)
   const draftKey = 'study.question.' + id
   const [draft, changeDraft] = useState(() => sessionStorage.getItem(draftKey) ?? '')
-  const setDraft = (text: string) => {
-    changeDraft(text)
-    if (text) sessionStorage.setItem(draftKey, text)
-    else sessionStorage.removeItem(draftKey)
-  }
+  const setDraft = useCallback(
+    (text: string) => {
+      draftVersion.current++
+      changeDraft(text)
+      if (text) sessionStorage.setItem(draftKey, text)
+      else sessionStorage.removeItem(draftKey)
+    },
+    [draftKey],
+  )
   const [err, error] = useState('')
-  const [history, setHistory] = useState(false)
   const running = useRef<AbortController | null>(null)
-  const messages = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let valid = true
     setLog(undefined)
+    setPending(null)
+    draftVersion.current++
     error('')
     changeDraft(sessionStorage.getItem(draftKey) ?? '')
     void readOne('discussions', id)
@@ -169,20 +214,23 @@ export function StudyDiscussion({ active, initialGroup, paper, others, seed, cle
     return () => {
       valid = false
       running.current?.abort()
+      running.current = null
     }
   }, [id])
   useEffect(() => {
     if (seed) setMulti(false)
   }, [seed])
-  useEffect(() => {
-    if (messages.current) messages.current.scrollTop = messages.current.scrollHeight
-  }, [log, loading])
   const send = async (question: string, fromComposer = false) => {
-    if (!log || !question.trim() || loading || log.id !== id) return
+    if (!log || !question.trim() || running.current || tools.busy || log.id !== id) return
     error('')
     const controller = new AbortController()
     running.current = controller
-    setLoading(true)
+    const askedAt = Date.now()
+    const version = draftVersion.current
+    setPending({ question, askedAt })
+    // Show an empty composer immediately but keep the original draft in session
+    // storage until success, including when the user closes this panel mid-request.
+    if (fromComposer) changeDraft('')
     try {
       // The library initially has only catalog rows. Load a paper only on an explicit question.
       const limit = 32
@@ -206,194 +254,129 @@ export function StudyDiscussion({ active, initialGroup, paper, others, seed, cle
         error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
         return
       }
-      let model = ''
       const context = (seed ? [] : log.turns)
         .slice(-3)
         .map((turn) => turn.question + '\n' + turn.answer)
         .join('\n')
         .slice(-8000)
-      const answer = await ask(
+      const result = await ask(
         x('请用中文回答。', 'Answer in English. ') +
           'Answer only from supplied excerpts. Cite each substantive claim with its exact [S1], [S2] etc. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
           question,
         'Earlier discussion (not evidence):\n' + context + '\nCurrent sources:\n' + materials.text,
         controller.signal,
-        (name) => { model = name },
       )
       controller.signal.throwIfAborted()
       const updated = {
         id,
-        turns: [...log.turns, { question, answer, at: Date.now(), sources: materials.used, model }],
+        turns: [...log.turns, { question, askedAt, at: Date.now(), sources: materials.used, ...result }],
       }
       await writeRecords([['discussions', id, updated]])
       if (controller.signal.aborted) return
       setLog(updated)
       // A suggested question or a slow reply must not erase the next draft.
-      if (fromComposer && sessionStorage.getItem(draftKey) === question) setDraft('')
+      if (fromComposer && version === draftVersion.current) setDraft('')
       clear()
     } catch (e) {
       if (!controller.signal.aborted) error(message(e))
     } finally {
-      setLoading(false)
-      running.current = null
+      if (running.current === controller) {
+        if (fromComposer && version === draftVersion.current) changeDraft(question)
+        setPending(null)
+        running.current = null
+      }
     }
   }
-  const chip = (source: Material) => {
-    const p = papers.find((p) => p.id === source.id)
-    const deferred = p?.deferred && source.page > 0
-    const stale = !p || (!deferred && sourceStale(p, source.page, source.text))
-    return (
-      <Button
-        key={source.label}
-        size="xs"
-        variant="outline"
-        title={source.title + '\n' + source.text}
-        disabled={!p}
-        onClick={() => open(source.id, source.page, source.text)}
-      >
-        {source.label} · {goLabel(source.page)} {deferred ? x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
-      </Button>
-    )
-  }
-  return (
-    <div className="study-chat">
-      <div className="study-row">
-        <select
-          aria-label={x('材料范围', 'Materials')}
-          value={multi ? 'multi' : 'one'}
-          disabled={loading || !!seed}
-          onChange={(e) => setMulti(e.target.value === 'multi')}
+  // Keep transcript props stable while typing. Source checks can inspect dozens
+  // of excerpts per turn and should not run on each composer keystroke.
+  const chip = useCallback(
+    (source: Material) => {
+      const p = papers.find((p) => p.id === source.id)
+      const deferred = p?.deferred && source.page > 0
+      const stale = !p || (!deferred && sourceStale(p, source.page, source.text))
+      return (
+        <Button
+          key={source.label}
+          size="xs"
+          variant="outline"
+          title={source.title + '\n' + source.text}
+          disabled={!p}
+          onClick={() => open(source.id, source.page, source.text)}
         >
-          <option value="one">{x('当前论文', 'Current paper')}</option>
-          {others.length > 1 && (
-            <option value="multi">
-              {x('所选文献', 'Selected')} · {others.length}
-            </option>
-          )}
-        </select>
-        <span className="study-chat-title" title={paper.title}>{multi ? x('跨篇问答', 'Multiple papers') : paper.title}</span>
-        <Button variant="ghost" size="sm" aria-expanded={history} onClick={() => setHistory(!history)}>
-          {x('材料范围', 'Sources')}
+          {source.label} · {goLabel(source.page)}{' '}
+          {deferred ? x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
         </Button>
-      </div>
-      <div ref={messages} className="study-messages">
-        {history &&
-          papers.map((p) => (
-            <div key={p.id} className="study-caption">
-              {p.title} · {textCount(p)} {x('正文页', 'text pages')}
-            </div>
-          ))}
-        {!log?.turns.length && (
-          <div className="study-prompts">
-            <strong>{multi ? x('对照所选文献', 'Compare papers') : x('从这篇论文开始', 'Explore the paper')}</strong>
-            {[
-              x('提炼研究问题、方法、发现与局限', 'Summarize the question, methods, results and limitations'),
-              x('样本量和独立重复如何定义？', 'How are independent replicates defined?'),
-              x('这些方法适合哪些数据？', 'What data do these methods require?'),
-              x('哪些结论需要回看图表？', 'Which findings need figure checks?'),
-            ].map((q) => (
-              <Button key={q} variant="outline" size="sm" disabled={loading || !log} onClick={() => void send(q)}>
-                {q}
-              </Button>
-            ))}
-          </div>
-        )}
-        {log?.turns.map((turn) => (
-          <article key={turn.at}>
-            <div className="study-question">{turn.question}</div>
-            <div className="study-caption">
-              {turn.model} · {new Set(turn.sources.map((s) => s.id)).size}/{papers.length}{' '}
-              {x('篇提供材料', 'papers used')}
-            </div>
-            <Suspense fallback={<p>{turn.answer}</p>}>
-              <StudyAnswer text={turn.answer} />
-            </Suspense>
-            <div className="study-actions">{pickSources(turn.answer, turn.sources).map(chip)}</div>
-            <details>
-              <summary>
-                {x('查看本轮材料', 'Review excerpts')} · {turn.sources.length}
-              </summary>
-              {turn.sources.map((s) => (
-                <section key={s.label}>
-                  {chip(s)}{' '}
-                  <small>
-                    {s.title} {s.cut ? x('节选', 'excerpt') : ''}
-                  </small>
-                  <p>{s.text}</p>
-                </section>
-              ))}
-            </details>
-            {!multi && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  save({
-                    kind: 'note',
-                    page: turn.sources[0]?.page ?? 0,
-                    text: turn.sources[0]?.text ?? '',
-                    note: 'AI · ' + turn.answer,
-                  })
-                  notify(x('已存入笔记', 'Saved'))
-                }}
-              >
-                <加号图标 />
-                {x('存为 AI 笔记', 'Save AI note')}
-              </Button>
-            )}
-          </article>
-        ))}
-        {loading && <p role="status">{x('整理所选材料中…', 'Reading selected sources…')}</p>}
-        {err && <p role="alert">{err}</p>}
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void send(draft, true)
-        }}
-        className="study-composer"
-      >
-        {seed && (
-          <button type="button" onClick={clear}>
-            {goLabel(seed.page)} · {seed.text.slice(0, 55)} ×
-          </button>
-        )}
-        <textarea
-          aria-label={x('文献提问', 'Ask literature')}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={x('询问文献内容…', 'Ask about the paper…')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void send(draft, true)
-            }
-          }}
+      )
+    },
+    [open, papers],
+  )
+  const edit = useCallback(
+    (question: string) => {
+      const value = input.current?.value
+      if (value && value !== question) notify(x('请先处理输入框中已有的草稿。', 'Finish your existing draft first.'))
+      else setDraft(question)
+      input.current?.focus()
+    },
+    [notify, setDraft],
+  )
+  const saveNote = useCallback(
+    (turn: Discussion['turns'][number]) => {
+      save({
+        kind: 'note',
+        page: turn.sources[0]?.page ?? 0,
+        text: turn.sources[0]?.text ?? '',
+        note: 'AI · ' + turn.answer,
+      })
+      notify(x('已存入笔记', 'Saved'))
+    },
+    [notify, save],
+  )
+  const current = log?.id === id ? log : undefined
+  return (
+    <ButtonHints className="study-chat conversation">
+      {current && (current.turns.length > 0 || pending) ? (
+        <StudyTranscript
+          key={id}
+          title={multi ? x('跨篇问答', 'Multiple papers') : paper.title}
+          turns={current.turns}
+          pending={pending}
+          count={papers.length}
+          chip={chip}
+          notify={notify}
+          edit={edit}
+          save={saveNote}
         />
-        <div className="study-row">
-          <small>{x('仅使用所选材料', 'Selected sources only')}</small>
-          {loading ? (
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label={x('停止', 'Stop')}
-              onClick={() => running.current?.abort()}
-            >
-              <停止图标 />
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              className="send-btn"
-              variant="primary"
-              aria-label={x('发送问题', 'Send question')}
-              disabled={!draft.trim() || !log}
-            >
-              <上箭头图标 />
-            </Button>
-          )}
+      ) : (
+        <StudyWelcome multiple={multi} ask={current && !tools.busy ? (q) => void send(q) : undefined} />
+      )}
+      {err && (
+        <div className="study-chat-error" role="alert">
+          {err}
         </div>
-      </form>
-    </div>
+      )}
+      <StudyComposer
+        {...tools}
+        papers={papers}
+        choices={others.length}
+        switchScope={setMulti}
+        seed={seed}
+        clear={clear}
+        input={input}
+        draft={draft}
+        change={setDraft}
+        rounds={current?.turns.length ?? 0}
+        send={current ? (question) => void send(question, true) : undefined}
+        stop={pending ? () => running.current?.abort() : undefined}
+      />
+    </ButtonHints>
+  )
+}
+
+export function EmptyStudyDiscussion({ tools }: { tools: ComposerTools }) {
+  return (
+    <ButtonHints className="study-chat conversation">
+      <StudyWelcome upload={tools.upload} />
+      <StudyComposer {...tools} />
+    </ButtonHints>
   )
 }

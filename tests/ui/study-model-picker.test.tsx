@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LiteratureBridge, LiteratureModel, LiteratureModels } from '../../src/protocol/literature-window.js'
 import { $lang } from '../../src/ui/i18n/index.js'
 import { useStudyAI } from '../../src/ui/study/assistant.js'
+import { StudyModelPicker } from '../../src/ui/study/model-picker.js'
 
 const session = { provider: 'one', model: 'alpha' }
 const other = { provider: 'two', model: 'alpha' }
@@ -75,6 +76,105 @@ it('uses explicit provider and model pairs, filters the directory and restores f
   expect(ask).not.toHaveBeenCalled()
   view.unmount()
   expect(removed).toHaveBeenCalled()
+})
+
+it('shares the model pill, provider marks and ordered groups without confusing display names with routes', async () => {
+  const { selectModel, ask } = mount({
+    ...initial, providerNames: { one: 'DeepSeek', two: '其他服务' },
+    choices: [session, other, { provider: 'one', model: 'beta' }],
+  })
+  const trigger = button('文献模型')
+  await waitFor(() => expect(trigger.title).toBe('跟随 · one/alpha'))
+  expect(trigger.closest('.pill.model-pill')).not.toBeNull()
+  expect(trigger.querySelector('.model-name')?.textContent).toBe('alpha')
+  expect(trigger.querySelector('.svc-mark')?.getAttribute('data-service-mark')).toBe('deepseek')
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  const panel = screen.getByRole('dialog', { name: '文献模型' })
+  expect(panel.id).toBe(trigger.getAttribute('aria-controls'))
+  expect([...panel.querySelectorAll('.model-group-head')].map((node) => node.textContent)).toEqual(['DeepSeek', '其他服务'])
+  expect([...panel.querySelectorAll('.model-list .row')].map((node) => node.getAttribute('aria-label')))
+    .toEqual(['one/alpha', 'one/beta', 'two/alpha'])
+  expect(button('跟随当前会话').querySelector('.model-check')).not.toBeNull()
+  const search = screen.getByRole('searchbox')
+  expect(document.activeElement).toBe(search)
+  fireEvent.change(search, { target: { value: '其他' } })
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true })
+  expect(selectModel).not.toHaveBeenCalled()
+  fireEvent.keyDown(search, { key: 'Enter' })
+  await waitFor(() => expect(trigger.title).toBe('独立 · two/alpha'))
+  expect(document.activeElement).toBe(trigger)
+  expect(selectModel).toHaveBeenCalledExactlyOnceWith(other)
+  fireEvent.click(trigger)
+  expect(button('two/alpha').matches('.row.active')).toBe(true)
+  expect(button('one/alpha').matches('.row.active')).toBe(false)
+  expect(button('two/alpha').querySelector('.model-check')).not.toBeNull()
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('supports keyboard navigation, Escape and outside dismissal without choosing a model', async () => {
+  const { selectModel } = mount()
+  const trigger = button('文献模型')
+  await waitFor(() => expect(trigger.title).toContain('one/alpha'))
+  fireEvent.click(trigger)
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'alpha' } })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(document.activeElement).toBe(button('one/alpha'))
+  fireEvent.keyDown(button('one/alpha'), { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(button('two/alpha'))
+  fireEvent.keyDown(button('two/alpha'), { key: 'Home' })
+  expect(document.activeElement).toBe(button('跟随当前会话'))
+  fireEvent.keyDown(button('跟随当前会话'), { key: 'ArrowUp' })
+  expect(document.activeElement).toBe(button('two/alpha'))
+  fireEvent.keyDown(button('two/alpha'), { key: 'Escape' })
+  expect(document.activeElement).toBe(trigger)
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(trigger)
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog', { name: '文献模型' })).toBeNull()
+  expect(selectModel).not.toHaveBeenCalled()
+})
+
+it('moves one subscribed picker between header and composer, and blocks changes while busy', async () => {
+  const off = vi.fn()
+  const subscribe = vi.fn(() => off)
+  const selectModel = vi.fn()
+  const models = vi.fn(async () => initial)
+  const revision = vi.fn()
+  window.literature = { models, selectModel, onModelsChanged: subscribe } as unknown as LiteratureBridge
+  const slot = document.createElement('span')
+  const picker = (busy: boolean, target: HTMLElement | null) => (
+    <StudyModelPicker busy={busy} onRevision={revision} target={target} />
+  )
+  const { container, rerender, unmount } = render(picker(false, null))
+  container.append(slot)
+  await waitFor(() => expect(button('文献模型').title).toContain('one/alpha'))
+  rerender(picker(false, slot))
+  const trigger = button('文献模型')
+  expect(slot.contains(trigger)).toBe(true)
+  expect(models).toHaveBeenCalledOnce()
+  fireEvent.click(trigger)
+  expect(slot.contains(screen.getByRole('dialog', { name: '文献模型' }))).toBe(false)
+  rerender(picker(true, slot))
+  expect(trigger.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(trigger)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  rerender(picker(false, null))
+  expect(slot.contains(button('文献模型'))).toBe(false)
+  expect(subscribe).toHaveBeenCalledOnce()
+  expect(selectModel).not.toHaveBeenCalled()
+  unmount()
+  expect(off).toHaveBeenCalledOnce()
+})
+
+it('keeps a usable explanation when outside the desktop or no provider is configured', async () => {
+  const { unmount } = render(<StudyModelPicker busy={false} onRevision={vi.fn()} />)
+  fireEvent.click(button('文献模型'))
+  expect(screen.getByText('请在 DAWN 桌面窗口使用模型')).toBeTruthy()
+  unmount()
+  mount({ ...initial, choices: [], follow: null, effective: null, source: 'unavailable' })
+  fireEvent.click(button('文献模型'))
+  expect(await screen.findByText(/暂无可选模型/)).toBeTruthy()
 })
 
 it('invalidates a visible confirmation when the main session changes, even for the same model name', async () => {

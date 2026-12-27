@@ -1,5 +1,6 @@
 import { icon } from "./icons.mjs";
 export const repo = "https://github.com/Jiawang1209/DAWN-Science";
+export const site = "https://jiawang1209.github.io/DAWN-Science/";
 export const releases = repo + "/releases";
 export const escape = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 

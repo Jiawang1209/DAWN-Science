@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import JSZip from "jszip";
-import { repo, releases } from "../src/frame.mjs";
+import { repo, releases, site } from "../src/frame.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const dist = resolve(root, "dist");
@@ -12,6 +12,14 @@ const read = (name) => content(resolve(dist, name));
 const files = readdirSync(dist, { recursive: true }).filter((f) => statSync(resolve(dist, f)).isFile());
 const pages = files.filter((f) => f.endsWith(".html"));
 const version = content(resolve(root, "VERSION")).trim();
+
+test("both README headers link to the public homepage and handbook", () => {
+  for (const name of ["../README.md", "../README.zh-CN.md"]) {
+    const header = content(resolve(root, name)).split("</div>")[0];
+    assert.ok(header.includes(`](${site})`), name);
+    assert.ok(header.includes(`](${site}guide/index.html)`), name);
+  }
+});
 
 test("READMEs and handbook copy match the pinned website version", () => {
   const label = "v" + version;
@@ -82,6 +90,10 @@ test("both READMEs and handbook links also resolve directly in a checkout", () =
   for (const file of docs) {
     const source = resolve(root, file);
     for (const [, link] of content(source).matchAll(/(?:\]\(|<img src=")([^")\s]+)/g)) {
+      if (link.startsWith(site)) {
+        checkLink("index.html", link.slice(site.length) || "index.html");
+        continue;
+      }
       if (link.startsWith("https://")) continue;
       assert.ok(existsSync(resolve(dirname(source), link.split("#")[0])), file + " -> " + link);
     }

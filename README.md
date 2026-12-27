@@ -8,7 +8,7 @@
 
 Read a paper, run an analysis, review the code and trace a figure back to its source files in one desktop project.
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/Jiawang1209/DAWN-Science/releases) · [Quick start](website/guide/quickstart-en.md) · [Handbook 中文](website/guide/index.md) · [Example data](website/examples/biomass/)
+[简体中文](README.zh-CN.md) · [Website](https://jiawang1209.github.io/DAWN-Science/) · [Download](https://github.com/Jiawang1209/DAWN-Science/releases) · [Quick start](https://jiawang1209.github.io/DAWN-Science/guide/quickstart-en.html) · [Handbook 中文](https://jiawang1209.github.io/DAWN-Science/guide/index.html) · [Example data](website/examples/biomass/)
 
 </div>
 

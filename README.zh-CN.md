@@ -8,7 +8,7 @@
 
 在同一个项目中阅读论文、运行脚本、审阅结果，从一张图追溯到生成它的代码与数据。
 
-[English](README.md) · [下载桌面版](https://github.com/Jiawang1209/DAWN-Science/releases) · [快速开始](website/guide/start.md) · [使用手册](website/guide/index.md) · [科研示例](website/guide/biomass.md)
+[English](README.md) · [官方网站](https://jiawang1209.github.io/DAWN-Science/) · [下载桌面版](https://github.com/Jiawang1209/DAWN-Science/releases) · [快速开始](https://jiawang1209.github.io/DAWN-Science/guide/start.html) · [使用手册](https://jiawang1209.github.io/DAWN-Science/guide/index.html) · [科研示例](https://jiawang1209.github.io/DAWN-Science/guide/biomass.html)
 
 </div>
 

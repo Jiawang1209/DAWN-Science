@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync } from "no
 import { dirname, resolve } from "node:path";
 import { marked } from "marked";
 import JSZip from "jszip";
-import { frame, repo } from "../src/frame.mjs";
+import { frame, repo, site } from "../src/frame.mjs";
 import { home } from "../src/home.mjs";
 import { icon } from "../src/icons.mjs";
 
@@ -77,7 +77,9 @@ const side = (current) =>
     )
     .join("");
 
-function webLink(path) {
+function webLink(path, base) {
+  // Keep the published README links usable in offline copies of the site.
+  if (path.startsWith(site)) return base + (path.slice(site.length) || "index.html");
   if (path.startsWith("https://")) return path;
   if (path === "README.md") return "readme-en.html";
   if (path === "README.zh-CN.md") return "readme-zh.html";
@@ -89,10 +91,10 @@ function webLink(path) {
     .replace(/examples\/biomass\/(reference\/)?$/, "examples/biomass.zip")
     .replace(/\.md(?=#|$)/, ".html");
 }
-function render(md) {
+function render(md, base = "") {
   return marked
     .parse(md)
-    .replace(/(href|src)="([^"]+)"/g, (_, attr, path) => `${attr}="${webLink(path)}"`)
+    .replace(/(href|src)="([^"]+)"/g, (_, attr, path) => `${attr}="${webLink(path, base)}"`)
     .replaceAll("<table>", '<div class="tables"><table>')
     .replaceAll("</table>", "</table></div>")
     .replace(/<img src="([^"]+\.png)"([^>]*)>/g, (tag, src) =>
@@ -112,7 +114,7 @@ for (const [i, page] of [
   const { id, group, label } = page;
   const en = id === "quickstart-en";
   const headings = [];
-  const html = render(read(`guide/${id}.md`)).replace(/<h2>(.*?)<\/h2>/g, (_, title) => {
+  const html = render(read(`guide/${id}.md`), "../").replace(/<h2>(.*?)<\/h2>/g, (_, title) => {
     const anchor = "section-" + (headings.length + 1);
     headings.push({ title: text(title), anchor });
     return `<h2 id="${anchor}">${title}</h2>`;

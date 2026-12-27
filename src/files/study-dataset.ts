@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, relative, sep } from 'node:path'
-import type { StudyDataset } from '../protocol/literature-window.js'
+import { studyMissing, type StudyDataset } from '../protocol/literature-window.js'
 import { pdfFileIdentity as fileIdentity } from './pdf-file-source.js'
 import { 切一行, 接回引号里的换行, 推断列类型, 认分隔符 } from './table.js'
 
 const maxRows = 2000
 const maxColumns = 256
-const missing = new Set(['', 'NA', 'N/A', 'NaN', 'null', 'NULL', 'None'])
+const missing = new Set<string>(studyMissing)
 const invalid = () => {
   throw Error('请选择当前项目内的普通 CSV、TSV 或 XLSX 文件')
 }

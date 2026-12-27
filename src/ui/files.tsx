@@ -1,3 +1,4 @@
+import { ProjectPaperActions, ProjectPaperMenu, useProjectLiterature, type ProjectLiterature } from "./project-literature.js"
 import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { DockIcon } from "./dock-icons.js"
@@ -139,6 +140,7 @@ export function 拖进来的本机路径(files: readonly File[]): { 有: string[
  * 路径怎么算由 `FilesView` 给（本地 = 工作区 + 相对；远端 = 本来就是绝对的）。
  */
 export interface 行操作 {
+  papers?: ProjectLiterature | undefined
   dock?: ReturnType<typeof useDockActions>
   canModify?: ((path: string) => boolean) | undefined
   onDownloadFile?: ((path: string) => void) | undefined
@@ -235,6 +237,7 @@ function TreeRowMenu({ path, name, kind, 操作, 位置, onClose }: { path: stri
       <div className="menu-scrim" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
       <div ref={menuRef} className="row-menu tree-row-menu" role="menu" onKeyDown={event => fileMenuKey(event, onClose)}
         aria-label={kind === "dir" ? tf("目录操作：{0}", name) : tf("文件操作：{0}", name)} style={position}>
+        {kind === "file" && 操作.papers?.allows(path) && <ProjectPaperMenu data={操作.papers} path={path} close={onClose} />}
         {操作.dock?.menu({ path, name, file: kind === "file" }, onClose)}
         {相对 !== undefined ? (
           <Button variant="ghost" size="inline" role="menuitem" onClick={() => 复制(相对 || ".", tf("已复制相对路径：{0}", 相对 || "."))}>
@@ -337,10 +340,15 @@ function FileRow({ path, entry: e, depth, selected, onSelect, 操作, 浮 }: { p
                     className="tree-row"
                     data-dock-path={path} data-dock-kind="file" data-dock-dir={parentFilePath(path) ?? undefined}
                     data-file-kind={fileKind}
+                    data-literature-selected={操作?.papers?.selection.includes(path) || undefined}
+                    aria-pressed={操作?.papers?.allows(path) ? 操作.papers.selection.includes(path) : undefined}
                     aria-current={selected === path || undefined}
                     active={selected === path}
                     style={{ paddingLeft: `calc(var(--dawn-space-2) + ${depth + 1} * var(--dawn-space-3))` }}
-                    onClick={() => onSelect(path)}
+                    onClick={event => {
+                      if ((event.metaKey || event.ctrlKey) && 操作?.papers?.allows(path)) 操作.papers.toggle(path)
+                      else onSelect(path)
+                    }}
                     onDoubleClick={editing && /\.(py|pyw|r)$/i.test(e.name) ? () => editing.openFile(path) : undefined}
                     {...(hover?.handlers ?? 浮层事件(浮, e.name, undefined, 详情, "文件", 树上的卡))}
                     onContextMenu={
@@ -1140,11 +1148,16 @@ export function FilesView({
     scope: navigation?.identity ?? 根目录路径, manage: onManage, current: 根, project: projectPath,
     machine: 机器 ?? t("本机"), upload: onDropUpload, download: onDropDownload, note: 设行注, paths: 拖进来的本机路径, expand: onToggle,
   })
+  const papers = useProjectLiterature({
+    identity: navigation?.identity ?? 根目录路径, root: workingDirectoryOnly ? "" : projectPath,
+    read: readFile, paths: 路径, insert: onInsert, note: 设行注,
+  })
   const 操作: 行操作 | undefined = useMemo(
     () =>
       路径
         ? {
             路径,
+            papers,
             onInsert,
             onDelete: onDelete || onDeleteDir ? (p, kind) => (kind === "dir" ? onDeleteDir?.(p) : onDelete?.(p)) : undefined,
             onNote: 设行注,
@@ -1152,7 +1165,7 @@ export function FilesView({
             canModify: canModifyPath, dock,
           }
         : undefined,
-    [路径, onInsert, onDelete, onDeleteDir, onDownload, onDownloadDirectory, canModifyPath, dock],
+    [路径, papers, onInsert, onDelete, onDeleteDir, onDownload, onDownloadDirectory, canModifyPath, dock],
   )
   // 打字停 250ms 再搜；结果回来时查询已经变了就丢掉——晚到的旧结果不许盖新的
   const searchTrigger = useRef<HTMLButtonElement>(null)
@@ -1437,10 +1450,11 @@ export function FilesView({
         * **不能直接贴在 `nav` 上**：它 `overflow: auto`，贴在外沿的 4px 会被裁掉、点不到
         * （e2e 第一次跑就是这么红的）。
         */}
-      {dock?.pending || 行注 ? (
-        <p className="files-row-note" title={dock?.pending ?? 行注} role="status">
-          {dock?.pending ?? 行注}
-        </p>
+      {dock?.pending || 行注 || papers?.progress || papers?.selection.length ? (
+        <div className="files-row-note">
+          {(dock?.pending || 行注) && <span title={dock?.pending ?? 行注} role="status">{dock?.pending ?? 行注}</span>}
+          {papers && <ProjectPaperActions data={papers}/>}
+        </div>
       ) : null}
       <div className="file-tree-box" hidden={readingExpanded}>
       {搜着 && search ? (

@@ -71,3 +71,52 @@
 .study-method-assumptions label {
   justify-self: start;
 }
+
+.study-method .study-adapt-columns,
+.study-method .study-adapt-params {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+.study-method .study-adapt-params input,
+.study-method .study-adapt-params label {
+  min-width: 0;
+  width: 100%;
+}
+.study-method .study-adapt-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  max-height: 166px;
+  overflow: auto;
+  padding: 6px 4px;
+}
+.study-method .study-adapt-columns label {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.study-method .study-adapt-columns small {
+  margin-inline-start: auto;
+}
+.study-method-assumptions > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.study-method-assumptions > label:not(.study-check) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.study-method-assumptions select {
+  max-width: 100%;
+}
+.study-dialog .study-method textarea {
+  width: 100%;
+  min-width: 0;
+}
+.study-dialog:has(.study-method) summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+.study-dialog:has(.study-method) .study-method-options select[hidden] {
+  display: none;
+}

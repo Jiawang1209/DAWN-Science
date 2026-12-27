@@ -1,4 +1,10 @@
 import './method.css'
+import type { StudyAsk } from './types.js'
+import { parameterSource, type ProcedureSelection } from './procedure.js'
+import { ecologyModes, ecologyPackages, isEcology, defaultsFromSource } from './method-ecology.js'
+import { EcologyForm, ecologicalName, ecologicalSummary } from './method-adapt.js'
+import { figureRecipe, figureScript, figureSummary, figurePackages, figurePairs } from './figure-recipe.js'
+import { FigureRecipeForm } from './figure-recipe-form.js'
 import { useState } from 'react'
 import type { StudyDataset, LiteratureReference, LiteratureTarget } from '../../protocol/literature-window.js'
 import { Button } from '../primitives.js'
@@ -23,7 +29,12 @@ import {
   type MethodSettings,
 } from './method-presets.js'
 export { AnalysisEvidence } from './analysis-evidence.js'
-export type Transfer = { reference: LiteratureReference; target: LiteratureTarget | null }
+export type Transfer = {
+  reference: LiteratureReference
+  target: LiteratureTarget | null
+  plan?: 'method' | 'figure'
+  procedure?: ProcedureSelection
+}
 
 export function AnalysisTransfer(props: Parameters<typeof TransferForm>[0]) {
   // Column names and draft code never follow a change of project or script.
@@ -34,33 +45,65 @@ const emptyRoles = (): MethodPair[] => Array.from({ length: 3 }, () => ({ variab
 
 function TransferForm({
   pending,
+  ask,
   target,
   stage,
   confirm,
 }: {
   pending: Transfer
+  ask?: StudyAsk
   target: LiteratureTarget | null
   stage: (item: Transfer | undefined) => void
   confirm: (target: LiteratureTarget, reference: LiteratureReference) => Promise<void>
 }) {
   const [sending, start] = useState(false)
-  const [plan, choose] = useState<'quote' | 'method' | 'figure'>('quote')
+  const [plan, choose] = useState<'quote' | 'method' | 'figure'>(pending.plan ?? 'quote')
   const [fields, fill] = useState<string[]>([])
   const source = pending.reference
+  const procedure = pending.procedure
+  const [recipe, draw] = useState(() => figureRecipe(source))
+  const settingsFor = (m: DraftMode) => defaultsFromSource(procedure?.algorithm === m ? parameterSource(procedure) : '')
+  const [eco, tune] = useState(() => settingsFor(procedure?.algorithm ?? 'audit'))
+  const [ecoPairs, pick] = useState<MethodPair[]>([])
   const [dataset, profile] = useState<StudyDataset>()
   const [basicPairs, map] = useState<MethodPair[]>([])
   const [rolePairs, assign] = useState<MethodPair[]>(emptyRoles)
   const [settings, configure] = useState<MethodSettings>(defaultSettings)
-  const [mode, setMode] = useState<DraftMode>('audit')
+  const [mode, setMode] = useState<DraftMode>(procedure?.algorithm ?? 'audit')
   const [language, setLanguage] = useState<DraftLanguage>('Python')
   const [include, attach] = useState(false)
   const [reading, read] = useState(false)
   const [status, report] = useState('')
   const current = target && pending.target?.id === target.id
   const [destination, direct] = useState<'cli' | 'project'>('project')
-  const model = isAdvanced(mode) ? preset(mode, settings, x) : undefined
-  const pairs = model ? rolePairs : basicPairs
-  const draft = dataset && draftScript(dataset, pairs, mode, language, destination, settings)
+  const figure = plan === 'figure'
+  const model = !figure && isAdvanced(mode) ? preset(mode, settings, x) : undefined
+  const many = mode === 'diversity' || mode === 'forest' || mode === 'custom'
+  const pairs = figure ? figurePairs(recipe) : model ? rolePairs : many ? ecoPairs : basicPairs
+  const raw =
+    dataset &&
+    (figure
+      ? figureScript(dataset, recipe, language, source, destination)
+      : draftScript(dataset, pairs, mode, language, destination, settings, eco))
+  const summary = figure ? figureSummary(recipe) : isEcology(mode) ? ecologicalSummary(mode, eco) : model?.name || mode
+  const origin = [
+    source.title.slice(0, 320),
+    procedure ? Array.from(new Set(procedure.evidence.map((e) => goLabel(e.page)))).join(', ') : goLabel(source.page),
+    summary,
+  ]
+    .join(' · ')
+    .replace(/[\x00-\x1f\x7f\u2028\u2029]/g, ' ')
+  // Keep untrusted comments below Python encoding declarations.
+  const code =
+    raw && (pending.plan || isEcology(mode)) && !figure
+      ? '# DAWN Science\n# Project adaptation. Review settings against the source.\n# ' + origin + '\n' + raw
+      : raw
+  const draft = code && code.length <= 16000 ? code : ''
+  const resetCustom = () => {
+    attach(false)
+    tune((v) => ({ ...v, custom: '' }))
+    report('')
+  }
   const packages = [
     ...(language === 'Python'
       ? [
@@ -69,9 +112,15 @@ function TransferForm({
           ...(mode === 'plot' ? ['matplotlib'] : mode === 'linear' ? ['numpy'] : []),
         ]
       : ['digest', ...(dataset?.sheet ? ['readxl'] : [])]),
-    ...(isAdvanced(mode) ? presetPackages(mode, language) : []),
+    ...(figure
+      ? figurePackages(language)
+      : isEcology(mode)
+        ? ecologyPackages(mode, language)
+        : isAdvanced(mode)
+          ? presetPackages(mode, language)
+          : []),
   ]
-  const conflict = methodConflict(mode, pairs, settings)
+  const conflict = !figure && methodConflict(mode, pairs, settings)
   async function chooseFile() {
     if (!current || !window.literature || target.remote || reading) return
     read(true)
@@ -80,10 +129,19 @@ function TransferForm({
       const data = await window.literature.columns(target)
       if (!data) return
       profile(data)
+      draw(figureRecipe(source))
+      tune(settingsFor(mode))
+      pick([])
       assign(emptyRoles())
       attach(false)
       const proposed = suggestPairs([fields[0], source.text].filter(Boolean).join(' '), data.columns)
-      map(proposed.length ? proposed : [{ variable: '', column: '' }])
+      map(
+        mode === 'correlation' || mode === 'anova'
+          ? emptyRoles().slice(0, 2)
+          : proposed.length
+            ? proposed
+            : [{ variable: '', column: '' }],
+      )
     } catch (error) {
       report(message(error))
     } finally {
@@ -106,6 +164,13 @@ function TransferForm({
           ' / ' +
           dataset.totalRows +
           x(' 行', ' rows'),
+        ...(figure || isEcology(mode) ? [x('本项目方案', 'Project adaptation') + ' · ' + summary] : []),
+        ...(procedure && !figure
+          ? [
+              x('原文参数线索', 'Parameter cues') + ' · ' + (procedure.parameters.join(' / ').slice(0, 480) || '—'),
+              ...procedure.checks,
+            ]
+          : []),
         ...(model ? [model.name + ' · ' + model.equation, model.check] : []),
         ...pairs.map(({ variable, column }, index) => {
           const match = dataset.columns.find((c) => c.name === column)
@@ -169,14 +234,44 @@ function TransferForm({
         {source.title} · {goLabel(source.page)}
       </h3>
       {source.image && <img src={source.image} alt="" />}
-      <pre>{source.text}</pre>
+      {pending.plan ? (
+        <details>
+          <summary>
+            {x('核对原文', 'Review excerpts')} · {procedure?.evidence.length ?? 1}
+          </summary>
+          <pre>{source.text}</pre>
+        </details>
+      ) : (
+        <pre>{source.text}</pre>
+      )}
+      {procedure && plan === 'method' && (
+        <section className="study-method-assumptions">
+          <strong>{x('原文线索 · 请与项目设置对照', 'Check source cues against project settings')}</strong>
+          {(
+            [
+              [x('变量', 'Variables'), procedure.variables],
+              [x('参数', 'Parameters'), procedure.parameters],
+              [x('抽样', 'Sampling'), procedure.samplingUnits],
+            ] as const
+          ).map(([name, v]) =>
+            v.length ? (
+              <small key={name}>
+                {name} · {v.join(' / ').slice(0, 360)}
+              </small>
+            ) : null,
+          )}
+          {procedure.checks.map((c) => (
+            <small key={c}>{c}</small>
+          ))}
+        </section>
+      )}
       <label>
         {x('作为', 'Use as')}
         <select
           value={plan}
           onChange={(e) => {
             choose(e.target.value as typeof plan)
-            attach(false)
+            resetCustom()
           }}
         >
           <option value="quote">{x('原文参考', 'Reference')}</option>
@@ -185,23 +280,27 @@ function TransferForm({
         </select>
       </label>
       {method && (
-        <div className="study-mapping">
-          {columns.map((label, i) => (
-            <label key={i}>
-              {label}
-              <input
-                value={fields[i] ?? ''}
-                maxLength={1000}
-                placeholder={x('尚未核对', 'Not verified')}
-                onChange={(e) => {
-                  const next = fields.slice()
-                  next[i] = e.target.value
-                  fill(next)
-                }}
-              />
-            </label>
-          ))}
-        </div>
+        <details open={!pending.plan && !figure}>
+          <summary>{x('核对项目差异与单位', 'Check differences and units')}</summary>
+          <div className="study-mapping">
+            {columns.map((label, i) => (
+              <label key={i}>
+                {label}
+                <input
+                  value={fields[i] ?? ''}
+                  maxLength={1000}
+                  placeholder={x('尚未核对', 'Not verified')}
+                  onChange={(e) => {
+                    const next = fields.slice()
+                    next[i] = e.target.value
+                    fill(next)
+                    attach(false)
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
       )}
       {method && (
         <section className="study-method">
@@ -246,10 +345,15 @@ function TransferForm({
               </details>
               <div className="study-actions study-method-options">
                 <select
+                  hidden={figure}
                   aria-label={x('分析草稿类型', 'Draft type')}
                   value={mode}
                   onChange={(e) => {
-                    setMode(e.target.value as DraftMode)
+                    const next = e.target.value as DraftMode
+                    setMode(next)
+                    tune(settingsFor(next))
+                    pick([])
+                    if (next === 'anova' || next === 'correlation') map(emptyRoles().slice(0, 2))
                     assign(emptyRoles())
                     configure(defaultSettings)
                     attach(false)
@@ -260,6 +364,13 @@ function TransferForm({
                   <option value="group">{x('分组统计', 'Group summaries')}</option>
                   <option value="linear">{x('探索性线性回归', 'Exploratory linear regression')}</option>
                   <option value="plot">{x('散点图', 'Scatter plot')}</option>
+                  <optgroup label={x('论文方法', 'Methods from papers')}>
+                    {ecologyModes.map((m) => (
+                      <option key={m} value={m}>
+                        {ecologicalName(m)}
+                      </option>
+                    ))}
+                  </optgroup>
                   <optgroup label={x('高级分析', 'Advanced analyses')}>
                     {advancedModes.map((m) => (
                       <option key={m} value={m}>
@@ -273,7 +384,7 @@ function TransferForm({
                   value={language}
                   onChange={(e) => {
                     setLanguage(e.target.value as DraftLanguage)
-                    attach(false)
+                    resetCustom()
                     report('')
                   }}
                 >
@@ -281,159 +392,209 @@ function TransferForm({
                   <option>R</option>
                 </select>
               </div>
-              {model && (
-                <div className="study-method-assumptions">
-                  <strong>{model.equation}</strong>
-                  <small>{model.check}</small>
-                  {mode === 'meta' && (
-                    <label>
-                      {x('第二列输入', 'Second input')}
-                      <select
-                        value={settings.precision}
-                        onChange={(e) => {
-                          configure({ ...settings, precision: e.target.value as MethodSettings['precision'] })
-                          change(rolePairs.map((p, i) => (i === 1 ? { variable: '', column: '' } : p)))
-                        }}
-                      >
-                        <option value="se">{x('标准误 SE', 'Standard error SE')}</option>
-                        <option value="variance">{x('抽样方差 vi', 'Sampling variance vi')}</option>
-                      </select>
-                    </label>
-                  )}
-                  {mode === 'spatial' && (
-                    <label>
-                      {x('近邻数 k', 'Neighbors k')}
-                      <select
-                        value={settings.neighbors}
-                        onChange={(e) => {
-                          configure({ ...settings, neighbors: Number(e.target.value) })
-                          attach(false)
-                          report('')
-                        }}
-                      >
-                        {Array.from({ length: 12 }, (_, i) => (
-                          <option value={i + 1} key={i}>
-                            {i + 1}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+              {figure ? (
+                <FigureRecipeForm
+                  source={source}
+                  data={dataset}
+                  value={recipe}
+                  onChange={(v) => {
+                    draw(v)
+                    attach(false)
+                    report('')
+                  }}
+                />
+              ) : isEcology(mode) ? (
+                <EcologyForm
+                  key={dataset.fingerprint + mode}
+                  mode={mode}
+                  data={dataset}
+                  language={language}
+                  source={source.text}
+                  pairs={pairs}
+                  settings={eco}
+                  ask={ask}
+                  change={(p, s) => {
+                    if (many) pick(p)
+                    else map(p)
+                    tune(s)
+                    attach(false)
+                    report('')
+                  }}
+                />
+              ) : null}
+              {!figure && !many && (
+                <>
+                  {model && (
+                    <div className="study-method-assumptions">
+                      <strong>{model.equation}</strong>
+                      <small>{model.check}</small>
+                      {mode === 'meta' && (
+                        <label>
+                          {x('第二列输入', 'Second input')}
+                          <select
+                            value={settings.precision}
+                            onChange={(e) => {
+                              configure({ ...settings, precision: e.target.value as MethodSettings['precision'] })
+                              change(rolePairs.map((p, i) => (i === 1 ? { variable: '', column: '' } : p)))
+                            }}
+                          >
+                            <option value="se">{x('标准误 SE', 'Standard error SE')}</option>
+                            <option value="variance">{x('抽样方差 vi', 'Sampling variance vi')}</option>
+                          </select>
+                        </label>
+                      )}
+                      {mode === 'spatial' && (
+                        <label>
+                          {x('近邻数 k', 'Neighbors k')}
+                          <select
+                            value={settings.neighbors}
+                            onChange={(e) => {
+                              configure({ ...settings, neighbors: Number(e.target.value) })
+                              attach(false)
+                              report('')
+                            }}
+                          >
+                            {Array.from({ length: 12 }, (_, i) => (
+                              <option value={i + 1} key={i}>
+                                {i + 1}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <small>
+                        {mode === 'meta'
+                          ? x(
+                              '运行时检查记录是否完整、编号是否唯一，以及标准误或方差是否大于零。',
+                              'Study IDs, positive uncertainty measures and completeness are checked at runtime.',
+                            )
+                          : x(
+                              '按角色逐项对应，运行时只分析三列均非缺失的记录。',
+                              'Match by role. Only rows complete on all three columns are analyzed.',
+                            )}
+                      </small>
+                    </div>
                   )}
                   <small>
-                    {mode === 'meta'
-                      ? x(
-                          '运行时检查记录是否完整、编号是否唯一，以及标准误或方差是否大于零。',
-                          'Study IDs, positive uncertainty measures and completeness are checked at runtime.',
-                        )
-                      : x(
-                          '按角色逐项对应，运行时只分析三列均非缺失的记录。',
-                          'Match by role. Only rows complete on all three columns are analyzed.',
-                        )}
-                  </small>
-                </div>
-              )}
-              <small>
-                {x(
-                  '按原文、列名和单位提出建议，请逐项核对。重复或冲突的列须先校订，不自动换算。',
-                  'Check suggestions against names and units. Resolve conflicts manually. No unit conversions.',
-                )}
-              </small>
-              {!!pairs.length && (
-                <div className="study-field study-field-heading">
-                  <strong>{x('论文变量与单位', 'Paper variable and unit')}</strong>
-                  <strong>{x('项目数据列', 'Project column')}</strong>
-                </div>
-              )}
-              {pairs.map(({ variable, column }, i) => {
-                const field = dataset.columns.find((c) => c.name === column)
-                return (
-                  <div className="study-field" key={i}>
-                    {model && <strong className="study-field-role">{model.roles[i]}</strong>}
-                    <input
-                      aria-label={x('论文变量 ', 'Paper variable ') + (i + 1)}
-                      maxLength={160}
-                      placeholder={x('变量（单位）', 'Variable (unit)')}
-                      value={variable}
-                      onChange={(e) =>
-                        change(
-                          pairs.map((p, n) =>
-                            i === n
-                              ? { variable: e.target.value, column: suggestColumn(e.target.value, dataset.columns) }
-                              : p,
-                          ),
-                        )
-                      }
-                    />
-                    <select
-                      aria-label={x('数据列 ', 'Data column ') + (i + 1)}
-                      value={column}
-                      onChange={(e) =>
-                        change(
-                          pairs.map((p, n) =>
-                            i === n
-                              ? {
-                                  variable:
-                                    variable ||
-                                    (model && e.target.value
-                                      ? (basicPairs.find((b) => b.column === e.target.value)?.variable ?? '')
-                                      : ''),
-                                  column: e.target.value,
-                                }
-                              : p,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="">{x('手动选择数据列', 'Choose a column')}</option>
-                      {dataset.columns.map((c) => (
-                        <option key={c.name} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={
-                        (model ? x('清空对应 ', 'Clear mapping ') : x('移除对应 ', 'Remove mapping ')) + (i + 1)
-                      }
-                      onClick={() =>
-                        change(
-                          model
-                            ? pairs.map((p, n) => (i === n ? { variable: '', column: '' } : p))
-                            : pairs.filter((_, n) => i !== n),
-                        )
-                      }
-                    >
-                      ×
-                    </Button>
-                    {field && (
-                      <small>
-                        {field.inferred} · {x('缺失', 'Missing')} {field.missing}/{dataset.rowsRead} ·{' '}
-                        {units(variable, column)}
-                      </small>
+                    {x(
+                      '按原文、列名和单位提出建议，请逐项核对。重复或冲突的列须先校订，不自动换算。',
+                      'Check suggestions against names and units. Resolve conflicts manually. No unit conversions.',
                     )}
-                  </div>
-                )
-              })}
-              {!model && (
-                <div className="study-actions">
-                  <Button
-                    size="sm"
-                    disabled={pairs.length >= 30}
-                    onClick={() => change([...pairs, { variable: '', column: '' }])}
-                  >
-                    {x('添加变量', 'Add variable')}
-                  </Button>
-                </div>
-              )}
-              {!model && mode !== 'audit' && (
-                <small>
-                  {x(
-                    '仅使用前两行对应关系。第一列为响应变量，第二列为分组或解释变量。只分析成对完整记录。',
-                    'Uses the first two mappings as response and group or predictor, with complete pairs only.',
+                  </small>
+                  {!!pairs.length && (
+                    <div className="study-field study-field-heading">
+                      <strong>{x('论文变量与单位', 'Paper variable and unit')}</strong>
+                      <strong>{x('项目数据列', 'Project column')}</strong>
+                    </div>
                   )}
-                </small>
+                  {pairs.map(({ variable, column }, i) => {
+                    const field = dataset.columns.find((c) => c.name === column)
+                    return (
+                      <div className="study-field" key={i}>
+                        {model && <strong className="study-field-role">{model.roles[i]}</strong>}
+                        {(mode === 'anova' || mode === 'correlation') && (
+                          <strong className="study-field-role">
+                            {i === 0
+                              ? x('响应变量 Y', 'Response Y')
+                              : mode === 'anova'
+                                ? x('处理分组', 'Treatment group')
+                                : x('配对变量 X', 'Paired variable X')}
+                          </strong>
+                        )}
+                        <input
+                          aria-label={x('论文变量 ', 'Paper variable ') + (i + 1)}
+                          maxLength={160}
+                          placeholder={x('变量（单位）', 'Variable (unit)')}
+                          value={variable}
+                          onChange={(e) =>
+                            change(
+                              pairs.map((p, n) =>
+                                i === n
+                                  ? { variable: e.target.value, column: suggestColumn(e.target.value, dataset.columns) }
+                                  : p,
+                              ),
+                            )
+                          }
+                        />
+                        <select
+                          aria-label={x('数据列 ', 'Data column ') + (i + 1)}
+                          value={column}
+                          onChange={(e) =>
+                            change(
+                              pairs.map((p, n) =>
+                                i === n
+                                  ? {
+                                      variable:
+                                        variable ||
+                                        ((model || mode === 'correlation' || mode === 'anova') && e.target.value
+                                          ? (basicPairs.find((b) => b.column === e.target.value)?.variable ??
+                                            (mode === 'correlation' || mode === 'anova'
+                                              ? i === 0
+                                                ? 'Y'
+                                                : mode === 'anova'
+                                                  ? x('分组', 'Group')
+                                                  : 'X'
+                                              : ''))
+                                          : ''),
+                                      column: e.target.value,
+                                    }
+                                  : p,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="">{x('手动选择数据列', 'Choose a column')}</option>
+                          {dataset.columns.map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={
+                            (model ? x('清空对应 ', 'Clear mapping ') : x('移除对应 ', 'Remove mapping ')) + (i + 1)
+                          }
+                          onClick={() =>
+                            change(
+                              model || mode === 'correlation' || mode === 'anova'
+                                ? pairs.map((p, n) => (i === n ? { variable: '', column: '' } : p))
+                                : pairs.filter((_, n) => i !== n),
+                            )
+                          }
+                        >
+                          ×
+                        </Button>
+                        {field && (
+                          <small>
+                            {field.inferred} · {x('缺失', 'Missing')} {field.missing}/{dataset.rowsRead} ·{' '}
+                            {units(variable, column)}
+                          </small>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {!model && mode !== 'anova' && mode !== 'correlation' && (
+                    <div className="study-actions">
+                      <Button
+                        size="sm"
+                        disabled={pairs.length >= 30}
+                        onClick={() => change([...pairs, { variable: '', column: '' }])}
+                      >
+                        {x('添加变量', 'Add variable')}
+                      </Button>
+                    </div>
+                  )}
+                  {!model && mode !== 'audit' && (
+                    <small>
+                      {x(
+                        '仅使用前两行对应关系。第一列为响应变量，第二列为分组或解释变量。只分析成对完整记录。',
+                        'Uses the first two mappings as response and group or predictor, with complete pairs only.',
+                      )}
+                    </small>
+                  )}
+                </>
               )}
               <div className="study-actions">
                 <select
@@ -484,20 +645,26 @@ function TransferForm({
                 </>
               ) : (
                 <small>
-                  {conflict === 'precision'
-                    ? x(
-                        '请检查第二列的含义、单位和输入方式。标准误、抽样方差与标准差不能混用。',
-                        'Check the second input, units and uncertainty type. Do not interchange SE, sampling variance and SD.',
-                      )
-                    : conflict === 'coordinates'
-                      ? x(
-                          '请核实投影坐标。两个轴须使用相同长度单位，不能直接使用经纬度。',
-                          'Check projected coordinates. Use the same linear units on both axes, never longitude and latitude.',
-                        )
-                      : x(
-                          '请补齐变量和不重复的数据列，检查单位冲突。仍可仅带入核验计划。',
-                          'Complete unique mappings and check unit conflicts. You may still stage the verification plan.',
-                        )}
+                  {code && code.length > 16000
+                    ? x('草稿超过 16000 字符，请减少列数或代码。', 'Reduce code or number of columns.')
+                    : figure
+                      ? x('请为图层选择不同的数据列并核对样式。', 'Map distinct columns and verify style.')
+                      : many
+                        ? x('请完整选择输入列并检查项目设置。', 'Select all inputs and check settings.')
+                        : conflict === 'precision'
+                          ? x(
+                              '请检查第二列的含义、单位和输入方式。标准误、抽样方差与标准差不能混用。',
+                              'Check the second input, units and uncertainty type. Do not interchange SE, sampling variance and SD.',
+                            )
+                          : conflict === 'coordinates'
+                            ? x(
+                                '请核实投影坐标。两个轴须使用相同长度单位，不能直接使用经纬度。',
+                                'Check projected coordinates. Use the same linear units on both axes, never longitude and latitude.',
+                              )
+                            : x(
+                                '请补齐变量和不重复的数据列，检查单位冲突。仍可仅带入核验计划。',
+                                'Complete unique mappings and check unit conflicts. You may still stage the verification plan.',
+                              )}
                 </small>
               )}
               <details>

@@ -1,21 +1,62 @@
 import { z } from 'zod'
+import { projectPaperBytes, projectPaperLimit } from '../protocol/literature-window.js'
 
 const page = z.number().int().nonnegative().max(100_000)
 const paperId = z.string().min(1).max(512)
+const projectPapers = z
+  .object({
+    // Already-authorized preview bytes only. No reusable capability or path.
+    label: z
+      .string()
+      .min(1)
+      .max(96)
+      .regex(/^[^/\\\u0000-\u001f]+$/),
+    key: z.string().regex(/^[a-f0-9]{16}$/),
+    files: z
+      .array(
+        z
+          .object({
+            name: z
+              .string()
+              .max(512)
+              .regex(/^[^/\\\u0000-\u001f]+\.pdf$/i),
+            base64: z.string().min(1).max(140_000_000),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(projectPaperLimit),
+  })
+  .strict()
+  .refine(({ files }) => {
+    let total = 0
+    for (const { base64 } of files) {
+      if (base64.length % 4) return false
+      total += (base64.length / 4) * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0)
+    }
+    return total <= projectPaperBytes
+  })
 export const literatureOpen = z
   .object({
     // Passed by the analysis renderer from an already-authorized preview. A
     // path is only a display name. It grants no new filesystem access.
+    origin: z.uuid().optional(),
+    projectPapers: projectPapers.optional(),
     base64: z.string().min(1).max(140_000_000).optional(),
     path: z.string().max(4096).optional(),
     page: page.optional(),
     paperId: paperId.optional(),
   })
   .strict()
-  .refine((value) => value.paperId || (value.base64 && value.page !== 0))
+  .refine((value) =>
+    value.projectPapers
+      ? Object.keys(value).every((key) => key === 'projectPapers' || key === 'origin')
+      : value.paperId || (value.base64 && value.page !== 0),
+  )
 export const literatureTarget = z
   .object({
     id: z.uuid(),
+    origin: z.uuid().optional(),
     title: z.string().max(200),
     project: z.string().max(200),
     remote: z.boolean(),

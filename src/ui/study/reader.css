@@ -421,3 +421,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.study-reference-figures img {
+  width: 100%;
+  object-fit: contain;
+  max-height: 32vh;
+  background: white;
+}
+.study-reference-figures select {
+  width: 100%;
+  min-width: 0;
+}
+.study-reference-figures p {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.study-reference-figures small {
+  line-height: 1.6;
+  color: var(--dawn-text-2);
+}

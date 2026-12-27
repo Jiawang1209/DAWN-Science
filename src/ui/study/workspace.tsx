@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { AnalysisTransfer, AnalysisEvidence } from './method.js'
+import { AnalysisTransfer, AnalysisEvidence, type Transfer } from './method.js'
 import { pageUpgrade, updatedVersion, UpgradePreview, type ReparsePreview } from './reparse.js'
 import { useResearch } from './research-store.js'
 import type { ResearchTab } from './research.js'
@@ -10,7 +10,6 @@ import type {
   LiteratureCatalogEntry,
   LiteratureOpen,
   LiteratureTarget,
-  LiteratureReference,
 } from '../../protocol/literature-window.js'
 import { Button, Loader } from '../primitives.js'
 import {
@@ -47,6 +46,7 @@ type Nav = {
   pages: Record<string, number>
   tabs: string[]
   topics: string[]
+  projectTopics?: Record<string, string>
   topic: string
 }
 function savedNav(): Nav {
@@ -77,6 +77,9 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const catalog = useRef(papers)
   const [marks, updateMarks] = useState(() => initial.marks.sort((a, b) => b.createdAt - a.createdAt))
   const [nav, navigate] = useState(savedNav)
+  const projectTopics = useRef<Record<string, string>>(nav.projectTopics ?? {})
+  // Per-window provenance, separate from reusable library topics and persisted navigation.
+  const origins = useRef(new Map<string, string>())
   const [view, show] = useState<View>('library')
   const research = useResearch()
   const [tab, switchTab] = useState<ResearchTab>('search')
@@ -103,7 +106,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [preview, propose] = useState<ReparsePreview>()
   const [metadata, edit] = useState<StudyPaper>()
   const [target, to] = useState<LiteratureTarget | null>(null)
-  const [handoff, stage] = useState<{ reference: LiteratureReference; target: LiteratureTarget | null }>()
+  const [handoff, stage] = useState<Transfer>()
   const [status, notify] = useState(''),
     [problems, problem] = useState<string[]>([])
   const [busy, setBusy] = useState<{ label: string; paused: boolean }>()
@@ -111,6 +114,9 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [returnMark, restore] = useState<StudyMark>()
   const ai = useStudyAI()
   const processing = useRef<Job | null>(null)
+  // A single waiting transfer preserves successive explicit project opens
+  // while keeping the budget bounded even during a long, paused import.
+  const waiting = useRef<LiteratureOpen | null>(null)
   const input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     attach = useRef('')
@@ -260,23 +266,61 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     } finally {
       processing.current = null
       setBusy(undefined)
+      const next = waiting.current
+      waiting.current = null
+      if (next) {
+        try {
+          onOpen.current(next)
+        } catch (e) {
+          handleError(e)
+        }
+      }
     }
   }
-  function ingest(files: File[], link = '', n?: number) {
+  function ingest(
+    files: (File | { name: string; base64: string })[],
+    link = '',
+    n?: number,
+    incoming?: { origin: string | undefined; project?: { group: string; key: string } },
+  ) {
     const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json)$/i.test(f.name))
     if (!choices.length) {
       notify(x('请选择 PDF、BibTeX、RIS 或 JSON 文件', 'Choose PDF, BibTeX, RIS or JSON'))
       return
     }
-    const topic = nav.topic
+    const project = incoming?.project
+    const topic = incoming ? (project?.group ?? '') : nav.topic
     void runJob(async (tick, signal) => {
       const { parsePDF, fingerprint } = await import('./parse.js')
+      const incomingIds = new Set<string>()
+      const include = (id: string) => {
+        setFocus(id)
+        if (!incoming) {
+          if (choices.length === 1) open(id, n)
+          return
+        }
+        if (incoming.origin) origins.current.set(id, incoming.origin)
+        if (project && !incomingIds.size) {
+          projectTopics.current = { ...projectTopics.current, [project.key]: topic }
+          const groups = projectTopics.current
+          navigate((v) => ({
+            ...v,
+            projectTopics: groups,
+            topics: v.topics.includes(topic) ? v.topics : [...v.topics, topic],
+          }))
+        }
+        incomingIds.add(id)
+      }
       let count = 0,
         skipped = 0
-      for (const [i, file] of choices.entries()) {
-        const title = i + 1 + ' / ' + choices.length + ' · ' + file.name
+      for (const [i, choice] of choices.entries()) {
+        const title = i + 1 + ' / ' + choices.length + ' · ' + choice.name
         await tick(title)
         try {
+          const file =
+            'base64' in choice
+              ? new File([decodePdfBytes(choice.base64)], choice.name, { type: 'application/pdf' })
+              : choice
           const topicRow = (p: StudyPaper) => (topic ? { ...p, topics: [...new Set([...(p.topics ?? []), topic])] } : p)
           if (!/\.pdf$/i.test(file.name)) {
             if (file.size > 8_000_000) throw Error('Bibliography > 8 MB')
@@ -291,6 +335,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
             continue
           }
           const hash = await fingerprint(file)
+          signal.throwIfAborted()
           const old = catalog.current.find((p) => p.fingerprint === hash)
           if (old) {
             if (link && link !== old.id)
@@ -298,8 +343,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
             const restored = topicRow({ ...old, archived: false })
             update(restored)
             skipped++
-            setFocus(old.id)
-            if (choices.length === 1) open(old.id, n)
+            include(old.id)
             continue
           }
           const parsed = await parsePDF(file, hash, file.name, (part) => tick(title + ' · ' + part), signal)
@@ -313,12 +357,21 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           ])
           put([record])
           count++
-          setFocus(record.id)
-          if (choices.length === 1) open(record.id, n)
+          include(record.id)
         } catch (error) {
           signal.throwIfAborted()
-          handleError(file.name + ' · ' + message(error))
+          handleError(choice.name + ' · ' + message(error))
         }
+      }
+      if (incomingIds.size) {
+        const ids = [...incomingIds]
+        navigate((v) => ({ ...v, topic, tabs: [...new Set([...v.tabs, ...ids])] }))
+        search('')
+        setFilter('all')
+        select(ids)
+        split(undefined)
+        selectQuote(undefined)
+        open(ids[0]!, n)
       }
       if (count + skipped)
         notify(x('已导入 ' + count + ' 篇，复用 ' + skipped + ' 篇', 'Imported ' + count + ' · reused ' + skipped))
@@ -432,7 +485,24 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   }
   const onOpen = useRef<(item: LiteratureOpen) => void>(() => {})
   onOpen.current = (item) => {
-    if (item.base64) {
+    if (processing.current && (item.base64 || item.projectPapers)) {
+      if (waiting.current)
+        handleError(x('已有文献在排队，请稍后重新打开。', 'A transfer is already queued. Try again later.'))
+      else {
+        waiting.current = item
+        notify(x('已排队，当前任务结束后打开文献。', 'Queued until the active task finishes.'))
+      }
+      return
+    }
+    if (item.projectPapers) {
+      const { label, key, files } = item.projectPapers
+      const base = x('项目 · ', 'Project · ') + label
+      const existing = projectTopics.current[key]
+      const used = new Set([...nav.topics, ...Object.values(projectTopics.current)])
+      let group = existing ?? base
+      for (let n = 2; !existing && used.has(group); n++) group = base + ' (' + n + ')'
+      ingest(files, '', undefined, { origin: item.origin, project: { group, key } })
+    } else if (item.base64) {
       const filename = (item.path ?? '').split(/[/\\]/).pop() || 'paper.pdf'
       ingest(
         [
@@ -442,6 +512,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         ],
         '',
         item.page,
+        { origin: item.origin },
       )
     } else if (item.paperId) open(item.paperId, item.page)
   }
@@ -457,13 +528,21 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     return () => {
       unbind?.()
       drop?.()
+      waiting.current = null
       processing.current?.abort.abort()
     }
   }, [])
+  function targetFor(id: string) {
+    const origin = origins.current.get(id)
+    return origin && origin !== target?.origin ? null : target
+  }
   function hand(id: string, page: number, text: string, kind: 'pin' | 'quote', image?: string) {
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) return
-    stage({ target, reference: { title: paper.title, page, paperId: id, text, kind, ...(image ? { image } : {}) } })
+    stage({
+      target: targetFor(id),
+      reference: { title: paper.title, page, paperId: id, text, kind, ...(image ? { image } : {}) },
+    })
   }
   function handMark(m: StudyMark, kind: 'quote' | 'pin') {
     hand(m.paperId, m.page, m.text + (m.note ? '\n\n' + x('笔记／解释', 'Notes') + '\n' + m.note : ''), kind, m.image)
@@ -485,6 +564,21 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       onText: (n, text, origin, result) => {
         const source = catalog.current.find((item) => item.id === p.id)
         if (source) update(indexText(source, n, text, origin, result))
+      },
+      onApply: (clip, plan, procedure) => {
+        stage({
+          target: targetFor(p.id),
+          plan,
+          ...(procedure ? { procedure } : {}),
+          reference: {
+            title: p.title,
+            paperId: p.id,
+            page: clip.page,
+            text: clip.text,
+            kind: 'pin',
+            ...(clip.image ? { image: clip.image } : {}),
+          },
+        })
       },
       onClip: (clip, action) => {
         if (action === 'pin' || action === 'quote') {
@@ -1012,6 +1106,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       )}
       {handoff && (
         <AnalysisTransfer
+          ask={ai.ask}
           target={target}
           pending={handoff}
           stage={stage}

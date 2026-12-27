@@ -328,3 +328,26 @@
   max-height: none;
   margin-inline: auto;
 }
+
+/* Project paper selection stays within the existing file dock. */
+.files-view .project-paper-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-1);
+  flex-wrap: wrap;
+  white-space: nowrap;
+  color: var(--dawn-text-2);
+}
+.files-view .project-paper-actions > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 48px;
+}
+.files-view .tree-row[data-literature-selected] {
+  box-shadow: inset 3px 0 var(--dawn-accent);
+}
+.files-view .tree-row[data-literature-selected] .name::before {
+  content: '✓';
+  color: var(--dawn-accent);
+}

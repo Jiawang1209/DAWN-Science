@@ -10,14 +10,14 @@ import {t} from './i18n/index.js'
 
 export const $pdfJump=atom<{location:PdfLocation;sequence:number}|undefined>()
 export function requestPdfJump(location:PdfLocation){$pdfJump.set({location,sequence:performance.now()})}
-type ReadingContext={client:WorkbenchClient;scope:string;root:string;sessionId?:string|undefined;onMainAsk?:((quote:SelectionQuote,question?:string,image?:{data:string;mimeType:string},current?:()=>boolean)=>Promise<void>)|undefined;onSideAsk:(quote:SelectionQuote,question?:string,image?:{data:string;mimeType:string},current?:()=>boolean)=>Promise<void>}
+type ReadingContext={client:WorkbenchClient;origin?:string|undefined;scope:string;root:string;sessionId?:string|undefined;onMainAsk?:((quote:SelectionQuote,question?:string,image?:{data:string;mimeType:string},current?:()=>boolean)=>Promise<void>)|undefined;onSideAsk:(quote:SelectionQuote,question?:string,image?:{data:string;mimeType:string},current?:()=>boolean)=>Promise<void>}
 const PdfReadingContext=createContext<ReadingContext|undefined>(undefined)
 export const usePdfReadingContext=()=>useContext(PdfReadingContext)
-export function PdfReadingProvider({client,scope,root,sessionId,onMainAsk,onSideAsk,onOpen,onError,children}:ReadingContext&{onOpen:(path:string)=>void;onError:(error:Error)=>void;children:ReactNode}){
+export function PdfReadingProvider({client,origin,scope,root,sessionId,onMainAsk,onSideAsk,onOpen,onError,children}:ReadingContext&{onOpen:(path:string)=>void;onError:(error:Error)=>void;children:ReactNode}){
  const jump=useStore($pdfJump),open=useRef(onOpen),error=useRef(onError),handled=useRef<typeof jump>(undefined)
  open.current=onOpen;error.current=onError
  useEffect(()=>{if(!jump||handled.current===jump)return;handled.current=jump;if(jump.location.scope!==scope){error.current(Error(t("PDF 引用不属于当前工作区，请切回来源工作区")));$pdfJump.set(undefined);return}open.current(jump.location.path)},[jump,scope])
- const value=useMemo(()=>({client,scope,root,sessionId,onMainAsk,onSideAsk}),[client,scope,root,sessionId,onMainAsk,onSideAsk])
+ const value=useMemo(()=>({client,origin,scope,root,sessionId,onMainAsk,onSideAsk}),[client,origin,scope,root,sessionId,onMainAsk,onSideAsk])
  return <PdfReadingContext.Provider value={value}>{children}</PdfReadingContext.Provider>
 }
 export function pdfDocument(context:ReadingContext|undefined,path:string,fingerprint:string):PdfDocumentRef{

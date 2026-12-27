@@ -5930,7 +5930,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     )
   })() : null
   const relocationServer=connections.find(c=>c.id===relocating?.connectionId)
-  return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider client={client} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
+  return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider client={client} origin={literature.origin} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
     {appPage === 'home'  ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
         workspaceMode={dockOpen ? 'terminal' : 'conversation'}

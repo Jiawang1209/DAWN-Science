@@ -1,4 +1,4 @@
-import type { StudyDataset } from '../../protocol/literature-window.js'
+import { studyMissing, type StudyDataset } from '../../protocol/literature-window.js'
 import {
   defaultSettings,
   geographicCoordinates,
@@ -6,10 +6,18 @@ import {
   type AdvancedMode,
   type MethodSettings,
 } from './method-presets.js'
+import {
+  ecologyBody,
+  ecologyChecks,
+  isEcology,
+  initialEcology,
+  type EcologyMode,
+  type EcologySettings,
+} from './method-ecology.js'
 import { advancedScript } from './method-scripts.js'
 
 export type MethodPair = { variable: string; column: string }
-export type DraftMode = 'audit' | 'group' | 'linear' | 'plot' | AdvancedMode
+export type DraftMode = 'audit' | 'group' | 'linear' | 'plot' | AdvancedMode | EcologyMode
 export type DraftLanguage = 'R' | 'Python'
 const key = (name: string) =>
   name
@@ -79,7 +87,7 @@ const literal = (value: string) => JSON.stringify(value).replace(/</g, '\\u003c'
 
 // The analysis editor shares a persistent kernel with the user's active work.
 // Keep file imports and intermediate data local, even if the draft raises.
-function scopedDraft(language: DraftLanguage, hint: string, body: string[]) {
+export function scopedDraft(language: DraftLanguage, hint: string, body: string[]) {
   if (language === 'R') return [hint, 'local({', ...body.map((line) => '  ' + line), '})'].join('\n')
   return [
     hint,
@@ -130,6 +138,7 @@ export function draftScript(
   language: DraftLanguage,
   destination: 'cli' | 'project' = 'cli',
   settings: MethodSettings = defaultSettings,
+  eco: EcologySettings = initialEcology,
 ): string {
   const project = destination === 'project'
   if (
@@ -155,7 +164,8 @@ export function draftScript(
     new Set(fields).size !== fields.length
   )
     return ''
-  if (mode !== 'audit' && fields.length < 2) return ''
+  if (isEcology(mode) && !ecologyChecks(mode, fields.length, eco)) return ''
+  if (mode !== 'audit' && mode !== 'custom' && fields.length < 2) return ''
   if (isAdvanced(mode) && (fields.length !== 3 || methodConflict(mode, pairs, settings))) return ''
   if (
     mode === 'spatial' &&
@@ -163,16 +173,35 @@ export function draftScript(
   )
     return ''
   if (mode === 'meta' && settings.precision !== 'se' && settings.precision !== 'variance') return ''
-  const labels = mode === 'mixed' || mode === 'meta'
-  // Retain ID strings such as 01 and 1 as separate labels when loading text files.
-  const pyId = labels ? ', dtype={' + literal(fields[2]!) + ': str}' : ''
-  const rId = labels ? ', colClasses = stats::setNames("character", ' + literal(fields[2]!) + ')' : ''
-  const excelTypes = labels
-    ? ', col_types = c(' + data.columns.map((c) => (c.name === fields[2] ? '"text"' : '"guess"')).join(', ') + ')'
+  const labelField =
+    mode === 'forest' && eco.grouped
+      ? fields.at(-1)
+      : mode === 'anova' || mode === 'group'
+        ? fields[1]
+        : mode === 'mixed' || mode === 'meta'
+          ? fields[2]
+          : undefined
+  // Preserve "01" and "1" as separate IDs, including metadata passed to the next analysis.
+  const labels =
+    mode === 'diversity' && eco.save
+      ? data.columns.map((c) => c.name).filter((name) => !fields.includes(name))
+      : labelField
+        ? [labelField]
+        : []
+  const pyId = labels.length ? ', dtype={' + labels.map((name) => literal(name) + ': str').join(', ') + '}' : ''
+  const rId = labels.length
+    ? ', colClasses = stats::setNames(rep("character", ' +
+      labels.length +
+      '), c(' +
+      labels.map(literal).join(', ') +
+      '))'
+    : ''
+  const excelTypes = labels.length
+    ? ', col_types = c(' + data.columns.map((c) => (labels.includes(c.name) ? '"text"' : '"guess"')).join(', ') + ')'
     : ''
   const names = fields.map(literal).join(', ')
   const excel = data.delimiter === 'xlsx'
-  const na = '"", "NA", "N/A", "NaN", "null", "NULL", "None"'
+  const na = studyMissing.map(literal).join(', ')
   if (language === 'Python')
     return scopedDraft(language, hint, [
       project ? 'import hashlib' : 'import hashlib, sys',
@@ -198,32 +227,34 @@ export function draftScript(
       'chosen = df.loc[:, cols]',
       'print(chosen.isna().sum())',
       'print(chosen.describe(include="all"))',
-      ...(isAdvanced(mode)
-        ? advancedScript(mode, true, settings)
-        : mode === 'audit'
-          ? []
-          : [
-              'y, x = cols[:2]',
-              'pairs = chosen[[y, x]].dropna().copy()',
-              'print("Complete pairs:", len(pairs), "/", len(chosen))',
-              'pairs[y] = pd.to_numeric(pairs[y], errors="raise")',
-              ...(mode === 'group'
-                ? ['print(pairs.groupby(x, observed=True)[y].agg(["count", "mean", "std"]))']
-                : [
-                    'pairs[x] = pd.to_numeric(pairs[x], errors="raise")',
-                    ...(mode === 'plot'
-                      ? ['import matplotlib.pyplot as plt', 'pairs.plot.scatter(x=x, y=y)', 'plt.show()']
-                      : [
-                          '# Exploratory OLS. Verify sampling independence and residuals before inference.',
-                          'import numpy as np',
-                          'if len(pairs) < 3 or pairs[x].nunique() < 2: raise ValueError("Insufficient variation")',
-                          'design = np.column_stack((np.ones(len(pairs)), pairs[x].to_numpy(dtype=float)))',
-                          'coef, _, rank, _ = np.linalg.lstsq(design, pairs[y].to_numpy(dtype=float), rcond=None)',
-                          'if rank < 2: raise ValueError("Singular design")',
-                          'print("Intercept and slope:", *coef)',
-                        ]),
-                  ]),
-            ]),
+      ...(isEcology(mode)
+        ? ecologyBody(mode, true, eco)
+        : isAdvanced(mode)
+          ? advancedScript(mode, true, settings)
+          : mode === 'audit'
+            ? []
+            : [
+                'y, x = cols[:2]',
+                'pairs = chosen[[y, x]].dropna().copy()',
+                'print("Complete pairs:", len(pairs), "/", len(chosen))',
+                'pairs[y] = pd.to_numeric(pairs[y], errors="raise")',
+                ...(mode === 'group'
+                  ? ['print(pairs.groupby(x, observed=True)[y].agg(["count", "mean", "std"]))']
+                  : [
+                      'pairs[x] = pd.to_numeric(pairs[x], errors="raise")',
+                      ...(mode === 'plot'
+                        ? ['import matplotlib.pyplot as plt', 'pairs.plot.scatter(x=x, y=y)', 'plt.show()']
+                        : [
+                            '# Exploratory OLS. Verify sampling independence and residuals before inference.',
+                            'import numpy as np',
+                            'if len(pairs) < 3 or pairs[x].nunique() < 2: raise ValueError("Insufficient variation")',
+                            'design = np.column_stack((np.ones(len(pairs)), pairs[x].to_numpy(dtype=float)))',
+                            'coef, _, rank, _ = np.linalg.lstsq(design, pairs[y].to_numpy(dtype=float), rcond=None)',
+                            'if rank < 2: raise ValueError("Singular design")',
+                            'print("Intercept and slope:", *coef)',
+                          ]),
+                    ]),
+              ]),
     ])
   return scopedDraft(language, hint, [
     project ? 'path <- ' + literal(data.name) : 'path <- commandArgs(trailingOnly = TRUE)[[1]]',
@@ -246,26 +277,28 @@ export function draftScript(
     'chosen <- df[, cols, drop = FALSE]',
     'print(colSums(is.na(chosen)))',
     'print(summary(chosen))',
-    ...(isAdvanced(mode)
-      ? advancedScript(mode, false, settings)
-      : mode === 'audit'
-        ? []
-        : [
-            'pairs <- na.omit(data.frame(y = chosen[[1]], x = chosen[[2]]))',
-            'cat("Complete pairs:", nrow(pairs), "/", nrow(chosen), "\\n")',
-            'stopifnot(is.numeric(pairs$y), nrow(pairs) > 0)',
-            ...(mode === 'group'
-              ? ['print(aggregate(y ~ x, pairs, function(v) c(n=length(v), mean=mean(v), sd=sd(v))))']
-              : [
-                  'stopifnot(is.numeric(pairs$x))',
-                  ...(mode === 'plot'
-                    ? ['plot(pairs$x, pairs$y, xlab = cols[2], ylab = cols[1])']
-                    : [
-                        '# Exploratory OLS. Verify sampling independence and residuals before inference.',
-                        'stopifnot(nrow(pairs) >= 3, length(unique(pairs$x)) >= 2)',
-                        'print(summary(lm(y ~ x, data = pairs)))',
-                      ]),
-                ]),
-          ]),
+    ...(isEcology(mode)
+      ? ecologyBody(mode, false, eco)
+      : isAdvanced(mode)
+        ? advancedScript(mode, false, settings)
+        : mode === 'audit'
+          ? []
+          : [
+              'pairs <- na.omit(data.frame(y = chosen[[1]], x = chosen[[2]]))',
+              'cat("Complete pairs:", nrow(pairs), "/", nrow(chosen), "\\n")',
+              'stopifnot(is.numeric(pairs$y), nrow(pairs) > 0)',
+              ...(mode === 'group'
+                ? ['print(aggregate(y ~ x, pairs, function(v) c(n=length(v), mean=mean(v), sd=sd(v))))']
+                : [
+                    'stopifnot(is.numeric(pairs$x))',
+                    ...(mode === 'plot'
+                      ? ['plot(pairs$x, pairs$y, xlab = cols[2], ylab = cols[1])']
+                      : [
+                          '# Exploratory OLS. Verify sampling independence and residuals before inference.',
+                          'stopifnot(nrow(pairs) >= 3, length(unique(pairs$x)) >= 2)',
+                          'print(summary(lm(y ~ x, data = pairs)))',
+                        ]),
+                  ]),
+            ]),
   ])
 }

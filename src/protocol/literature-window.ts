@@ -6,11 +6,24 @@ import type { PdfOcrResult } from './pdf-ocr.js'
  * boundary. Never expose session ids, credentials, paths or live editor state. */
 export interface LiteratureTarget {
   id: string
+  /** Ephemeral workbench scope. Stable across script changes, never a permission token. */
+  origin?: string | undefined
   title: string
   project: string
   remote: boolean
 }
+// Keep profiling and all generated readers aligned. "None" is a valid treatment level (e.g. no shrubs).
+export const studyMissing = ['', 'NA', 'N/A', 'NaN', 'null', 'NULL'] as const
+export const projectPaperLimit = 20
+export const projectPaperBytes = 100 * 1024 * 1024
+export interface ProjectPapers {
+  label: string
+  key: string
+  files: { name: string; base64: string }[]
+}
 export interface LiteratureOpen {
+  origin?: string | undefined
+  projectPapers?: ProjectPapers
   base64?: string
   path?: string
   page?: number

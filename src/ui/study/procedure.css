@@ -1,0 +1,45 @@
+.study-reader-side > .study-procedure {
+  min-width: 0;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.study-procedure .procedure-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dawn-space-2);
+}
+.study-procedure .procedure-row .control {
+  min-width: 0;
+  flex: 1 1 110px;
+  max-width: 100%;
+}
+.study-procedure .procedure-audit summary {
+  color: var(--dawn-accent-ink);
+  cursor: pointer;
+}
+.study-procedure .procedure-audit p,
+.study-procedure .procedure-audit ul {
+  margin: var(--dawn-space-1) 0;
+  line-height: 1.65;
+  user-select: text;
+}
+.study-procedure .procedure-audit ul {
+  padding-inline-start: 1.25em;
+}
+.study-procedure .study-reader-pairs article {
+  padding-inline: var(--dawn-space-2);
+  border-inline-start: 2px solid transparent;
+}
+.study-procedure .study-reader-pairs article[data-picked='true'] {
+  background: color-mix(in srgb, var(--dawn-accent-ink) 5%, transparent);
+  border-inline-start-color: var(--dawn-accent-ink);
+}
+.study-procedure .study-reader-pairs .study-check {
+  cursor: pointer;
+}
+.study-procedure .study-reader-pairs small {
+  user-select: text;
+  color: var(--dawn-accent-ink);
+  line-height: 1.55;
+}

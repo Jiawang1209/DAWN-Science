@@ -16,6 +16,12 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+it('keeps the real no-shrubs level distinct from a missing observation', async () => {
+  const file = join(workspace, 'habitat.csv')
+  await writeFile(file, 'id,Shrub\n01,None\n02,Few\n03,Many\n04,NA\n')
+  expect((await profileStudyDataset(workspace, file)).columns[1]).toMatchObject({ name: 'Shrub', missing: 1 })
+})
+
 it('returns aggregates only, decodes quoted records and distinguishes sample counts from full totals', async () => {
   const file = join(workspace, 'field.csv')
   const data =

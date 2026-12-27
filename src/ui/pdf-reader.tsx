@@ -220,7 +220,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    // Explicitly copy only the authorized preview. Pass no filesystem path,
    // original session, or reusable range capability to the study renderer.
    const data=pdfRange?(await doc.getData() as Uint8Array & {toBase64():string}).toBase64():base64
-   if(ticket===intent.current)await window.literatureHost.open({base64:data,path:path.split(/[\\/]/).at(-1)||'paper.pdf',page})
+   if(ticket===intent.current)await window.literatureHost.open({origin:context?.origin,base64:data,path:path.split(/[\\/]/).at(-1)||'paper.pdf',page})
   } catch(error) { if(ticket===intent.current)setNotice(error instanceof Error?error.message:String(error)) }
  }
  const stepSearch=(direction:number)=>{if(!matches.length)return;const next=(searchAt+direction+matches.length)%matches.length;setSearchAt(next);go(matches[next]!,query.trim())}

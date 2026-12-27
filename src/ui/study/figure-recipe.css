@@ -1,0 +1,50 @@
+.study-dialog .study-figure-recipe {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.study-dialog .study-figure-recipe .recipe-cues {
+  display: grid;
+  gap: 4px;
+  border-inline-start: 2px solid var(--dawn-accent-ink);
+  padding-inline-start: 12px;
+  overflow-wrap: anywhere;
+}
+.study-dialog .study-figure-recipe .recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}
+.study-dialog .study-figure-recipe .recipe-grid label,
+.study-dialog .study-figure-recipe .recipe-grid select,
+.study-dialog .study-figure-recipe .recipe-grid input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+.study-dialog .study-figure-recipe details[open] .recipe-grid {
+  margin-block: 9px;
+}
+.study-dialog .study-figure-recipe .recipe-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.study-dialog .study-figure-recipe .recipe-checks label {
+  margin: 0;
+}
+.study-dialog .study-figure-recipe .recipe-checks input[type='color'] {
+  width: 32px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--dawn-stroke-2);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.study-dialog .study-figure-recipe .recipe-dot {
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}

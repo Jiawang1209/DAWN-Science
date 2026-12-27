@@ -116,6 +116,8 @@ export function useLiteratureHandoff(
       else delete next[pinScope]
       return next
     })
+  // Bind opens before the study window is ready, independent of the active script.
+  const origin = useMemo(() => (bridge ? crypto.randomUUID() : undefined), [bridge, scope?.key])
   const token = useMemo(() => (key && active ? crypto.randomUUID() : undefined), [active, key, script])
   const current = entries.filter((entry) => entry.scope === key && (!entry.script || entry.script === script))
 
@@ -129,6 +131,7 @@ export function useLiteratureHandoff(
     const destination: LiteratureTarget | null = token
       ? {
           id: token,
+          origin,
           project: project.slice(0, 200),
           remote,
           title: (title || t("新会话")).slice(0, 200),
@@ -149,7 +152,7 @@ export function useLiteratureHandoff(
       update(next)
       if (item.kind === 'pin') setPinned(next[0]!.id)
     })
-  }, [bridge, active, token, title, project, remote, key, sessionId, editing, editor, script])
+  }, [bridge, active, token, origin, title, project, remote, key, sessionId, editing, editor, script])
   const selected = current.find((entry) => entry.id === pinned)
   const entry = current.find((row) => row.id === expanded)
   const close = () => setExpanded(undefined)
@@ -219,6 +222,7 @@ export function useLiteratureHandoff(
     />
   )
   return {
+    origin,
     inbox: current.length ? (
       <>
         <Button

@@ -61,6 +61,7 @@ export interface StudyReaderProps {
   page: number
   marks: StudyMark[]
   onPage: (page: number) => void
+  onApply?: (clip: StudyClip, plan:'method'|'figure',procedure?:import('./procedure.js').ProcedureSelection) => void
   onClip: (clip: StudyClip, action: 'save' | 'ask' | 'pin' | 'quote' | 'translate') => void
   onText: (page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult) => void
   ocr: (pngBase64: string) => Promise<PdfOcrResult>

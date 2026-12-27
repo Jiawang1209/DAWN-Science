@@ -24,6 +24,8 @@ import { PdfThumbnails } from '../pdf-thumbnails.js'
 import { Button, Loader } from '../primitives.js'
 import { StudyPageText, StudyTranslation } from './reader-panels.js'
 import { PlotReader } from './reader-plot.js'
+import { ProcedurePanel } from './procedure-panel.js'
+import { ReferenceFigures } from './reference-figures.js'
 import { StudyStructure } from './reader-structure.js'
 import { StudyPageFigures } from './reader-figures.js'
 import { x as l } from './common.js'
@@ -31,7 +33,17 @@ import { pageMarks, pageNumber, pageScale, searchPages, type ReaderSize } from '
 import type { StudyClip, StudyReaderProps } from './types.js'
 import './reader.css'
 
-type Panel = 'outline' | 'pages' | 'figures' | 'references' | 'text' | 'translation' | 'graphics' | 'structure'
+type Panel =
+  | 'procedure'
+  | 'referenceFigures'
+  | 'outline'
+  | 'pages'
+  | 'figures'
+  | 'references'
+  | 'text'
+  | 'translation'
+  | 'graphics'
+  | 'structure'
 type Location = { page: number; offset: number; quote?: string | undefined }
 const firstSize = { width: 612, height: 792 }
 const blank: PdfAnnotation[] = []
@@ -60,12 +72,14 @@ function useReaderDocument(pdf: Blob | undefined) {
 function ClipBar({
   clip,
   send,
+  apply,
   close,
   paper,
 }: {
   paper: StudyReaderProps['paper']
   clip: StudyClip
   send: StudyReaderProps['onClip']
+  apply: StudyReaderProps['onApply']
   close: () => void
 }) {
   const [note, setNote] = useState(clip.note ?? '')
@@ -151,6 +165,21 @@ function ClipBar({
               </Button>
             </>
           )}
+          {apply && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                apply(
+                  { ...clip, text: caption.trim() || l('图表截图', 'Figure crop') },
+                  clip.image ? 'figure' : 'method',
+                )
+                close()
+              }}
+            >
+              {clip.image ? l('用项目数据绘图', 'Plot project data') : l('用项目数据分析', 'Analyze project data')}
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={() => submit('pin')}>
             {l('在 IDE 旁看', 'Pin to IDE')}
           </Button>
@@ -219,7 +248,7 @@ export function StudyReader(props: StudyReaderProps) {
   return <ReaderPane key={props.paper.id} {...props} />
 }
 
-function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask, focus }: StudyReaderProps) {
+function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus }: StudyReaderProps) {
   const { doc, error } = useReaderDocument(pdf)
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
@@ -460,7 +489,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
     event.stopPropagation()
   }
   const currentTitle = (row.origin === 'native' && row.heading) || paper.title
-  const showNav = panel && !['text', 'translation', 'structure'].includes(panel)
+  const showNav = panel && !['text', 'translation', 'structure', 'procedure', 'referenceFigures'].includes(panel)
   const panelLabels = {
     outline: l('目录', 'Outline'),
     pages: l('缩略图', 'Pages'),
@@ -469,7 +498,12 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
     graphics: l('识图', 'Detect'),
   }
   const dismiss = () => setPanel(undefined)
-  const panelExtras = panel === 'translation' || panel === 'text' || panel === 'structure'
+  const panelExtras =
+    panel === 'procedure' ||
+    panel === 'referenceFigures' ||
+    panel === 'translation' ||
+    panel === 'text' ||
+    panel === 'structure'
   return (
     <section className="study-reader" aria-label={paper.title} onKeyDown={handleKey} data-paper={paper.id}>
       <div className="pdf-reader-toolbar study-reader-toolbar">
@@ -568,6 +602,26 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
           {hasPages && (
             <>
               <div className="study-reader-extra">
+                {onApply && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={panel === 'procedure'}
+                      onClick={() => openPanel('procedure')}
+                    >
+                      {l('深度解析', 'Methods')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={panel === 'referenceFigures'}
+                      onClick={() => openPanel('referenceFigures')}
+                    >
+                      {l('参考绘图', 'Plot design')}
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -651,6 +705,26 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
             {l('校正文本', 'Edit text')}
           </Button>
           <div className="study-reader-compact">
+            {onApply && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={panel === 'procedure'}
+                  onClick={() => openPanel('procedure')}
+                >
+                  {l('深度解析', 'Methods')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={panel === 'referenceFigures'}
+                  onClick={() => openPanel('referenceFigures')}
+                >
+                  {l('参考绘图', 'Plot design')}
+                </Button>
+              </>
+            )}
             <Button variant="ghost" size="sm" onClick={() => openPanel('structure')}>
               {l('结构', 'Structure')}
             </Button>
@@ -849,7 +923,24 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
             <Button size="icon" variant="ghost" aria-label={l('关闭对照区', 'Close comparison')} onClick={dismiss}>
               <关闭图标 />
             </Button>
-            {panel === 'structure' ? (
+            {panel === 'procedure' && onApply ? (
+              <ProcedurePanel
+                key={paper.id}
+                paper={paper}
+                onJump={(p, s) => go(p, s.slice(0, 500))}
+                onApply={(item) => onApply({ kind: 'method', text: item.text, page: item.page }, 'method', item)}
+              />
+            ) : panel === 'referenceFigures' && onApply ? (
+              <ReferenceFigures
+                key={paper.id}
+                paper={paper}
+                doc={doc}
+                current={current}
+                jump={(p, s) => go(p, s)}
+                crop={toggleCrop}
+                apply={onApply}
+              />
+            ) : panel === 'structure' ? (
               <StudyStructure
                 key={paper.id}
                 paper={paper}
@@ -886,6 +977,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
             key={selection.page + ':' + selection.text + ':' + selection.rects?.[0]?.join('/')}
             paper={paper}
             clip={selection}
+            apply={onApply}
             send={onClip}
             close={closeSelection}
           />

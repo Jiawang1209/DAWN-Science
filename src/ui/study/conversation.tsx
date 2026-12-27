@@ -20,6 +20,8 @@ import { Button, Loader } from '../primitives.js'
 import { 清高亮, 滚到并高亮 } from '../search-jump.js'
 import { ResponseIdentity } from '../response-process-view.js'
 import { TurnNavigator } from '../turn-navigator.js'
+import type { StudyCitation } from './answer.js'
+import { citationPassages, citationQuote } from './citation-sources.js'
 import { goLabel, x } from './common.js'
 import { pickSources, type Material } from './model.js'
 import { downloadText, type Discussion } from './storage.js'
@@ -148,11 +150,19 @@ function Copy({ text, label, notify }: { text: string; label: string; notify: (t
   )
 }
 
-const Message = memo(function Message({ text, user = false }: { text: string; user?: boolean }) {
+const Message = memo(function Message({
+  text,
+  user = false,
+  citation,
+}: {
+  text: string
+  user?: boolean
+  citation?: StudyCitation
+}) {
   return (
     <div className="bubble">
       <Suspense fallback={<div className="study-text-fallback">{text}</div>}>
-        <StudyAnswer text={text} user={user} />
+        <StudyAnswer text={text} user={user} citation={citation} />
       </Suspense>
     </div>
   )
@@ -211,6 +221,100 @@ function exportDiscussion(title: string, turns: Exchange[]) {
   downloadText('literature-discussion.md', 'text/markdown', ['# ' + title, ...parts].join('\n\n'))
 }
 
+interface EvidenceProps {
+  chip: (source: Material, key: string) => ReactNode
+  follow: (source: Material, key: string, quote?: string) => void
+  sourceKey: string | undefined
+}
+
+function referenceKey(turn: Exchange, label: string, occurrence = 0) {
+  return [turn.at, label, occurrence].join(':')
+}
+
+// A reply may have hundreds of supplied sentences. Render the full inventory
+// only on request. Older page-sized sources can be explored one sentence at a time.
+function Evidence({ turn, chip, follow }: Pick<EvidenceProps, 'chip' | 'follow'> & { turn: Exchange }) {
+  const [limit, setLimit] = useState(0)
+  const cited = useMemo(() => pickSources(turn.answer, turn.sources), [turn])
+  const ordered = useMemo(() => {
+    if (!limit) return []
+    const used = new Set(cited)
+    return [...cited, ...turn.sources.filter((s) => !used.has(s))]
+  }, [cited, turn.sources, limit > 0])
+  const batch = 20
+  const button = (s: Material) => chip(s, referenceKey(turn, s.label))
+  return (
+    <>
+      {cited.length > 0 && cited.length <= 3 && <div className="study-actions">{cited.map(button)}</div>}
+      <details className="study-turn-sources" onToggle={(event) => setLimit(event.currentTarget.open ? batch : 0)}>
+        <summary>
+          {x('查看本轮材料', 'Review excerpts')} · {x('引用 ', 'Cited ')}
+          {cited.length} / {turn.sources.length}
+        </summary>
+        {ordered.slice(0, limit).map((s) => (
+          <section key={s.label}>
+            {button(s)}{' '}
+            <small>
+              {s.title} {s.cut ? x('节选', 'excerpt') : ''}
+            </small>
+            {citationQuote(s) ? (
+              <p>{s.text}</p>
+            ) : (
+              <>
+                <p>
+                  {x(
+                    '旧记录只标注了页码。点选原句可在右侧核对。',
+                    'Page-level citation. Select a sentence to locate it.',
+                  )}
+                </p>
+                {citationPassages(s.text).map((quote, i) => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="study-locate-sentence"
+                    key={i}
+                    onClick={() => follow(s, referenceKey(turn, s.label), quote)}
+                  >
+                    {quote}
+                  </Button>
+                ))}
+              </>
+            )}
+          </section>
+        ))}
+        {ordered.length > limit && (
+          <Button variant="text" size="sm" onClick={() => setLimit((n) => n + batch)}>
+            {x('查看更多材料', 'More excerpts')}
+          </Button>
+        )}
+      </details>
+    </>
+  )
+}
+
+function AnswerMessage({ turn, sourceKey, follow }: Pick<EvidenceProps, 'sourceKey' | 'follow'> & { turn: Exchange }) {
+  // Resolve labels within this reply only. Never accept a document ID, URL
+  // or page number from the generated Markdown.
+  const byLabel = useMemo(() => new Map(turn.sources.map((s) => [s.label, s])), [turn.sources])
+  const citation = useCallback<StudyCitation>(
+    (label, occurrence) => {
+      const source = byLabel.get(label)
+      if (!source) return
+      const key = referenceKey(turn, label, occurrence)
+      const detail =
+        citationQuote(source) ||
+        x('页级引用，展开本轮材料可选择原句', 'Page only. Review excerpts to choose a sentence.')
+      return {
+        active: sourceKey === key,
+        title: source.title + ' · ' + goLabel(source.page) + '\n' + detail,
+        onClick: () => follow(source, key),
+      }
+    },
+    [turn, byLabel, sourceKey, follow],
+  )
+  return <Message text={turn.answer} citation={citation} />
+}
+
 // Never bind the conversation UI to the main workbench's store or tool dispatcher.
 // The transcript contains just the current paper (or the explicitly selected set).
 export const StudyTranscript = memo(function StudyTranscript({
@@ -219,15 +323,16 @@ export const StudyTranscript = memo(function StudyTranscript({
   count,
   pending,
   chip,
+  follow,
+  sourceKey,
   edit,
   save,
   notify,
-}: {
+}: EvidenceProps & {
   title: string
   turns: Exchange[]
   count: number
   pending: PendingQuestion | null
-  chip: (source: Material) => ReactNode
   edit: (text: string) => void
   save: (turn: Exchange) => void
   notify: (text: string) => void
@@ -292,7 +397,7 @@ export const StudyTranscript = memo(function StudyTranscript({
                       <span className="study-caption sr-only">{turn.model}</span>
                     </div>
                     <div className="turn-body">
-                      <Message text={turn.answer} />
+                      <AnswerMessage turn={turn} follow={follow} sourceKey={sourceKey} />
                       <div className="turn-actions">
                         <Copy text={turn.answer} label={x('复制这段回答', 'Copy answer')} notify={notify} />
                         {count === 1 && (
@@ -305,21 +410,7 @@ export const StudyTranscript = memo(function StudyTranscript({
                           {new Set(turn.sources.map((s) => s.id)).size}/{count} {x('篇提供材料', 'papers used')}
                         </span>
                       </div>
-                      <div className="study-actions">{pickSources(turn.answer, turn.sources).map(chip)}</div>
-                      <details className="study-turn-sources">
-                        <summary>
-                          {x('查看本轮材料', 'Review excerpts')} · {turn.sources.length}
-                        </summary>
-                        {turn.sources.map((s) => (
-                          <section key={s.label}>
-                            {chip(s)}{' '}
-                            <small>
-                              {s.title} {s.cut ? x('节选', 'excerpt') : ''}
-                            </small>
-                            <p>{s.text}</p>
-                          </section>
-                        ))}
-                      </details>
+                      <Evidence turn={turn} chip={chip} follow={follow} />
                     </div>
                   </div>
                 </article>

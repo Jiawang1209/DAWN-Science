@@ -20,6 +20,7 @@ import { PdfOutline } from '../pdf-outline.js'
 import { PdfPage } from '../pdf-page.js'
 import { pageLayout, visiblePages } from '../pdf-reading-model.js'
 import { readPdfSelection } from '../pdf-selection.js'
+import { citationSpan, locateStudyCitation } from './pdf-locator.js'
 import { PdfThumbnails } from '../pdf-thumbnails.js'
 import { Button, Loader } from '../primitives.js'
 import { StudyPageText, StudyTranslation } from './reader-panels.js'
@@ -44,7 +45,22 @@ type Panel =
   | 'translation'
   | 'graphics'
   | 'structure'
-type Location = { page: number; offset: number; quote?: string | undefined }
+type Location = { page: number; offset: number; quote?: string | undefined; citation?: boolean }
+type CitationState = ReturnType<typeof locateStudyCitation>['state'] | 'abstract' | 'text' | 'table'
+function citationStatus(state: CitationState) {
+  switch (state) {
+    case 'found': return l('已高亮引用原文', 'Cited passage highlighted')
+    case 'table': return l('已高亮引用单元格，请核对表格行列', 'Cited cells highlighted. Check the rows and columns.')
+    case 'ocr': return l('已高亮 OCR 文字，请核对原图', 'OCR text highlighted. Check the scan.')
+    case 'region': return l('已定位图表或公式区域，请核对原页', 'Check the highlighted table or equation.')
+    case 'partial': return l('仅高亮匹配的段落，请核对原页', 'Only the matching passage was highlighted. Check the page.')
+    case 'ambiguous': return l('本页有多处相同文字，请核对原页', 'Multiple matches. Check the page.')
+    case 'missing': return l('已到原页，未匹配到完整原句。', 'Page located. Check the original wording.')
+    case 'page': return l('仅定位到引用页，请核对原文', 'Page only. Check the original wording.')
+    case 'abstract': return l('已高亮摘要，未核对全文', 'Abstract highlighted. Full text not verified.')
+    case 'text': return l('已高亮提取文字，未核对原页', 'Extracted text highlighted. Page not verified.')
+  }
+}
 const firstSize = { width: 612, height: 792 }
 const blank: PdfAnnotation[] = []
 
@@ -265,6 +281,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
   const [index, setIndex] = useState(0)
   const [searched, setSearched] = useState(false)
   const [target, setTarget] = useState<Location>()
+  const [citation, setCitation] = useState<CitationState>()
   const [turn, setTurn] = useState(0)
   const viewport = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -274,6 +291,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
   const count = doc?.numPages ?? Math.max(1, paper.pages.length)
   const current = pageNumber(page, 1, count)
   const hasPages = paper.pages.length > 0
+  const fallbackVisible = !doc && (!!error || (!pdf && !paper.hasPdf))
   const rows = useMemo(() => new Map(paper.pages.map((row) => [row.page, row])), [paper.pages])
   const row = rows.get(current) ?? { page: current, text: '', origin: 'native' as const }
   const annotations = useMemo(() => pageMarks(paper.id, marks), [marks, paper.id])
@@ -309,7 +327,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     const selection = window.getSelection()
     if (selection?.anchorNode && viewport.current?.contains(selection.anchorNode)) selection.removeAllRanges()
   }
-  const go = (n: number, quote?: string, offset = 0, record = true) => {
+  const go = (n: number, quote?: string, offset = 0, record = true, citation = false) => {
     const next = pageNumber(n, current, count)
     if (record) {
       history.current.updateCurrent(active.current, position.current)
@@ -317,7 +335,8 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     }
     active.current = next
     position.current = offset
-    const location = { page: next, quote, offset }
+    const location = { page: next, quote, offset, citation }
+    setCitation(undefined)
     pending.current = location
     setTarget(location)
     setTurn((t) => t + 1)
@@ -350,8 +369,16 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    if (focus && focus.serial !== lastFocus.current && (doc || !pdf)) {
+    if (focus && focus.serial !== lastFocus.current && (doc || (focus.citation ? fallbackVisible : !pdf))) {
       lastFocus.current = focus.serial
+      if (focus.citation) {
+        setMore(false)
+        setSearch(false)
+        // Keep editing panels mounted, but dismiss overlays obscuring the PDF.
+        setPanel(p => p && ['outline', 'pages', 'figures', 'references', 'graphics'].includes(p) ? undefined : p)
+        go(focus.page, focus.text, 0, true, true)
+        return
+      }
       const figure = marks.find(
         (m) => m.kind === 'figure' && m.paperId === paper.id && m.page === focus.page && m.text === focus.text,
       )
@@ -360,7 +387,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     } else if (active.current !== current) {
       go(current)
     }
-  }, [focus?.serial, current, doc, pdf])
+  }, [focus?.serial, current, doc, pdf, fallbackVisible])
   useLayoutEffect(() => {
     const el = viewport.current
     if (!el || !doc) return
@@ -396,6 +423,46 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
           : '',
     )
   }, [])
+  // PdfPage calls this only after the canvas and the selectable text layer
+  // for this scale are ready. The callback is local to this pane, never the IDE.
+  const locateEvidence = useCallback((layer: HTMLElement) => {
+    const el = viewport.current
+    if (!target?.citation || !el || !el.contains(layer)) return []
+    const result = locateStudyCitation(layer, target.quote ?? '', rows.get(target.page))
+    // Re-mounting an overscan page must not pull the reader back to a past citation.
+    if (active.current !== target.page) return result.rects
+    setCitation(result.kind ?? result.state)
+    const first = result.rects[0]
+    if (first) {
+      const bounds = layer.getBoundingClientRect()
+      const view = el.getBoundingClientRect()
+      const top = Math.max(0, el.scrollTop + bounds.top - view.top + first[1] * bounds.height - el.clientHeight * .25)
+      const x = bounds.left - view.left + first[0] * bounds.width
+      const width = (first[2] - first[0]) * bounds.width
+      const left = x < 0 || x + width > el.clientWidth
+        ? Math.max(0, el.scrollLeft + x - Math.max(12, (el.clientWidth - width) / 2))
+        : el.scrollLeft
+      el.scrollTo({ top, left, behavior: 'instant' })
+    }
+    return result.rects
+  }, [target, rows])
+  const fallback = row.text || paper.abstract
+  const span = useMemo(() =>
+    target?.citation && fallbackVisible
+      ? citationSpan(fallback, target.quote ?? '')
+      : undefined, [target, fallbackVisible, fallback])
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!el || !target?.citation || !fallbackVisible) return
+    const mark = el.querySelector('mark')
+    if (mark) {
+      el.scrollTop += mark.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * .25
+      setCitation(row.text ? 'text' : 'abstract')
+    } else {
+      el.scrollTop = 0
+      setCitation(target.quote ? 'missing' : 'page')
+    }
+  }, [target, span, fallbackVisible, row.text])
   const textNavigate = useCallback((text: string, offset: number) => {
     const ref = pdfTextTarget(text, offset)
     if (ref) {
@@ -886,6 +953,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
                     onTextNavigate={textNavigate}
                     query={target?.page === n ? target.quote : undefined}
                     querySequence={turn}
+                    locateEvidence={target?.citation && target.page === n ? locateEvidence : undefined}
                     onLocated={locate}
                   />
                 )
@@ -914,7 +982,11 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
                     ? l('仅摘要', 'Abstract only')
                     : l('仅题录', 'Metadata only')}
               </h3>
-              <p>{row.text || paper.abstract || l('暂无可读全文。', 'Full text is unavailable.')}</p>
+              <p>{span ? <>
+                {fallback.slice(0, span.start)}
+                <mark className="pdf-evidence-match" style={{color:'inherit'}}>{fallback.slice(span.start, span.end)}</mark>
+                {fallback.slice(span.end)}
+              </> : fallback || l('暂无可读全文。', 'Full text is unavailable.')}</p>
             </article>
           )}
         </div>
@@ -991,6 +1063,14 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
           </Button>
         ) : notice ? (
           <span role="status">{notice}</span>
+        ) : citation && target?.citation && target.page === current ? (
+          <span
+            role="status"
+            data-citation={citation === 'table' ? 'found' : citation}
+            data-citation-kind={citation === 'found' ? 'passage' : citation}
+          >
+            {citationStatus(citation)}
+          </span>
         ) : (
           hasPages && (
             <Button variant="text" size="xs" onClick={() => openPanel('text')}>

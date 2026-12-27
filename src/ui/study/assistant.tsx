@@ -4,7 +4,8 @@ import { Button } from '../primitives.js'
 import { ButtonHints } from '../topbar.js'
 import { StudyComposer, type ComposerTools } from './composer.js'
 import { StudyTranscript, StudyWelcome, type PendingQuestion } from './conversation.js'
-import { buildMaterials, sourceStale, type Material } from './model.js'
+import { citationQuote, labelDiscussionSources } from './citation-sources.js'
+import { buildMaterials, pickSources, sourceStale, type Material } from './model.js'
 import { textCount, withStoredText } from './catalog.js'
 import { readOne, visitPapers, writeRecords, type Discussion } from './storage.js'
 import { goLabel, message, Modal, x } from './common.js'
@@ -153,20 +154,24 @@ export function useStudyAI() {
 interface Props {
   tools: ComposerTools
   active: () => boolean
-  initialGroup: boolean
+  group: boolean
+  setGroup: (multi: boolean) => void
+  sourceKey: string | undefined
   paper: StudyPaper
   others: StudyPaper[]
   seed: StudyClip | undefined
   clear: () => void
   ask: ReturnType<typeof useStudyAI>['discuss']
-  open: (id: string, page: number, text?: string) => void
+  open: (id: string, page: number, text: string, sourceKey: string) => void
   save: (clip: StudyClip) => void
   notify: (text: string) => void
 }
 export function StudyDiscussion({
   tools,
   active,
-  initialGroup,
+  group,
+  setGroup,
+  sourceKey,
   paper,
   others,
   seed,
@@ -176,8 +181,7 @@ export function StudyDiscussion({
   save,
   notify,
 }: Props) {
-  const [wantMulti, setMulti] = useState(initialGroup)
-  const multi = wantMulti && others.length > 1
+  const multi = group && !seed && others.length > 1
   const papers = useMemo(() => (multi ? others : [paper]), [multi, others, paper])
   const id = JSON.stringify(papers.map((p) => p.id).sort())
   const [log, setLog] = useState<Discussion>()
@@ -218,8 +222,8 @@ export function StudyDiscussion({
     }
   }, [id])
   useEffect(() => {
-    if (seed) setMulti(false)
-  }, [seed])
+    if (seed) setGroup(false)
+  }, [seed, setGroup])
   const send = async (question: string, fromComposer = false) => {
     if (!log || !question.trim() || running.current || tools.busy || log.id !== id) return
     error('')
@@ -244,12 +248,11 @@ export function StudyDiscussion({
         })
         controller.signal.throwIfAborted()
       }
-      const materials = seed
-        ? {
-            used: [{ id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false }],
-            text: '[S1] ' + paper.title + ' ' + goLabel(seed.page) + '\n' + seed.text,
-          }
-        : buildMaterials(deferred ? sources : papers, question, limit)
+      const materials = labelDiscussionSources(
+        seed
+          ? [{ id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false }]
+          : buildMaterials(deferred ? sources : papers, question, limit).used,
+      )
       if (!materials.used.length) {
         error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
         return
@@ -261,7 +264,7 @@ export function StudyDiscussion({
         .slice(-8000)
       const result = await ask(
         x('请用中文回答。', 'Answer in English. ') +
-          'Answer only from supplied excerpts. Cite each substantive claim with its exact [S1], [S2] etc. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
+          'Answer only from the supplied excerpts. Each [S<number>] identifies the exact passage immediately AFTER the label. Cite each factual statement inline with its supporting passage label, using separate brackets for multiple sources, e.g. [S3][S9]. Use only labels present in Current sources, never labels from earlier discussion, page numbers, or citation numbers within the paper. Prefer the most specific sentence in the methods or results. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
           question,
         'Earlier discussion (not evidence):\n' + context + '\nCurrent sources:\n' + materials.text,
         controller.signal,
@@ -289,8 +292,14 @@ export function StudyDiscussion({
   }
   // Keep transcript props stable while typing. Source checks can inspect dozens
   // of excerpts per turn and should not run on each composer keystroke.
+  const follow = useCallback(
+    (source: Material, key: string, quote = citationQuote(source)) => {
+      open(source.id, source.page, quote, key)
+    },
+    [open],
+  )
   const chip = useCallback(
-    (source: Material) => {
+    (source: Material, key: string) => {
       const p = papers.find((p) => p.id === source.id)
       const deferred = p?.deferred && source.page > 0
       const stale = !p || (!deferred && sourceStale(p, source.page, source.text))
@@ -301,14 +310,14 @@ export function StudyDiscussion({
           variant="outline"
           title={source.title + '\n' + source.text}
           disabled={!p}
-          onClick={() => open(source.id, source.page, source.text)}
+          onClick={() => follow(source, key)}
         >
           {source.label} · {goLabel(source.page)}{' '}
           {deferred ? x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
         </Button>
       )
     },
-    [open, papers],
+    [follow, papers],
   )
   const edit = useCallback(
     (question: string) => {
@@ -321,10 +330,11 @@ export function StudyDiscussion({
   )
   const saveNote = useCallback(
     (turn: Discussion['turns'][number]) => {
+      const first = pickSources(turn.answer, turn.sources)[0] ?? turn.sources[0]
       save({
         kind: 'note',
-        page: turn.sources[0]?.page ?? 0,
-        text: turn.sources[0]?.text ?? '',
+        page: first?.page ?? 0,
+        text: first?.text ?? '',
         note: 'AI · ' + turn.answer,
       })
       notify(x('已存入笔记', 'Saved'))
@@ -342,6 +352,8 @@ export function StudyDiscussion({
           pending={pending}
           count={papers.length}
           chip={chip}
+          follow={follow}
+          sourceKey={sourceKey}
           notify={notify}
           edit={edit}
           save={saveNote}
@@ -358,7 +370,7 @@ export function StudyDiscussion({
         {...tools}
         papers={papers}
         choices={others.length}
-        switchScope={setMulti}
+        switchScope={setGroup}
         seed={seed}
         clear={clear}
         input={input}

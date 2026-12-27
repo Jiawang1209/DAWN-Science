@@ -8,7 +8,7 @@ import {PdfRegionSelector,type PdfRegion} from './pdf-region-selector.js'
 import {locatePdfText} from './pdf-selection.js'
 import {t,tf} from './i18n/index.js'
 
-type PageProps={onTextNavigate?:((text:string,offset:number)=>void)|undefined;ocr?:PdfOcrResult|undefined;crop?:boolean;region?:PdfRect|undefined;onRegion?:(region:PdfRegion)=>void;onRegionError?:(error:string)=>void;doc:PDFDocumentProxy;page:number;scale:number;width:number;height:number;annotations:readonly PdfAnnotation[];query?:string|undefined;querySequence?:number|undefined;onLocated?:(state:'found'|'partial'|'missing')=>void;onSize:(page:number,width:number,height:number)=>void}
+type PageProps={locateEvidence?:((layer:HTMLElement)=>PdfRect[])|undefined;onTextNavigate?:((text:string,offset:number)=>void)|undefined;ocr?:PdfOcrResult|undefined;crop?:boolean;region?:PdfRect|undefined;onRegion?:(region:PdfRegion)=>void;onRegionError?:(error:string)=>void;doc:PDFDocumentProxy;page:number;scale:number;width:number;height:number;annotations:readonly PdfAnnotation[];query?:string|undefined;querySequence?:number|undefined;onLocated?:(state:'found'|'partial'|'missing')=>void;onSize:(page:number,width:number,height:number)=>void}
 const activePages=new WeakMap<PDFDocumentProxy,Set<number>>()
 const pageCaches=new WeakMap<PDFDocumentProxy,Map<number,PDFPageProxy>>()
 function keepPage(doc:PDFDocumentProxy,page:PDFPageProxy){
@@ -18,7 +18,7 @@ function keepPage(doc:PDFDocumentProxy,page:PDFPageProxy){
  return cache.size
 }
 const NO_ANNOTATIONS:readonly PdfAnnotation[]=[]
-export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotations=NO_ANNOTATIONS,crop,region,ocr,onRegion,onRegionError,query,querySequence,onLocated,onSize,onTextNavigate}:PageProps){
+export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotations=NO_ANNOTATIONS,crop,region,ocr,onRegion,onRegionError,query,querySequence,onLocated,onSize,onTextNavigate,locateEvidence}:PageProps){
  const canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null)
  const [paintedAt,setPaintedAt]=useState<{doc:PDFDocumentProxy;page:number;scale:number}>(),[error,setError]=useState(''),[located,setLocated]=useState<PdfRect[]>([]),[textReady,setTextReady]=useState(0)
  const painted=paintedAt?.doc===doc&&paintedAt.page===page&&paintedAt.scale===scale
@@ -68,11 +68,13 @@ export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotati
  },[doc,page,scale,onSize])
  useEffect(()=>{
   if(!painted||!text.current)return
-  if(!query){setLocated([]);return}
-  const result=locatePdfText(ocr?(text.current.parentElement?.querySelector<HTMLElement>('.pdf-ocr-layer')??text.current):text.current,query);setLocated(result.rects);onLocated?.(result.state)
+  if(!query&&!locateEvidence){setLocated([]);return}
+  const layer=ocr?(text.current.parentElement?.querySelector<HTMLElement>('.pdf-ocr-layer')??text.current):text.current
+  if(locateEvidence){setLocated(locateEvidence(layer));return}
+  const result=locatePdfText(layer,query!);setLocated(result.rects);onLocated?.(result.state)
   const first=result.rects[0],root=text.current.parentElement,viewport=root?.closest<HTMLElement>('.pdf-reader-viewport')
   if(first&&root&&viewport){const box=root.getBoundingClientRect(),view=viewport.getBoundingClientRect();viewport.scrollTo({top:Math.max(0,viewport.scrollTop+box.top-view.top+first[1]*box.height-viewport.clientHeight*.25),behavior:'instant'})}
- },[query,querySequence,painted,textReady,onLocated,ocr])
+ },[query,querySequence,painted,textReady,onLocated,ocr,locateEvidence])
  return <section className="pdf-page" data-page={page} style={{width,height}} aria-label={tf("PDF 第 {0} 页",page)}>
   {error?<p className="caveat" role="alert">{t("页面读取失败")} · {error}</p>:null}
   <canvas ref={canvas} style={{visibility:painted?'visible':'hidden'}} data-page={page} role="img" aria-label={tf("PDF 第 {0} 页",page)} data-rendered={painted} data-render-count={renderCount.current}/>

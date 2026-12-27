@@ -30,6 +30,7 @@ describe('independent literature scope', () => {
     expect(result.text).toContain('biomass measured')
     expect(pickSources('S2, S12, S2', result.used)).toEqual([result.used[1]])
     expect(pickSources('estimate 2.0', result.used)).toEqual([])
+    expect(pickSources('[s2][S1] [S2]', result.used)).toEqual([result.used[1], result.used[0]])
   })
   it('distinguishes abstract from full text and leaves an empty scan empty', () => {
     const a = { ...emptyPaper('A', 'A'), abstract: 'abstract only' }

@@ -85,7 +85,7 @@ export interface StudyReaderProps {
   onText: (page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult) => void
   ocr: (pngBase64: string) => Promise<PdfOcrResult>
   ask: StudyAsk
-  focus?: { page: number; text: string; serial: number } | undefined
+  focus?: { page: number; text: string; serial: number; citation?: boolean } | undefined
 }
 export interface StudySynthesisProps {
   mode: 'extract' | 'review'

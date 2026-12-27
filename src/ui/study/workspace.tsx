@@ -116,7 +116,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
   const [libraryId, highlight] = useState('')
   const [scopeRevision, changeScope] = useState(0)
   const libraryIndex = useLibraryIndex(rows, owners, nav.pages, filter)
-  const [cursor, locate] = useState<{ page: number; text: string; serial: number }>()
+  const [cursor, locate] = useState<{ page: number; text: string; serial: number; citation?: boolean; sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
   const [discussionPane, panel] = useState<'chat' | 'notes' | 'summary' | 'closed'>('chat')
   const [seed, selectQuote] = useState<StudyClip>()
@@ -253,19 +253,20 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
     notify(x('已保存到摘录与笔记', 'Saved to notebook'))
   }
-  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined } | null>(null)
+  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined; sourceKey: string | undefined } | null>(null)
   useEffect(() => {
     const page = pendingPage.current
-    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text)
+    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text, page.sourceKey)
   }, [indexing, rows])
-  function open(id: string, n?: number, text?: string) {
+  function open(id: string, n?: number, text?: string, sourceKey?: string) {
     pendingPage.current = null
     map(false)
-    discuss(false)
+    // Following evidence changes the PDF, not the ongoing multi-paper conversation.
+    if (!sourceKey) discuss(false)
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) {
       if (indexingRef.current) {
-        pendingPage.current = { id, n, text }
+        pendingPage.current = { id, n, text, sourceKey }
         return
       }
       notify(x('本地库中未找到该版本', 'Version unavailable in this library'))
@@ -281,11 +282,11 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
       pages: { ...v.pages, [id]: next },
     }))
     if (nav.active !== id) {
-      split(undefined)
+      split(sourceKey && side?.id === id && main ? { id: main.id, page } : undefined)
       selectQuote(undefined)
     }
     if (!nav.pages[id] && !paper.progress) update({ ...paper, progress: 'reading' })
-    locate({ page: next, text: text ?? '', serial: performance.now() })
+    locate({ page: next, text: text ?? '', serial: performance.now(), ...(sourceKey ? { citation: true, sourceKey } : {}) })
     setFocus(id)
     show('read')
   }
@@ -778,8 +779,10 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
         <StudyDiscussion
           tools={chatTools}
           active={active}
-          key={conversation.id + '-' + group}
-          initialGroup={group && multi}
+          key={group && (multi || second) ? 'discussion-group' : 'paper-' + conversation.id}
+          group={group}
+          setGroup={discuss}
+          sourceKey={cursor?.sourceKey}
           paper={conversation}
           others={multi ? chosen
             : viewerOpen && second && second.id !== conversation.id ? [conversation, second] : [conversation]}

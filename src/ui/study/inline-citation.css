@@ -1,0 +1,14 @@
+/* Use DAWN's Markdown link color and native button focus ring in both themes.
+   The full-screen table is portalled outside .study-chat. */
+.btn.study-inline-citation {
+  color: var(--dawn-accent);
+  font-size: 0.9em;
+  font-weight: var(--dawn-weight-medium);
+  white-space: nowrap;
+}
+.btn.study-inline-citation:is(:hover, :focus-visible, [aria-current]) {
+  color: var(--dawn-accent-ink);
+  background: var(--dawn-accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}

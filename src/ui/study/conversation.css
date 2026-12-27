@@ -184,3 +184,13 @@
     display: none;
   }
 }
+.study-turn-sources .study-locate-sentence {
+  display: block;
+  width: 100%;
+  height: auto;
+  white-space: pre-wrap;
+  text-align: start;
+  font-weight: 400;
+  line-height: 1.6;
+  padding-block: var(--dawn-space-2);
+}

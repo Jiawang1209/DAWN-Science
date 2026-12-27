@@ -82,6 +82,8 @@ export interface Material {
   title: string
   label: string
   cut: boolean
+  /** Single, locally labelled excerpt. Absent for legacy page-sized sources. */
+  passage?: boolean
 }
 export function buildMaterials(papers: StudyPaper[], query: string, limit = 32, maxChars = 60000) {
   const keywords = pdfText(query)
@@ -139,8 +141,16 @@ export function buildMaterials(papers: StudyPaper[], query: string, limit = 32, 
   return { text, used }
 }
 export function pickSources(answer: string, materials: Material[]) {
-  const names = new Set(answer.match(/\bS\d+\b/g) ?? [])
-  return materials.filter((item) => names.has(item.label))
+  const byLabel = new Map(materials.map((item) => [item.label, item]))
+  const sources: Material[] = []
+  for (const label of answer.match(/\bS\d+\b/gi) ?? []) {
+    const item = byLabel.get(label.toUpperCase())
+    if (item) {
+      sources.push(item)
+      byLabel.delete(item.label)
+    }
+  }
+  return sources
 }
 export const matches = (p: StudyPaper, q: string) => {
   const key = q.trim().toLowerCase()

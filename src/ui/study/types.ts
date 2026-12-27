@@ -70,6 +70,10 @@ export type StudyAsk = (
   signal?: AbortSignal,
   onReplyModel?: (name: string) => void,
 ) => Promise<string>
+export type StudyVisual = import('./visual-index.js').VisualTarget & {
+  rect?: import('../../protocol/pdf-reading.js').PdfRect
+  bodyPage?: number
+}
 export interface StudyReaderProps {
   paper: StudyPaper
   pdf: Blob | undefined
@@ -85,7 +89,7 @@ export interface StudyReaderProps {
   onText: (page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult) => void
   ocr: (pngBase64: string) => Promise<PdfOcrResult>
   ask: StudyAsk
-  focus?: { page: number; text: string; serial: number; citation?: boolean } | undefined
+  focus?: { page: number; text: string; serial: number; citation?: boolean; visual?: StudyVisual } | undefined
 }
 export interface StudySynthesisProps {
   mode: 'extract' | 'review'

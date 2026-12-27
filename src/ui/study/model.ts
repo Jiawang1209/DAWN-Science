@@ -84,8 +84,16 @@ export interface Material {
   cut: boolean
   /** Single, locally labelled excerpt. Absent for legacy page-sized sources. */
   passage?: boolean
+  /** Bound to a specific caption in this document, never an ID from generated text. */
+  visual?: import('./types.js').StudyVisual
 }
-export function buildMaterials(papers: StudyPaper[], query: string, limit = 32, maxChars = 60000) {
+export function buildMaterials(
+  papers: StudyPaper[],
+  query: string,
+  limit = 32,
+  maxChars = 60000,
+  priority?: (id: string, page: number) => string | undefined,
+) {
   const keywords = pdfText(query)
     .toLowerCase()
     .split(/[\s,，？?。、]+/)
@@ -97,7 +105,7 @@ export function buildMaterials(papers: StudyPaper[], query: string, limit = 32, 
     return materials
       .map((pg) => {
         const text = pg.text.toLowerCase()
-        const hits = keywords.reduce((sum, w) => sum + Number(text.includes(w)), 0)
+        const hits = keywords.reduce((sum, w) => sum + Number(text.includes(w)), priority?.(p.id, pg.page) ? 20 : 0)
         return { id: p.id, page: pg.page, text: pg.text, title: p.title, hits }
       })
       .sort((a, b) => b.hits - a.hits || a.page - b.page)
@@ -123,7 +131,10 @@ export function buildMaterials(papers: StudyPaper[], query: string, limit = 32, 
       const remaining = Math.min(cap, maxChars - text.length - prefix.length)
       if (remaining < 60) break
       const lower = item.text.toLowerCase()
-      const position = keywords.map((w) => lower.indexOf(w)).find((i) => i >= 0) ?? 0
+      const anchor = priority?.(item.id, item.page)
+      const position = anchor
+        ? Math.max(0, item.text.indexOf(anchor))
+        : (keywords.map((w) => lower.indexOf(w)).find((i) => i >= 0) ?? 0)
       const start = Math.max(0, Math.min(position - Math.floor(remaining / 3), item.text.length - remaining))
       const snippet = item.text.slice(start, start + remaining)
       used.push({

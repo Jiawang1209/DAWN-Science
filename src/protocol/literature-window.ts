@@ -115,7 +115,7 @@ export interface LiteratureBridge {
   models(): Promise<LiteratureModels>
   selectModel(choice: LiteratureModel | null): Promise<LiteratureModels>
   onModelsChanged(callback: () => void): () => void
-  ask(prompt: string, expectedModel: string, revision?: string): Promise<string>
+  ask(prompt: string, expectedModel: string, revision?: string, paperCrops?: string[]): Promise<string>
   cancelAsk(): Promise<void>
 }
 
@@ -178,3 +178,9 @@ export const literatureChannels = {
   ask: 'dawn:literature:ask',
   cancel: 'dawn:literature:cancel',
 } as const
+
+// Existing review callers send an array (including [] for a text-only IDE
+// review). Paper crops are a distinct request and keep the reader prompt.
+export type LiteratureMedia =
+  | { data: string; mimeType: string }[]
+  | { paperCrops: string[] }

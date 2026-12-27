@@ -11,6 +11,8 @@ export interface Discussion {
     // Existing records only contain the reply time and the full route label.
     askedAt?: number
     sources: Material[]
+    /** Only keep source identifiers, never a second copy of PDF image data. */
+    imageLabels?: string[]
     model: string
     provider?: string
     providerName?: string

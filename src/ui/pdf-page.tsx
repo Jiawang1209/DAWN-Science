@@ -83,7 +83,7 @@ export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotati
   {ocr?<PdfOcrLayer result={ocr} width={width} height={height}/>:null}
   <div className="pdf-mark-layer" aria-hidden="true">
    {annotations.flatMap(mark=>mark.rects.map((rect,index)=><span key={`${mark.id}:${index}`} className={`pdf-annotation-${mark.kind}`} style={rectStyle(rect)}/>))}
-   {region?<span className="pdf-evidence-match" style={rectStyle(region)}/>:null}
+   {region?<span className="pdf-evidence-match" data-pdf-region="" style={rectStyle(region)}/>:null}
    {located.map((rect,index)=><span key={`located:${index}`} className="pdf-evidence-match" style={rectStyle(rect)}/>)}
   </div>
   {crop&&painted&&onRegion?<PdfRegionSelector page={page} onRegion={onRegion} onError={onRegionError??(()=>{})}/>:null}

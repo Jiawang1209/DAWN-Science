@@ -30,7 +30,7 @@ import { catalogRow, pageCount } from './catalog.js'
 import { useContent } from './use-content.js'
 import { readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
 import { buildMaterials, emptyPaper, indexText, studyBibliography } from './model.js'
-import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps } from './types.js'
+import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps, StudyVisual } from './types.js'
 
 const Screen = lazy(() => import('./screen.js').then((m) => ({ default: m.StudyScreen })))
 const MindMap = lazy(() => import('./mindmap.js').then((m) => ({ default: m.StudyMindMap })))
@@ -116,7 +116,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
   const [libraryId, highlight] = useState('')
   const [scopeRevision, changeScope] = useState(0)
   const libraryIndex = useLibraryIndex(rows, owners, nav.pages, filter)
-  const [cursor, locate] = useState<{ page: number; text: string; serial: number; citation?: boolean; sourceKey?: string }>()
+  const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
   const [discussionPane, panel] = useState<'chat' | 'notes' | 'summary' | 'closed'>('chat')
   const [seed, selectQuote] = useState<StudyClip>()
@@ -253,12 +253,12 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
     notify(x('已保存到摘录与笔记', 'Saved to notebook'))
   }
-  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined; sourceKey: string | undefined } | null>(null)
+  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined; sourceKey: string | undefined; visual: StudyVisual | undefined } | null>(null)
   useEffect(() => {
     const page = pendingPage.current
-    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text, page.sourceKey)
+    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text, page.sourceKey, page.visual)
   }, [indexing, rows])
-  function open(id: string, n?: number, text?: string, sourceKey?: string) {
+  function open(id: string, n?: number, text?: string, sourceKey?: string, visual?: StudyVisual) {
     pendingPage.current = null
     map(false)
     // Following evidence changes the PDF, not the ongoing multi-paper conversation.
@@ -266,7 +266,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) {
       if (indexingRef.current) {
-        pendingPage.current = { id, n, text, sourceKey }
+        pendingPage.current = { id, n, text, sourceKey, visual }
         return
       }
       notify(x('本地库中未找到该版本', 'Version unavailable in this library'))
@@ -286,7 +286,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
       selectQuote(undefined)
     }
     if (!nav.pages[id] && !paper.progress) update({ ...paper, progress: 'reading' })
-    locate({ page: next, text: text ?? '', serial: performance.now(), ...(sourceKey ? { citation: true, sourceKey } : {}) })
+    locate({ page: next, text: text ?? '', serial: performance.now(), ...(sourceKey ? { citation: true, sourceKey } : {}), ...(visual ? { visual } : {}) })
     setFocus(id)
     show('read')
   }

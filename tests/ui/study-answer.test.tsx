@@ -108,3 +108,53 @@ it('changes the active marker and action without stale callbacks for identical M
   expect(view.container.querySelector('.study-inline-citation')).toBeNull()
   expect(view.container.textContent).toBe(text)
 })
+
+it('keeps each figure or table name verbatim and resolves its own occurrence independently of bracket citations', () => {
+  const clicked = vi.fn()
+  const citation = (label: string, occurrence: number) =>
+    ['S1', 'figure:3', 'table:s1', 'table:1'].includes(label)
+      ? { title: label, active: label === 'figure:3' && occurrence === 1, onClick: () => clicked(label, occurrence) }
+      : undefined
+  const text = '见图3 [S1]、**图 3a**、Fig. 3、Figure 3(b) 和图３。表 S1 及 Table 1。图9 待核。'
+  const view = render(<StudyAnswer citation={citation} text={text} />)
+  const names = Array.from(
+    view.container.querySelectorAll<HTMLButtonElement>('.study-inline-citation[data-visual-name]'),
+  )
+  expect(names.map((b) => b.textContent)).toEqual(['图3', '图 3a', 'Fig. 3', 'Figure 3(b)', '图３', '表 S1', 'Table 1'])
+  expect(names.every((b) => !b.hasAttribute('data-source'))).toBe(true)
+  expect(names.filter((b) => b.getAttribute('aria-current') === 'true')).toEqual([names[1]])
+  expect(view.container.querySelectorAll('.study-inline-citation[data-source]')).toHaveLength(1)
+  expect(view.container.textContent).toContain('图9 待核')
+  names.forEach((b) => fireEvent.click(b))
+  expect(clicked.mock.calls).toEqual([
+    ['figure:3', 0],
+    ['figure:3', 1],
+    ['figure:3', 2],
+    ['figure:3', 3],
+    ['figure:3', 4],
+    ['table:s1', 0],
+    ['table:1', 0],
+  ])
+  view.rerender(<StudyAnswer text={text} citation={() => undefined} />)
+  expect(view.container.querySelector('button')).toBeNull()
+  expect(view.container.textContent).toBe(text.replaceAll('**', ''))
+})
+
+it('ignores visual references inside math, code, links, image alt text, user prompts and longer labels', () => {
+  const citation = vi.fn(() => ({ title: 'source', active: false, onClick: vi.fn() }))
+  const text =
+    '`Figure 3` $\\text{Table 1}$ [图3](https://example.invalid/) ![图3](https://example.invalid/image)\n\n' +
+    '```r\n"图3"\n```\n\nStable 1. Figure 3.2. Fig. 32foo.\n\n| plot | data |\n|---|---|\n| Fig 3 | Table S1 |'
+  const view = render(<StudyAnswer text={text} citation={citation} />)
+  expect(
+    Array.from(view.container.querySelectorAll<HTMLElement>('[data-visual-name]')).map((b) => [
+      b.dataset.visualName,
+      b.dataset.occurrence,
+    ]),
+  ).toEqual([
+    ['figure:3', '0'],
+    ['table:s1', '0'],
+  ])
+  view.rerender(<StudyAnswer text={text} citation={citation} user />)
+  expect(view.container.querySelector('[data-visual-name]')).toBeNull()
+})

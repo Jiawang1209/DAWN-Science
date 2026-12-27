@@ -14,6 +14,7 @@ import { createMathPlugin } from '@streamdown/math'
 import 'katex/dist/katex.min.css'
 import { Button } from '../primitives.js'
 import { x } from './common.js'
+import { visualMentions } from './visual-index.js'
 import './inline-citation.css'
 import { MarkdownTable } from '../markdown-table.js'
 import { observeCodeBlockVisibility } from '../code-block-visibility.js'
@@ -35,6 +36,11 @@ export type StudyCitation = (
 // Keep the live paper, target and actions in context, never in the cached parser.
 const CitationContext = createContext<StudyCitation | undefined>(undefined)
 
+// Match on the displayed text so panel letters, original spacing and full-width
+// numbers survive. The paper index owns the canonical number and supplement.
+const referenceToken =
+  /\[\s*S[1-9]\d*(?:\s*[,，、;；]\s*S[1-9]\d*)*\s*\]|(?:(?<![a-z_])(?:fig(?:ure)?|tab(?:le)?)|[图表])[.．]?[ \t\u00a0\u3000]*(?:[sｓＳ][ \t\u00a0\u3000]*)?[\d０-９]{1,4}(?:[a-z]|[(（][a-z][)）])?(?![a-z_\d０-９]|[.．][\d０-９])/gi
+
 function studyCitationPlugin() {
   return (tree: Root) => {
     // In static mode one tree covers the whole reply, including lists and tables.
@@ -43,14 +49,17 @@ function studyCitationPlugin() {
       const children: Element['children'] = []
       for (const child of parent.children) {
         if (child.type === 'element' && !['code', 'pre', 'a', 'math', 'svg'].includes(child.tagName)) visit(child)
-        if (child.type !== 'text' || !child.value.includes('[')) {
+        if (child.type !== 'text' || !/\[|fig|tab|图|表/i.test(child.value)) {
           if (child.type !== 'doctype') children.push(child)
           continue
         }
         let last = 0
-        for (const match of child.value.matchAll(/\[\s*S[1-9]\d*(?:\s*[,，、;；]\s*S[1-9]\d*)*\s*\]/gi)) {
+        for (const match of child.value.matchAll(referenceToken)) {
+          const labels = match[0].startsWith('[')
+            ? match[0].toUpperCase().match(/S\d+/g)!
+            : visualMentions(match[0]).map((item) => item.kind + ':' + item.number)
+          if (labels.length !== 1 && !match[0].startsWith('[')) continue
           if (last < match.index) children.push({ type: 'text', value: child.value.slice(last, match.index) })
-          const labels = match[0].toUpperCase().match(/S\d+/g)!
           const occurrences = labels.map((label) => {
             const n = counts.get(label) ?? 0
             counts.set(label, n + 1)
@@ -80,7 +89,8 @@ function InlineCitation({ node }: ExtraProps & Record<string, unknown>) {
     const occurrence = occurrences[i]
     const citation =
       typeof label === 'string' && typeof occurrence === 'number' ? resolve(label, occurrence) : undefined
-    const text = '[' + label + ']'
+    const visual = typeof label === 'string' && label.includes(':')
+    const text = visual ? String(original) : '[' + label + ']'
     if (!citation) return text
     return (
       <Button
@@ -88,9 +98,10 @@ function InlineCitation({ node }: ExtraProps & Record<string, unknown>) {
         size="inline"
         variant="text"
         className="study-inline-citation"
-        data-source={label}
+        data-source={visual ? undefined : label}
+        data-visual-name={visual ? label : undefined}
         data-occurrence={occurrence}
-        aria-label={x('查看原文 ', 'View source ') + label}
+        aria-label={x('查看原文 ', 'View source ') + (visual ? text : label)}
         aria-current={citation.active || undefined}
         title={citation.title}
         onClick={(e) => {

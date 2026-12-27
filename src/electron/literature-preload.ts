@@ -118,7 +118,7 @@ const api: LiteratureBridge = {
     ipcRenderer.on(channels.modelsChanged, listener)
     return () => { ipcRenderer.removeListener(channels.modelsChanged, listener) }
   },
-  ask: (prompt, expectedModel, revision) => ipcRenderer.invoke(channels.ask, prompt, expectedModel, revision),
+  ask: (prompt, expectedModel, revision, crops) => ipcRenderer.invoke(channels.ask, prompt, expectedModel, revision, crops),
   cancelAsk: () => ipcRenderer.invoke(channels.cancel),
 }
 contextBridge.exposeInMainWorld('literature', api)

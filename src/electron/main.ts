@@ -313,11 +313,11 @@ function createWindow(): void {
       if (!workbench) throw Error(启动失败 || "文献模型未就绪")
       return workbench.literatureModels(sessionId, choice)
     },
-    ask: async (prompt, target, signal, reviewImages) => {
+    ask: async (prompt, target, signal, media) => {
       await 后端建好了
       signal.throwIfAborted()
       if (!workbench) throw Error(启动失败 || "文献模型未就绪")
-      return workbench.askLiterature(prompt, target, signal, reviewImages)
+      return workbench.askLiterature(prompt, target, signal, media)
     },
   })
 

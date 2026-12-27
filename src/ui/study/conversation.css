@@ -194,3 +194,27 @@
   line-height: 1.6;
   padding-block: var(--dawn-space-2);
 }
+
+.study-crop-previews {
+  display: flex;
+  gap: var(--dawn-space-3);
+}
+.study-crop-previews figure {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+}
+.study-crop-previews img {
+  max-width: 100%;
+  object-fit: contain;
+  border: 1px solid var(--dawn-stroke-2);
+  border-radius: var(--dawn-radius-sm);
+}
+.study-crop-previews figcaption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dawn-text-2);
+  font-size: var(--dawn-fs-meta);
+}

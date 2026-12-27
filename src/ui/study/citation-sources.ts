@@ -79,14 +79,18 @@ export function citationPassages(text: string) {
   return ranges.map(({ start, end }) => text.slice(start, end))
 }
 
-export function labelDiscussionSources(pages: Material[]) {
-  const used: Material[] = []
-  const blocks: string[] = []
+export function labelDiscussionSources(pages: Material[], anchors: Material[] = []) {
+  const used: Material[] = [...anchors]
+  const blocks: string[] = anchors.map(
+    (s) => s.title.slice(0, 200) + ' · PDF p.' + s.page + '\n[' + s.label + '] ' + s.text,
+  )
   for (const page of pages) {
     const passages = citationPassages(page.text)
     if (!passages.length) continue
     blocks.push(page.title.slice(0, 200) + ' · ' + (page.page ? 'PDF p.' + page.page : 'abstract only'))
     for (const text of passages) {
+      // A requested caption already has one label covering all its lines.
+      if (anchors.some((s) => s.id === page.id && s.page === page.page && s.text.includes(text))) continue
       const label = 'S' + (used.length + 1)
       used.push({ ...page, label, text, passage: true })
       blocks.push('[' + label + '] ' + text)

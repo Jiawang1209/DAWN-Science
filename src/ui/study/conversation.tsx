@@ -21,6 +21,7 @@ import { 清高亮, 滚到并高亮 } from '../search-jump.js'
 import { ResponseIdentity } from '../response-process-view.js'
 import { TurnNavigator } from '../turn-navigator.js'
 import type { StudyCitation } from './answer.js'
+import { visualName } from './visual-sources.js'
 import { citationPassages, citationQuote } from './citation-sources.js'
 import { goLabel, x } from './common.js'
 import { pickSources, type Material } from './model.js'
@@ -255,6 +256,7 @@ function Evidence({ turn, chip, follow }: Pick<EvidenceProps, 'chip' | 'follow'>
           <section key={s.label}>
             {button(s)}{' '}
             <small>
+              {turn.imageLabels?.includes(s.label) ? x('已附原图 · ', 'Image sent · ') : ''}
               {s.title} {s.cut ? x('节选', 'excerpt') : ''}
             </small>
             {citationQuote(s) ? (
@@ -295,7 +297,18 @@ function Evidence({ turn, chip, follow }: Pick<EvidenceProps, 'chip' | 'follow'>
 function AnswerMessage({ turn, sourceKey, follow }: Pick<EvidenceProps, 'sourceKey' | 'follow'> & { turn: Exchange }) {
   // Resolve labels within this reply only. Never accept a document ID, URL
   // or page number from the generated Markdown.
-  const byLabel = useMemo(() => new Map(turn.sources.map((s) => [s.label, s])), [turn.sources])
+  const byLabel = useMemo(() => {
+    const map = new Map<string, Material | null>()
+    for (const source of turn.sources) {
+      map.set(source.label, source)
+      // A bare "Fig. 3" can only be linked when unique across this turn.
+      if (source.visual) {
+        const key = source.visual.kind + ':' + source.visual.number
+        map.set(key, map.has(key) ? null : source)
+      }
+    }
+    return map
+  }, [turn.sources])
   const citation = useCallback<StudyCitation>(
     (label, occurrence) => {
       const source = byLabel.get(label)
@@ -306,7 +319,13 @@ function AnswerMessage({ turn, sourceKey, follow }: Pick<EvidenceProps, 'sourceK
         x('页级引用，展开本轮材料可选择原句', 'Page only. Review excerpts to choose a sentence.')
       return {
         active: sourceKey === key,
-        title: source.title + ' · ' + goLabel(source.page) + '\n' + detail,
+        title:
+          source.title +
+          ' · ' +
+          (source.visual ? visualName(source.visual) + ' · ' : '') +
+          goLabel(source.visual?.bodyPage ?? source.page) +
+          '\n' +
+          detail,
         onClick: () => follow(source, key),
       }
     },

@@ -94,6 +94,13 @@ export const literatureReview = z.object({
     data: z.string().min(4).max(6_000_000).regex(/^[a-zA-Z0-9+/]+={0,2}$/),
   }).strict()).max(5),
 }).strict().refine(value => value.images.reduce((n, image) => n + image.data.length, 0) <= 16_000_000)
+// Only in-memory PNG data from the locally previewed page regions. Never
+// accept a source path, external URL or executable tool request here.
+export const literatureCrops = z.array(
+  z.string().min(32).max(6_000_000).regex(/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/)
+    .refine((data) => data.length % 4 === 0),
+).min(1).max(2)
+
 export function checkLiteraturePrompt(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 150_000)
     throw Error('文献问答需要非空内容，单次最多 150000 字符，请缩小范围')

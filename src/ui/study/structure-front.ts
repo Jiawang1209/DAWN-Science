@@ -19,6 +19,7 @@ function printedByline(sheet: ExtractedSheet | undefined) {
   for (const [i, b] of blocks.entries()) {
     if (structureChapter(b.text) && start >= 0) break
     if (b.rect[1] > 0.42 || /\n/.test(b.text) || /^\w?\d{6,}$/.test(b.text)) continue
+    if (/^(?:research|review|original|full[ -]length) article$/i.test(b.text.trim())) continue
     if (b.kind !== 'heading' || b.text.length < 7 || /doi.org|^https?:|^©/.test(b.text)) continue
     if (start < 0 || height(b) > height(blocks[start]!) * 1.05) start = i
   }

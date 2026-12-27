@@ -211,3 +211,8 @@ it('reassembles a wrapped printed title and normalizes detached accents while ke
   })
   expect(front).toMatchObject({ title, authors: 'Zoë Major, Ada Müller, Bo Lee', year: '2023' })
 })
+
+it('uses the printed title below a generic article classification when metadata is blank', () => {
+  const first = sheet([heading('Research article', 0.1), heading(title, 0.18), line(byline, 0.23)])
+  expect(studyFrontMatter(first, assembleStudyPages([first]), 'paper.pdf').title).toBe(title)
+})

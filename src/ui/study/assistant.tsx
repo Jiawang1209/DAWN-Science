@@ -5,7 +5,15 @@ import { ButtonHints } from '../topbar.js'
 import { StudyComposer, type ComposerTools } from './composer.js'
 import { StudyTranscript, StudyWelcome, type PendingQuestion } from './conversation.js'
 import { citationQuote, labelDiscussionSources } from './citation-sources.js'
-import { buildMaterials, pickSources, sourceStale, type Material } from './model.js'
+import {
+  bindCitedCaptions,
+  previewCrops,
+  visualDiscussion,
+  visualInstruction,
+  visualName,
+  type PaperCrop,
+} from './visual-sources.js'
+import { pickSources, sourceStale, type Material } from './model.js'
 import { textCount, withStoredText } from './catalog.js'
 import { readOne, visitPapers, writeRecords, type Discussion } from './storage.js'
 import { goLabel, message, Modal, x } from './common.js'
@@ -13,13 +21,24 @@ import type { StudyAsk, StudyPaper, StudyClip } from './types.js'
 
 import './conversation.css'
 
+function payloadWithImages(prompt: string, crops: PaperCrop[]) {
+  return (
+    'Attached paper crops in order: ' +
+    crops.map((c, i) => i + 1 + ' = [' + c.label + ']').join(', ') +
+    '. Inspect these crops directly, and cite the matching ID.\n' +
+    prompt
+  )
+}
+
 export function useStudyAI() {
   const [approval, show] = useState<{
     prompt: string
     model: string
     revision: string
     stale?: boolean
-    accept: (yes: boolean) => void
+    crops: PaperCrop[]
+    include: boolean
+    accept: (yes: boolean, attach?: boolean) => void
   } | null>(null)
   const [modelSlot, mountModel] = useState<HTMLSpanElement | null>(null)
   const [requestKind, setRequestKind] = useState<'question' | 'task' | null>(null)
@@ -37,7 +56,13 @@ export function useStudyAI() {
     active.current?.abort()
   }
   useEffect(() => () => active.current?.abort(), [])
-  const request = async (kind: 'question' | 'task', instructions: string, material: string, signal?: AbortSignal) => {
+  const request = async (
+    kind: 'question' | 'task',
+    instructions: string,
+    material: string,
+    signal?: AbortSignal,
+    crops: PaperCrop[] = [],
+  ) => {
     if (active.current) throw Error(x('请先等待或停止上一个文献请求。', 'Wait for or stop the current request.'))
     const bridge = window.literature
     if (!bridge) throw Error(x('请在 DAWN 桌面窗口使用模型', 'Open in DAWN desktop'))
@@ -70,7 +95,10 @@ export function useStudyAI() {
           )
         batches.current.set(signal, revision)
       }
-      if (approved.current !== revision) {
+      let attach = false
+      // Text approval is scoped to a model revision. Image approval is always
+      // scoped to this exact preview and never carried over to the next turn.
+      if (approved.current !== revision || crops.length) {
         const yes = await new Promise<boolean>((resolve) => {
           const stop = () => resolve(false)
           current.addEventListener('abort', stop, { once: true })
@@ -78,7 +106,10 @@ export function useStudyAI() {
             revision,
             model,
             prompt,
-            accept: (value) => {
+            crops,
+            include: false,
+            accept: (value, include) => {
+              attach = !!include && value && crops.length > 0
               current.removeEventListener('abort', stop)
               resolve(value)
             },
@@ -94,11 +125,24 @@ export function useStudyAI() {
         approved.current = revision
       }
       current.throwIfAborted()
-      const reply = await bridge.ask(prompt, model, revision)
+      const reply = attach
+        ? await bridge.ask(
+            payloadWithImages(prompt, crops),
+            model,
+            revision,
+            crops.map((crop) => crop.data),
+          )
+        : await bridge.ask(prompt, model, revision)
       current.throwIfAborted()
       const provider = route.effective.provider
       const label = route.providerNames?.[provider]
-      return { answer: reply, model, provider, ...(typeof label === 'string' ? { providerName: label } : {}) }
+      return {
+        answer: reply,
+        model,
+        provider,
+        ...(attach ? { imageLabels: crops.map((c) => c.label) } : {}),
+        ...(typeof label === 'string' ? { providerName: label } : {}),
+      }
     } finally {
       current.removeEventListener('abort', abort)
       active.current = null
@@ -110,8 +154,8 @@ export function useStudyAI() {
     onReplyModel?.(result.model)
     return result.answer
   }
-  const discuss = (instructions: string, material: string, signal: AbortSignal) =>
-    request('question', instructions, material, signal)
+  const discuss = (instructions: string, material: string, signal: AbortSignal, crops: PaperCrop[] = []) =>
+    request('question', instructions, material, signal, crops)
   const dialog = approval ? (
     <Modal title={x('确认文献模型', 'Confirm literature model')} close={() => approval.accept(false)}>
       <p>
@@ -124,16 +168,41 @@ export function useStudyAI() {
           'Requested material may be sent to an external provider. No analysis chat, scripts or datasets are attached. Consent ends on window close.',
         )}
       </p>
+      {approval.crops.length > 0 && (
+        <>
+          <div className="study-crop-previews">
+            {approval.crops.map((crop) => (
+              <figure key={crop.label}>
+                <img src={'data:image/png;base64,' + crop.data} alt={crop.name} />
+                <figcaption title={crop.title}>
+                  {crop.name} · {goLabel(crop.page)} · {crop.title}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <label className="study-check">
+            <input
+              type="checkbox"
+              checked={approval.include}
+              onChange={(e) => {
+                const include = e.currentTarget.checked
+                show((prev) => prev && { ...prev, include })
+              }}
+            />
+            {x('本次附上预览中的图表（需要支持图片的模型）', 'Attach the previewed crops this time (requires vision)')}
+          </label>
+        </>
+      )}
       <details>
         <summary>
           {x('查看本次发送内容', 'Preview payload')} · {approval.prompt.length}
         </summary>
-        <pre>{approval.prompt}</pre>
+        <pre>{approval.include ? payloadWithImages(approval.prompt, approval.crops) : approval.prompt}</pre>
       </details>
       {approval.stale && <p role="alert">{x('模型已切换，请关闭后重试。', 'Model changed. Close and retry.')}</p>}
       <div className="study-actions">
         <Button onClick={() => approval.accept(false)}>{x('取消', 'Cancel')}</Button>
-        <Button variant="primary" disabled={!!approval.stale} onClick={() => approval.accept(true)}>
+        <Button variant="primary" disabled={!!approval.stale} onClick={() => approval.accept(true, approval.include)}>
           {x('同意并继续', 'Allow and continue')}
         </Button>
       </div>
@@ -162,7 +231,7 @@ interface Props {
   seed: StudyClip | undefined
   clear: () => void
   ask: ReturnType<typeof useStudyAI>['discuss']
-  open: (id: string, page: number, text: string, sourceKey: string) => void
+  open: (id: string, page: number, text: string, sourceKey: string, visual?: Material['visual']) => void
   save: (clip: StudyClip) => void
   notify: (text: string) => void
 }
@@ -248,11 +317,11 @@ export function StudyDiscussion({
         })
         controller.signal.throwIfAborted()
       }
-      const materials = labelDiscussionSources(
-        seed
-          ? [{ id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false }]
-          : buildMaterials(deferred ? sources : papers, question, limit).used,
-      )
+      const materials = seed
+        ? labelDiscussionSources([
+            { id: paper.id, title: paper.title, page: seed.page, label: 'S1', text: seed.text, cut: false },
+          ])
+        : visualDiscussion(deferred ? sources : papers, question, limit)
       if (!materials.used.length) {
         error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
         return
@@ -262,14 +331,19 @@ export function StudyDiscussion({
         .map((turn) => turn.question + '\n' + turn.answer)
         .join('\n')
         .slice(-8000)
+      const crops = await previewCrops(materials.used, controller.signal)
+      controller.signal.throwIfAborted()
       const result = await ask(
         x('请用中文回答。', 'Answer in English. ') +
-          'Answer only from the supplied excerpts. Each [S<number>] identifies the exact passage immediately AFTER the label. Cite each factual statement inline with its supporting passage label, using separate brackets for multiple sources, e.g. [S3][S9]. Use only labels present in Current sources, never labels from earlier discussion, page numbers, or citation numbers within the paper. Prefer the most specific sentence in the methods or results. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
+          visualInstruction(materials.used, question) +
+          'Answer only from the supplied excerpts and any attached images. Each [S<number>] identifies the exact passage immediately AFTER the label. Cite each factual statement inline with its supporting passage label, using separate brackets for multiple sources, e.g. [S3][S9]. Use only labels present in Current sources, never labels from earlier discussion, page numbers, or citation numbers within the paper. Prefer the most specific sentence in the methods or results. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
           question,
         'Earlier discussion (not evidence):\n' + context + '\nCurrent sources:\n' + materials.text,
         controller.signal,
+        crops,
       )
       controller.signal.throwIfAborted()
+      if (!seed) bindCitedCaptions(deferred ? sources : papers, materials.used, result.answer)
       const updated = {
         id,
         turns: [...log.turns, { question, askedAt, at: Date.now(), sources: materials.used, ...result }],
@@ -294,7 +368,7 @@ export function StudyDiscussion({
   // of excerpts per turn and should not run on each composer keystroke.
   const follow = useCallback(
     (source: Material, key: string, quote = citationQuote(source)) => {
-      open(source.id, source.page, quote, key)
+      open(source.id, source.visual?.bodyPage ?? source.page, source.visual?.caption ?? quote, key, source.visual)
     },
     [open],
   )
@@ -312,8 +386,8 @@ export function StudyDiscussion({
           disabled={!p}
           onClick={() => follow(source, key)}
         >
-          {source.label} · {goLabel(source.page)}{' '}
-          {deferred ? x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
+          {source.visual ? visualName(source.visual) : source.label} · {goLabel(source.visual?.bodyPage ?? source.page)}{' '}
+          {deferred ? !source.visual && x('查看原页', 'Open page') : stale && x('待复核', 'Check')}
         </Button>
       )
     },

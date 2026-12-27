@@ -57,7 +57,7 @@ import { 对话内核, type 内核状态变化 } from "../kernel/挂载.js"
 import { familyOf } from "../runtime/family.js"
 import { createWorkbenchBackend, type CredentialsPort } from "../workbench/backend.js"
 import { LocalToolExecution } from '../env/local-tool-execution.js'
-import type { LiteratureModels, LiteratureModel } from '../protocol/literature-window.js'
+import type { LiteratureModels, LiteratureModel, LiteratureMedia } from '../protocol/literature-window.js'
 import { literatureModels } from './literature-models.js'
 import { SettingsStore } from "../store/settings.js"
 import { createPiCredentialStore } from "../workbench/credential-store.js"
@@ -239,7 +239,7 @@ export interface Workbench {
   canSyncZotero(write: boolean): boolean
   searchLiterature(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
   literatureModels(sessionId: string | null, choice?: unknown): Promise<LiteratureModels>
-  askLiterature(prompt: string, target: LiteratureModel, signal: AbortSignal, reviewImages?: {data:string; mimeType:string}[]): Promise<string>
+  askLiterature(prompt: string, target: LiteratureModel, signal: AbortSignal, media?: LiteratureMedia): Promise<string>
   server: WorkbenchServer
   db: Database.Database
   sessions: SessionManager
@@ -2092,10 +2092,10 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       }
       return state
     },
-    async askLiterature(prompt, target, signal, reviewImages) {
+    async askLiterature(prompt, target, signal, media) {
       const { askLiterature } = await import("./literature-ai.js")
       signal.throwIfAborted()
-      return askLiterature(nativeRuntime, target, prompt, signal, reviewImages)
+      return askLiterature(nativeRuntime, target, prompt, signal, media)
     },
     server,
     db,

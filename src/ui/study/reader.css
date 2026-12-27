@@ -443,3 +443,13 @@
   line-height: 1.6;
   color: var(--dawn-text-2);
 }
+
+/* Outline the body without covering chart colors or hiding small table values.
+   The original caption keeps the standard DAWN text highlight. */
+.study-reader .pdf-mark-layer .pdf-evidence-match[data-pdf-region] {
+  background: transparent;
+  outline: 2px solid var(--dawn-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--dawn-accent) 13%, transparent);
+}

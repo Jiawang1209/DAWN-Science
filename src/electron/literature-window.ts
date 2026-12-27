@@ -8,6 +8,7 @@ import { textContextMenuItems } from './text-context-menu.js'
 import {
   analysisExcerpt,
   checkLiteraturePrompt,
+  literatureCrops,
   literatureOpen,
   literaturePreferences,
   literatureReference,
@@ -17,7 +18,7 @@ import {
 
 import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 import { approvedLiteratureModel, modelLabel } from './literature-models.js'
-import type { LiteratureModel, LiteratureModels } from '../protocol/literature-window.js'
+import type { LiteratureModel, LiteratureModels, LiteratureMedia } from '../protocol/literature-window.js'
 import { LiteratureSources } from './literature-sources.js'
 
 import { ZoteroSession, readZoteroCredential } from './literature-zotero.js'
@@ -30,7 +31,7 @@ interface Options {
   devURL: string | undefined
   hidden: boolean
   models(sessionId: string | null, choice?: unknown): Promise<LiteratureModels>
-  ask(prompt: string, target: LiteratureModel, signal: AbortSignal, reviewImages?: {data:string; mimeType:string}[]): Promise<string>
+  ask(prompt: string, target: LiteratureModel, signal: AbortSignal, media?: LiteratureMedia): Promise<string>
 }
 
 /** Bind each capability to the receiving window's own main frame. No
@@ -293,9 +294,11 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         return state
       } finally { selecting = false }
     })
-    contents.ipc.handle(channels.ask, async (event, raw: unknown, expectedModel: unknown, revision?: unknown) => {
+    contents.ipc.handle(channels.ask, async (event, raw: unknown, expectedModel: unknown, revision?: unknown, crops?: unknown) => {
       check(event)
       const prompt = checkLiteraturePrompt(raw)
+      const parsed = crops === undefined ? undefined : literatureCrops.safeParse(crops)
+      if (parsed && (!parsed.success || !revision)) throw Error('请重新确认文献图表和接收模型')
       if (typeof expectedModel !== 'string' || !expectedModel.trim() || expectedModel.length > 2048)
         throw Error('请先确认接收文献材料的模型')
       if (revision !== undefined && typeof revision !== 'string') throw Error('文献模型确认无效')
@@ -305,7 +308,9 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         const current = await models(event)
         controller.signal.throwIfAborted()
         const destination = approvedLiteratureModel(current, expectedModel, revision)
-        const result = await options.ask(prompt, destination, controller.signal)
+        const result = parsed?.success
+          ? await options.ask(prompt, destination, controller.signal, { paperCrops: parsed.data })
+          : await options.ask(prompt, destination, controller.signal)
         controller.signal.throwIfAborted()
         return result
       } finally {

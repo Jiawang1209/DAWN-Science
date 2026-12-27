@@ -30,6 +30,10 @@ for (const name of [
   "r-network",
   "network-gephi",
   "network-adjacent",
+  "r-fit-ide",
+  "python-pca-ide",
+  "r-fit",
+  "python-pca",
   "team",
   "repair",
   "delivery",
@@ -54,6 +58,8 @@ const exercises = {
   ],
   iris: ["requirements.txt", "select_model.py"],
   network: ["network.R"],
+  fit: ["fit.R"],
+  pca: ["requirements.txt", "pca.py"],
 };
 for (const [id, files] of Object.entries(exercises)) {
   const zip = new JSZip();
@@ -180,7 +186,7 @@ put(
     title: "面向科研的开源桌面工作台",
     description: "在同一个项目里阅读文献、编写和运行 R 与 Python 脚本，安排团队协作，追溯每份结果的来源。",
     version,
-    content: home(version),
+    content: home(version, read),
   }),
 );
 console.log(

@@ -42,8 +42,10 @@ A result of 10 for A warrants a closer look at the denominator. You cannot tell 
 
 ## Run a script in the IDE
 
-Choose either standalone project. Unzip it, open the folder as a project and select the matching interpreter under Settings. Open the script from Files, choose Modify script in the preview and run it with no text selected.
+Choose a standalone project. Unzip it, open the folder as a project and select the matching interpreter under Settings. Open the script from Files, choose Modify script in the preview and run it with no text selected.
 
+- [R linear regression](../examples/fit/) uses 31 black cherry trees from the built-in `trees` dataset. Run `fit.R` with ggplot2 to display the regression equation, R² and a 95% confidence band for the mean timber volume.
+- [Python PCA](../examples/pca/) projects 13 measurements from 178 wine samples onto two axes. Install the dependencies with `python -m pip install -r requirements.txt`, then run `pca.py`. The first two components account for 55.41% of the variance after standardization.
 - [R network analysis](../examples/network/) uses the data bundled with ggNetView 0.3.0. Follow the installation notes in the archive. Run `network.R` and change the absolute Spearman correlation threshold from 0.70 to 0.75. The network shrinks from 268 to 142 edges.
 - [Python model selection](../examples/iris/) uses the Iris dataset included with scikit-learn. Install the packages with `python -m pip install -r requirements.txt` in the selected environment. Run `select_model.py` to compare 15 classifiers on the same five folds. Only the selected model is evaluated on the 30 held-out flowers.
 

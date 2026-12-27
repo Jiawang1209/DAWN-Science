@@ -71,6 +71,27 @@ test("every chapter is reachable and every generated link has a target", () => {
   }
   assert.ok(read("index.html").includes(releases));
 });
+test("the workbench gallery labels match the screenshots in order", () => {
+  const hero = read("index.html").match(/<section\b[^>]*id="workbench"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(hero, "Missing workbench section");
+  const tabs = [...hero.matchAll(/<button\b[^>]*data-image="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+  assert.deepEqual(tabs.map(([, file, label]) => [file, label.trim()]), [
+    ["workbench", "工作台"],
+    ["r-network", "R 脚本"],
+    ["python-ml", "Python 脚本"],
+    ["reader", "PDF 阅读器"],
+    ["workbench-dark", "深色模式"],
+  ]);
+});
+test("the research examples lead to the fitting and PCA guides and include their plots", () => {
+  const home = read("index.html");
+  for (const [id, image] of [["fit", "r-fit"], ["pca", "python-pca"]]) {
+    assert.ok(home.includes(`href="guide/${id}.html"`), id);
+    assert.ok(home.includes(`src="assets/${image}.png"`), image);
+    assert.ok(files.includes(`assets/${image}-ide.png`), image + " IDE");
+    assert.ok(read(`guide/${id}.html`).includes(`href="../examples/${id}.zip"`), id);
+  }
+});
 test("the static search index contains usable section links", () => {
   const entries = JSON.parse(
     read("assets/search.js")
@@ -118,6 +139,8 @@ const exercises = {
   ],
   iris: ["requirements.txt", "select_model.py"],
   network: ["network.R"],
+  fit: ["fit.R"],
+  pca: ["requirements.txt", "pca.py"],
 };
 test("only intended public files ship with the site", () => {
   const examples = Object.entries(exercises).flatMap(([id, names]) => [

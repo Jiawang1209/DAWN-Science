@@ -1,32 +1,35 @@
 import { icon } from "./icons.mjs";
-import { releases, repo } from "./frame.mjs";
+import { escape, releases, repo } from "./frame.mjs";
 
 const examples = [
   {
-    id: "network",
-    file: "r-network",
-    tab: "R 网络分析",
-    desc: "在 R 编辑器里用 ggNetView 构建微生物关联网络",
-    link: "网络分析教程",
-    tool: "R　/　ggNetView",
-    title: "构建微生物关联网络",
-    question: "把相关阈值从 0.70 提到 0.75，还剩多少条边？",
+    id: "fit",
+    script: "fit.R",
+    language: "r",
+    file: "r-fit",
+    desc: "31 株黑樱桃树的直径与材积散点图，标出拟合方程、R² 和均值的 95% 置信带",
+    link: "线性拟合教程",
+    tool: "R　/　ggplot2",
+    title: "在线性拟合图上标注公式和 R²",
+    question: "用 31 株黑樱桃树的数据，估算树干直径与材积的关系。",
   },
   {
-    id: "iris",
-    file: "python-ml",
-    tab: "Python 建模",
-    desc: "在 Python IDE 中用五折交叉验证筛选 15 个鸢尾花分类模型",
-    link: "多模型筛选教程",
+    id: "pca",
+    script: "pca.py",
+    language: "python",
+    file: "python-pca",
+    desc: "葡萄酒样本的 PCA 得分图，每个类别有一条同色的 95% 数据椭圆",
+    link: "PCA 降维教程",
     tool: "Python　/　scikit-learn",
-    title: "筛选 15 个分类模型",
-    question: "用五折交叉验证选出模型，再用 30 朵鸢尾花检验预测。",
+    title: "用 PCA 把 13 项指标投影到二维",
+    question: "给三类葡萄酒样本分别画出 95% 数据椭圆，比较各组的分布。",
   },
 ];
 const screens = [
   ["workbench", "工作台", "项目、会话和土壤 pH 结果图", "workbench", "认识工作台"],
-  ...examples.map(({ file, tab, desc, id, link }) => [file, tab, desc, id, link]),
-  ["reader", "PDF 阅读", "选中方法原文，带着页码核对结论", "reading", "练习核对引文"],
+  ["r-network", "R 脚本", "在 R 编辑器里用 ggNetView 构建微生物关联网络", "network", "网络分析教程"],
+  ["python-ml", "Python 脚本", "在 Python IDE 中用五折交叉验证筛选 15 个鸢尾花分类模型", "iris", "多模型筛选教程"],
+  ["reader", "PDF 阅读器", "选中方法原文，带着页码核对结论", "reading", "练习核对引文"],
   ["workbench-dark", "深色模式", "深色工作台中的图表预览", "results", "追溯分析结果"],
 ];
 const steps = [
@@ -45,12 +48,20 @@ const paths = [
   ["remote", "就地分析远端数据", "打开 SSH 项目，使用服务器上的解释器和文件。"],
   ["results", "追溯结果的来源", "查看执行记录，保留脚本和已核对的文件版本。"],
 ];
-function example({ id, file, desc, link, tool, title, question }) {
+function example({ id, file, desc, link, tool, title, question, script, language }, read) {
+  const lines = read(`examples/${id}/${script}`).trimEnd().split(/\r?\n/);
+  const source = lines.map((line, i) =>
+    `<span data-line="${i + 1}"${line.trimStart().startsWith("#") ? ' class="comment"' : ""}>${escape(line)}</span>`,
+  ).join("\n");
   return `<figure>
     <figcaption><div class="kicker">${tool}</div>
       <h3>${title}</h3><p>${question}</p>
     </figcaption>
     ${shot(file, desc)}
+    <details class="case-code">
+      <summary>${icon("ide")}查看完整代码<span>${script} · ${lines.length} 行</span>${icon("down")}</summary>
+      <pre><code class="language-${language}" tabindex="0" aria-label="${script}">${source}</code></pre>
+    </details>
     <div class="buttons">${next(id, link)}
       <a href="examples/${id}.zip" download aria-label="下载练习包 · ${title}">${icon("download")}下载练习包</a>
     </div>
@@ -69,7 +80,7 @@ function contours() {
   );
   return `<svg aria-hidden="true" class="topo" viewBox="0 0 1240 660" preserveAspectRatio="none">${lines.join("")}</svg>`;
 }
-export function home(version) {
+export function home(version, read) {
   return `<main id="main">
  <section class="hero" id="workbench">
  ${contours()}
@@ -113,8 +124,8 @@ export function home(version) {
  </figure>
  </div></section>
  <section class="wrap" id="example">
- <div class="section-title"><h2>IDE 科研实例</h2>${next("ide", "编辑器指南")}</div>
- <div class="examples">${examples.map(example).join("")}</div>
+ <div class="section-title"><h2>科研实例</h2>${next("ide", "编辑器指南")}</div>
+ <div class="examples">${examples.map((item) => example(item, read)).join("")}</div>
  <div class="split" id="biomass">
  <div class="story">
  <div class="kicker">基础练习　/　样地生物量</div>

@@ -27,7 +27,8 @@ npm --prefix website run test:browser
 
 - 修改 `guide/` 中的 Markdown。新增中文章节时，在 [目录](guide/index.md) 的分组中加入相对链接，并在 `src/icons.mjs` 添加同名导航图标。网站导航、上一篇与下一篇、章节搜索索引据此生成。
 - 截图放在 `assets/`，使用隔离的演示项目和模拟数据或软件包自带的数据。检查项目名、用户名、会话文本、终端路径和凭据。新增文件需显式列入 `scripts/build.mjs`。
-- 更新版本时，核对 `workbench.png`、`workbench-dark.png`、`reader.png`、`plot.png`、`r-network.png`、`python-ml.png` 和 `python-ide.png` 右下角的版本号。版本号属于截图内容，修改 `VERSION` 后还需要用对应版本的桌面应用重新截图。
+- 更新版本时，核对 `workbench.png`、`workbench-dark.png`、`reader.png`、`plot.png`、`r-network.png`、`python-ml.png`、`python-ide.png`、`r-fit-ide.png` 和 `python-pca-ide.png` 右下角的版本号。版本号属于截图内容，修改 `VERSION` 后还需要用对应版本的桌面应用重新截图。
+- 首屏的「R 脚本」和「Python 脚本」展示网络分析与模型筛选的实机截图。「科研实例」展示[线性拟合](examples/fit/)和 [PCA 降维](examples/pca/)的结果图。运行 `fit.R` 后用 `ggsave("r-fit.png", p, width = 6, height = 4.2, dpi = 240, bg = "white")` 导出。在 `pca.py` 的 `plt.show()` 前用 `fig.savefig("python-pca.png", dpi=240, facecolor="white")` 导出。核对后放入 `assets/`。
 - [R 网络分析](examples/network/)和 [Python 多模型筛选](examples/iris/)分别使用 ggNetView 和 scikit-learn 自带的数据。在空目录解压网站生成的练习包，用独立内核运行，核对输出、图、手册和首页案例。脚本或依赖变化后重新核对结果。生成网站本身无需安装 R 或 Python。
 - 重建网络布局对照图时，运行 `network.R` 后用 `ggsave("network-gephi.png", p, width = 5, height = 4.5, dpi = 95, bg = "white")` 输出图像。仅将 `layout_module` 改为 `"adjacent"`，重跑绘图部分，按相同参数输出 `network-adjacent.png`。核对后放入 `assets/`。
 - [样地练习](examples/biomass/)使用两组模拟数据。改动数据时同步修订教学简报、参考表、示例算式、正文和首页交互。使用练习目录的副本运行参考脚本。

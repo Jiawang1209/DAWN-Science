@@ -1,7 +1,7 @@
 // This optional check reuses the desktop project's Playwright installation.
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { preview } from "./preview.mjs";
@@ -15,6 +15,13 @@ const { server, url } = await preview();
 const errors = [];
 try {
   const page = await browser.newPage({ reducedMotion: "reduce" });
+  // Test copying without writing to the operator's clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text) => { window.copied = text; } },
+      configurable: true,
+    });
+  });
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", (response) => {
@@ -68,27 +75,48 @@ try {
       assert.equal(await shot.getAttribute("src"), "assets/" + image + ".png");
       assert.equal(await tab.getAttribute("aria-pressed"), "true");
     }
-    for (const [image, id, query] of [
-      ["r-network", "network", "ggNetView"],
-      ["python-ml", "iris", "五折交叉验证"],
-    ]) {
+    for (const [image, id] of [["r-network", "network"], ["python-ml", "iris"]]) {
       await page.locator(`[data-image="${image}"]`).click();
       const tutorial = page.locator(".hero figcaption a:visible");
       assert.equal(await tutorial.getAttribute("href"), `guide/${id}.html`);
       await page.locator(".hero .zoom").click();
       assert.equal(await page.locator("#viewer img").getAttribute("src"), base + `assets/${image}.png`);
       await page.keyboard.press("Escape");
+      await tutorial.click();
+      await verifyTutorial(id, image);
+    }
+    for (const [image, id, script] of [["r-fit", "fit", "fit.R"], ["python-pca", "pca", "pca.py"]]) {
       const example = page.locator("#example figure").filter({
         has: page.locator(`img[src="assets/${image}.png"]`),
       });
       assert.equal(await example.locator(".more").getAttribute("href"), `guide/${id}.html`);
+      await example.locator(".zoom").click();
+      assert.equal(await page.locator("#viewer img").getAttribute("src"), base + `assets/${image}.png`);
+      await page.keyboard.press("Escape");
+      const source = readFileSync(resolve(root, "examples", id, script), "utf8").replaceAll("\r\n", "\n").trimEnd();
+      await example.locator("summary").click();
+      assert.equal(await example.locator("code [data-line]").count(), source.split("\n").length);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await example.locator("pre button").click();
+      assert.equal(await page.evaluate(() => window.copied), source);
+      await example.locator("summary").click();
       await download(example.locator("a[download]"), id);
-      await tutorial.click();
+      await example.locator(".more").click();
+      await verifyTutorial(id, image + "-ide");
+    }
+    async function verifyTutorial(id, screenshotName) {
       await page.waitForURL(base + `guide/${id}.html`);
       const screenshot = page.locator("article .zoom img").first();
-      assert.equal(await screenshot.getAttribute("src"), `../assets/${image}.png`);
+      assert.equal(await screenshot.getAttribute("src"), `../assets/${screenshotName}.png`);
       await download(page.locator("article a[download]"), id);
       await page.goto(base + "index.html");
+    }
+    for (const [id, query] of [
+      ["network", "ggNetView"],
+      ["iris", "五折交叉验证"],
+      ["fit", "线性拟合"],
+      ["pca", "主成分分析"],
+    ]) {
       await page.locator("#search").click();
       await page.locator("#finder input").fill(query);
       await page.locator(`#hits a[href^="guide/${id}.html"]`).first().click();
@@ -131,17 +159,6 @@ try {
     await input.fill("独立复算");
     await page.locator("#hits a").filter({ hasText: "样地分析实例" }).first().click();
     await page.waitForURL(/guide\/biomass\.html#section-\d+$/);
-    // Exercise both paths without writing to the operator's clipboard.
-    await page.evaluate(() =>
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (text) => {
-            window.copied = text;
-          },
-        },
-        configurable: true,
-      }),
-    );
     await page.locator("pre button").first().click();
     assert.equal(
       await page.evaluate(() => window.copied),

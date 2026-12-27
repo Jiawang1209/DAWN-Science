@@ -6,6 +6,8 @@ const paths = {
   projects: "M2 6a2 2 0 0 1 2-2h6l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z",
   workbench: "M3 4h18v16H3zM8 4v16m8 0V4",
   ide: "M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16",
+  fit: "M3 3v18h18M6 17 21 5M7 12h.1M12 16h.1M13 7h.1M18 12h.1",
+  pca: "M3 16 21 8M9 3l6 18M5 9h.1M9 17h.1M15 5h.1M18 13h.1M20 4h.1",
   network: "M5 8l5 4m4 0 4-5M8 18l3-3m3 0 4 3M2 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M17 5a2 2 0 1 0 4 0 2 2 0 0 0-4 0M9 13a3 3 0 1 0 6 0 3 3 0 0 0-6 0M5 19a2 2 0 1 0 4 0 2 2 0 0 0-4 0M17 19a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
   iris: "M3 3v18h18M7 6h3m4 0h7M7 12h6m4 0h3M6 17h2m4 0h4M10 4v4h4V4zM13 10v4h4v-4zM8 15v4h4v-4z",
   notebook: "M5 3h15v18H5zM3 7h4m-4 5h4m-4 5h4m4-9h5",

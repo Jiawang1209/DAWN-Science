@@ -65,12 +65,21 @@ export function crossPrompt(refs: Citation[], question: string, en: boolean) {
       ? 'Compare measured outcomes, levels, exposure, comparisons, spatial and temporal scale. If outcomes differ, state why they cannot be combined. Report agreement only for matching variables and directions. Differences alone are not contradictions. Give mechanisms only if the excerpts suggest them, explicitly as hypotheses. Do not infer causality, statistical significance, independent samples, pooled numbers, or gaps in the wider literature. Only papers sharing the same outcome can be used for a question, mechanism or agreement. A mechanism requires a mechanism excerpt. Omit unsupported categories.'
       : '比较对象、处理、对照、测量指标、时空尺度和方向。仅在指标和方向可比时概括共同发现。不同指标请明确不可比的原因，差异不一定是矛盾。机制必须有依据，明确写成可能的解释。提出可检验的问题、机制和共同发现均需相同指标。机制还须引用 mechanism 句。缺少依据的分类跳过。不添加外部知识、数值、显著性、因果关系或总体效应，不假定样本独立，不把选句没说过的事写成领域空白。保留范围与不确定性。'
   const pairs: string[] = []
-  const queue = refs.slice()
-  while (queue.length > 1 && pairs.length < 5) {
+  // Give each paper a turn before reusing additional excerpts. An odd
+  // final source still needs a partner from a different study.
+  const unique: Citation[] = [], remaining: Citation[] = []
+  for (const ref of refs) {
+    const added = sourceGroups([...unique, ref]) > unique.length
+    if (added) unique.push(ref)
+    else remaining.push(ref)
+  }
+  const queue = [...unique, ...remaining]
+  while (queue.length && pairs.length < 5) {
     const left = queue.shift()!
     const i = queue.findIndex((other) => sourceGroups([left, other]) > 1)
-    if (i < 0) continue
-    pairs.push('[' + left.id + '][' + queue.splice(i, 1)[0]!.id + ']')
+    const right = i >= 0 ? queue.splice(i, 1)[0] : refs.findLast(other => sourceGroups([left, other]) > 1)
+    if (!right) continue
+    pairs.push('[' + left.id + '][' + right.id + ']')
   }
   return {
     instructions: [

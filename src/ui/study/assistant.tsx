@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { routeName, StudyModelPicker, unavailableModel } from './model-picker.js'
 import { Button } from '../primitives.js'
 import { 上箭头图标, 停止图标, 加号图标 } from '../icons.js'
 import { buildMaterials, pickSources, sourceStale, type Material } from './model.js'
@@ -7,14 +8,28 @@ import { goLabel, message, Modal, x } from './common.js'
 import type { StudyAsk, StudyPaper, StudyClip } from './types.js'
 
 export function useStudyAI() {
-  const [approval, show] = useState<{ prompt: string; model: string; accept: (yes: boolean) => void } | null>(null)
+  const [approval, show] = useState<{
+    prompt: string
+    model: string
+    revision: string
+    stale?: boolean
+    accept: (yes: boolean) => void
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
-  const approved = useRef('')
+  const approved = useRef<string | null>(null)
+  // Batch callers reuse one signal across all papers / passages. Never resume
+  // an unfinished batch on a new route, even if its display name is identical.
+  const batches = useRef(new WeakMap<AbortSignal, string>())
+  const onRevision = useCallback((revision: string) => {
+    if (approved.current !== revision) approved.current = null
+    show((current) => (current && current.revision !== revision ? { ...current, stale: true } : current))
+  }, [])
   const cancel = () => {
     active.current?.abort()
   }
-  const ask: StudyAsk = async (instructions, material, signal) => {
+  useEffect(() => () => active.current?.abort(), [])
+  const ask: StudyAsk = async (instructions, material, signal, onReplyModel) => {
     if (active.current) throw Error(x('请先等待或停止上一个文献请求。', 'Wait for or stop the current request.'))
     const bridge = window.literature
     if (!bridge) throw Error(x('请在 DAWN 桌面窗口使用模型', 'Open in DAWN desktop'))
@@ -31,14 +46,23 @@ export function useStudyAI() {
     current.addEventListener('abort', abort, { once: true })
     try {
       current.throwIfAborted()
-      const model = await bridge.model()
+      const route = await bridge.models()
       current.throwIfAborted()
-      if (!model) throw Error(x('请先在主窗口配置 API 模型', 'Configure an API model in the main window.'))
-      if (approved.current !== model) {
+      if (!route.effective) throw Error(unavailableModel(route))
+      const model = routeName(route.effective)
+      const { revision } = route
+      if (signal) {
+        const previous = batches.current.get(signal)
+        if (previous !== undefined && previous !== revision)
+          throw Error(x('模型已切换，已停止后续请求。请核对后重试。', 'Model changed. Batch stopped. Check the selection and retry.'))
+        batches.current.set(signal, revision)
+      }
+      if (approved.current !== revision) {
         const yes = await new Promise<boolean>((resolve) => {
           const stop = () => resolve(false)
           current.addEventListener('abort', stop, { once: true })
           show({
+            revision,
             model,
             prompt,
             accept: (value) => {
@@ -49,13 +73,17 @@ export function useStudyAI() {
         })
         show(null)
         if (!yes) throw Error(x('未发送材料', 'Nothing was sent'))
-        approved.current = model
+        current.throwIfAborted()
+        const latest = await bridge.models()
+        current.throwIfAborted()
+        if (latest.revision !== revision || !latest.effective || model !== routeName(latest.effective))
+          throw Error(x('模型已切换，请重试', 'Model changed. Retry.'))
+        approved.current = revision
       }
       current.throwIfAborted()
-      if ((await bridge.model()) !== model) throw Error(x('模型已切换，请重试', 'Model changed. Retry.'))
+      const reply = await bridge.ask(prompt, model, revision)
       current.throwIfAborted()
-      const reply = await bridge.ask(prompt, model)
-      current.throwIfAborted()
+      onReplyModel?.(model)
       return reply
     } finally {
       current.removeEventListener('abort', abort)
@@ -81,15 +109,16 @@ export function useStudyAI() {
         </summary>
         <pre>{approval.prompt}</pre>
       </details>
+      {approval.stale && <p role="alert">{x('模型已切换，请关闭后重试。', 'Model changed. Close and retry.')}</p>}
       <div className="study-actions">
         <Button onClick={() => approval.accept(false)}>{x('取消', 'Cancel')}</Button>
-        <Button variant="primary" onClick={() => approval.accept(true)}>
+        <Button variant="primary" disabled={!!approval.stale} onClick={() => approval.accept(true)}>
           {x('同意并继续', 'Allow and continue')}
         </Button>
       </div>
     </Modal>
   ) : null
-  return { ask, busy, cancel, dialog }
+  return { ask, busy, cancel, dialog, picker: <StudyModelPicker busy={busy} onRevision={onRevision} /> }
 }
 
 interface Props {
@@ -161,7 +190,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
     running.current = controller
     setLoading(true)
     try {
-      const model = (await window.literature?.model()) ?? ''
+      let model = ''
       const context = (seed ? [] : log.turns)
         .slice(-3)
         .map((turn) => turn.question + '\n' + turn.answer)
@@ -173,6 +202,7 @@ export function StudyDiscussion({ initialGroup, paper, others, seed, clear, ask,
           question,
         'Earlier discussion (not evidence):\n' + context + '\nCurrent sources:\n' + materials.text,
         controller.signal,
+        (name) => { model = name },
       )
       controller.signal.throwIfAborted()
       const updated = {

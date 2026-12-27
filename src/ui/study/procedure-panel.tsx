@@ -3,6 +3,7 @@ import { Button } from '../primitives.js'
 import { goLabel, x } from './common.js'
 import {
   extractProcedure,
+  formulaCheck,
   makeProcedureSelection,
   maxProcedureChars,
   maxProcedureQuotes,
@@ -69,6 +70,7 @@ function EvidenceDesk({ report, onJump, onApply }: Omit<Props, 'paper'> & { repo
   const [shown, show] = useState(12)
   const [warning, warn] = useState('')
   const selected = makeProcedureSelection(rows, algorithm, en)
+  const checkFormula = formulaCheck(rows, en)
   const relevant = report.evidence.filter((h) => h.algorithms.includes(algorithm))
   const find = query.trim().toLocaleLowerCase()
   const list = (filter === 'chosen' ? rows : filter === 'algorithmOnly' ? relevant : report.evidence).filter(
@@ -165,6 +167,7 @@ function EvidenceDesk({ report, onJump, onApply }: Omit<Props, 'paper'> & { repo
               {rows.length ? x('清空', 'Clear') : x('推荐', 'Suggest')}
             </Button>
           </div>
+          {checkFormula && <p className="caveat">{checkFormula}</p>}
           {warning && (
             <p role="status" className="caveat">
               {warning}

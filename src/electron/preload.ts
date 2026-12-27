@@ -155,6 +155,15 @@ function literaturePreferences() {
 let project: { id: string; cancel(): void } | undefined
 window.addEventListener('pagehide', () => project?.cancel())
 const literatureHost: LiteratureHost = {
+  reviewModel: () => ipcRenderer.invoke(literature.reviewModel),
+  requestReview: request => ipcRenderer.invoke(literature.requestReview, request),
+  cancelReview: id => ipcRenderer.invoke(literature.cancelReview, id),
+  onModelsChanged: callback => {
+    const listener = () => callback()
+    ipcRenderer.on(literature.modelsChanged, listener)
+    return () => { ipcRenderer.removeListener(literature.modelsChanged, listener) }
+  },
+  setModelContext: sessionId => ipcRenderer.invoke(literature.modelContext, sessionId),
   columns: id => ipcRenderer.invoke(literature.columns, id),
   setAnalysisBusy: busy => ipcRenderer.invoke(literature.analysisBusy, busy),
   async openProject(source, pull) {

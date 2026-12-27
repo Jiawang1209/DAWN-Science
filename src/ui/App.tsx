@@ -3990,7 +3990,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const literature = useLiteratureHandoff(codeEditor, editorScope, session?.title,
     session?.remote?.label ?? projects.find(row => row.projectId === session?.projectId)?.name ?? t("本机"),
     editing, !!session?.remote, 笔记本cells, () => showCodeEditor(),
-    busy || 笔记本在跑 || 跑着的会话.size > 0 || 笔记本cells.at(-1)?.status === 'running')
+    busy || 笔记本在跑 || 跑着的会话.size > 0 || 笔记本cells.at(-1)?.status === 'running',
+    { session: sessionId, provider: 状态栏模型?.provider, model: 状态栏模型?.model, directory: providers })
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
   }, [pinnedScope, editorScope?.key])

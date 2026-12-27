@@ -64,7 +64,12 @@ export interface StudyMark extends StudyClip {
   createdAt: number
   links?: string[]
 }
-export type StudyAsk = (instructions: string, material: string, signal?: AbortSignal) => Promise<string>
+export type StudyAsk = (
+  instructions: string,
+  material: string,
+  signal?: AbortSignal,
+  onReplyModel?: (name: string) => void,
+) => Promise<string>
 export interface StudyReaderProps {
   paper: StudyPaper
   pdf: Blob | undefined

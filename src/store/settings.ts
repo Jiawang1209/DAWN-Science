@@ -19,6 +19,7 @@ import { LOCAL_TOOLS, type LocalToolId, type LocalToolPaths } from '../protocol/
 export type SettingKey =
   | `localTool.${LocalToolId}`
   | "model.newTaskProvider"
+  | "model.literature"
   /**
    * 远程助理 · 微信（2026-08-21）。**token 不在这儿**——它进钥匙串（`weixin:botToken`）。
    * 这几个都不是秘密：绑定的 bot / 用户 id、账号基址、长轮询游标、最近一条的

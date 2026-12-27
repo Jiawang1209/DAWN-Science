@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createCodeEditorStore } from "../../src/ui/state/code-editor.js"
 import { $activeSessionId, draftOf, setDraft } from "../../src/ui/state/view.js"
-import { referenceFigures, reviewLocalDraft, stageRevision } from "../../src/ui/literature-revision.js"
+import { referenceFigures, reviewLocalDraft, reviewedScript, stageRevision } from "../../src/ui/literature-revision.js"
 import { literatureChecks, reviewCue } from "../../src/ui/literature-checks.js"
 import { $plotAttachments, validateStudyAttachment, withPlot } from "../../src/ui/plot-attachment.js"
 import { splitStudyReview } from "../../src/protocol/script-context.js"
@@ -137,9 +137,9 @@ describe("paper, data profile and existing script", () => {
       language: "python",
       languageKnown: true,
       status: "ok",
-      outputs: [{ id: "a", output: { kind: "display", mediaType: "image/png", data: "YWJj" } }],
+      outputs: [{ id: "a", output: { kind: "display", mediaType: "image/png", data: "YW\r\nJj\n" } }],
     } as unknown as Cell
-    expect(referenceFigures(doc, [cell])[0]?.image?.from).toBe("bytes")
+    expect(referenceFigures(doc, [cell])[0]?.image).toMatchObject({from:"bytes",data:"YWJj"})
     expect(referenceFigures(doc, [{ ...cell, status: "error" }])).toHaveLength(0)
     expect(referenceFigures({ ...doc, text: "new" }, [cell])).toHaveLength(0)
     expect(referenceFigures(doc, [{ ...cell, code: "x" }])).toHaveLength(0)
@@ -147,4 +147,12 @@ describe("paper, data profile and existing script", () => {
     expect(reviewCue('subset(df, Topo=="invented")', true)).toMatch(/固定|Fixed/)
     expect(literatureChecks("random forest Shannon", true)).toHaveLength(3)
   })
+})
+
+it("only reviews one explicitly tagged script from the independent model", () => {
+  const block = "```python\nx = 2\n```"
+  expect(reviewedScript(block, "python")).toBe("x = 2")
+  expect(() => reviewedScript(block, "R")).toThrow()
+  expect(() => reviewedScript(block + "\n" + block, "python")).toThrow()
+  expect(() => reviewedScript("x = 2", "python")).toThrow()
 })

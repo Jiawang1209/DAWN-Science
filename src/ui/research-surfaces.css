@@ -412,3 +412,14 @@
 }
 .lit-diff-check summary { cursor: pointer; }
 .lit-diff-check p { margin: var(--dawn-space-1) 0 0; }
+.lit-review-options { display: grid; min-width: 0; gap: var(--dawn-space-3); }
+.lit-independent { padding: var(--dawn-space-2) 0; border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
+.lit-independent textarea.control {
+  display: block;
+  width: 100%;
+  height: 5.5em;
+  min-height: 3.5em;
+  resize: vertical;
+  margin: var(--dawn-space-2) 0;
+  font-family: var(--dawn-font-sans);
+}

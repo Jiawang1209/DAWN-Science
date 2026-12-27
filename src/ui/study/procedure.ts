@@ -38,6 +38,7 @@ export interface ProcedureEvidence extends StudyHit {
   parameters: string[]
   samplingUnits: string[]
   score: number
+  formulaGroup?: string
 }
 export interface ProcedureSelection {
   paperId: string
@@ -177,6 +178,45 @@ function possibleEquation(raw: string) {
   return !stack.length
 }
 
+// Formula lines in PDFs may be split into unrelated native glyphs. Retain
+// exact source sentences around them, without reconstructing an expression.
+const formulaLead =
+  /\b(?:calculated|computed|defined|given|estimated|expressed)\s+(?:as follows|(?:using |by )?(?:the )?following (?:formula|equation))\s*[:.]?$|(?:计算|定义|公式|算式)(?:方法|公式)?如下[：:]?$/i
+const symbolDefinition =
+  /^(?:(?:where(?:in)?|in which)\s+\p{L}[\p{L}\p{N}_]{0,5}\s+(?:is|are|denotes?|represents?|stands? for|means?)\b|(?:式中|其中)[，,:：]?\s*[A-Za-zα-ωΑ-Ω][\p{L}\p{N}_]{0,4}\s*(?:为|表示|指))/iu
+function formulaCue(text: string) {
+  return formulaLead.test(text) || symbolDefinition.test(text)
+}
+
+export function formulaCheck(rows: ProcedureEvidence[], en: boolean) {
+  if (!rows.some((row) => formulaLead.test(normalized(row.text)))) return
+  return en
+    ? 'Check formulas and symbol definitions on the original page. A lead-in does not establish an equation. Do not infer missing symbols.'
+    : '请回原页核对公式和符号定义。计算说明不等于完整公式，不要补猜缺失的符号。'
+}
+
+function linkFormulaContext(evidence: ProcedureEvidence[], pages: Map<number, string>) {
+  const cues = evidence.flatMap((row) => {
+    if (row.unit !== 'formula' && !(row.unit === 'sentence' && formulaCue(normalized(row.text)))) return []
+    const page = pages.get(row.page)!
+    const start = page.indexOf(row.text)
+    if (start < 0 || page.indexOf(row.text, start + 1) !== -1) return []
+    return [{ row, start, end: start + row.text.length }]
+  })
+  cues.sort((a, b) => a.row.page - b.row.page || a.start - b.start)
+  for (const [i, hit] of cues.entries()) {
+    const prev = cues[i - 1]
+    if (!prev || prev.row.page !== hit.row.page || prev.row.chapter !== hit.row.chapter) continue
+    if (hit.start < prev.end || hit.start - prev.end > 160) continue
+    // A few short fragments may be the corrupted formula itself. Do not
+    // bridge prose, captions, tables, or a new section on the same page.
+    const gap = pages.get(hit.row.page)!.slice(prev.end, hit.start)
+    if (/\p{L}{4}|[\p{Script=Han}]{2}|\t|[。！？!?]|(?:^|\s)(?:fig|ref)\./iu.test(gap)) continue
+    prev.row.formulaGroup ??= prev.row.id
+    hit.row.formulaGroup = prev.row.formulaGroup
+  }
+}
+
 function identify(hit: StudyHit): Omit<ProcedureEvidence, 'id'> | undefined {
   if (!hit.page || hit.chapter === 'references' || hit.text.length > 1100) return
   const text = normalized(hit.text)
@@ -204,11 +244,13 @@ function identify(hit: StudyHit): Omit<ProcedureEvidence, 'id'> | undefined {
     categories.push('figure')
   } else {
     const context = action.test(text)
+    const cue = formulaCue(text)
+    if (cue && /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uFFFD]/.test(hit.text)) return
     if (hit.chapter === 'results' || hit.chapter === 'intro' || hit.chapter === 'discussion') return
     if (text.length < 9 || prior.test(text) || aim.test(text) || figure.test(text)) return
     if (!known && !sub && !context && !/^(?:our|本研究|本文|我们)/i.test(text)) return
     if (hit.chapter === 'abstract' && !context) return
-    if (!context && !known && !/\b(?:NTREE|MTRY)\b/i.test(text)) return
+    if (!context && !known && !cue && !/\b(?:NTREE|MTRY)\b/i.test(text)) return
     if (
       /^(?:[a-z]+(?:-[a-z]+)?\s+[a-z]{1,4},\s*){2,}|^(?:\d+\.\s*)?[\p{L}-]+,?\s+\p{Lu}\..{0,38}\b(?:19|20)\d{2}\b/u.test(
         text,
@@ -235,7 +277,7 @@ function identify(hit: StudyHit): Omit<ProcedureEvidence, 'id'> | undefined {
     if (tests.test(text)) categories.push('test')
     if (validation.test(text)) categories.push('validation')
     if (software.test(text)) categories.push('software')
-    if (variables.test(text) || (context && vars.length)) categories.push('variable')
+    if (cue || variables.test(text) || (context && vars.length)) categories.push('variable')
     score +=
       Number(context) * 5 +
       Number(param.length > 0) * 3 +
@@ -293,6 +335,7 @@ export function extractProcedure(paper: StudyPaper): Procedure {
       evidence.push({ ...row, id: 'P' + hit.page + '-' + (evidence.length + 1) })
     }
   }
+  linkFormulaContext(evidence, pages)
   evidence.sort((a, b) => b.score - a.score || a.page - b.page)
   const methods = new Set(evidence.flatMap((e) => e.algorithms))
   return { evidence, algorithms: [...methods], limited }
@@ -351,6 +394,17 @@ export function suggestProcedure(report: Procedure, algorithm: ProcedureAlgorith
     result.push(relevant)
     if (result.length >= 4) break
   }
+  // Fill only unused suggestion slots. Context remains visible, removable
+  // evidence, and never supplies a different algorithm's parameter defaults.
+  if (anchor.formulaGroup && result.length < 4) {
+    const adjacent = eligible.filter((h) => h.formulaGroup === anchor.formulaGroup && !result.includes(h))
+    adjacent.sort((a, b) => Number(symbolDefinition.test(normalized(b.text))) - Number(symbolDefinition.test(normalized(a.text))))
+    for (const row of adjacent) {
+      if (procedureBundle([...result, row], false).length > 2400) continue
+      result.push(row)
+      if (result.length >= 4) break
+    }
+  }
   return result
 }
 
@@ -405,6 +459,8 @@ export function procedureChecks(rows: ProcedureEvidence[], algorithm: ProcedureA
   const t = normalized(rows.map((h) => h.text).join(' '))
   const checks = [cautions[algorithm][en ? 1 : 0]]
   const note = (zh: string, english: string) => checks.push(en ? english : zh)
+  const verify = formulaCheck(rows, en)
+  if (verify) checks.push(verify)
   if (!rows.some((h) => h.samplingUnits.length))
     note(
       '选句未指出采样单位。核对独立样本量。',

@@ -57,6 +57,8 @@ import { 对话内核, type 内核状态变化 } from "../kernel/挂载.js"
 import { familyOf } from "../runtime/family.js"
 import { createWorkbenchBackend, type CredentialsPort } from "../workbench/backend.js"
 import { LocalToolExecution } from '../env/local-tool-execution.js'
+import type { LiteratureModels, LiteratureModel } from '../protocol/literature-window.js'
+import { literatureModels } from './literature-models.js'
 import { SettingsStore } from "../store/settings.js"
 import { createPiCredentialStore } from "../workbench/credential-store.js"
 import { SessionTranscripts } from "../workbench/events.js"
@@ -236,8 +238,8 @@ export interface CreateWorkbenchOptions {
 export interface Workbench {
   canSyncZotero(write: boolean): boolean
   searchLiterature(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
-  literatureModel(): string
-  askLiterature(prompt: string, expectedModel: string, signal: AbortSignal): Promise<string>
+  literatureModels(sessionId: string | null, choice?: unknown): Promise<LiteratureModels>
+  askLiterature(prompt: string, target: LiteratureModel, signal: AbortSignal, reviewImages?: {data:string; mimeType:string}[]): Promise<string>
   server: WorkbenchServer
   db: Database.Database
   sessions: SessionManager
@@ -1507,6 +1509,8 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     }
   }
 
+  // Invalidate approval even when a service keeps its ID but changes its endpoint or account.
+  let literatureGeneration = 0
   const backend = createWorkbenchBackend({
     readOnly: opts.readOnly,
     beforeSessionWrite: (id, as) => {
@@ -1632,6 +1636,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
      * 不做的话地址写进了配置却要重启才生效，而界面会说「已保存」——半真的话。
      */
     onProvidersChanged: (providers) => {
+      literatureGeneration++
       const 新路径 = writeModelsJson(
         join(dirname(opts.dbPath), "models.generated.json"),
         providers,
@@ -1650,7 +1655,10 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     environments,
     runRecorder,
     // 界面里改完 key 要立刻生效——缓存不失效的话，刚填的 key 读不到
-    invalidateCredentials: (providerId) => piCredentials.invalidate(providerId),
+    invalidateCredentials: (providerId) => {
+      literatureGeneration++
+      return piCredentials.invalidate(providerId)
+    },
     // 模型选择器要问「这个 provider 能用哪些模型」——那份目录只有运行时知道
     models: {
       available: (providerId) => nativeRuntime.availableModels(providerId),
@@ -2062,8 +2070,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
 
   let closed = false
   // Follow the no-session API model order. Never attach tools or the active editor.
-  const literatureRoute = () => Object.values(registry.agents)
-    .find((agent): agent is Extract<typeof agent,{kind:"native"}> => agent.kind === "native")
+
   return {
     canSyncZotero(write) {
       const access = literatureServices.literatureEnable()
@@ -2076,18 +2083,19 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       const client = source === "OpenAlex" ? literatureServices.literatureClient() : literatureServices.crossrefClient()
       return doi ? client.getByDoi(query, signal) : client.search({ query, limit: 20 }, signal)
     },
-    literatureModel() {
-      const target = literatureRoute()
-      return target ? target.provider + "/" + target.model : ""
+    async literatureModels(sessionId, choice) {
+      const providers = await backend.getProviders({}) as ResponseOf<'getProviders'>
+      const live = sessionId ? nativeRuntime.currentModel(sessionId) : undefined
+      const state = literatureModels(providers, sessionId, live, settingsStore.get('model.literature'), literatureGeneration, choice)
+      if (choice !== undefined) {
+        settingsStore.set('model.literature', state.selected ? JSON.stringify(state.selected) : '', new Date().toISOString())
+      }
+      return state
     },
-    async askLiterature(prompt, expectedModel, signal) {
-      signal.throwIfAborted()
+    async askLiterature(prompt, target, signal, reviewImages) {
       const { askLiterature } = await import("./literature-ai.js")
       signal.throwIfAborted()
-      const target = literatureRoute()
-      if (!target || target.provider + "/" + target.model !== expectedModel)
-        throw Error("模型已切换，请重新确认文献模型")
-      return askLiterature(nativeRuntime, target, prompt, signal)
+      return askLiterature(nativeRuntime, target, prompt, signal, reviewImages)
     },
     server,
     db,

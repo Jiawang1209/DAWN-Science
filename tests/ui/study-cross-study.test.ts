@@ -28,6 +28,13 @@ const b: Citation = {
 }
 const line = '[S2][S6] 差异与边界 — 生物量与土壤碳的指标不能直接合并。'
 describe('multi-paper comparison', () => {
+  it('keeps the odd paper in cross-study comparisons and does not pair a duplicate with itself', () => {
+    const refs = [a, { ...b, text: 'The soil pH varied.' }, { ...a, id: 'S7', title: 'Rainfall', paperId: 'three', doi: '10.0999/z', text: 'Precipitation arrived later.' }]
+    const lines = crossPrompt(refs, 'Can these be pooled?', true).instructions
+    expect(lines).toContain('[S2][S6] [S7][S6]')
+    expect(lines).not.toContain('[S7][S7]')
+    expect(crossPrompt([a, { ...a, id:'S3' }], '', true).instructions).not.toContain('[S2][S3]')
+  })
   it('treats duplicates and overlapping identities conservatively', () => {
     expect(sourceGroups([a, b])).toBe(2)
     expect(sourceGroups([a, { ...b, title: 'Coastal—Dunes!' }])).toBe(1)

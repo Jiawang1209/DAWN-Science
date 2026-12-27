@@ -4026,7 +4026,7 @@ ${描述}`
   async 问一句(
     目标: { sessionId: SessionId } | { provider: string; model: string },
     /** `temperature: null` = 不带这个参数、用服务商自己的默认（验 key 用；有的模型只收一个值，2026-09-28）；不给 = 0.3 */
-    req: { system?: string; user: string; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:import("../project/publish-report.js").ReportUsage)=>void },
+    req: { system?: string; user: string; images?: readonly { data: string; mimeType: string }[]; maxTokens: number; temperature?: number | null; signal?: AbortSignal; onText?: (delta:string)=>void; onUsage?: (usage:import("../project/publish-report.js").ReportUsage)=>void },
   ): Promise<{ text: string; model: string }> {
     const runtime = await this.runtime()
     const model =
@@ -4039,12 +4039,16 @@ ${描述}`
             return m
           })()
         : await this.resolveModel(目标.provider, 目标.model)
+    if (req.images?.length && !model.input?.includes("image")) throw Error("所选模型不支持图片，请取消附图或更换模型")
+    const content = req.images?.length
+      ? [{ type: "text" as const, text: req.user }, ...req.images.map(({ data, mimeType }) => ({ type: "image" as const, data, mimeType }))]
+      : req.user
     const ask = req.onText ? runtime.streamSimple.bind(runtime) : runtime.completeSimple.bind(runtime)
     const response = ask(
       model,
       {
         ...(req.system ? { systemPrompt: req.system } : {}),
-        messages: [{ role: "user", content: req.user, timestamp: Date.now() }],
+        messages: [{ role: "user", content, timestamp: Date.now() }],
       },
       {
         maxTokens: req.maxTokens,

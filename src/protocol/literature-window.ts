@@ -84,6 +84,16 @@ export interface LinkedEvidence extends AnalysisExcerpt {
   at: number
   fingerprint: string
 }
+/** Identifiers only. Credentials, endpoints and main-window session IDs never cross into study. */
+export type LiteratureModel = { provider: string; model: string }
+export type LiteratureModels = {
+  choices: LiteratureModel[]
+  follow: LiteratureModel | null
+  source: 'session' | 'default' | 'unavailable'
+  selected: LiteratureModel | null
+  effective: LiteratureModel | null
+  revision: string
+}
 export interface LiteratureBridge {
   onAnalysisBusy(callback: (busy: boolean) => void): () => void
   readProject(id: string): Promise<ProjectChunk>
@@ -100,13 +110,27 @@ export interface LiteratureBridge {
   returnToMain(): Promise<void>
   ocr(pngBase64: string): Promise<PdfOcrResult>
   model(): Promise<string>
-  ask(prompt: string, expectedModel: string): Promise<string>
+  models(): Promise<LiteratureModels>
+  selectModel(choice: LiteratureModel | null): Promise<LiteratureModels>
+  onModelsChanged(callback: () => void): () => void
+  ask(prompt: string, expectedModel: string, revision?: string): Promise<string>
   cancelAsk(): Promise<void>
 }
 
 /** Exposed in the analysis window only. Delivery is acknowledged after
  * checking the displayed project/session again in the receiving renderer. */
+export type LiteratureReviewRoute = { name: string; revision: string }
+export type LiteratureReviewRequest = LiteratureReviewRoute & {
+  id: string
+  prompt: string
+  images: { data: string; mimeType: string }[]
+}
 export interface LiteratureHost {
+  reviewModel(): Promise<LiteratureReviewRoute | null>
+  requestReview(request: LiteratureReviewRequest): Promise<string>
+  cancelReview(id: string): Promise<void>
+  onModelsChanged(callback: () => void): () => void
+  setModelContext(sessionId: string | null): Promise<void>
   columns(targetId: string): Promise<StudyDataset | null>
   setAnalysisBusy(busy: boolean): Promise<void>
   openProject(source: { projectPapers: ProjectPapers; origin?: string | undefined }, pull: () => Promise<ProjectChunk>): Promise<void>
@@ -142,6 +166,13 @@ export const literatureChannels = {
   back: 'dawn:literature:back',
   ocr: 'dawn:literature:ocr',
   model: 'dawn:literature:model',
+  modelContext: 'dawn:literature:modelContext',
+  models: 'dawn:literature:models',
+  selectModel: 'dawn:literature:selectModel',
+  modelsChanged: 'dawn:literature:modelsChanged',
+  reviewModel: 'dawn:literature:reviewModel',
+  requestReview: 'dawn:literature:requestReview',
+  cancelReview: 'dawn:literature:cancelReview',
   ask: 'dawn:literature:ask',
   cancel: 'dawn:literature:cancel',
 } as const

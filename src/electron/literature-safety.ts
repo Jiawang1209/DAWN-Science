@@ -83,6 +83,17 @@ export const literaturePreferences = z
       .nullable(),
   })
   .strict()
+// Only the main-window comparison dialog can attach these already previewed plots.
+export const literatureReview = z.object({
+  id: z.uuid(),
+  name: z.string().min(1).max(2049),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  prompt: z.string().trim().min(1).max(150_000),
+  images: z.array(z.object({
+    mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+    data: z.string().min(4).max(6_000_000).regex(/^[a-zA-Z0-9+/]+={0,2}$/),
+  }).strict()).max(5),
+}).strict().refine(value => value.images.reduce((n, image) => n + image.data.length, 0) <= 16_000_000)
 export function checkLiteraturePrompt(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 150_000)
     throw Error('文献问答需要非空内容，单次最多 150000 字符，请缩小范围')

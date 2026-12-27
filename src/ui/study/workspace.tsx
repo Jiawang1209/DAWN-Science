@@ -796,6 +796,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
         </nav>
         <div className="study-actions">
           {view === 'library' && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => showCorpus(true)}>{x('批量全文库', 'Full-text archive')}</Button>}
+          {ai.picker}
           {ai.busy && (
             <Button variant="outline" size="sm" onClick={ai.cancel}>
               {x('停止 AI', 'Stop AI')}

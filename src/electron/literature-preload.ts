@@ -111,7 +111,14 @@ const api: LiteratureBridge = {
   catalog: (source) => ipcRenderer.invoke(channels.catalog, source),
   attachment: (id) => ipcRenderer.invoke(channels.attachment, id),
   search: (source, query, doi) => ipcRenderer.invoke(channels.search, source, query, doi),
-  ask: (prompt, expectedModel) => ipcRenderer.invoke(channels.ask, prompt, expectedModel),
+  models: () => ipcRenderer.invoke(channels.models),
+  selectModel: choice => ipcRenderer.invoke(channels.selectModel, choice),
+  onModelsChanged: callback => {
+    const listener = () => callback()
+    ipcRenderer.on(channels.modelsChanged, listener)
+    return () => { ipcRenderer.removeListener(channels.modelsChanged, listener) }
+  },
+  ask: (prompt, expectedModel, revision) => ipcRenderer.invoke(channels.ask, prompt, expectedModel, revision),
   cancelAsk: () => ipcRenderer.invoke(channels.cancel),
 }
 contextBridge.exposeInMainWorld('literature', api)

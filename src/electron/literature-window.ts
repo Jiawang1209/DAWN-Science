@@ -11,10 +11,13 @@ import {
   literatureOpen,
   literaturePreferences,
   literatureReference,
+  literatureReview,
   literatureTarget,
 } from './literature-safety.js'
 
 import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
+import { approvedLiteratureModel, modelLabel } from './literature-models.js'
+import type { LiteratureModel, LiteratureModels } from '../protocol/literature-window.js'
 import { LiteratureSources } from './literature-sources.js'
 
 import { ZoteroSession, readZoteroCredential } from './literature-zotero.js'
@@ -26,8 +29,8 @@ interface Options {
   search(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
   devURL: string | undefined
   hidden: boolean
-  model(): string
-  ask(prompt: string, expectedModel: string, signal: AbortSignal): Promise<string>
+  models(sessionId: string | null, choice?: unknown): Promise<LiteratureModels>
+  ask(prompt: string, target: LiteratureModel, signal: AbortSignal, reviewImages?: {data:string; mimeType:string}[]): Promise<string>
 }
 
 /** Bind each capability to the receiving window's own main frame. No
@@ -39,6 +42,8 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   let target: LiteratureTarget | null = null
   let localSession: string | undefined
   let analysisBusy = false
+  let modelSession: string | null = null
+  let contextEpoch = 0
   let pickColumns: ((parent: BrowserWindow, id: unknown) => Promise<StudyDataset | null>) | undefined
   const receipts = new Map<string, (error?: string) => void>()
 
@@ -146,6 +151,8 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
       pickColumns = undefined
       study = undefined
+      modelSession = null
+      contextEpoch++
       target = null
       localSession = undefined
       loading = undefined
@@ -258,19 +265,47 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         if (searching === signal) searching = undefined
       }
     })
-    contents.ipc.handle(channels.model, (event) => {
+    const models = async (event: IpcMainInvokeEvent, choice?: unknown) => {
       check(event)
-      return options.model()
+      const signal = jobs.signal
+      let epoch = contextEpoch
+      let result = await options.models(modelSession, choice)
+      signal.throwIfAborted()
+      if (epoch !== contextEpoch) {
+        epoch = contextEpoch
+        result = await options.models(modelSession)
+        signal.throwIfAborted()
+        if (epoch !== contextEpoch) throw Error('会话正在切换，请重试')
+      }
+      return result
+    }
+    contents.ipc.handle(channels.model, async event => modelLabel((await models(event)).effective))
+    contents.ipc.handle(channels.models, event => models(event))
+    let selecting = false
+    contents.ipc.handle(channels.selectModel, async (event, choice: unknown) => {
+      check(event)
+      if (choice === undefined || selecting || request) throw Error('请先完成文献模型请求')
+      selecting = true
+      try {
+        const state = await models(event, choice)
+        contents.send(channels.modelsChanged)
+        if (!host.isDestroyed()) host.webContents.send(channels.modelsChanged)
+        return state
+      } finally { selecting = false }
     })
-    contents.ipc.handle(channels.ask, async (event, raw: unknown, expectedModel: unknown) => {
+    contents.ipc.handle(channels.ask, async (event, raw: unknown, expectedModel: unknown, revision?: unknown) => {
       check(event)
       const prompt = checkLiteraturePrompt(raw)
       if (typeof expectedModel !== 'string' || !expectedModel.trim() || expectedModel.length > 2048)
         throw Error('请先确认接收文献材料的模型')
-      if (request) throw Error('文献模型正在响应，请先完成或取消本次任务')
+      if (revision !== undefined && typeof revision !== 'string') throw Error('文献模型确认无效')
+      if (request || selecting) throw Error('文献模型正在响应，请先完成或取消本次任务')
       const controller = (request = new AbortController())
       try {
-        const result = await options.ask(prompt, expectedModel, controller.signal)
+        const current = await models(event)
+        controller.signal.throwIfAborted()
+        const destination = approvedLiteratureModel(current, expectedModel, revision)
+        const result = await options.ask(prompt, destination, controller.signal)
         controller.signal.throwIfAborted()
         return result
       } finally {
@@ -363,6 +398,52 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       win.focus()
     }
   })
+  // A separate IDE review never appends to an analysis session. Bind
+  // cancellation to its own request so it cannot stop research chat or a run.
+  let review: { id: string; controller: AbortController } | undefined
+  ipc.handle(channels.reviewModel, async event => {
+    checkHost(event)
+    const state = await options.models(null)
+    checkHost(event)
+    return state.selected && state.effective
+      ? { name: modelLabel(state.effective), revision: state.revision }
+      : null
+  })
+  ipc.handle(channels.requestReview, async (event, value: unknown) => {
+    checkHost(event)
+    if (review) throw Error('请先完成或停止当前文献审阅')
+    const item = literatureReview.safeParse(value)
+    if (!item.success) throw Error('请检查文献材料长度和附图')
+    const { id, name, revision, prompt, images } = item.data
+    const controller = new AbortController()
+    review = { id, controller }
+    try {
+      const state = await options.models(null)
+      checkHost(event)
+      controller.signal.throwIfAborted()
+      if (!state.selected) throw Error('请先单独选择文献模型')
+      const model = approvedLiteratureModel(state, name, revision)
+      const answer = await options.ask(prompt, model, controller.signal, images)
+      controller.signal.throwIfAborted()
+      return answer
+    } finally {
+      if (review?.controller === controller) review = undefined
+    }
+  })
+  ipc.handle(channels.cancelReview, (event, id: unknown) => {
+    checkHost(event)
+    if (review && review.id === id) review.controller.abort()
+  })
+  // The active model follows the conversation even if its IDE is hidden.
+  // A remote conversation may supply a model, never a local workspace.
+  ipc.handle(channels.modelContext, (event, id: unknown) => {
+    checkHost(event)
+    if (!study || study.isDestroyed()) return
+    if (id !== null && (typeof id !== 'string' || !id || id.length > 200)) throw Error('会话无效')
+    modelSession = id
+    contextEpoch++
+    study.webContents.send(channels.modelsChanged)
+  })
   ipc.handle(channels.target, (event, raw: unknown, owner: unknown) => {
     checkHost(event)
     if (!study || study.isDestroyed()) return
@@ -374,18 +455,23 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (event.senderFrame === host.webContents.mainFrame) receipts.get(token)?.(error)
   })
   host.webContents.on('did-start-loading', () => {
+    review?.controller.abort()
     target = null
     localSession = undefined
     analysisBusy = false
+    modelSession = null
+    contextEpoch++
     if (study && !study.isDestroyed()) {
       study.webContents.send(channels.target, null)
       study.webContents.send(channels.analysisBusy, false)
+      study.webContents.send(channels.modelsChanged)
     }
   })
   host.webContents.on('did-finish-load', () => {
     if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
   })
   host.once('closed', () => {
+    review?.controller.abort()
     if (study && !study.isDestroyed()) study.destroy()
   })
 }

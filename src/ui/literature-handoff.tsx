@@ -95,6 +95,7 @@ export function useLiteratureHandoff(
   cells: readonly Cell[],
   showEditor: () => void,
   analysisBusy: boolean,
+  modelContext: { session: string | undefined; provider: string | undefined; model: string | undefined; directory: object },
 ) {
   const bridge = window.literatureHost
   const [active, setActive] = useState(false)
@@ -129,6 +130,10 @@ export function useLiteratureHandoff(
     setEntries(next)
   }
   useLayoutEffect(() => bridge?.onActive(setActive), [bridge])
+  const { session: modelSession, provider, model, directory } = modelContext
+  useLayoutEffect(() => {
+    if (bridge && active) void bridge.setModelContext(modelSession ?? null).catch(fail)
+  }, [bridge, active, modelSession, provider, model, directory])
   // No activity IPC while the library is closed. Never subscribe to tokens or editor changes.
   useEffect(() => {
     if (bridge && active) void bridge.setAnalysisBusy(analysisBusy).catch(fail)

@@ -308,12 +308,16 @@ function createWindow(): void {
       if (!workbench) throw Error("文献检索未就绪")
       return workbench.searchLiterature(source, query, doi, signal)
     },
-    model: () => workbench?.literatureModel() ?? "",
-    ask: async (prompt, expectedModel, signal) => {
+    models: async (sessionId, choice) => {
+      await 后端建好了
+      if (!workbench) throw Error(启动失败 || "文献模型未就绪")
+      return workbench.literatureModels(sessionId, choice)
+    },
+    ask: async (prompt, target, signal, reviewImages) => {
       await 后端建好了
       signal.throwIfAborted()
       if (!workbench) throw Error(启动失败 || "文献模型未就绪")
-      return workbench.askLiterature(prompt, expectedModel, signal)
+      return workbench.askLiterature(prompt, target, signal, reviewImages)
     },
   })
 

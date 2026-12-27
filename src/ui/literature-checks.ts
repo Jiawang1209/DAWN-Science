@@ -4,6 +4,7 @@ import { t } from "./i18n/index.js"
 // caption alone. Preserve the user's convention and require an explicit check.
 export function literatureChecks(text: string, figure = false) {
   const checks: string[] = []
+  if (/as follows\s*[:：]|公式如下/i.test(text)) checks.push(t("若摘录只说“公式如下”却缺少公式，请注明哪些定义有原文支持、哪些是需回看原页的常用约定。"))
   if (/Shannon|Simpson|Pielou|香农|辛普森|均匀度/i.test(text)) {
     checks.push(
       t(

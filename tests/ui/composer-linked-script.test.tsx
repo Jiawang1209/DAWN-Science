@@ -1,3 +1,4 @@
+import { $selectionQuotes, stageSelectionQuestion } from '../../src/ui/state/selection-quotes.js'
 import { $plotAttachments, setPlotAttachment } from '../../src/ui/plot-attachment.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -20,6 +21,39 @@ function setup(over: Partial<React.ComponentProps<typeof ConversationView>> = {}
   return { onSend, onEcho, prepareMessage, box, send }
 }
 describe('linked script at the composer submission boundary', () => {
+  const studyQuote = () => ({
+    id: crypto.randomUUID(), text: 'Research excerpt',
+    source: {kind:'literature' as const,label:'Paper',literature:{paperId:'p',page:2}},
+  })
+  it.each(['plot','run','script-edit'])('keeps the draft intact when mixing a literature quote with %s', async mode => {
+    const quote = studyQuote()
+    stageSelectionQuestion(session.sessionId, quote, undefined, {data:'YWJj',mimeType:'image/png'})
+    const plot = mode === 'plot' ? {label:'plot.R',action:'修改图',context:'plot(1)'} : undefined
+    if (plot) setPlotAttachment(session.sessionId, plot)
+    const {onSend, box, send, prepareMessage} = setup()
+    const draft = plot ? 'Change the plot' : 'Keep this <!-- dawn-' + mode + ':test -->'
+    await send(draft)
+    expect(screen.getByText(/请将文献引用与绘图/)).toBeTruthy()
+    expect(box.value).toBe(draft)
+    expect(prepareMessage).not.toHaveBeenCalled()
+    expect(onSend).not.toHaveBeenCalled()
+    expect($plotAttachments.get()[session.sessionId]).toEqual(plot)
+    expect($selectionQuotes.get()[session.sessionId]).toEqual([quote])
+    expect(document.querySelectorAll('.attached-thumb')).toHaveLength(1)
+  })
+  it('deduplicates a pinned image after the composer takes ownership and lets a removed image return', async () => {
+    setup()
+    const add = () => act(() => stageSelectionQuestion(session.sessionId, studyQuote(), undefined, {data:'YWJj',mimeType:'image/png'}))
+    add()
+    expect(document.querySelectorAll('.attached-thumb')).toHaveLength(1)
+    add()
+    expect(document.querySelectorAll('.attached-thumb')).toHaveLength(1)
+    expect($selectionQuotes.get()[session.sessionId]).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button',{name:/不发这张/}))
+    expect(document.querySelectorAll('.attached-thumb')).toHaveLength(0)
+    add()
+    expect(document.querySelectorAll('.attached-thumb')).toHaveLength(1)
+  })
   it('restores a failed plot request without putting the script into the editable field', async () => {
     const item = {label:'analysis.R',action:'调整绘图代码',context:'plot(x)\n<!-- dawn-script-edit:a -->'}
     setPlotAttachment(session.sessionId, item)

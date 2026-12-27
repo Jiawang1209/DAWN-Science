@@ -8,6 +8,7 @@
 import { app, clipboard, Tray, Menu, nativeImage, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from "electron"
 import { fileURLToPath } from "node:url"
 import { extname, join, dirname } from "node:path"
+import { attachLiteratureWindow } from "./literature-window.js"
 import { 迁旧数据 } from "./migrate-userdata.js"
 import { createOnboardingInstallation } from "./onboarding-installation.js"
 import { 合并PATH, 问PATH的命令 } from "./login-shell-path.js"
@@ -221,9 +222,19 @@ let workbench: Workbench | undefined
 let 托盘: Tray | undefined
 let 正在退出 = false
 app.on("before-quit", () => { 正在退出 = true })
+// Window order may change when the separate paper reader receives focus.
+// Route tray actions, notifications and all privileged IPC explicitly.
+let 主窗口: BrowserWindow | undefined
+const workbenchHandle: typeof ipcMain.handle = (channel, listener) => {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!主窗口 || 主窗口.isDestroyed() || event.sender !== 主窗口.webContents ||
+        event.senderFrame !== 主窗口.webContents.mainFrame) throw Error("请在主工作台操作")
+    return listener(event, ...args)
+  })
+}
 function 显示主窗口(): BrowserWindow | undefined {
-  let win = BrowserWindow.getAllWindows()[0]
-  if (!win) { createWindow(); win = BrowserWindow.getAllWindows()[0] }
+  let win = 主窗口
+  if (!win) { createWindow(); win = 主窗口 }
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() }
   return win
 }
@@ -242,7 +253,7 @@ function 创建托盘(): void {
   ])
   托盘.on("right-click", () => 托盘?.popUpContextMenu(菜单))
   托盘.on("click", () => {
-    const win = BrowserWindow.getAllWindows()[0]
+    const win = 主窗口
     if (win?.isVisible() && !win.isMinimized()) win.hide()
     else 显示主窗口()
   })
@@ -278,6 +289,25 @@ function createWindow(): void {
       sandbox: true,
       // 隐藏窗口不该被降频——见上面 `show` 那段
       backgroundThrottling: false,
+    },
+  })
+
+  主窗口 = win
+  win.once("closed", () => { if (主窗口 === win) 主窗口 = undefined })
+  attachLiteratureWindow(win, {
+    devURL: DEV_URL, hidden: 隐藏窗口, catalogRoot: dirname(CONFIG),
+    search: async (source, query, doi, signal) => {
+      await 后端建好了
+      signal.throwIfAborted()
+      if (!workbench) throw Error("文献检索未就绪")
+      return workbench.searchLiterature(source, query, doi, signal)
+    },
+    model: () => workbench?.literatureModel() ?? "",
+    ask: async (prompt, expectedModel, signal) => {
+      await 后端建好了
+      signal.throwIfAborted()
+      if (!workbench) throw Error(启动失败 || "文献模型未就绪")
+      return workbench.askLiterature(prompt, expectedModel, signal)
     },
   })
 
@@ -404,7 +434,7 @@ function createWindow(): void {
   // loadFile 全在它之后 → 新窗口既没内容也没导航守卫,主进程还吃一个未捕获异常。
   // removeHandler 对未注册的 channel 是空操作,安全幂等。
   ipcMain.removeHandler(IPC_WEB_CONTROL)
-  ipcMain.handle(IPC_WEB_CONTROL, async (_e, cmd: 网页命令) => {
+  workbenchHandle(IPC_WEB_CONTROL, async (_e, cmd: 网页命令) => {
     刷下载目录()
     return 网页的().控制(cmd)
   })
@@ -661,7 +691,7 @@ app.whenReady().then(() => {
   创建托盘()
   app.on("activate", () => {
     if (!隐藏窗口) 显示主窗口()
-    else if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    else if (!主窗口) createWindow()
   })
 
   /**
@@ -695,7 +725,7 @@ app.whenReady().then(() => {
     }
     return ipcDispatch!(operation, request, requestId ? { requestId } : {})
   }
-  ipcMain.handle(IPC_CHANNEL, (event, operation: unknown, request: unknown, requestId?: string) => {
+  workbenchHandle(IPC_CHANNEL, (event, operation: unknown, request: unknown, requestId?: string) => {
     if (operation === "manageBrowserEntry" && (request as { command?: { action?: unknown } } | null)?.command?.action === "dragOut")
       return withDragGesture(event.sender, () => dispatch(operation, request, requestId))
     return dispatch(operation, request, requestId)
@@ -729,7 +759,7 @@ app.whenReady().then(() => {
     机器id: 本机机器id,
     出声: (m) => 启动日志(`更新交接：${m}`),
   })
-  BrowserWindow.getAllWindows()[0]?.webContents.once("did-finish-load", () => {
+  主窗口?.webContents.once("did-finish-load", () => {
     {
       setTimeout(() => {
         const t = Date.now()
@@ -755,7 +785,7 @@ app.whenReady().then(() => {
       // **先记下，再推**（2026-09-28）：推只是「醒一醒」，界面醒来拉 `takePendingOpenSession`；
       // 没人听的时候（窗口是这一下点出来的、页面在重载、app 还在启动）界面在 ready 且名单取回之后自己来拉
       待回.记(sessionId)
-      const win = BrowserWindow.getAllWindows()[0]
+      const win = 主窗口
       if (!win || win.isDestroyed()) {
         // macOS 关掉窗口后 app 还活着：点通知不许**什么都不发生**（2026-09-28 审查）——开一个窗口；
         // 切段不在这里推：新页面此刻还没挂监听（它等 ready），推了也是丢。界面起来会来拉上面记下的那段
@@ -778,7 +808,7 @@ app.whenReady().then(() => {
         : 真通知出口({
             Notification,
             app,
-            窗口: () => BrowserWindow.getAllWindows()[0],
+            窗口: () => 主窗口,
             平台: process.platform,
             缺省语言: () => (/^zh\b/i.test(app.getLocale()) ? "zh" : "en"),
             点了: 点了通知,
@@ -810,7 +840,7 @@ app.whenReady().then(() => {
        */
       trashItem: (p: string) => shell.trashItem(p),
       // 远程助理与桌面通知：人在电脑前（窗口在前台）就不推。假出口拨了「前台」时以它为准（e2e 的窗口永远藏着）
-      isForeground: () => 假的前台() ?? BrowserWindow.getFocusedWindow() !== null,
+      isForeground: () => 假的前台() ?? BrowserWindow.getFocusedWindow() === 主窗口,
       desktopNotify: 桌面出口,
       takePendingOpenSession: () => 待回.取(),
       /**
@@ -934,25 +964,25 @@ app.whenReady().then(() => {
    * 取色器的一帧（2026-08-24）：截**自己的窗口**用 `capturePage`——
    * 不走 desktopCapturer，那条在 macOS 上要「屏幕录制」权限，而我们只取自己页面上的颜色。
    */
-  ipcMain.handle(IPC_CAPTURE_PAGE, async (e) => {
+  workbenchHandle(IPC_CAPTURE_PAGE, async (e) => {
     const img = await e.sender.capturePage()
     const size = img.getSize()
     return { dataUrl: img.toDataURL(), width: size.width, height: size.height }
   })
 
   // 外部文件附件（2026-08-25）：发送才落盘；逻辑住在 src/files/attachments.ts
-  ipcMain.handle(IPC_ATTACH_SAVE, (_e, 工作区: string, sessionId: string, 文件们: { 名: string; 源路径?: string; 字节?: Uint8Array }[]) =>
+  workbenchHandle(IPC_ATTACH_SAVE, (_e, 工作区: string, sessionId: string, 文件们: { 名: string; 源路径?: string; 字节?: Uint8Array }[]) =>
     存附件(工作区, sessionId, 文件们.map((f) => ({ 名: f.名, 源路径: f.源路径, 字节: f.字节 ? new Uint8Array(f.字节) : undefined }))),
   )
-  ipcMain.handle(IPC_ATTACH_USAGE, (_e, 工作区: string, sessionId: string) => 附件用量of(工作区, sessionId))
-  ipcMain.handle(IPC_ATTACH_CLEAN, (_e, 工作区: string, sessionId: string) => 清附件(工作区, sessionId))
+  workbenchHandle(IPC_ATTACH_USAGE, (_e, 工作区: string, sessionId: string) => 附件用量of(工作区, sessionId))
+  workbenchHandle(IPC_ATTACH_CLEAN, (_e, 工作区: string, sessionId: string) => 清附件(工作区, sessionId))
 
   /**
    * 系统剪贴板里的文件路径（2026-08-25）：Finder ⌘C 之后渲染进程的 `clipboardData.files`
    * 常是空的、只有一段文件名文本——真路径住在 pasteboard 的私有格式里，只有主进程读得到。
    * macOS 先试多文件的 NSFilenamesPboardType（plist），再试单文件的 public.file-url。
    */
-  ipcMain.handle(IPC_CLIPBOARD_FILES, () => {
+  workbenchHandle(IPC_CLIPBOARD_FILES, () => {
     try {
       if (process.platform === "darwin") {
         const plist = clipboard.read("NSFilenamesPboardType")
@@ -975,7 +1005,7 @@ app.whenReady().then(() => {
   })
 
   // 选目录走独立窄通道：它要用 dialog，而协议服务端必须能在 node 下测
-  ipcMain.handle(IPC_PICK_DIRECTORY, async (e, defaultPath?: string) => {
+  workbenchHandle(IPC_PICK_DIRECTORY, async (e, defaultPath?: string) => {
     /**
      * **e2e 的注入点**（2026-08-12，与 `DAWN_LEASE_TTL` 同一个路子）。
      *
@@ -1013,7 +1043,7 @@ app.whenReady().then(() => {
    * 多选：`multiSelections`。取消返回空数组，**不是 null**——
    * 调用点拿到的永远是一个数组，少一处判空就少一处漏判。
    */
-  ipcMain.handle("dawn:shell:pick-files", async (e, kind: string, defaultPath?: string) => {
+  workbenchHandle("dawn:shell:pick-files", async (e, kind: string, defaultPath?: string) => {
     const 注入的 = process.env.DAWN_PICK_FILES
     if (注入的) return 注入的.split(",").filter(Boolean)
     const owner = BrowserWindow.fromWebContents(e.sender)
@@ -1080,7 +1110,7 @@ app.whenReady().then(() => {
       ".tiff": "image/tiff",
     })[extname(p).toLowerCase()]
 
-  ipcMain.handle("dawn:shell:image-thumb", async (_e, path: string) => {
+  workbenchHandle("dawn:shell:image-thumb", async (_e, path: string) => {
     try {
       const bytes = await readFile(path)
       const mime = 猜图片类型(path)

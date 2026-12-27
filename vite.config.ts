@@ -98,6 +98,10 @@ export default defineConfig({
   plugins: [react(), cspPlugin(), pdfAssetsPlugin()],
   build: {
     outDir: "../../dist/ui",
+    rollupOptions: { input: {
+      main: join(import.meta.dirname, "src/ui/index.html"),
+      study: join(import.meta.dirname, "src/ui/study.html"),
+    } },
     emptyOutDir: true,
   },
   server: { port: 5273, strictPort: true },

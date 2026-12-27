@@ -138,3 +138,39 @@ contextBridge.exposeInMainWorld("dawn", {
     return () => ipcRenderer.removeListener(EVENT_CHANNEL, listener)
   },
 })
+
+import { literatureChannels as literature, type LiteratureHost, type LiteratureReference } from '../protocol/literature-window.js'
+
+function literaturePreferences() {
+  try {
+    return {
+      theme: localStorage.getItem('dawn.global.theme'),
+      lang: localStorage.getItem('dawn.global.lang'),
+      accent: localStorage.getItem('dawn.global.accent'),
+    }
+  } catch { return null }
+}
+
+const literatureHost: LiteratureHost = {
+  open: source => ipcRenderer.invoke(literature.open, source, literaturePreferences()),
+  setTarget: target => ipcRenderer.invoke(literature.target, target),
+  onActive(callback) {
+    const listener = (_event: IpcRendererEvent, active: boolean) => callback(active)
+    ipcRenderer.on(literature.active, listener)
+    return () => { ipcRenderer.removeListener(literature.active, listener) }
+  },
+  onReceive(callback) {
+    const listener = (_event: IpcRendererEvent, receipt: string, id: string, item: LiteratureReference) => {
+      try {
+        callback(id, item)
+      } catch (error) {
+        ipcRenderer.send(literature.delivered, receipt, error instanceof Error ? error.message : String(error))
+        return
+      }
+      ipcRenderer.send(literature.delivered, receipt)
+    }
+    ipcRenderer.on(literature.send, listener)
+    return () => { ipcRenderer.removeListener(literature.send, listener) }
+  },
+}
+contextBridge.exposeInMainWorld('literatureHost', literatureHost)

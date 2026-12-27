@@ -1,0 +1,65 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  literatureChannels as channels,
+  type LiteratureBridge,
+  type LiteratureOpen,
+  type LiteratureTarget,
+} from '../protocol/literature-window.js'
+
+// Never expose the workbench, filesystem, shell, or raw IPC in this window.
+// A paper may arrive before the renderer finishes loading its lazy modules.
+// Keep IndexedDB, browser permissions and all other storage in their own
+// persistent partition. Only these appearance keys follow the main window.
+const prefix = '--dawn-study-preferences='
+const raw = process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length)
+if (raw) {
+  try {
+    const prefs = JSON.parse(raw)
+    for (const key of ['theme', 'lang', 'accent']) {
+      if (prefs[key] === null) localStorage.removeItem('dawn.global.' + key)
+      else if (typeof prefs[key] === 'string') localStorage.setItem('dawn.global.' + key, prefs[key])
+    }
+  } catch {
+    /* Disabled storage should not prevent startup. */
+  }
+}
+
+const pending: LiteratureOpen[] = []
+let open: ((source: LiteratureOpen) => void) | undefined
+let target: LiteratureTarget | null = null
+const targets = new Set<(t: LiteratureTarget | null) => void>()
+ipcRenderer.on(channels.open, (_: IpcRendererEvent, source: LiteratureOpen) => {
+  if (open) open(source)
+  else pending.push(source)
+})
+ipcRenderer.on(channels.target, (_: IpcRendererEvent, next: LiteratureTarget | null) => {
+  target = next
+  for (const cb of targets) cb(target)
+})
+
+const api: LiteratureBridge = {
+  onOpen(callback) {
+    open = callback
+    while (pending.length) callback(pending.shift()!)
+    return () => {
+      if (open === callback) open = undefined
+    }
+  },
+  onTarget(callback) {
+    targets.add(callback)
+    callback(target)
+    return () => {
+      targets.delete(callback)
+    }
+  },
+  send: (destination, item) => ipcRenderer.invoke(channels.send, destination.id, item),
+  returnToMain: () => ipcRenderer.invoke(channels.back),
+  ocr: (png) => ipcRenderer.invoke(channels.ocr, png),
+  model: () => ipcRenderer.invoke(channels.model),
+  catalog: (source) => ipcRenderer.invoke(channels.catalog, source),
+  attachment: (id) => ipcRenderer.invoke(channels.attachment, id),
+  search: (source, query, doi) => ipcRenderer.invoke(channels.search, source, query, doi),
+  ask: (prompt, expectedModel) => ipcRenderer.invoke(channels.ask, prompt, expectedModel),
+  cancelAsk: () => ipcRenderer.invoke(channels.cancel),
+}
+contextBridge.exposeInMainWorld('literature', api)

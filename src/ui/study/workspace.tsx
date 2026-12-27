@@ -1,0 +1,1101 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { AnalysisTransfer } from './method.js'
+import { Citations } from './citations.js'
+import { Discover } from './discover.js'
+import type {
+  LiteratureCatalogEntry,
+  LiteratureOpen,
+  LiteratureTarget,
+  LiteratureReference,
+} from '../../protocol/literature-window.js'
+import { Button, Loader } from '../primitives.js'
+import {
+  加号图标,
+  关闭图标,
+  对话图标,
+  返回图标,
+  研究文稿图标,
+  文件夹描边图标,
+  表格文件图标,
+  概览图标,
+  下载图标,
+} from '../icons.js'
+import { decodePdfBytes } from '../pdf-bytes.js'
+import { importReferences } from './duplicates.js'
+import { commonPaper, type StudyDoc } from './workspace-helpers.js'
+import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
+import { StudyCollection, EditPaper, Notebook } from './collection.js'
+import { StudyDiscussion, useStudyAI } from './assistant.js'
+import { readAll, readOne, writeRecords, downloadText } from './storage.js'
+import { buildMaterials, emptyPaper, indexText, studyBibliography } from './model.js'
+import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps } from './types.js'
+
+const Screen = lazy(() => import('./screen.js').then((m) => ({ default: m.StudyScreen })))
+const MindMap = lazy(() => import('./mindmap.js').then((m) => ({ default: m.StudyMindMap })))
+const Reader = lazy(() => import('./reader.js').then((m) => ({ default: m.StudyReader })))
+const Synthesis = lazy(() => import('./synthesis.js').then((m) => ({ default: m.StudySynthesis })))
+type View = 'library' | 'read' | 'extract' | 'review'
+type Nav = {
+  active: string
+  pages: Record<string, number>
+  tabs: string[]
+  topics: string[]
+  topic: string
+}
+function savedNav(): Nav {
+  const initial = { active: '', tabs: [], pages: {}, topics: [], topic: '' }
+  try {
+    return { ...initial, ...JSON.parse(localStorage.getItem('study.navigation') ?? '{}') }
+  } catch {
+    return initial
+  }
+}
+const loading = () => <Loader label={x('正在打开…', 'Opening…')} />
+type Job = { abort: AbortController; label: string; paused: boolean }
+const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
+export function StudyWorkspace() {
+  const [ready, setReady] = useState<{ papers: StudyPaper[]; marks: StudyMark[] }>()
+  const [err, error] = useState('')
+  useEffect(() => {
+    document.title = x('DAWN Science · 文献', 'DAWN Science · Literature')
+    void Promise.all([readAll('papers'), readAll('marks')])
+      .then(([papers, marks]) => setReady({ papers, marks }))
+      .catch((e) => error(message(e)))
+  }, [])
+  return ready ? <Desk initial={ready} /> : err ? <p role="alert">{err}</p> : loading()
+}
+
+function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[] } }) {
+  const [papers, list] = useState(initial.papers)
+  const catalog = useRef(papers)
+  const [marks, updateMarks] = useState(() => initial.marks.sort((a, b) => b.createdAt - a.createdAt))
+  const [nav, navigate] = useState(savedNav)
+  const [view, show] = useState<View>('library')
+  const [back, previous] = useState<View>('library')
+  const [filter, setFilter] = useState('all'),
+    [query, search] = useState('')
+  const [selected, select] = useState<string[]>([])
+  const [focus, setFocus] = useState('')
+  const [cursor, locate] = useState<{ page: number; text: string; serial: number }>()
+  const [side, split] = useState<{ id: string; page: number }>()
+  const [right, panel] = useState<'chat' | 'notes' | 'summary' | 'closed'>('chat')
+  const [seed, selectQuote] = useState<StudyClip>()
+  const [pendingTopic, topicInput] = useState<string>()
+  const [discovery, discover] = useState<'library' | 'OpenAlex' | 'Crossref'>()
+  const [citations, linkPapers] = useState<StudyPaper>()
+  const [doi, prepare] = useState('')
+  const [screen, screening] = useState(false)
+  const [group, discuss] = useState(false)
+  const [mapping, map] = useState(false)
+  const [metadata, edit] = useState<StudyPaper>()
+  const [target, to] = useState<LiteratureTarget | null>(null)
+  const [handoff, stage] = useState<{ reference: LiteratureReference; target: LiteratureTarget | null }>()
+  const [status, notify] = useState(''),
+    [problems, problem] = useState<string[]>([])
+  const [busy, setBusy] = useState<{ label: string; paused: boolean }>()
+  const [drag, dragging] = useState(false)
+  const [returnMark, restore] = useState<StudyMark>()
+  const ai = useStudyAI()
+  const processing = useRef<Job | null>(null)
+  const input = useRef<HTMLInputElement>(null),
+    folder = useRef<HTMLInputElement>(null),
+    attach = useRef('')
+  const visible = papers.filter((p) => !p.archived)
+  const ordered = visible.filter((p) => !nav.topic || p.topics?.includes(nav.topic))
+  const chosen = ordered.filter((p) => selected.includes(p.id))
+  const pool = selected.length
+    ? chosen
+    : ordered.filter((p) => p.decisions?.findLast((d) => d.topic === nav.topic)?.status !== 'exclude')
+  const main = papers.find((p) => p.id === nav.active)
+  const second = side ? papers.find((p) => p.id === side.id) : undefined
+  const forReader = useMemo(() => marks.filter((m) => m.paperId === main?.id), [marks, main?.id])
+  const chronological = nav.tabs.map((id) => papers.find((p) => p.id === id)).filter((p): p is StudyPaper => !!p)
+  const viewerOpen = view === 'read' && !!main
+  const page = nav.pages[nav.active] ?? 1
+  const handleError = (e: unknown) => problem((prev) => [...prev, message(e)])
+  useEffect(() => {
+    if (status) {
+      const timer = setTimeout(() => notify(''), 4500)
+      return () => clearTimeout(timer)
+    }
+  }, [status])
+  useEffect(() => {
+    try {
+      localStorage.setItem('study.navigation', JSON.stringify(nav))
+    } catch (e) {
+      handleError(e)
+    }
+  }, [nav])
+  const put = (rows: StudyPaper[]) => {
+    const ids = new Set(rows.map((p) => p.id))
+    catalog.current = [...rows, ...catalog.current.filter((p) => !ids.has(p.id))]
+    list(catalog.current)
+  }
+  function addToTopic(topic: string) {
+    const changes = chosen
+      .filter((p) => !p.topics?.includes(topic))
+      .map((p) => ({ ...p, topics: [...(p.topics ?? []), topic], modified: Date.now() }))
+    if (!changes.length) return
+    put(changes)
+    void writeRecords(changes.map((p) => ['papers', p.id, p])).catch(handleError)
+  }
+  function update(p: StudyPaper) {
+    const row = { ...p, modified: Date.now() }
+    put([row])
+    void writeRecords([['papers', row.id, row]]).catch(handleError)
+  }
+  function editMark(m: StudyMark, remove = false) {
+    updateMarks((prev) => [...(remove ? [] : [m]), ...prev.filter((item) => item.id !== m.id)])
+    restore(remove ? m : undefined)
+    void writeRecords([['marks', m.id, remove ? null : m]]).catch(handleError)
+  }
+  function remember(paperId: string, clip: StudyClip) {
+    editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
+    notify(x('已保存到摘录与笔记', 'Saved to notebook'))
+  }
+  function open(id: string, n?: number, text?: string) {
+    map(false)
+    discuss(false)
+    const paper = catalog.current.find((p) => p.id === id)
+    if (!paper) {
+      notify(x('本地库中未找到该版本', 'Version unavailable in this library'))
+      return
+    }
+    const next = Math.max(1, Math.min(n ?? nav.pages[id] ?? 1, paper.pages.length || 1))
+    if (view !== 'read') previous(view)
+    navigate((v) => ({
+      ...v,
+      active: id,
+      tabs: v.tabs.includes(id) ? v.tabs : [...v.tabs, id],
+      pages: { ...v.pages, [id]: next },
+    }))
+    if (nav.active !== id) {
+      split(undefined)
+      selectQuote(undefined)
+    }
+    if (!nav.pages[id] && !paper.progress) update({ ...paper, progress: 'reading' })
+    locate({ page: next, text: text ?? '', serial: performance.now() })
+    setFocus(id)
+    show('read')
+  }
+  function compare(ids: string[]) {
+    if (!ids[0] || !ids[1]) return
+    open(ids[0])
+    split({ id: ids[1], page: nav.pages[ids[1]] ?? 1 })
+    panel('closed')
+  }
+  function leave(id: string) {
+    const tabs = nav.tabs.filter((key) => key !== id)
+    if (nav.active === id) {
+      map(false)
+      split(undefined)
+      selectQuote(undefined)
+      locate(undefined)
+      if (!tabs.length) show('library')
+    }
+    navigate((v) => ({ ...v, tabs, active: v.active === id ? (tabs.at(-1) ?? '') : v.active }))
+  }
+  function go(next: View) {
+    if (next === 'read' && !main) {
+      const paper = ordered.find((p) => p.id === focus) ?? ordered[0]
+      if (paper) open(paper.id)
+      else upload()
+      return
+    }
+    show(next)
+  }
+  function upload(directory = false, id = '') {
+    attach.current = id
+    const el = (directory ? folder : input).current!
+    el.multiple = !id
+    el.accept = id ? '.pdf' : '.pdf,.bib,.bibtex,.ris,.json'
+    if (directory) el.setAttribute('webkitdirectory', '')
+    el.click()
+  }
+  async function runJob(action: (tick: (part: string) => Promise<void>, signal: AbortSignal) => Promise<void>) {
+    if (processing.current) {
+      notify(x('请等待当前解析结束后重试', 'Wait for the active import'))
+      return
+    }
+    const job: Job = { abort: new AbortController(), label: '', paused: false }
+    const signal = job.abort.signal
+    processing.current = job
+    const tick = async (label: string) => {
+      job.label = label
+      setBusy({ label, paused: job.paused })
+      await wait(0)
+      while (job.paused && !signal.aborted) await wait(120)
+      signal.throwIfAborted()
+    }
+    try {
+      await action(tick, signal)
+    } catch (e) {
+      if (signal.aborted) notify(x('已停止，已保存完成的内容', 'Stopped, completed items retained'))
+      else handleError(e)
+    } finally {
+      processing.current = null
+      setBusy(undefined)
+    }
+  }
+  function ingest(files: File[], link = '', n?: number) {
+    const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json)$/i.test(f.name))
+    if (!choices.length) {
+      notify(x('请选择 PDF、BibTeX、RIS 或 JSON 文件', 'Choose PDF, BibTeX, RIS or JSON'))
+      return
+    }
+    const topic = nav.topic
+    void runJob(async (tick, signal) => {
+      const { parsePDF, fingerprint } = await import('./parse.js')
+      let count = 0,
+        skipped = 0
+      for (const [i, file] of choices.entries()) {
+        const title = i + 1 + ' / ' + choices.length + ' · ' + file.name
+        await tick(title)
+        try {
+          const topicRow = (p: StudyPaper) => (topic ? { ...p, topics: [...new Set([...(p.topics ?? []), topic])] } : p)
+          if (!/\.pdf$/i.test(file.name)) {
+            if (file.size > 8_000_000) throw Error('Bibliography > 8 MB')
+            const list = studyBibliography(await file.text())
+            signal.throwIfAborted()
+            const { rows: records, reused } = importReferences(catalog.current, list.map(topicRow))
+            await writeRecords(records.map((p) => ['papers', p.id, p]))
+            put(records)
+            count += list.length - reused
+            skipped += reused
+            setFocus(records[0]!.id)
+            continue
+          }
+          const hash = await fingerprint(file)
+          const old = catalog.current.find((p) => p.fingerprint === hash)
+          if (old) {
+            if (link && link !== old.id)
+              throw Error(x('已有同版 PDF，请核对原题录', 'PDF already linked to another record'))
+            const restored = topicRow({ ...old, archived: false })
+            update(restored)
+            skipped++
+            setFocus(old.id)
+            if (choices.length === 1) open(old.id, n)
+            continue
+          }
+          const parsed = await parsePDF(file, hash, file.name, (part) => tick(title + ' · ' + part), signal)
+          signal.throwIfAborted()
+          const existing = link ? catalog.current.find((p) => p.id === link) : undefined
+          if (link && (!existing || existing.hasPdf)) throw Error(x('附件目标已变更', 'Reference changed'))
+          const record = topicRow(existing ? commonPaper(existing, parsed) : parsed)
+          await writeRecords([
+            ['files', record.id, file],
+            ['papers', record.id, record],
+          ])
+          put([record])
+          count++
+          setFocus(record.id)
+          if (choices.length === 1) open(record.id, n)
+        } catch (error) {
+          signal.throwIfAborted()
+          handleError(file.name + ' · ' + message(error))
+        }
+      }
+      if (count + skipped)
+        notify(x('已导入 ' + count + ' 篇，复用 ' + skipped + ' 篇', 'Imported ' + count + ' · reused ' + skipped))
+    })
+  }
+  function receiveCatalog(rows: LiteratureCatalogEntry[]) {
+    discover(undefined)
+    prepare('')
+    const topic = nav.topic
+    void runJob(async (tick, signal) => {
+      const { parsePDF, fingerprint } = await import('./parse.js')
+      let count = 0
+      const references: StudyPaper[] = []
+      for (const [i, row] of rows.entries()) {
+        const name = i + 1 + ' / ' + rows.length + '  ' + row.title.slice(0, 65)
+        if (row.pdf || i % 40 === 0) await tick(name)
+        signal.throwIfAborted()
+        const meta: StudyPaper = {
+          ...emptyPaper(crypto.randomUUID(), row.title),
+          authors: row.authors.join(', '),
+          doi: row.doi ?? '',
+          year: String(row.year ?? ''),
+          abstract: row.abstract ?? '',
+          journal: row.journal ?? '',
+          tags: [...new Set([...row.tags, row.library].filter(Boolean))],
+          topics: topic ? [topic] : [],
+        }
+        if (!row.pdf) {
+          references.push(meta)
+          continue
+        }
+        try {
+          const data = await window.literature!.attachment(row.id)
+          const blob = new Blob([new Uint8Array(data)], { type: 'application/pdf' })
+          const key = await fingerprint(blob)
+          const old = catalog.current.find((p) => p.fingerprint === key)
+          if (old) {
+            update({ ...old, archived: false, topics: [...new Set([...(old.topics ?? []), ...(meta.topics ?? [])])] })
+            count++
+            continue
+          }
+          const parsed = await parsePDF(blob, key, row.title, (part) => tick(name + ' · ' + part), signal)
+          signal.throwIfAborted()
+          const record = commonPaper({ ...meta, id: key }, parsed)
+          await writeRecords([
+            ['papers', key, record],
+            ['files', key, blob],
+          ])
+          put([record])
+          count++
+        } catch (e) {
+          signal.throwIfAborted()
+          handleError(row.title + ' · ' + message(e))
+        }
+      }
+      const { rows: imported, reused } = importReferences(catalog.current, references)
+      await writeRecords(imported.map((item) => ['papers', item.id, item]))
+      put(imported)
+      search('')
+      setFilter('all')
+      show('library')
+      notify(
+        x('已收录', 'Added') +
+          ' · ' +
+          (count + references.length - reused) +
+          (reused ? x('，复用题录 ', ', references reused ') + reused : ''),
+      )
+    })
+  }
+  function ocr(id: string) {
+    void runJob(async (tick, signal) => {
+      const paper = catalog.current.find((p) => p.id === id)
+      const blob = await readOne('files', id)
+      if (!paper || !blob) throw Error('PDF unavailable')
+      const { recogniseBlankPages } = await import('./parse.js')
+      await recogniseBlankPages(
+        blob,
+        paper,
+        (part) => tick('OCR · ' + part),
+        signal,
+        async (pg) => {
+          const original = catalog.current.find((p) => p.id === id)!
+          if (original.pages[pg.page - 1]?.origin !== 'native') return
+          const next = indexText(original, pg.page, pg.text, 'ocr', pg.ocr)
+          put([next])
+          await writeRecords([['papers', id, next]])
+        },
+      )
+      notify(x('本机识别已完成', 'Local OCR complete'))
+    })
+  }
+  const onOpen = useRef<(item: LiteratureOpen) => void>(() => {})
+  onOpen.current = (item) => {
+    if (item.base64) {
+      const filename = (item.path ?? '').split(/[/\\]/).pop() || 'paper.pdf'
+      ingest(
+        [
+          new File([decodePdfBytes(item.base64)], /\.pdf$/i.test(filename) ? filename : filename + '.pdf', {
+            type: 'application/pdf',
+          }),
+        ],
+        '',
+        item.page,
+      )
+    } else if (item.paperId) open(item.paperId, item.page)
+  }
+  useEffect(() => {
+    const unbind = window.literature?.onOpen((item) => {
+      try {
+        onOpen.current(item)
+      } catch (e) {
+        handleError(e)
+      }
+    })
+    const drop = window.literature?.onTarget(to)
+    return () => {
+      unbind?.()
+      drop?.()
+      processing.current?.abort.abort()
+    }
+  }, [])
+  function hand(id: string, page: number, text: string, kind: 'pin' | 'quote', image?: string) {
+    const paper = catalog.current.find((p) => p.id === id)
+    if (!paper) return
+    stage({ target, reference: { title: paper.title, page, paperId: id, text, kind, ...(image ? { image } : {}) } })
+  }
+  function handMark(m: StudyMark, kind: 'quote' | 'pin') {
+    hand(m.paperId, m.page, m.text + (m.note ? '\n\n' + x('笔记／解释', 'Notes') + '\n' + m.note : ''), kind, m.image)
+  }
+  const noteProps = { papers, marks, edit: editMark, hand: handMark, go: open }
+  function propsFor(p: StudyPaper, secondary: boolean): Omit<StudyReaderProps, 'pdf'> {
+    return {
+      paper: p,
+      page: secondary ? side!.page : page,
+      marks: secondary ? marks.filter((m) => m.paperId === p.id) : forReader,
+      focus: secondary ? undefined : cursor,
+      onPage: (n) => {
+        if (secondary) split((v) => (v ? { ...v, page: n } : v))
+        else {
+          if (cursor && cursor.page !== n) locate(undefined)
+          navigate((v) => (v.pages[p.id] === n ? v : { ...v, pages: { ...v.pages, [p.id]: n } }))
+        }
+      },
+      onText: (n, text, origin, result) => {
+        const source = catalog.current.find((item) => item.id === p.id)
+        if (source) update(indexText(source, n, text, origin, result))
+      },
+      onClip: (clip, action) => {
+        if (action === 'pin' || action === 'quote') {
+          hand(p.id, clip.page, clip.text, action, clip.image)
+          return
+        }
+        if (action === 'ask') {
+          if (secondary) open(p.id, clip.page)
+          selectQuote(clip)
+          panel('chat')
+          return
+        }
+        if (action === 'translate') {
+          void ai
+            .ask(
+              'Translate into Simplified Chinese. Preserve units, numbers and scientific terms. Return only the translation.',
+              clip.text,
+            )
+            .then((note) => {
+              remember(p.id, { ...clip, kind: 'translation', note })
+              panel('notes')
+            })
+            .catch(handleError)
+          return
+        }
+        remember(p.id, clip)
+      },
+      ocr: (png) => window.literature?.ocr(png) ?? Promise.reject(Error('Desktop OCR unavailable')),
+      ask: ai.ask,
+    }
+  }
+  const pages = [
+    { id: 'library', title: x('文献库', 'Library'), icon: <文件夹描边图标 /> },
+    { id: 'read', title: x('精读', 'Read'), icon: <研究文稿图标 /> },
+    { id: 'extract', title: x('对照提取', 'Extract'), icon: <表格文件图标 /> },
+    { id: 'review', title: x('综述', 'Review'), icon: <概览图标 /> },
+  ] as const
+  return (
+    <div
+      className="study"
+      data-file-drop-target=""
+      onDragOver={(e) => {
+        e.preventDefault()
+        if (e.dataTransfer.types.includes('Files')) dragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.relatedTarget) dragging(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        dragging(false)
+        ingest([...e.dataTransfer.files])
+      }}
+    >
+      <input
+        type="file"
+        hidden
+        multiple
+        ref={input}
+        data-testid="study-import"
+        onChange={(e) => {
+          ingest([...(e.target.files ?? [])], attach.current)
+          e.target.value = ''
+          attach.current = ''
+        }}
+      />
+      <input
+        type="file"
+        hidden
+        multiple
+        ref={folder}
+        onChange={(e) => {
+          ingest([...(e.target.files ?? [])])
+          e.target.value = ''
+        }}
+      />
+      <header className="study-top">
+        <div className="study-brand">
+          <研究文稿图标 />
+          <strong>{x('DAWN 文献', 'DAWN Literature')}</strong>
+        </div>
+        <nav>
+          {pages.map((item) => (
+            <button key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
+              {item.icon}
+              {item.title}
+            </button>
+          ))}
+        </nav>
+        <div className="study-actions">
+          {ai.busy && (
+            <Button variant="outline" size="sm" onClick={ai.cancel}>
+              {x('停止 AI', 'Stop AI')}
+            </Button>
+          )}
+          {view !== 'library' && (
+            <Button variant="ghost" size="icon" aria-label={x('导入文献', 'Import papers')} onClick={() => upload()}>
+              <加号图标 />
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => void window.literature?.returnToMain().catch(handleError)}>
+            <返回图标 />
+            {x('返回主窗口', 'Main window')}
+          </Button>
+        </div>
+      </header>
+      {busy && (
+        <div className="study-job" role="status">
+          <span>{busy.label}</span>
+          <Button
+            size="sm"
+            onClick={() => {
+              const job = processing.current
+              if (job) {
+                job.paused = !job.paused
+                setBusy({ label: job.label, paused: job.paused })
+              }
+            }}
+          >
+            {busy.paused ? x('继续', 'Resume') : x('暂停', 'Pause')}
+          </Button>
+          <Button size="sm" onClick={() => processing.current?.abort.abort()}>
+            {x('停止', 'Stop')}
+          </Button>
+        </div>
+      )}
+      {view === 'library' && (
+        <StudyCollection
+          references={linkPapers}
+          screening={() => screening(true)}
+          discuss={() => {
+            if (chosen[0]) {
+              open(chosen[0].id)
+              selectQuote(undefined)
+              panel('chat')
+              discuss(true)
+            }
+          }}
+          discover={discover}
+          {...noteProps}
+          topic={nav.topic}
+          topics={nav.topics}
+          choose={(topic) => navigate((v) => ({ ...v, topic }))}
+          create={() => topicInput('')}
+          addToTopic={addToTopic}
+          selected={selected}
+          select={select}
+          update={update}
+          focus={focus}
+          setFocus={setFocus}
+          compare={compare}
+          extract={() => go('extract')}
+          upload={upload}
+          pages={nav.pages}
+          ocr={ocr}
+          processing={!!busy}
+          filter={filter}
+          query={query}
+          search={search}
+          setFilter={setFilter}
+          add={() => edit(emptyPaper(crypto.randomUUID(), ''))}
+        />
+      )}
+      {viewerOpen && (
+        <>
+          <div className="study-tabs">
+            <Button size="icon" variant="ghost" aria-label={x('返回上一视图', 'Back')} onClick={() => show(back)}>
+              <返回图标 />
+            </Button>
+            <div>
+              {chronological.map((p) => (
+                <div className="study-tab" key={p.id} data-current={nav.active === p.id}>
+                  <button title={p.title} onClick={() => open(p.id)}>
+                    {p.title}
+                  </button>
+                  <Button
+                    size="icon"
+                    aria-label={x('关闭', 'Close') + ' ' + p.title}
+                    variant="ghost"
+                    onClick={() => leave(p.id)}
+                  >
+                    <关闭图标 />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            {!mapping && (
+              <Button size="sm" variant="ghost" onClick={() => map(true)}>
+                {x('阅读导图', 'Mind map')}
+              </Button>
+            )}
+            {side ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  split(undefined)
+                  panel('chat')
+                }}
+              >
+                {x('结束对照', 'End comparison')}
+              </Button>
+            ) : (
+              <select
+                aria-label={x('对照阅读', 'Compare papers')}
+                value=""
+                onChange={(e) => compare([main.id, e.target.value])}
+              >
+                <option value="">{x('对照阅读', 'Compare')}</option>
+                <option value={main.id}>{x('同文分屏', 'Split this paper')}</option>
+                {visible
+                  .filter((p) => p.id !== main.id)
+                  .map((p) => (
+                    <option value={p.id} key={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={x('切换文献问答', 'Toggle assistant')}
+              aria-pressed={right !== 'closed'}
+              onClick={() => panel(right === 'closed' ? 'chat' : 'closed')}
+            >
+              <对话图标 />
+            </Button>
+          </div>
+          {mapping ? (
+            <div className="study-map">
+              <Suspense fallback={loading()}>
+                <MindMap key={main.id} paper={main} marks={forReader} ask={ai.ask} go={open} close={() => map(false)} />
+              </Suspense>
+            </div>
+          ) : (
+            <div className="study-reading">
+              <Suspense fallback={loading()}>
+                <DocumentPane key={main.id} {...propsFor(main, false)} />
+              </Suspense>
+              {second && side && (
+                <Suspense fallback={loading()}>
+                  <DocumentPane key={'compare-' + second.id} {...propsFor(second, true)} />
+                </Suspense>
+              )}
+              {right !== 'closed' && (
+                <aside className="study-rail">
+                  <nav>
+                    {(
+                      [
+                        ['chat', x('文献问答', 'Discuss')],
+                        ['notes', x('摘录', 'Notes') + ' ' + forReader.length],
+                        ['summary', x('总结', 'Summary')],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button key={id} aria-current={id === right ? 'page' : undefined} onClick={() => panel(id)}>
+                        {label}
+                      </button>
+                    ))}
+                  </nav>
+                  {right === 'notes' ? (
+                    <Notebook {...noteProps} marks={forReader} />
+                  ) : right === 'summary' ? (
+                    <PaperSummary
+                      key={main.id}
+                      paper={main}
+                      marks={forReader}
+                      go={open}
+                      hand={hand}
+                      ask={ai.ask}
+                      save={(clip) => remember(main.id, clip)}
+                    />
+                  ) : (
+                    <StudyDiscussion
+                      key={main.id + '-' + group}
+                      initialGroup={group}
+                      paper={main}
+                      others={
+                        chosen.length > 1 && chosen.some((p) => p.id === main.id)
+                          ? chosen
+                          : second && second.id !== main.id
+                            ? [main, second]
+                            : [main]
+                      }
+                      seed={seed}
+                      clear={() => selectQuote(undefined)}
+                      ask={ai.ask}
+                      open={open}
+                      save={(clip) => remember(main.id, clip)}
+                      notify={notify}
+                    />
+                  )}
+                </aside>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      {(view === 'extract' || view === 'review') && (
+        <div className="study-synthesis">
+          <div className="study-scope">
+            <Button size="sm" variant="ghost" onClick={() => show('library')}>
+              <返回图标 />
+              {nav.topic || x('全部文献', 'All papers')}
+            </Button>
+            <span>
+              {selected.length ? x('手动选择', 'Selected') : x('未排除', 'Not excluded')} · {pool.length}{' '}
+              {x('篇', 'papers')}
+            </span>
+            {!!selected.length && (
+              <Button variant="text" size="xs" onClick={() => select([])}>
+                {x('清除选择', 'Clear selection')}
+              </Button>
+            )}
+          </div>
+          <div>
+            <Suspense fallback={loading()}>
+              <Synthesis
+                key={nav.topic}
+                mode={view}
+                papers={pool}
+                topic={nav.topic || '全部文献'}
+                marks={marks.filter((m) => pool.some((p) => p.id === m.paperId))}
+                ask={ai.ask}
+                onOpen={open}
+                onSend={hand}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+      <footer className="study-foot">
+        <span>
+          {x('本机文献库', 'Local library')} · {visible.length}
+        </span>
+        {main && viewerOpen && <span>{coverage(main)}</span>}
+        <span title={target?.title}>
+          {x('分析会话', 'Analysis')} ·{' '}
+          {target ? [target.project, target.title].join(' / ') : x('未关联', 'Not connected')}
+        </span>
+      </footer>
+      {screen && (
+        <Suspense fallback={loading()}>
+          <Screen
+            topic={nav.topic}
+            papers={chosen}
+            ask={ai.ask}
+            update={update}
+            go={open}
+            close={() => screening(false)}
+          />
+        </Suspense>
+      )}
+      {citations && (
+        <Citations
+          paper={citations}
+          papers={visible}
+          go={open}
+          close={() => linkPapers(undefined)}
+          query={(key) => {
+            prepare(key)
+            discover('Crossref')
+          }}
+        />
+      )}
+      {discovery && (
+        <Discover
+          doi={doi}
+          papers={papers}
+          initial={discovery}
+          accept={receiveCatalog}
+          close={() => {
+            discover(undefined)
+            prepare('')
+          }}
+        />
+      )}
+      {metadata && (
+        <EditPaper
+          original={metadata}
+          close={() => edit(undefined)}
+          save={(p) => {
+            update({ ...p, topics: nav.topic ? [nav.topic] : [] })
+            setFocus(p.id)
+            setFilter('all')
+            search('')
+          }}
+        />
+      )}
+      {pendingTopic !== undefined && (
+        <Modal title={x('新建专题', 'New collection')} close={() => topicInput(undefined)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const topic = pendingTopic.trim()
+              if (!topic || nav.topics.includes(topic)) return
+              addToTopic(topic)
+              navigate((v) => ({ ...v, topics: [...v.topics, topic], topic }))
+              select([])
+              topicInput(undefined)
+              setFilter('all')
+              search('')
+            }}
+          >
+            <label>
+              {x('专题名称', 'Collection name')}
+              <input
+                autoFocus
+                required
+                value={pendingTopic}
+                maxLength={80}
+                onChange={(e) => topicInput(e.target.value)}
+              />
+            </label>
+            <p>
+              {x('将加入所选文献', 'Selected papers to include')} · {chosen.length}
+            </p>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!pendingTopic.trim() || ['__new__', '全部文献', ...nav.topics].includes(pendingTopic.trim())}
+            >
+              {x('创建专题', 'Create collection')}
+            </Button>
+          </form>
+        </Modal>
+      )}
+      {handoff && (
+        <AnalysisTransfer
+          target={target}
+          pending={handoff}
+          stage={stage}
+          confirm={async (destination, reference) => {
+            try {
+              await window.literature!.send(destination, reference)
+              const source = catalog.current.find((p) => p.id === reference.paperId)
+              if (source)
+                update({
+                  ...source,
+                  transfers: [
+                    ...(source.transfers ?? []),
+                    {
+                      project: destination.project,
+                      session: destination.title,
+                      page: reference.page,
+                      at: Date.now(),
+                      kind: reference.kind,
+                    },
+                  ],
+                })
+              notify(x('已交给目标会话，尚未发送', 'Staged in analysis, not sent'))
+            } catch (e) {
+              handleError(e)
+            } finally {
+              stage(undefined)
+            }
+          }}
+        />
+      )}
+      {ai.dialog}
+      {!!problems.length && (
+        <Modal title={x('需要处理', 'Attention')} close={() => problem([])}>
+          <pre role="alert">{problems.join('\n')}</pre>
+          <Button onClick={() => problem([])}>{x('知道了', 'Dismiss')}</Button>
+        </Modal>
+      )}
+      {(status || returnMark) && (
+        <div role="status" className="study-toast">
+          {returnMark ? (
+            <>
+              <Button size="sm" onClick={() => editMark(returnMark)}>
+                {x('撤销移除', 'Undo removal')}
+              </Button>
+              <Button size="icon" aria-label={x('关闭', 'Close')} onClick={() => restore(undefined)}>
+                <关闭图标 />
+              </Button>
+            </>
+          ) : (
+            status
+          )}
+        </div>
+      )}
+      {drag && <div className="study-drop">{x('放入本机文献库', 'Drop into local library')}</div>}
+    </div>
+  )
+}
+
+function DocumentPane(props: Omit<StudyReaderProps, 'pdf'>) {
+  const [file, store] = useState<StudyDoc>({})
+  const { id, hasPdf } = props.paper
+  useEffect(() => {
+    let ok = true
+    if (hasPdf)
+      void readOne('files', id)
+        .then((blob) => {
+          if (ok) store(blob ? { blob } : { error: x('找不到附件', 'Missing PDF') })
+        })
+        .catch((e) => {
+          if (ok) store({ error: message(e) })
+        })
+    return () => {
+      ok = false
+    }
+  }, [id, hasPdf])
+  return file.error ? (
+    <p role="alert">{file.error}</p>
+  ) : hasPdf && !file.blob ? (
+    loading()
+  ) : (
+    <Reader {...props} pdf={file.blob} />
+  )
+}
+
+function PaperSummary({
+  paper,
+  marks,
+  go,
+  hand,
+  ask,
+  save,
+}: {
+  paper: StudyPaper
+  marks: StudyMark[]
+  go: (id: string, n: number, text?: string) => void
+  hand: (id: string, n: number, text: string, k: 'pin' | 'quote') => void
+  ask: StudyReaderProps['ask']
+  save: (clip: StudyClip) => void
+}) {
+  const excerpts = buildMaterials([paper], '', 120, 110000)
+  const draftKey = 'study.summary.' + paper.id
+  const [text, changeText] = useState(
+    () =>
+      localStorage.getItem(draftKey) ?? marks.find((m) => m.note?.startsWith('Reading brief\n'))?.note?.slice(14) ?? '',
+  )
+  const set = (next: string) => {
+    changeText(next)
+    localStorage.setItem(draftKey, next)
+  }
+  const [pending, start] = useState(false),
+    [error, fail] = useState('')
+  const [candidate, suggest] = useState('')
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  const run = async () => {
+    const job = new AbortController()
+    controller.current = job
+    fail('')
+    start(true)
+    try {
+      const answer = await ask(
+        x(
+          '请用中文写阅读记录，依次列出研究问题、设计、数据、方法、发现、局限和需要核对的项目。',
+          'Write a reading brief in English covering question, design, data, methods, results, limitations and missing information.',
+        ) + ' Use only supplied pages. Add source identifiers [S1] etc after each finding. Mark unsupported items.',
+        excerpts.text,
+        job.signal,
+      )
+      job.signal.throwIfAborted()
+      if (text.trim()) suggest(answer)
+      else set(answer)
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      start(false)
+    }
+  }
+  const exportText = () =>
+    [
+      '# ' + paper.title,
+      text,
+      ...marks.map(
+        (m) => '## ' + kindLabel(m.kind) + ' · ' + goLabel(m.page) + '\n\n' + m.text + '\n\n' + (m.note ?? ''),
+      ),
+    ].join('\n\n')
+  return (
+    <section className="study-summary">
+      <strong>{x('单篇阅读记录', 'Reading brief')}</strong>
+      <p>
+        {coverage(paper)} · {x('本轮可用材料', 'Source excerpts')} {excerpts.used.length}
+      </p>
+      <details>
+        <summary>{x('查看来源范围', 'Inspect sources')}</summary>
+        {excerpts.used.map((m) => (
+          <button className="study-hit" key={m.label} onClick={() => go(m.id, m.page, m.text)}>
+            {m.label} · {goLabel(m.page)} {m.cut ? x('节选', 'excerpt') : ''}
+          </button>
+        ))}
+      </details>
+      <Button disabled={!excerpts.used.length || pending} onClick={() => void run()}>
+        {x('提炼研究问题与方法', 'Prepare brief')}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+      {!!candidate && (
+        <details open>
+          <summary>{x('新候选，原记录未变', 'Draft suggestion')}</summary>
+          <pre>{candidate}</pre>
+          <Button
+            size="sm"
+            onClick={() => {
+              set(candidate)
+              suggest('')
+            }}
+          >
+            {x('采用新稿', 'Use draft')}
+          </Button>
+          <Button size="sm" onClick={() => suggest('')}>
+            {x('保留原稿', 'Keep original')}
+          </Button>
+        </details>
+      )}
+      <textarea
+        disabled={pending}
+        rows={14}
+        placeholder={x('记录研究设计、结论、局限和疑问…', 'Design, findings, limitations…')}
+        value={text}
+        onChange={(e) => set(e.target.value)}
+      />
+      <div className="study-actions">
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!text.trim()}
+          onClick={() =>
+            save({
+              kind: 'note',
+              page: excerpts.used[0]?.page ?? 0,
+              text: excerpts.used[0]?.text.slice(0, 160) ?? '',
+              note: 'Reading brief\n' + text,
+            })
+          }
+        >
+          {x('存为笔记', 'Save note')}
+        </Button>
+        <Button
+          size="sm"
+          disabled={!text.trim()}
+          onClick={() =>
+            hand(
+              paper.id,
+              excerpts.used[0]?.page ?? 0,
+              x('阅读记录（非逐字引文）', 'Reader interpretation') + '\n' + text,
+              'quote',
+            )
+          }
+        >
+          {x('带入分析', 'Use in analysis')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => downloadText('reading-notes.md', 'text/markdown', exportText())}
+        >
+          <下载图标 />
+          {x('导出笔记', 'Export notes')}
+        </Button>
+      </div>
+    </section>
+  )
+}

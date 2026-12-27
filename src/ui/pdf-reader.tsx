@@ -212,6 +212,17 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
   }catch(reason){if(epoch===searchEpoch.current)setNotice(reason instanceof Error?reason.message:String(reason))}
   finally{if(epoch===searchEpoch.current)setSearching(false)}
  }
+ const openInLiterature=async()=>{
+  if(!window.literatureHost||!doc)return
+  const ticket=intent.current
+  try {
+   if(pdfRange&&pdfRange.length>100*1024*1024)throw Error(t("请在文献窗口直接导入这份大型 PDF"))
+   // Explicitly copy only the authorized preview. Pass no filesystem path,
+   // original session, or reusable range capability to the study renderer.
+   const data=pdfRange?(await doc.getData() as Uint8Array & {toBase64():string}).toBase64():base64
+   if(ticket===intent.current)await window.literatureHost.open({base64:data,path:path.split(/[\\/]/).at(-1)||'paper.pdf',page})
+  } catch(error) { if(ticket===intent.current)setNotice(error instanceof Error?error.message:String(error)) }
+ }
  const stepSearch=(direction:number)=>{if(!matches.length)return;const next=(searchAt+direction+matches.length)%matches.length;setSearchAt(next);go(matches[next]!,query.trim())}
  const commitPage=()=>{
   const n=Math.floor(Number(pageInput))
@@ -264,6 +275,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel?.kind==='references'} onClick={()=>setPanel({kind:'references'})}>{t("参考文献导航")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={showTranslation} onClick={()=>{if(!showTranslation&&!expanded)onExpandReading?.();setShowTranslation(value=>!value)}}>{t("全文对照翻译")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={panel?.kind==='gallery'} onClick={()=>setPanel(panel?.kind==='gallery'?undefined:{kind:'gallery'})}>{t("自动图库")}</Button>
+   {window.literatureHost?<Button role="menuitem" variant="ghost" size="sm" disabled={!doc} onClick={()=>void openInLiterature()}>{t("在文献窗口精读")}</Button>:null}
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='manager'} onClick={()=>setPanel(panel?.kind==='manager'?undefined:{kind:'manager'})}>{t("文献库管理")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='library'} onClick={()=>setPanel(panel?.kind==='library'?undefined:{kind:'library'})}>{t("项目阅读资料库")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId||!reading.ready||reading.saving||!!reading.error||exporting} onClick={()=>{if(!document||!context?.sessionId)return;setExporting(true);const current=intent.current;void researchRequest(context.client,'exportPdfReading',{sessionId:context.sessionId,document}).then(value=>{if(intent.current===current)setNotice(tf("阅读成果已保存：{0}",value.paths.join(' · ')))}).catch(reason=>{if(intent.current===current)setNotice(reason instanceof Error?reason.message:String(reason))}).finally(()=>setExporting(false))}}>{t("导出阅读标注")}</Button>

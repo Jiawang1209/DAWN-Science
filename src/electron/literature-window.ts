@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { BrowserWindow, dialog, Menu, type IpcMainInvokeEvent } from 'electron'
+import { PdfOcrService } from '../files/image-ocr.js'
+import { literatureChannels as channels, type LiteratureTarget } from '../protocol/literature-window.js'
+import { textContextMenuItems } from './text-context-menu.js'
+import {
+  checkLiteraturePrompt,
+  literatureOpen,
+  literaturePreferences,
+  literatureReference,
+  literatureTarget,
+} from './literature-safety.js'
+
+import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
+import { LiteratureSources } from './literature-sources.js'
+
+interface Options {
+  catalogRoot: string
+  search(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
+  devURL: string | undefined
+  hidden: boolean
+  model(): string
+  ask(prompt: string, expectedModel: string, signal: AbortSignal): Promise<string>
+}
+
+/** Bind each capability to the receiving window's own main frame. No
+ * workbench event subscriptions or shell preload in the study window. */
+export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
+  const ipc = host.webContents.ipc
+  let study: BrowserWindow | undefined
+  let loading: Promise<void> | undefined
+  let target: LiteratureTarget | null = null
+  const receipts = new Map<string, (error?: string) => void>()
+
+  function checkHost(event: IpcMainInvokeEvent) {
+    if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame) throw Error('请从主窗口打开文献模式')
+  }
+
+  function open(preferences: unknown) {
+    const parsed = literaturePreferences.safeParse(preferences)
+    const win = new BrowserWindow({
+      title: 'DAWN Science · 文献',
+      width: 1420,
+      height: 930,
+      minWidth: 800,
+      minHeight: 580,
+      show: false,
+      webPreferences: {
+        preload: join(import.meta.dirname, 'literature-preload.cjs'),
+        sandbox: true,
+        nodeIntegration: false,
+        contextIsolation: true,
+        partition: 'persist:dawn-literature',
+        backgroundThrottling: !options.hidden,
+        additionalArguments: parsed.success ? ['--dawn-study-preferences=' + JSON.stringify(parsed.data)] : [],
+      },
+    })
+    study = win
+    const contents = win.webContents
+    const ocr = new PdfOcrService(undefined, () => undefined)
+    const newSources = () =>
+      new LiteratureSources(options.catalogRoot, async () => {
+        const { filePaths, canceled } = await dialog.showOpenDialog(win, {
+          properties: ['openFile'],
+          filters: [{ name: 'Zotero SQLite', extensions: ['sqlite'] }],
+        })
+        return canceled ? undefined : filePaths[0]
+      })
+    let jobs = new AbortController()
+    let sources = newSources()
+    let searching: AbortSignal | undefined
+    let request: AbortController | undefined
+    const cancelPage = () => {
+      jobs.abort()
+      request?.abort()
+      request = undefined
+      searching = undefined
+    }
+    const check = (event: IpcMainInvokeEvent) => {
+      if (win.isDestroyed() || study !== win || event.senderFrame !== contents.mainFrame)
+        throw Error('请在文献窗口中操作')
+    }
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', (event) => event.preventDefault())
+    contents.on('will-redirect', (event) => event.preventDefault())
+    contents.on('context-menu', (_event, params) => {
+      const items = textContextMenuItems(params)
+      if (items.length) Menu.buildFromTemplate(items).popup({ window: win, x: params.x, y: params.y })
+    })
+    contents.on('render-process-gone', () => {
+      if (!win.isDestroyed()) win.destroy()
+    })
+    // Reload replaces the renderer but preserves its webContents. Drop all
+    // old document capabilities before any scripts run in the new document.
+    contents.on('did-navigate', () => {
+      cancelPage()
+      sources = newSources()
+      jobs = new AbortController()
+      for (const receipt of receipts.values()) receipt('文献窗口已重载')
+    })
+    contents.on('did-finish-load', () => {
+      if (!host.isDestroyed()) host.webContents.send(channels.active, true)
+      contents.send(channels.target, target)
+    })
+    win.once('closed', () => {
+      cancelPage()
+      if (study !== win) return
+      for (const receipt of receipts.values()) receipt('文献窗口已关闭')
+      study = undefined
+      target = null
+      loading = undefined
+      if (!host.isDestroyed()) host.webContents.send(channels.active, false)
+    })
+    contents.ipc.handle(channels.send, (event, id: unknown, raw: unknown) => {
+      check(event)
+      if (!target || target.id !== id || host.isDestroyed()) throw Error('目标会话已变化，请重新确认')
+      const item = literatureReference.safeParse(raw)
+      if (!item.success) throw Error('请检查文献出处、图片和摘录，文字最多 20000 字符')
+      if (receipts.size >= 4) throw Error('有文献正在传递，请稍后再试')
+      const token = randomUUID()
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => done('未收到主窗口确认，请核对后再试'), 10_000)
+        const done = (error?: string) => {
+          clearTimeout(timer)
+          receipts.delete(token)
+          if (error) reject(Error(error))
+          else resolve()
+        }
+        receipts.set(token, done)
+        host.webContents.send(channels.send, token, id, item.data)
+      })
+    })
+    contents.ipc.handle(channels.back, (event) => {
+      check(event)
+      if (!host.isDestroyed() && !options.hidden) {
+        if (host.isMinimized()) host.restore()
+        host.show()
+        host.focus()
+      }
+    })
+    contents.ipc.handle(channels.ocr, async (event, png: unknown) => {
+      check(event)
+      if (typeof png !== 'string') throw Error('请提供 PNG 页面')
+      // The page is already rendered and authorized by the study renderer.
+      // No disk cache or arbitrary source path, no external vision fallback.
+      return ocr.recognise(
+        { scope: 'literature', path: 'page.png', fingerprint: '0'.repeat(64) },
+        1,
+        png,
+        'system',
+        jobs.signal,
+      )
+    })
+    contents.ipc.handle(channels.catalog, (event, source: unknown) => {
+      check(event)
+      return sources.catalog(source, jobs.signal)
+    })
+    contents.ipc.handle(channels.attachment, (event, id: unknown) => {
+      check(event)
+      return sources.attachment(id, jobs.signal)
+    })
+    contents.ipc.handle(channels.search, async (event, source: unknown, query: unknown, doi: unknown) => {
+      check(event)
+      if (
+        (source !== 'OpenAlex' && source !== 'Crossref') ||
+        typeof query !== 'string' ||
+        query.length > 512 ||
+        typeof doi !== 'boolean'
+      )
+        throw Error('请选择 OpenAlex 或 Crossref，并输入关键词或 DOI')
+      if (searching) throw Error('文献检索进行中，请稍后再试')
+      const signal = (searching = jobs.signal)
+      try {
+        return await options.search(source, query, doi, signal)
+      } finally {
+        if (searching === signal) searching = undefined
+      }
+    })
+    contents.ipc.handle(channels.model, (event) => {
+      check(event)
+      return options.model()
+    })
+    contents.ipc.handle(channels.ask, async (event, raw: unknown, expectedModel: unknown) => {
+      check(event)
+      const prompt = checkLiteraturePrompt(raw)
+      if (typeof expectedModel !== 'string' || !expectedModel.trim() || expectedModel.length > 2048)
+        throw Error('请先确认接收文献材料的模型')
+      if (request) throw Error('文献模型正在响应，请先完成或取消本次任务')
+      const controller = (request = new AbortController())
+      try {
+        const result = await options.ask(prompt, expectedModel, controller.signal)
+        controller.signal.throwIfAborted()
+        return result
+      } finally {
+        if (request === controller) request = undefined
+      }
+    })
+    contents.ipc.handle(channels.cancel, (event) => {
+      check(event)
+      request?.abort()
+      request = undefined
+    })
+    const load = options.devURL
+      ? win.loadURL(new URL('/study.html?literature=1', options.devURL).toString())
+      : win.loadFile(join(import.meta.dirname, '../ui/study.html'), { query: { literature: '1' } })
+    loading = load.catch((error) => {
+      if (!win.isDestroyed()) win.destroy()
+      throw error
+    })
+    return win
+  }
+
+  ipc.handle(channels.open, async (event, raw: unknown, preferences: unknown) => {
+    checkHost(event)
+    const source = raw === undefined ? undefined : literatureOpen.parse(raw)
+    const win = study ?? open(preferences)
+    await loading
+    if (win.isDestroyed()) throw Error('文献窗口已关闭')
+    if (source) win.webContents.send(channels.open, source)
+    if (!options.hidden) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+  })
+  ipc.handle(channels.target, (event, raw: unknown) => {
+    checkHost(event)
+    if (!study || study.isDestroyed()) return
+    target = literatureTarget.nullable().parse(raw)
+    study.webContents.send(channels.target, target)
+  })
+  ipc.on(channels.delivered, (event, token: string, error?: string) => {
+    if (event.senderFrame === host.webContents.mainFrame) receipts.get(token)?.(error)
+  })
+  host.webContents.on('did-start-loading', () => {
+    target = null
+    if (study && !study.isDestroyed()) study.webContents.send(channels.target, null)
+  })
+  host.webContents.on('did-finish-load', () => {
+    if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
+  })
+  host.once('closed', () => {
+    if (study && !study.isDestroyed()) study.destroy()
+  })
+}

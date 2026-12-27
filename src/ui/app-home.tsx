@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import type { ProjectSummary, SessionSummary, RemoteConnection } from '../protocol/index.js'
 import type { WorkbenchClient } from './client.js'
 import { Button } from './primitives.js'
+import { LiteratureIcon } from './literature-handoff.js'
 import { 项目文件夹图标, 加号图标, 返回图标, 收藏图标, 对话描边图标, 服务器图标, 文件夹描边图标, 终端图标, 概览图标, 时钟描边图标, 上箭头图标 } from './icons.js'
 import { FolderBadge, FolderIssues } from "./project-recovery.js"
 import { ProjectActions } from './project-actions.js'
@@ -235,6 +236,8 @@ export function AppHome({ client, projects: knownProjects, connections = [], onP
       <div className="app-home-modes" role="group" aria-label={t("工作模式")}>
         <Button variant="ghost" size="sm" aria-pressed={workspaceMode === 'conversation'} disabled={busy} onClick={() => void act(async () => onEnterMode('conversation'))}><对话描边图标 />{t("会话模式")}</Button>
         <Button variant="ghost" size="sm" aria-pressed={workspaceMode === 'terminal'} disabled={!ready || busy} onClick={() => void act(async () => onEnterMode('terminal'))}><终端图标 />{t("终端模式")}</Button>
+        {window.literatureHost && <Button variant="ghost" size="sm" disabled={busy} data-tooltip={t("在独立窗口打开文献模式")}
+          onClick={() => void act(async () => window.literatureHost!.open())}><LiteratureIcon/>{t("文献模式")}</Button>}
       </div>
       <div className="app-home-actions">
         <Button variant="secondary" size="action" disabled={busy} onClick={onNewChat}><对话描边图标 />{t("新建对话")}</Button>

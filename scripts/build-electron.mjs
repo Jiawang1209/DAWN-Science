@@ -137,12 +137,13 @@ await build({
 })
 
 await build({
-  entryPoints: ["src/electron/preload.ts"],
+  entryPoints: ["src/electron/preload.ts", "src/electron/literature-preload.ts"],
   bundle: true,
   platform: "node",
   format: "cjs",
   target: "node22",
-  outfile: "dist/electron/preload.cjs",
+  outdir: "dist/electron",
+  outExtension: { ".js": ".cjs" },
   external: ["electron"],
 })
 
@@ -152,7 +153,7 @@ await build({
  * 失败表现是 `posix_spawnp failed`，错误信息里没有任何线索。
  */
 // Parse generated files too: esbuild can emit a banner/import binding collision.
-for (const file of ["main.js", "subagent-child.js", "preload.cjs"]) {
+for (const file of ["main.js", "subagent-child.js", "preload.cjs", "literature-preload.cjs"]) {
   execFileSync(process.execPath, ["--check", join("dist/electron", file)], { stdio: "inherit" })
 }
 

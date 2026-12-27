@@ -478,6 +478,9 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     [t("上次编辑行"),()=>setLocation({id:doc.id,line:doc.lastEdit??1})],
     [pins.includes(doc.id)?t("解除标签固定"):t("固定当前标签"),()=>setPins(p=>p.includes(doc.id)?p.filter(k=>k!==doc.id):[...p,doc.id])],
   ]
+  if (window.literatureHost) commands.push([t("在独立窗口打开文献模式"), () => {
+    void window.literatureHost!.open().catch(error => setLocalError(error instanceof Error ? error.message : String(error)))
+  }])
   if(scoped.length>1&&!pins.includes(doc.id)&&!doc.saving&&!doc.running)commands.push([t("收起当前标签"),()=>{
     setPair(undefined);setHidden(ids=>[...ids,doc.id]);store.activate(scopeKey,scoped.find(d=>d.id!==doc.id)!.id)
   }])

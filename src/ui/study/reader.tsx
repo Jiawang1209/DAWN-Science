@@ -1,0 +1,846 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PdfAnnotation } from '../../protocol/pdf-reading.js'
+import { pdfTextTarget } from '../../protocol/pdf-contents.js'
+import {
+  上箭头图标,
+  下箭头图标,
+  关闭图标,
+  加号图标,
+  图片文件图标,
+  搜索图标,
+  更多图标,
+  概览图标,
+  返回图标,
+} from '../icons.js'
+import { 在组词 } from '../ime.js'
+import { PdfContentsNavigation } from '../pdf-contents-navigation.js'
+import { PdfNavigationHistory } from '../pdf-navigation.js'
+import { PdfOutline } from '../pdf-outline.js'
+import { PdfPage } from '../pdf-page.js'
+import { pageLayout, visiblePages } from '../pdf-reading-model.js'
+import { readPdfSelection } from '../pdf-selection.js'
+import { PdfThumbnails } from '../pdf-thumbnails.js'
+import { Button, Loader } from '../primitives.js'
+import { StudyPageText, StudyTranslation } from './reader-panels.js'
+import { StudyPageFigures } from './reader-figures.js'
+import { x as l } from './common.js'
+import { pageMarks, pageNumber, pageScale, searchPages, type ReaderSize } from './reader-model.js'
+import type { StudyClip, StudyReaderProps } from './types.js'
+import './reader.css'
+
+type Panel = 'outline' | 'pages' | 'figures' | 'references' | 'text' | 'translation' | 'graphics'
+type Location = { page: number; offset: number; quote?: string | undefined }
+const firstSize = { width: 612, height: 792 }
+const blank: PdfAnnotation[] = []
+
+function useReaderDocument(pdf: Blob | undefined) {
+  const [doc, setDoc] = useState<PDFDocumentProxy>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    setDoc(undefined)
+    setError('')
+    if (pdf)
+      void import('./reader-document.js')
+        .then(({ openStudyDocument }) => openStudyDocument(pdf, controller.signal))
+        .then((next) => {
+          if (!controller.signal.aborted) setDoc(next)
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
+        })
+    return () => controller.abort()
+  }, [pdf])
+  return { doc, error }
+}
+
+function ClipBar({ clip, send, close }: { clip: StudyClip; send: StudyReaderProps['onClip']; close: () => void }) {
+  const [note, setNote] = useState(clip.note ?? '')
+  const [expanded, setExpanded] = useState(false)
+  const [caption, setCaption] = useState(clip.text)
+  const submit = (action: Parameters<typeof send>[1], kind = clip.kind) => {
+    send(
+      {
+        ...clip,
+        text: caption.trim() || l('图表截图', 'Figure crop'),
+        kind,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      },
+      action,
+    )
+    close()
+  }
+  return (
+    <div
+      className="study-reader-clip"
+      role="group"
+      aria-label={l('选区操作', 'Selection actions')}
+      onMouseDown={(event) => {
+        if ((event.target as HTMLElement).closest('button')) event.preventDefault()
+      }}
+    >
+      {clip.image && (
+        <div className="study-reader-action-row">
+          <img src={clip.image} alt={l('截图预览', 'Crop preview')} />
+          <input
+            className="control"
+            aria-label={l('图号与图注', 'Figure and caption')}
+            maxLength={6000}
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder={l('图号与图注', 'Figure and caption')}
+          />
+        </div>
+      )}
+      {clip.image && (
+        <span className="hint">{l('问图注只发送输入的文字。', 'Caption questions send only the text you enter.')}</span>
+      )}
+      {expanded && (
+        <textarea
+          autoFocus
+          rows={2}
+          className="control"
+          value={note}
+          maxLength={10000}
+          placeholder={l('添加批注…', 'Add a note…')}
+          aria-label={l('选区批注', 'Selection note')}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      )}
+      <div className="study-reader-action-row">
+        <Button size="sm" variant="secondary" onClick={() => submit('save')}>
+          {clip.image
+            ? l('收藏图表', 'Save figure')
+            : clip.rects
+              ? l('高亮', 'Highlight')
+              : l('收藏选段', 'Save passage')}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={!!clip.image && !caption.trim()} onClick={() => submit('ask')}>
+          {clip.image ? l('问图注', 'Ask about caption') : l('提问', 'Ask')}
+        </Button>
+        {!clip.image && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => submit('translate')}>
+              {l('翻译', 'Translate')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => submit('save', 'method')}>
+              {l('存为方法', 'Method')}
+            </Button>
+          </>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => submit('pin')}>
+          {l('在 IDE 旁看', 'Pin to IDE')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => submit('quote')}>
+          {l('引用到会话', 'Quote in chat')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
+          {l('批注', 'Annotate')}
+        </Button>
+        <Button size="icon" variant="ghost" aria-label={l('关闭选区', 'Dismiss selection')} onClick={close}>
+          <关闭图标 />
+        </Button>
+      </div>
+      {expanded && (
+        <div className="study-reader-action-row">
+          <Button size="sm" variant="secondary" onClick={() => submit('save', clip.image ? 'figure' : 'note')}>
+            {l('保存批注', 'Save note')}
+          </Button>
+          {!clip.image && (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => submit('save', 'intro')}>
+                {l('存为导言', 'Introduction')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => submit('save', 'result')}>
+                {l('存为结果', 'Result')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => submit('save', 'question')}>
+                {l('记疑问', 'Question')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A pane owns its PDF, selection and navigation. No shared jump signal,
+ * analysis session subscriptions, document shortcuts or global zoom. */
+export function StudyReader(props: StudyReaderProps) {
+  return <ReaderPane key={props.paper.id} {...props} />
+}
+
+function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask, focus }: StudyReaderProps) {
+  const { doc, error } = useReaderDocument(pdf)
+  const [panel, setPanel] = useState<Panel>()
+  const [matchNumber, setMatchNumber] = useState<string>()
+  const [more, setMore] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [wholePage, setWholePage] = useState(false)
+  const [pageDraft, setPageDraft] = useState(String(page))
+  const [crop, setCrop] = useState(false)
+  const [selection, setSelection] = useState<StudyClip>()
+  const [notice, setNotice] = useState('')
+  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState(false)
+  const [found, setFound] = useState<ReturnType<typeof searchPages>>([])
+  const [index, setIndex] = useState(0)
+  const [searched, setSearched] = useState(false)
+  const [target, setTarget] = useState<Location>()
+  const [turn, setTurn] = useState(0)
+  const viewport = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [box, setBox] = useState<ReaderSize>({ width: 560, height: 700 })
+  const [sizes, setSizes] = useState(new Map<number, ReaderSize>())
+  const [top, setTop] = useState(0)
+  const count = doc?.numPages ?? Math.max(1, paper.pages.length)
+  const current = pageNumber(page, 1, count)
+  const hasPages = paper.pages.length > 0
+  const rows = useMemo(() => new Map(paper.pages.map((row) => [row.page, row])), [paper.pages])
+  const row = rows.get(current) ?? { page: current, text: '', origin: 'native' as const }
+  const annotations = useMemo(() => pageMarks(paper.id, marks), [marks, paper.id])
+  const history = useRef(new PdfNavigationHistory())
+  const pending = useRef<Location | undefined>({ page: current, offset: 0 })
+  const active = useRef(current)
+  const position = useRef(0)
+  const lastFocus = useRef<number | undefined>(undefined)
+  const chart = useMemo(() => {
+    const sheet = sizes.get(1) ?? firstSize
+    const scale = (s: ReaderSize) => pageScale(s, box, wholePage, zoom)
+    const layout = pageLayout(
+      count,
+      sheet.height * scale(sheet),
+      new Map([...sizes].map(([n, s]) => [n, s.height * scale(s)])),
+    )
+    return { layout, sheet, scale }
+  }, [count, box, wholePage, zoom, sizes])
+  const { layout } = chart
+  const range = visiblePages(layout, top, box.height)
+  const isVisible = (n: number) => n > range.start && n <= range.end + 1
+  const onSize = useCallback(
+    (n: number, width: number, height: number) =>
+      setSizes((before) => {
+        const old = before.get(n)
+        if (old?.width === width && old.height === height) return before
+        return new Map(before).set(n, { width, height })
+      }),
+    [],
+  )
+  const closeSelection = () => {
+    setSelection(undefined)
+    const selection = window.getSelection()
+    if (selection?.anchorNode && viewport.current?.contains(selection.anchorNode)) selection.removeAllRanges()
+  }
+  const go = (n: number, quote?: string, offset = 0, record = true) => {
+    const next = pageNumber(n, current, count)
+    if (record) {
+      history.current.updateCurrent(active.current, position.current)
+      history.current.visit(next, offset)
+    }
+    active.current = next
+    position.current = offset
+    const location = { page: next, quote, offset }
+    pending.current = location
+    setTarget(location)
+    setTurn((t) => t + 1)
+    setPageDraft(String(next))
+    closeSelection()
+    setCrop(false)
+    setNotice('')
+    if (current !== next) onPage(next)
+  }
+  const historyGo = (direction: 'back' | 'forward') => {
+    history.current.updateCurrent(current, position.current)
+    const n = history.current[direction]()
+    if (n) go(n, undefined, history.current.offset, false)
+  }
+  useEffect(() => {
+    setPageDraft(String(current))
+  }, [current])
+  useLayoutEffect(() => {
+    const element = viewport.current
+    if (!element) return
+    const measure = () =>
+      setBox((prev) => {
+        const width = element.clientWidth
+        const height = element.clientHeight
+        return !width || !height || (width === prev.width && height === prev.height) ? prev : { width, height }
+      })
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    if (focus && focus.serial !== lastFocus.current && (doc || !pdf)) {
+      lastFocus.current = focus.serial
+      const figure = marks.find(
+        (m) => m.kind === 'figure' && m.paperId === paper.id && m.page === focus.page && m.text === focus.text,
+      )
+      if (figure?.rects?.[0]) go(focus.page, undefined, Math.max(0, figure.rects[0][1] - 0.08))
+      else go(focus.page, focus.text)
+    } else if (active.current !== current) {
+      go(current)
+    }
+  }, [focus?.serial, current, doc, pdf])
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!el || !doc) return
+    const n = pending.current?.page ?? active.current
+    const offset = pending.current?.offset ?? position.current
+    const desired = (layout.offsets[n - 1] ?? 0) + (layout.sizes[n - 1] ?? 0) * offset
+    if (Math.abs(desired - el.scrollTop) > 1) el.scrollTop = desired
+    setTop(el.scrollTop)
+    if (sizes.has(n)) pending.current = undefined
+  }, [layout, doc, turn])
+  const scroll = () => {
+    const el = viewport.current
+    if (!el || !doc || pending.current) return
+    const y = el.scrollTop
+    const visible = visiblePages(layout, y, box.height)
+    const atBottom = y > 0 && y + el.clientHeight >= el.scrollHeight - 2
+    // PdfPage scrolls a cited passage to the first quarter of the viewport.
+    // A sliver of the preceding page may still be visible above the passage.
+    const n = atBottom ? count : visiblePages(layout, y + el.clientHeight * 0.25, 0, 0).start + 1
+    position.current = Math.max(0, (y - (layout.offsets[n - 1] ?? 0)) / (layout.sizes[n - 1] ?? 1))
+    if (range.start !== visible.start || range.end !== visible.end || n !== active.current) setTop(y)
+    if (n !== active.current) {
+      active.current = n
+      onPage(n)
+    }
+  }
+  const locate = useCallback((result: 'found' | 'missing' | 'partial') => {
+    setNotice(
+      result === 'missing'
+        ? l('已到原页，未匹配到完整原句。', 'Page located. Check the original wording.')
+        : result === 'partial'
+          ? l('仅部分文字匹配，请核对原页。', 'Partial text match. Check the original page.')
+          : '',
+    )
+  }, [])
+  const textNavigate = useCallback((text: string, offset: number) => {
+    const ref = pdfTextTarget(text, offset)
+    if (ref) {
+      setMatchNumber(ref.number)
+      setPanel(ref.kind === 'reference' ? 'references' : 'figures')
+    }
+  }, [])
+  const select = () => {
+    if (crop || !viewport.current) return
+    const selection = window.getSelection()
+    const result = readPdfSelection(viewport.current, selection)
+    if (result.state === 'selected') {
+      setSelection({ page: result.page, text: result.text, rects: result.rects, kind: 'highlight' })
+      setNotice('')
+    } else if (
+      !doc &&
+      selection &&
+      !selection.isCollapsed &&
+      viewport.current.contains(selection.anchorNode) &&
+      viewport.current.contains(selection.focusNode) &&
+      selection.toString().trim().length <= 20000
+    ) {
+      setSelection({ page: hasPages ? current : 0, text: selection.toString().trim(), kind: 'note' })
+    } else {
+      setSelection(undefined)
+      if (result.state === 'invalid')
+        setNotice(
+          result.reason === 'cross-page'
+            ? l('请按页分别摘录。', 'Select text within one page at a time.')
+            : l('每次最多摘录 20,000 字。', 'Select at most 20,000 characters.'),
+        )
+    }
+  }
+  useEffect(() => {
+    setSearched(false)
+    setFound([])
+  }, [paper.pages])
+  const find = (step: number) => {
+    const results = searched ? found : searchPages(paper.pages, query)
+    const next = !results.length
+      ? 0
+      : !searched
+        ? step < 0
+          ? results.length - 1
+          : 0
+        : (index + step + results.length) % results.length
+    setFound(results)
+    setIndex(next)
+    setSearched(true)
+    const hit = results[next]
+    if (hit) go(hit.page, hit.quote)
+  }
+  const toggleSearch = () => {
+    if (search) setTarget(undefined)
+    setSearch(!search)
+  }
+  const openPanel = (next: Panel) => {
+    setCrop(false)
+    setSelection(undefined)
+    setMatchNumber(undefined)
+    setPanel(next === panel ? undefined : next)
+    setMore(false)
+  }
+  const scaleBy = (factor: number) => setZoom((x) => Math.min(4, Math.max(0.4, x * factor)))
+  const toggleCrop = () => {
+    setCrop(!crop)
+    setSelection(undefined)
+    setPanel(undefined)
+    setMore(false)
+  }
+  const navigation = (page: number, quote?: string, offset?: number) => {
+    go(page, quote, offset)
+    setPanel(undefined)
+  }
+  const handleKey = (event: KeyboardEvent) => {
+    if (在组词(event)) return
+    if (event.key === 'Escape') {
+      if (selection) closeSelection()
+      else if (crop) setCrop(false)
+      else if (more) setMore(false)
+      else if (panel) setPanel(undefined)
+      else if (search) toggleSearch()
+      else return
+    } else if (hasPages && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      setSearch(true)
+      searchInput.current?.select()
+    } else if (event.target === viewport.current && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      go(current + (event.key === 'ArrowLeft' ? -1 : 1))
+    } else return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const currentTitle = row.heading || paper.title
+  const showNav = panel && !['text', 'translation'].includes(panel)
+  const panelLabels = {
+    outline: l('目录', 'Outline'),
+    pages: l('缩略图', 'Pages'),
+    figures: l('图表', 'Figures'),
+    references: l('参考文献', 'References'),
+    graphics: l('识图', 'Detect'),
+  }
+  const dismiss = () => setPanel(undefined)
+  const panelExtras = panel === 'translation' || panel === 'text'
+  return (
+    <section className="study-reader" aria-label={paper.title} onKeyDown={handleKey} data-paper={paper.id}>
+      <div className="pdf-reader-toolbar study-reader-toolbar">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={l('目录与图表', 'Contents and figures')}
+          data-tooltip={l('目录与图表', 'Contents and figures')}
+          aria-expanded={!!showNav}
+          disabled={!doc}
+          onClick={() => (showNav ? dismiss() : openPanel('outline'))}
+        >
+          <概览图标 />
+        </Button>
+        {hasPages && (
+          <div className="pdf-page-navigation">
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={current <= 1}
+              aria-label={l('上一页', 'Previous page')}
+              onClick={() => go(current - 1)}
+            >
+              <上箭头图标 className="pdf-page-previous" />
+            </Button>
+            <input
+              type="number"
+              min={1}
+              max={count}
+              value={pageDraft}
+              className="control pdf-page-input"
+              aria-label={l('PDF 页码', 'PDF page')}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setPageDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (在组词(e)) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  go(pageNumber(pageDraft, current, count))
+                  e.currentTarget.blur()
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  e.currentTarget.blur()
+                }
+              }}
+              onBlur={() => setPageDraft(String(active.current))}
+            />
+            <span className="hint">/ {count}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={l('下一页', 'Next page')}
+              disabled={current >= count}
+              onClick={() => go(current + 1)}
+            >
+              <下箭头图标 className="pdf-page-next" />
+            </Button>
+          </div>
+        )}
+        <div className="study-reader-zoom">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={zoom <= 0.4}
+            aria-label={l('缩小', 'Zoom out')}
+            onClick={() => scaleBy(1 / 1.15)}
+          >
+            −
+          </Button>
+          <Button variant="ghost" size="sm" aria-label={l('还原缩放', 'Reset zoom')} onClick={() => setZoom(1)}>
+            {Math.round(zoom * 100)}%
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={zoom >= 4}
+            aria-label={l('放大', 'Zoom in')}
+            onClick={() => scaleBy(1.15)}
+          >
+            <加号图标 />
+          </Button>
+        </div>
+        <div className="pdf-reader-actions">
+          {hasPages && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={l('查找原文', 'Find text')}
+              data-tooltip={l('查找原文', 'Find text')}
+              onClick={toggleSearch}
+              aria-expanded={search}
+            >
+              <搜索图标 />
+            </Button>
+          )}
+          {hasPages && (
+            <>
+              <div className="study-reader-extra">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={l('截取图表', 'Capture figure')}
+                  data-tooltip={l('截取图表', 'Capture figure')}
+                  disabled={!doc}
+                  aria-pressed={crop}
+                  onClick={toggleCrop}
+                >
+                  <图片文件图标 />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={l('解析文本与 OCR', 'Page text and OCR')}
+                  aria-pressed={panel === 'text'}
+                  onClick={() => openPanel('text')}
+                >
+                  OCR
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={panel === 'translation'}
+                  onClick={() => openPanel('translation')}
+                >
+                  {l('译文', 'Translate')}
+                </Button>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={l('更多阅读工具', 'More reading tools')}
+                aria-expanded={more}
+                onClick={() => setMore(!more)}
+              >
+                <更多图标 />
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      {more && (
+        <div className="study-reader-tools study-reader-action-row">
+          <Button variant="ghost" size="sm" disabled={!history.current.canBack} onClick={() => historyGo('back')}>
+            <返回图标 />
+            {l('上一位置', 'Back')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={!history.current.canForward} onClick={() => historyGo('forward')}>
+            {l('下一位置', 'Forward')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!doc}
+            onClick={() => {
+              setZoom(1)
+              setWholePage(!wholePage)
+            }}
+          >
+            {wholePage ? l('适合宽度', 'Fit width') : l('整页', 'Fit page')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('figures')}>
+            {l('图表', 'Figures')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('graphics')}>
+            {l('识别本页图表', 'Detect figures on page')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('references')}>
+            {l('参考文献', 'References')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => openPanel('text')}>
+            {l('校正文本', 'Edit text')}
+          </Button>
+          <div className="study-reader-compact">
+            <Button variant="ghost" size="sm" disabled={!doc} onClick={toggleCrop}>
+              {l('截取图表', 'Capture figure')}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => openPanel('text')}>
+              OCR
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => openPanel('translation')}>
+              {l('译文', 'Translate')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {search && (
+        <div className="pdf-search">
+          <input
+            ref={searchInput}
+            autoFocus
+            className="control"
+            value={query}
+            maxLength={500}
+            type="search"
+            aria-label={l('查找本篇', 'Find in paper')}
+            placeholder={l('查找已解析页面…', 'Search extracted pages…')}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setSearched(false)
+              setTarget(undefined)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !在组词(e)) {
+                e.preventDefault()
+                find(e.shiftKey ? -1 : 1)
+              }
+            }}
+          />
+          <Button size="sm" variant="ghost" disabled={!query.trim()} onClick={() => find(1)}>
+            {l('查找', 'Find')}
+          </Button>
+          {searched && (
+            <span role="status" className="hint">
+              {found.length ? index + 1 + ' / ' + found.length + l(' 页', ' pages') : l('未找到', 'No matches')}
+            </span>
+          )}
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={l('上一命中页', 'Previous match')}
+            disabled={!searched || !found.length}
+            onClick={() => find(-1)}
+          >
+            <上箭头图标 />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={l('下一命中页', 'Next match')}
+            disabled={!searched || !found.length}
+            onClick={() => find(1)}
+          >
+            <下箭头图标 />
+          </Button>
+          <Button size="icon" variant="ghost" aria-label={l('关闭查找', 'Close search')} onClick={toggleSearch}>
+            <关闭图标 />
+          </Button>
+        </div>
+      )}
+      <div className="pdf-reader-body study-reader-body" data-paired={panelExtras}>
+        {showNav && doc && (
+          <div className="pdf-navigation-overlay">
+            <div className="study-reader-action-row">
+              {(Object.keys(panelLabels) as (keyof typeof panelLabels)[]).map((key) => (
+                <Button
+                  size="xs"
+                  variant={panel === key ? 'secondary' : 'ghost'}
+                  key={key}
+                  onClick={() => openPanel(key)}
+                >
+                  {panelLabels[key]}
+                </Button>
+              ))}
+              <Button size="icon" variant="ghost" aria-label={l('关闭目录', 'Close contents')} onClick={dismiss}>
+                <关闭图标 />
+              </Button>
+            </div>
+            {panel === 'pages' && <PdfThumbnails doc={doc} page={current} onJump={navigation} isVisible={isVisible} />}
+            {panel === 'outline' && <PdfOutline doc={doc} onJump={navigation} isVisible={isVisible} />}
+            {panel === 'graphics' && (
+              <StudyPageFigures
+                key={current}
+                doc={doc}
+                page={current}
+                manual={toggleCrop}
+                capture={(clip) => {
+                  dismiss()
+                  setSelection(clip)
+                }}
+              />
+            )}
+            {(panel === 'figures' || panel === 'references') && (
+              <PdfContentsNavigation
+                doc={doc}
+                mode={panel}
+                number={matchNumber}
+                onJump={navigation}
+                isVisible={isVisible}
+              />
+            )}
+          </div>
+        )}
+        <div
+          className="pdf-reader-viewport"
+          tabIndex={0}
+          ref={viewport}
+          role="region"
+          aria-label={l('原文阅读区', 'Paper view')}
+          onScroll={scroll}
+          onMouseUp={(e) => {
+            if (!(e.target as Element).closest('.pdf-region-selector')) select()
+          }}
+          onKeyUp={(e) => {
+            if (e.key === 'Shift') select()
+          }}
+        >
+          {doc ? (
+            <>
+              <div style={{ height: layout.offsets[range.start] ?? 0 }} />
+              {Array.from({ length: range.end - range.start + 1 }, (_, i) => {
+                const n = range.start + i + 1
+                const size = sizes.get(n) ?? chart.sheet
+                const scale = chart.scale(size)
+                const parsed = rows.get(n)
+                const ocrLayer = parsed?.origin === 'ocr' ? parsed.ocr : undefined
+                return (
+                  <PdfPage
+                    key={n}
+                    page={n}
+                    doc={doc}
+                    scale={scale}
+                    width={size.width * scale}
+                    height={size.height * scale}
+                    annotations={annotations.get(n) ?? blank}
+                    onSize={onSize}
+                    crop={crop}
+                    ocr={ocrLayer}
+                    onRegion={(region) => {
+                      setCrop(false)
+                      setSelection({
+                        page: region.page,
+                        text: '',
+                        image: region.image,
+                        rects: [region.rect],
+                        kind: 'figure',
+                      })
+                    }}
+                    onRegionError={setNotice}
+                    onTextNavigate={textNavigate}
+                    query={target?.page === n ? target.quote : undefined}
+                    querySequence={turn}
+                    onLocated={locate}
+                  />
+                )
+              })}
+              {range.end < count - 1 && (
+                <div style={{ height: Math.max(0, layout.total - (layout.offsets[range.end + 1] ?? 0)) }} />
+              )}
+            </>
+          ) : !error && (pdf || paper.hasPdf) ? (
+            <Loader label={l('正在打开文献', 'Opening paper')} />
+          ) : (
+            <article className="study-reader-fallback" style={{ fontSize: zoom + 'em' }}>
+              {error && (
+                <p className="caveat" role="alert">
+                  {error}
+                </p>
+              )}
+              <h2>{paper.title}</h2>
+              <p className="hint">
+                {[paper.authors, paper.year, paper.journal, paper.doi].filter(Boolean).join(' · ')}
+              </p>
+              <h3>
+                {row.text
+                  ? l('已提取文字', 'Extracted text')
+                  : paper.abstract
+                    ? l('仅摘要', 'Abstract only')
+                    : l('仅题录', 'Metadata only')}
+              </h3>
+              <p>{row.text || paper.abstract || l('暂无可读全文。', 'Full text is unavailable.')}</p>
+            </article>
+          )}
+        </div>
+        {panelExtras && (
+          <aside className="study-reader-side">
+            <Button size="icon" variant="ghost" aria-label={l('关闭对照区', 'Close comparison')} onClick={dismiss}>
+              <关闭图标 />
+            </Button>
+            {panel === 'text' ? (
+              <StudyPageText
+                key={current}
+                row={row}
+                doc={doc}
+                onText={onText}
+                ocr={ocr}
+                onClip={onClip}
+                close={dismiss}
+              />
+            ) : (
+              <StudyTranslation
+                paper={paper}
+                page={current}
+                marks={marks}
+                ask={ask}
+                onClip={onClip}
+                locate={(n, q) => go(n, q)}
+              />
+            )}
+          </aside>
+        )}
+        {selection && (
+          <ClipBar key={selection.page + ':' + selection.text} clip={selection} send={onClip} close={closeSelection} />
+        )}
+      </div>
+      <div className="study-reader-status">
+        <span>{currentTitle}</span>
+        {crop ? (
+          <Button variant="text" size="sm" onClick={toggleCrop}>
+            {l('拖动框选图表 · 取消', 'Drag over a figure · Cancel')}
+          </Button>
+        ) : notice ? (
+          <span role="status">{notice}</span>
+        ) : (
+          hasPages && (
+            <Button variant="text" size="xs" onClick={() => openPanel('text')}>
+              {row.origin === 'ocr'
+                ? l('OCR · 核对原图', 'OCR · Check original')
+                : row.origin === 'edited'
+                  ? l('已校正', 'Edited')
+                  : row.text
+                    ? l('原生文本', 'Native text')
+                    : doc
+                      ? l('无文字 · 识别当前页', 'No text · Run OCR')
+                      : l('查看材料', 'View material')}
+            </Button>
+          )
+        )}
+      </div>
+    </section>
+  )
+}

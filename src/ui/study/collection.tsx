@@ -1,0 +1,856 @@
+import { useMemo, useState } from 'react'
+import { Button } from '../primitives.js'
+import {
+  PDF文件图标,
+  上传图标,
+  文件夹描边图标,
+  时钟图标,
+  研究文稿图标,
+  搜索图标,
+  加号图标,
+  星图标,
+  铅笔图标,
+  网页图标,
+  文本文件图标,
+  下载图标,
+} from '../icons.js'
+import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
+import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
+import { duplicateIndex } from './duplicates.js'
+import { downloadText } from './storage.js'
+import type { StudyPaper, StudyMark } from './types.js'
+
+export function EditPaper({
+  original,
+  save,
+  close,
+}: {
+  original: StudyPaper
+  save: (p: StudyPaper) => void
+  close: () => void
+}) {
+  const [draft, change] = useState(original)
+  const [tags, edit] = useState(original.tags.join(', '))
+  return (
+    <Modal title={x('编辑题录', 'Edit reference')} close={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (draft.title.trim()) {
+            save({
+              // OCR and annotations can finish while the metadata editor is open.
+              ...original,
+              authors: draft.authors,
+              year: draft.year,
+              doi: draft.doi,
+              abstract: draft.abstract,
+              journal: draft.journal ?? '',
+              title: draft.title.trim(),
+              tags: tags
+                .split(/[,，]/)
+                .map((v) => v.trim())
+                .filter(Boolean),
+            })
+            close()
+          }
+        }}
+      >
+        <label>
+          {x('题名', 'Title')}
+          <input
+            autoFocus
+            required
+            value={draft.title}
+            maxLength={1000}
+            onChange={(e) => change({ ...draft, title: e.target.value })}
+          />
+        </label>
+        <label>
+          {x('作者', 'Authors')}
+          <input value={draft.authors} onChange={(e) => change({ ...draft, authors: e.target.value })} />
+        </label>
+        <div className="study-row">
+          <label>
+            {x('年份', 'Year')}
+            <input value={draft.year} onChange={(e) => change({ ...draft, year: e.target.value })} />
+          </label>
+          <label>
+            {x('期刊', 'Journal')}
+            <input value={draft.journal ?? ''} onChange={(e) => change({ ...draft, journal: e.target.value })} />
+          </label>
+        </div>
+        <label>
+          DOI
+          <input value={draft.doi} onChange={(e) => change({ ...draft, doi: e.target.value })} />
+        </label>
+        <label>
+          {x('标签，用逗号分开', 'Tags, separated by commas')}
+          <input value={tags} onChange={(e) => edit(e.target.value)} />
+        </label>
+        <label>
+          {x('摘要', 'Abstract')}
+          <textarea value={draft.abstract} rows={6} onChange={(e) => change({ ...draft, abstract: e.target.value })} />
+        </label>
+        <div className="study-actions">
+          <Button type="submit" variant="primary">
+            {x('保存题录', 'Save')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+interface MarksProps {
+  marks: StudyMark[]
+  papers: StudyPaper[]
+  go: (id: string, page: number, text?: string) => void
+  edit: (m: StudyMark, remove?: boolean) => void
+  hand: (m: StudyMark, kind: 'pin' | 'quote') => void
+}
+export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
+  const [q, search] = useState(''),
+    [kind, filter] = useState('')
+  const [current, change] = useState<StudyMark>()
+  const items = marks.filter(
+    (m) =>
+      (!kind || m.kind === kind) &&
+      [m.text, m.note, papers.find((p) => p.id === m.paperId)?.title].some((t) =>
+        t?.toLowerCase().includes(q.toLowerCase()),
+      ),
+  )
+  return (
+    <section className="study-book">
+      <div className="study-row">
+        <input
+          type="search"
+          placeholder={x('查找摘录和笔记', 'Search notes')}
+          value={q}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select aria-label={x('类型', 'Type')} value={kind} onChange={(e) => filter(e.target.value)}>
+          <option value="">
+            {x('全部', 'All')} · {marks.length}
+          </option>
+          {[...new Set(marks.map((m) => m.kind))].map((k) => (
+            <option value={k} key={k}>
+              {kindLabel(k)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!items.length && (
+        <p className="study-caption">
+          {x(
+            '在原文中选取文字或裁取图表，保存后就能在这里回看。',
+            'Select text or capture a figure while reading to start a notebook.',
+          )}
+        </p>
+      )}
+      {items.map((m) => {
+        const paper = papers.find((p) => p.id === m.paperId)
+        if (!paper) return null
+        const stale = m.kind !== 'figure' && sourceStale(paper, m.page, m.text)
+        return (
+          <article key={m.id}>
+            <div className="study-row">
+              <strong>{kindLabel(m.kind)}</strong>
+              <Button variant="ghost" size="sm" onClick={() => change(m)}>
+                <铅笔图标 />
+                {x('编辑', 'Edit')}
+              </Button>
+            </div>
+            <button className="study-source" onClick={() => go(paper.id, m.page, m.text)}>
+              {goLabel(m.page)} · {paper.title}
+            </button>
+            {stale && <small className="study-warn">{x('原句未匹配，请复核', 'Quote changed. Check source.')}</small>}
+            {m.image && <img src={m.image} alt={m.text} />}
+            <blockquote>{m.text}</blockquote>
+            {m.note && <p>{m.note}</p>}
+            {marks
+              .filter((other) => m.links?.includes(other.id) || other.links?.includes(m.id))
+              .map((other) => (
+                <Button
+                  key={other.id}
+                  variant="text"
+                  size="sm"
+                  onClick={() => go(other.paperId, other.page, other.text)}
+                >
+                  {kindLabel(other.kind)} · {goLabel(other.page)} {other.text.slice(0, 22)}
+                </Button>
+              ))}
+            <div className="study-actions">
+              <Button variant="outline" size="sm" onClick={() => hand(m, 'pin')}>
+                {x('在 IDE 旁看', 'Pin by IDE')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => hand(m, 'quote')}>
+                {x('带入分析', 'Use in analysis')}
+              </Button>
+            </div>
+          </article>
+        )
+      })}
+      {current && (
+        <Modal title={x('编辑摘录', 'Edit note')} close={() => change(undefined)}>
+          <blockquote>{current.text}</blockquote>
+          <label>
+            {x('类型', 'Type')}
+            <select
+              value={current.kind}
+              onChange={(e) => change({ ...current, kind: e.target.value as StudyMark['kind'] })}
+            >
+              {(['method', 'intro', 'result', 'figure', 'note', 'question', 'highlight', 'translation'] as const).map(
+                (k) => (
+                  <option key={k} value={k}>
+                    {kindLabel(k)}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
+            {x('我的笔记', 'My notes')}
+            <textarea
+              rows={6}
+              autoFocus
+              value={current.note ?? ''}
+              onChange={(e) => change({ ...current, note: e.target.value })}
+            />
+          </label>
+          {marks
+            .filter(
+              (m) =>
+                m.paperId === current.paperId && m.id !== current.id && (m.kind === 'figure' || m.kind === 'method'),
+            )
+            .map((m) => (
+              <label key={m.id} className="study-check">
+                <input
+                  type="checkbox"
+                  checked={current.links?.includes(m.id) ?? false}
+                  onChange={(e) =>
+                    change({
+                      ...current,
+                      links: e.target.checked
+                        ? [...(current.links ?? []), m.id]
+                        : (current.links?.filter((id) => id !== m.id) ?? []),
+                    })
+                  }
+                />
+                {x('关联', 'Link')} {kindLabel(m.kind)} · {goLabel(m.page)} {m.text.slice(0, 35)}
+              </label>
+            ))}
+          <div className="study-row">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                edit(current, true)
+                change(undefined)
+              }}
+            >
+              {x('移除摘录', 'Remove note')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                edit(current)
+                change(undefined)
+              }}
+            >
+              {x('保存', 'Save')}
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+export interface CollectionProps extends MarksProps {
+  upload: (folder?: boolean, attach?: string) => void
+  add: () => void
+  references: (paper: StudyPaper) => void
+  discover: (source: 'library' | 'OpenAlex') => void
+  topic: string
+  topics: string[]
+  choose: (name: string) => void
+  create: () => void
+  addToTopic: (name: string) => void
+  selected: string[]
+  select: (ids: string[]) => void
+  update: (paper: StudyPaper) => void
+  focus: string
+  setFocus: (id: string) => void
+  compare: (ids: string[]) => void
+  extract: () => void
+  screening: () => void
+  discuss: () => void
+  ocr: (id: string) => void
+  processing: boolean
+  pages: Record<string, number>
+  query: string
+  search: (v: string) => void
+  filter: string
+  setFilter: (v: string) => void
+}
+export function StudyCollection(props: CollectionProps) {
+  const {
+    papers,
+    marks,
+    go,
+    update,
+    topic,
+    topics,
+    choose,
+    selected,
+    select,
+    filter,
+    setFilter,
+    query,
+    search,
+    focus,
+    setFocus,
+  } = props
+  const [editing, edit] = useState<StudyPaper>()
+  const [reasons, rememberReason] = useState<Record<string, string>>({})
+  const [screen, setScreen] = useState('')
+  const [visible, more] = useState(80)
+  const [sort, order] = useState('recent')
+  const archive = filter === 'archive'
+  const notebook = filter === 'notes'
+  const active = papers.filter((p) => !p.archived)
+  const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
+  const duplicates = useMemo(() => duplicateIndex(papers), [papers])
+  const filtered = useMemo(
+    () =>
+      papers
+        .filter(
+          (p) =>
+            !!p.archived === archive &&
+            (!topic || p.topics?.includes(topic)) &&
+            (filter !== 'star' || p.starred) &&
+            (filter !== 'duplicates' || duplicates.ids.has(p.id)) &&
+            (filter !== 'recent' || props.pages[p.id]) &&
+            (filter !== 'incomplete' || !p.hasPdf || p.pages.some((pg) => !pg.text.trim())) &&
+            (!screen || (p.decisions?.findLast((d) => d.topic === topic)?.status ?? 'new') === screen) &&
+            matches(p, query),
+        )
+        .sort((a, b) =>
+          sort === 'year'
+            ? b.year.localeCompare(a.year)
+            : sort === 'title'
+              ? a.title.localeCompare(b.title)
+              : b.modified - a.modified,
+        ),
+    [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates],
+  )
+  const current = filtered.find((p) => p.id === focus) ?? filtered[0]
+  const reason = current ? (reasons[current.id] ?? '') : ''
+  const input = (v: string) => {
+    if (current) rememberReason((prev) => ({ ...prev, [current.id]: v }))
+  }
+  const markIds = new Set(filtered.map((p) => p.id))
+  const setScope = (value: string, name = '') => {
+    choose(name)
+    setFilter(value)
+    setScreen('')
+    more(80)
+    search('')
+    select([])
+  }
+  const toggle = (id: string) => select(selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id])
+  const items = [
+    { id: 'all', icon: <文件夹描边图标 />, title: x('全部文献', 'All papers'), count: active.length },
+    {
+      id: 'recent',
+      icon: <时钟图标 />,
+      title: x('最近阅读', 'Recently read'),
+      count: active.filter((p) => props.pages[p.id]).length,
+    },
+    { id: 'star', icon: <星图标 />, title: x('收藏', 'Favorites'), count: active.filter((p) => p.starred).length },
+    {
+      id: 'incomplete',
+      icon: <文本文件图标 />,
+      title: x('待补全文', 'Incomplete'),
+      count: active.filter((p) => !p.hasPdf || p.pages.some((pg) => !pg.text)).length,
+    },
+    {
+      id: 'notes',
+      icon: <研究文稿图标 />,
+      title: x('摘录与笔记', 'Notebook'),
+      count: marks.filter((m) => active.some((p) => p.id === m.paperId)).length,
+    },
+    ...(duplicates.ids.size || filter === 'duplicates'
+      ? [
+          {
+            id: 'duplicates',
+            icon: <搜索图标 />,
+            title: x('疑似重复', 'Possible duplicates'),
+            count: duplicates.ids.size,
+          },
+        ]
+      : []),
+    { id: 'archive', icon: <文件夹描边图标 />, title: x('已归档', 'Archived'), count: papers.length - active.length },
+  ]
+  const searchPages =
+    current && query.trim()
+      ? current.pages.filter((pg) => pg.text.toLowerCase().includes(query.trim().toLowerCase()))
+      : []
+  return (
+    <div className="study-library">
+      <nav className="study-shelf" aria-label={x('文献导航', 'Collections')}>
+        <Button variant="primary" size="action" onClick={() => props.upload()}>
+          <加号图标 />
+          {x('导入文献', 'Import papers')}
+        </Button>
+        <div className="study-navlist">
+          {items.map((item) => (
+            <button key={item.id} aria-pressed={!topic && filter === item.id} onClick={() => setScope(item.id)}>
+              {item.icon}
+              <span>{item.title}</span>
+              <small>{item.count}</small>
+            </button>
+          ))}
+        </div>
+        <div className="study-row">
+          <strong>{x('我的专题', 'Collections')}</strong>
+          <Button variant="ghost" size="icon" aria-label={x('新建专题', 'New collection')} onClick={props.create}>
+            <加号图标 />
+          </Button>
+        </div>
+        <div className="study-navlist">
+          {topics.map((t) => (
+            <button key={t} aria-pressed={topic === t} onClick={() => setScope('all', t)}>
+              <文件夹描边图标 />
+              <span>{t}</span>
+              <small>{active.filter((p) => p.topics?.includes(t)).length}</small>
+            </button>
+          ))}
+        </div>
+        <div className="study-secondary">
+          <Button variant="ghost" size="sm" onClick={() => props.discover('OpenAlex')}>
+            <网页图标 />
+            {x('在线检索', 'Online search')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => props.discover('library')}>
+            <文件夹描边图标 />
+            {x('馆藏与 Zotero', 'Libraries & Zotero')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => props.upload(true)}>
+            <上传图标 />
+            {x('导入文件夹', 'Import folder')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={props.add}>
+            <铅笔图标 />
+            {x('手动录入题录', 'Add reference')}
+          </Button>
+        </div>
+      </nav>
+      <main className="study-table">
+        <div className="study-head">
+          <h2>
+            {topic || items.find((i) => i.id === filter)?.title} <small>{filtered.length}</small>
+          </h2>
+          {!notebook && (
+            <label className="study-search">
+              <搜索图标 />
+              <input
+                type="search"
+                placeholder={x('搜索题名、作者、标签或全文', 'Search title, author, tag or text')}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+        {notebook ? (
+          <Notebook {...props} marks={marks.filter((m) => markIds.has(m.paperId))} />
+        ) : (
+          <>
+            <div className="study-filters">
+              <select
+                value={screen}
+                aria-label={x('筛选决定', 'Screening')}
+                onChange={(e) => setScreen(e.target.value)}
+              >
+                <option value="">{x('筛选状态', 'Screening')}</option>
+                <option value="new">{x('未筛选', 'Unscreened')}</option>
+                <option value="include">{x('已纳入', 'Included')}</option>
+                <option value="unsure">{x('待定', 'Pending')}</option>
+                <option value="exclude">{x('已排除', 'Excluded')}</option>
+              </select>
+              <select value={sort} aria-label={x('排序', 'Sort')} onChange={(e) => order(e.target.value)}>
+                <option value="recent">{x('最近更新', 'Recently updated')}</option>
+                <option value="year">{x('发表年份', 'Year')}</option>
+                <option value="title">{x('标题', 'Title')}</option>
+              </select>
+              {filtered.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => select(selected.length ? [] : filtered.map((p) => p.id))}
+                >
+                  {selected.length ? x('清除选择', 'Clear selection') : x('选择全部', 'Select all')}
+                </Button>
+              )}
+            </div>
+            {selected.length > 0 && (
+              <div className="study-bulk">
+                <strong>
+                  {x('已选', 'Selected')} {selected.length}
+                </strong>
+                <select
+                  value=""
+                  aria-label={x('加入专题', 'Add to collection')}
+                  onChange={(e) => {
+                    const name = e.target.value
+                    if (name === '__new__') props.create()
+                    else if (name) props.addToTopic(name)
+                  }}
+                >
+                  <option value="">{x('加入专题', 'Add to collection')}</option>
+                  {topics.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                  <option value="__new__">{x('新建专题', 'New collection')}</option>
+                </select>
+                {selected.length === 2 && selected.every((id) => papers.find((p) => p.id === id)?.hasPdf) && (
+                  <Button size="sm" onClick={() => props.compare(selected)}>
+                    {x('双篇对照', 'Compare')}
+                  </Button>
+                )}
+                {!archive && (
+                  <Button size="sm" variant="outline" onClick={props.screening}>
+                    {x('专题筛选', 'Screen')}
+                  </Button>
+                )}
+                {!archive && selected.length > 1 && (
+                  <Button size="sm" variant="outline" onClick={props.discuss}>
+                    {x('跨篇提问', 'Ask selected')}
+                  </Button>
+                )}
+                {!archive && (
+                  <Button variant="primary" size="sm" onClick={props.extract}>
+                    {x('对照提取', 'Extract')}
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className="study-list">
+              {filtered.slice(0, visible).map((p) => {
+                const d = decision(p)
+                return (
+                  <div key={p.id} className="study-row-paper" data-current={current?.id === p.id}>
+                    <input
+                      aria-label={x('选择 ', 'Select ') + p.title}
+                      type="checkbox"
+                      checked={selected.includes(p.id)}
+                      onChange={() => toggle(p.id)}
+                    />
+                    <button onClick={() => setFocus(p.id)} onDoubleClick={() => go(p.id, props.pages[p.id] ?? 1)}>
+                      <span className="study-row-title">
+                        {p.starred && <星图标 />}
+                        {p.title}
+                      </span>
+                      <span>
+                        {[p.authors, p.year, p.journal].filter(Boolean).join(' · ') ||
+                          x('作者与年份待补充', 'No author or year yet')}
+                      </span>
+                      <small>
+                        {coverage(p)} {p.tags.map((t) => ' · ' + t)}{' '}
+                        {d &&
+                          ' · ' +
+                            (d.status === 'include'
+                              ? x('纳入', 'Included')
+                              : d.status === 'exclude'
+                                ? x('排除', 'Excluded')
+                                : x('待定', 'Pending'))}
+                      </small>
+                    </button>
+                    <Button variant="ghost" size="sm" onClick={() => go(p.id, props.pages[p.id] ?? 1)}>
+                      {p.hasPdf ? x('精读', 'Read') : x('查看', 'View')}
+                    </Button>
+                  </div>
+                )
+              })}
+              {filtered.length > visible && (
+                <Button onClick={() => more(visible + 80)}>{x('显示更多', 'Show more')}</Button>
+              )}
+              {!filtered.length && (
+                <div className="study-welcome">
+                  <div className="study-motif">
+                    <研究文稿图标 />
+                  </div>
+                  <h2>
+                    {!papers.length
+                      ? x('从一篇文献开始', 'Start with a paper')
+                      : x('没有符合条件的文献', 'No matching papers')}
+                  </h2>
+                  <p>
+                    {x(
+                      '将 PDF 或题录拖到这里，或从电脑选择文件。',
+                      'Drop PDFs and references here, or browse your computer.',
+                    )}
+                  </p>
+                  <div className="study-actions">
+                    <Button variant="outline" onClick={() => props.upload()}>
+                      <上传图标 />
+                      {x('选择文件', 'Choose files')}
+                    </Button>
+                    <Button variant="ghost" onClick={() => props.discover('OpenAlex')}>
+                      <网页图标 />
+                      {x('检索题名或 DOI', 'Search title or DOI')}
+                    </Button>
+                  </div>
+                  <small>PDF · BibTeX · RIS · CSL JSON · Zotero JSON</small>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+      {!notebook && current && (
+        <aside key={current.id} className="study-detail">
+          <div className="study-row">
+            <strong>{x('文献详情', 'Reference details')}</strong>
+            <div className="study-actions">
+              <Button
+                aria-label={x('切换收藏', 'Toggle favorite')}
+                aria-pressed={!!current.starred}
+                variant="ghost"
+                size="icon"
+                onClick={() => update({ ...current, starred: !current.starred })}
+              >
+                <星图标 />
+              </Button>
+              <Button
+                aria-label={x('编辑题录', 'Edit reference')}
+                variant="ghost"
+                size="icon"
+                onClick={() => edit(current)}
+              >
+                <铅笔图标 />
+              </Button>
+            </div>
+          </div>
+          <h3>{current.title}</h3>
+          {duplicates.ids.has(current.id) && (
+            <section>
+              <strong>{x('疑似重复', 'Possible duplicates')}</strong>
+              <p>
+                {x(
+                  'DOI 相同，或题名与年份相同。核对版本后可分别保留或归档。',
+                  'Same DOI or title and year. Check the versions before archiving.',
+                )}
+              </p>
+              {duplicates
+                .related(current)
+                .slice(0, 10)
+                .map((other) => (
+                  <Button
+                    key={other.id}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setScope('duplicates')
+                      setFocus(other.id)
+                    }}
+                  >
+                    {x('核对', 'Check')} · {other.title.slice(0, 34)} · {coverage(other)}
+                  </Button>
+                ))}
+            </section>
+          )}
+          <p>{[current.authors, current.year, current.journal, current.doi].filter(Boolean).join(' · ')}</p>
+          <div className="study-actions">
+            <Button size="sm" variant="primary" onClick={() => go(current.id, props.pages[current.id] ?? 1)}>
+              <PDF文件图标 />
+              {props.pages[current.id] ? x('继续阅读', 'Resume') : x('打开精读', 'Open reader')}
+            </Button>
+            {!current.hasPdf ? (
+              <Button size="sm" onClick={() => props.upload(false, current.id)}>
+                {x('补充 PDF', 'Attach PDF')}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => update({ ...current, progress: current.progress === 'read' ? 'reading' : 'read' })}
+              >
+                {current.progress === 'read' ? x('已读', 'Read') : x('标为已读', 'Mark read')}
+              </Button>
+            )}
+          </div>
+          <section>
+            <strong>{x('解析情况', 'Parsing')}</strong>
+            <p>
+              {coverage(current)} · OCR {current.pages.filter((pg) => pg.origin === 'ocr').length}
+            </p>
+            {current.hasPdf && current.pages.some((pg) => pg.text.length <= 32 && pg.origin === 'native') && (
+              <Button size="sm" variant="outline" disabled={props.processing} onClick={() => props.ocr(current.id)}>
+                {x('本机 OCR 空白及少字页', 'OCR sparse pages locally')}
+              </Button>
+            )}
+            {current.edits?.length ? (
+              <details>
+                <summary>
+                  {x('文本更正记录', 'Text revisions')} · {current.edits.length}
+                </summary>
+                {current.edits.map((item, i) => (
+                  <p key={i}>
+                    {goLabel(item.page)} · {new Date(item.at).toLocaleString()}
+                    <br />
+                    {item.before.slice(0, 120)} → {item.after.slice(0, 120)}
+                  </p>
+                ))}
+              </details>
+            ) : null}
+            {searchPages.slice(0, 12).map((pg) => {
+              const at = pg.text.toLowerCase().indexOf(query.trim().toLowerCase())
+              return (
+                <button className="study-hit" key={pg.page} onClick={() => go(current.id, pg.page, query.trim())}>
+                  <strong>{goLabel(pg.page)}</strong> {pg.text.slice(Math.max(0, at - 36), at + 70)}
+                </button>
+              )
+            })}
+          </section>
+          <section>
+            <strong>
+              {x('筛选决定', 'Screening')} · {topic || x('全部文献', 'All')}
+            </strong>
+            <input
+              placeholder={x('记录理由', 'Decision reason')}
+              value={reason}
+              onChange={(e) => input(e.target.value)}
+            />
+            <div className="study-actions">
+              {(['include', 'unsure', 'exclude'] as const).map((status) => (
+                <Button
+                  key={status}
+                  size="sm"
+                  variant={decision(current)?.status === status ? 'primary' : 'outline'}
+                  onClick={() => {
+                    update(reviewDecision(current, topic, status, reason))
+                    input('')
+                  }}
+                >
+                  {status === 'include'
+                    ? x('纳入', 'Include')
+                    : status === 'exclude'
+                      ? x('排除', 'Exclude')
+                      : x('待定', 'Pending')}
+                </Button>
+              ))}
+            </div>
+            {decision(current) && (
+              <p>
+                {decision(current)?.reason}{' '}
+                <Button
+                  size="xs"
+                  variant="text"
+                  onClick={() =>
+                    update({ ...current, decisions: current.decisions!.filter((d) => d !== decision(current)) })
+                  }
+                >
+                  {x('撤销决定', 'Undo decision')}
+                </Button>
+              </p>
+            )}
+          </section>
+          <Button size="sm" variant="outline" onClick={() => props.references(current)}>
+            {x('库内引文线索', 'DOI connections')}
+          </Button>
+          {!!current.transfers?.length && (
+            <details>
+              <summary>
+                {x('交给分析的记录', 'Staged references')} · {current.transfers.length}
+              </summary>
+              {current.transfers
+                .slice()
+                .reverse()
+                .map((transfer, i) => (
+                  <button key={i} className="study-hit" onClick={() => go(current.id, transfer.page)}>
+                    {goLabel(transfer.page)} · {transfer.project} / {transfer.session} ·{' '}
+                    {new Date(transfer.at).toLocaleString()}
+                  </button>
+                ))}
+              <small>{x('仅表示已传到工作台，不代表采用或执行。', 'Staged only, not evidence of execution.')}</small>
+            </details>
+          )}
+          {current.abstract && (
+            <section>
+              <strong>{x('摘要', 'Abstract')}</strong>
+              <p>{current.abstract}</p>
+            </section>
+          )}
+          {current.hasPdf && (
+            <section>
+              {current.pages
+                .filter((pg) => pg.heading && chapterOf(pg.heading))
+                .slice(0, 8)
+                .map((pg) => (
+                  <button key={pg.page} className="study-hit" onClick={() => go(current.id, pg.page)}>
+                    {goLabel(pg.page)} · {pg.heading}
+                  </button>
+                ))}
+            </section>
+          )}
+          <div className="study-actions">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                downloadText(
+                  'reference.json',
+                  'application/json',
+                  JSON.stringify(
+                    [
+                      {
+                        title: current.title,
+                        author: current.authors ? [{ literal: current.authors }] : [],
+                        year: current.year,
+                        DOI: current.doi,
+                        abstract: current.abstract,
+                        tags: current.tags,
+                        publicationTitle: current.journal,
+                      },
+                    ],
+                    null,
+                    2,
+                  ),
+                )
+              }
+            >
+              <下载图标 />
+              {x('导出题录', 'Export reference')}
+            </Button>
+            {topic && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => update({ ...current, topics: current.topics?.filter((t) => t !== topic) ?? [] })}
+              >
+                {x('移出专题', 'Remove from collection')}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                select(selected.filter((id) => id !== current.id))
+                update({ ...current, archived: !current.archived })
+              }}
+            >
+              {archive ? x('恢复到文献库', 'Restore') : x('归档', 'Archive')}
+            </Button>
+          </div>
+        </aside>
+      )}
+      {editing && (
+        <EditPaper
+          original={papers.find((p) => p.id === editing.id) ?? editing}
+          close={() => edit(undefined)}
+          save={update}
+        />
+      )}
+    </div>
+  )
+}

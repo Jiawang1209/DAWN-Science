@@ -5,7 +5,7 @@ import { SelectionActions } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
 import { type SelectionQuote } from '../protocol/selection-quotes.js'
 import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
-import { $selectionQuotes, $selectionQuoteJump, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
+import { $selectionQuotes, $selectionQuoteJump, duplicateStudyImage, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
 import { $plotAttachments, setPlotAttachment, withPlot, splitPlot } from './plot-attachment.js'
 import { originalQuestion } from "./research-rules.js"
 import { splitLinkedScriptPrompt } from "./code-editor-ai.js"
@@ -4351,7 +4351,7 @@ export function ConversationView({
     if (图.length === 0) return
     设待发图((前) => [
       ...前,
-      ...图.map((x): 待发的图 =>
+      ...图.filter(x => !duplicateStudyImage(x, 前)).map((x): 待发的图 =>
         x.from === "path"
           ? { ...x, 名: 基名(x.path) }
           : { ...x, 名: "粘贴的图片", 预览: `data:${x.mimeType};base64,${x.data}` },
@@ -5340,6 +5340,10 @@ export function ConversationView({
            * `/plan 问题` = 打开开关 + 发「问题」；只打 `/plan` = 只打开开关。
            * 这类会话没有先出方案（D7）→ 说原因、字留在框里，不悄悄按普通方式发出去。
            */
+          if (selectionQuotes.some(q => q.source.kind === "literature") && (plotAttachment || /<!-- dawn-(?:run|script-edit):/.test(text))) {
+            设发送出错(t("请将文献引用与绘图、脚本请求分开发送，草稿已保留"))
+            return
+          }
           if (plotAttachment && (text.startsWith("/") || /<!-- dawn-(?:run|script-edit):/.test(text))) {
             设发送出错(t("请先移除引用，再发送命令或其他脚本请求"))
             return

@@ -1,0 +1,313 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useStore } from '@nanostores/react'
+import { atom } from 'nanostores'
+import type { LiteratureReference, LiteratureTarget } from '../protocol/literature-window.js'
+import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
+import { $activeSessionId } from './state/view.js'
+import { stageSelectionQuestion } from './state/selection-quotes.js'
+import { fail } from './state/sync.js'
+import { Button } from './primitives.js'
+import { t, tf } from './i18n/index.js'
+
+export function LiteratureIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 6C9 4 5.5 3.8 2 4.5V19c3.5-.7 7-.5 10 1.5 3-2 6.5-2.2 10-1.5V4.5c-3.5-.7-7-.5-10 1.5Zm0 0v14" />
+    </svg>
+  )
+}
+
+interface Entry {
+  id: string
+  scope: string
+  script?: string | undefined
+  item: LiteratureReference
+}
+
+export function incomingReference(
+  entries: readonly Entry[],
+  scope: string,
+  script: string | undefined,
+  item: LiteratureReference,
+): Entry[] {
+  const entry = { id: crypto.randomUUID(), scope, script: item.kind === 'pin' ? script : undefined, item }
+  const rest = entries.filter(
+    (previous) =>
+      !(
+        previous.scope === scope &&
+        previous.script === entry.script &&
+        previous.item.paperId === item.paperId &&
+        previous.item.page === item.page &&
+        previous.item.text === item.text &&
+        previous.item.image === item.image &&
+        previous.item.kind === item.kind
+      ),
+  )
+  if (rest.length >= 40 || rest.reduce((n, e) => n + (e.item.image?.length ?? 0), item.image?.length ?? 0) > 24_000_000)
+    throw Error(t("工作台的文献参考已满，请先移除不再使用的材料"))
+  return [entry, ...rest]
+}
+
+/** Keep navigation and drafts untouched on receipt. Only the explicit
+ * accept action stages a quote using the existing reversible selection UI. */
+export function acceptLiterature(sessionId: string, item: LiteratureReference) {
+  if (sessionId !== $activeSessionId.get()) throw Error(t("目标会话已变化，请重新确认"))
+  const label = item.title.slice(0, 160) + ' · ' + (item.page ? tf("第 {0} 页", item.page) : t("文献摘要"))
+  const image = item.image?.startsWith('data:image/png;base64,')
+    ? { data: item.image.slice('data:image/png;base64,'.length), mimeType: 'image/png' }
+    : undefined
+  stageSelectionQuestion(
+    sessionId,
+    {
+      id: crypto.randomUUID(),
+      text: item.text,
+      source: { kind: 'literature', label, literature: { paperId: item.paperId, page: item.page } },
+    },
+    undefined,
+    image,
+  )
+}
+
+const noScripts = atom<Readonly<Record<string, string>>>({})
+
+export function useLiteratureHandoff(
+  editor: CodeEditorStore,
+  scope: EditorScope | undefined,
+  title: string | undefined,
+  project: string,
+  editing: boolean,
+  remote: boolean,
+) {
+  const bridge = window.literatureHost
+  const [active, setActive] = useState(false)
+  const [entries, setEntries] = useState<Entry[]>([])
+  const inbox = useRef(entries)
+  const [expanded, setExpanded] = useState<string>()
+  const [pins, setPins] = useState<Record<string, string>>({})
+  const sessionId = scope?.sessionId
+  const key = sessionId && scope?.kind && scope.kind !== 'pty' ? scope.key : undefined
+  // Subscribe to tab activation only, never the live document/keystroke stream.
+  const scripts = useStore(active || entries.length ? editor.$active : noScripts)
+  const script = key && editing ? scripts[key] : undefined
+  const pinScope = JSON.stringify([key, script])
+  const pinned = pins[pinScope]
+  const setPinned = (id?: string) =>
+    setPins((old) => {
+      const next = { ...old }
+      if (id) next[pinScope] = id
+      else delete next[pinScope]
+      return next
+    })
+  const token = useMemo(() => (key && active ? crypto.randomUUID() : undefined), [active, key, script])
+  const current = entries.filter((entry) => entry.scope === key && (!entry.script || entry.script === script))
+
+  function update(next: Entry[]) {
+    inbox.current = next
+    setEntries(next)
+  }
+  useLayoutEffect(() => bridge?.onActive(setActive), [bridge])
+  useLayoutEffect(() => {
+    if (!bridge || !active) return
+    const destination: LiteratureTarget | null = token
+      ? {
+          id: token,
+          project: project.slice(0, 200),
+          remote,
+          title: (title || t("新会话")).slice(0, 200),
+        }
+      : null
+    void bridge.setTarget(destination).catch(fail)
+    return bridge.onReceive((id, item) => {
+      if (
+        !key ||
+        !sessionId ||
+        !token ||
+        id !== token ||
+        sessionId !== $activeSessionId.get() ||
+        (editing && editor.$active.get()[key] !== script)
+      )
+        throw Error(t("目标会话已变化，请重新确认"))
+      const next = incomingReference(inbox.current, key, script, item)
+      update(next)
+      if (item.kind === 'pin') setPinned(next[0]!.id)
+    })
+  }, [bridge, active, token, title, project, remote, key, sessionId, editing, editor, script])
+  const selected = current.find((entry) => entry.id === pinned)
+  const entry = current.find((row) => row.id === expanded)
+  const close = () => setExpanded(undefined)
+  const remove = (row: Entry) => {
+    update(inbox.current.filter((candidate) => candidate.id !== row.id))
+    if (pinned === row.id) setPinned(undefined)
+    if (expanded === row.id) close()
+  }
+  const accept = (row: Entry) => {
+    if (!sessionId) return
+    try {
+      acceptLiterature(sessionId, row.item)
+      if (row.item.kind === 'quote') remove(row)
+      close()
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const display = (row: Entry, beside: boolean) => (
+    <ReferencePanel
+      key={row.id}
+      row={row}
+      list={current}
+      remote={remote}
+      beside={beside}
+      onPick={(next) => (beside ? setPinned(next.id) : setExpanded(next.id))}
+      onAccept={() => accept(row)}
+      onRemove={() => remove(row)}
+      onPin={
+        editing && !beside
+          ? () => {
+              setPinned(row.id)
+              close()
+            }
+          : undefined
+      }
+      onClose={beside ? () => setPinned(undefined) : close}
+    />
+  )
+  return {
+    inbox: current.length ? (
+      <>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={!!entry}
+          data-tooltip={t("查看待接收的文献参考")}
+          onClick={() => (entry ? close() : setExpanded(current[0]!.id))}
+        >
+          <LiteratureIcon />
+          {tf("文献参考 {0}", current.length)}
+        </Button>
+        {entry && createPortal(display(entry, false), document.body)}
+      </>
+    ) : null,
+    sidecar: selected && editing ? display(selected, true) : null,
+  }
+}
+
+function ReferencePanel({
+  row,
+  list,
+  remote,
+  beside,
+  onPick,
+  onAccept,
+  onPin,
+  onRemove,
+  onClose,
+}: {
+  row: Entry
+  list: Entry[]
+  remote: boolean
+  beside: boolean
+  onPick: (entry: Entry) => void
+  onAccept: () => void
+  onPin: (() => void) | undefined
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const place = list.indexOf(row)
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (beside) return
+    const previous = document.activeElement
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target) && !previous?.contains(event.target))
+        onClose()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    ref.current?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      if (previous instanceof HTMLElement && previous.isConnected && !previous.closest('[inert], [hidden]'))
+        previous.focus({ preventScroll: true })
+    }
+  }, [beside])
+  const item = row.item
+  return (
+    <section
+      ref={ref}
+      className={beside ? 'lit-sidecar' : 'lit-inbox'}
+      tabIndex={-1}
+      aria-label={beside ? t("IDE 文献旁读") : t("待接收的文献参考")}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+    >
+      <div className="lit-actions">
+        <strong title={item.title}>{item.title}</strong>
+        <span>{item.page ? tf("第 {0} 页", item.page) : t("文献摘要")}</span>
+        <Button variant="ghost" size="icon" aria-label={t("收起文献参考")} onClick={onClose}>
+          ×
+        </Button>
+      </div>
+      <div className="lit-quote">
+        {item.image && <img src={item.image} alt={item.title} />}
+        {item.text}
+      </div>
+      <div className="lit-actions">
+        {list.length > 1 && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("上一条文献参考")}
+              onClick={() => onPick(list[(place + list.length - 1) % list.length]!)}
+            >
+              ‹
+            </Button>
+            <span>
+              {place + 1} / {list.length}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("下一条文献参考")}
+              onClick={() => onPick(list[(place + 1) % list.length]!)}
+            >
+              ›
+            </Button>
+          </>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => void window.literatureHost?.open({ paperId: item.paperId, page: item.page }).catch(fail)}
+        >
+          {t("回文献原页")}
+        </Button>
+        {onPin && (
+          <Button variant="ghost" size="sm" onClick={onPin}>
+            {t("在 IDE 旁看")}
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={onAccept}>
+          {remote ? t("加入远程会话草稿") : t("加入会话草稿")}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onRemove}>
+          {t("移除此条参考")}
+        </Button>
+      </div>
+    </section>
+  )
+}

@@ -81,6 +81,7 @@ export interface Actions {
   /** 直接开到设置里的某一类（2026-08-23，扩展那五屏从侧栏并进设置之后，⌘K 仍要一步到位） */
   openSettingsSection(id: string): void
   showConversation(): void
+  openLiterature?: (() => void) | undefined
   showProjectPanel(): void
   /** 与侧栏共用位置选择弹窗。 */
   newTask(): void
@@ -360,6 +361,13 @@ export function buildCommands(ctx: CommandContext): Command[] {
   })
 
   // ── 视图 ─────────────────────────────────────────────────────────
+  if (actions.openLiterature) out.push({
+    id: "view.literature",
+    title: t("在独立窗口打开文献模式"),
+    group: "视图",
+    keywords: "literature paper study PDF 文献 论文 阅读",
+    run: actions.openLiterature,
+  })
   if (ctx.view !== "conversation") {
     out.push({
       id: "view.conversation",

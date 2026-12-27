@@ -9,7 +9,8 @@ import {focusQuotedComposer} from './focus-quoted-composer.js'
 import {PdfReadingProvider,requestPdfJump} from './pdf-reading-context.js'
 import { selectionNavigation } from './selection-navigation.js'
 import type { SelectionQuote } from '../protocol/selection-quotes.js'
-import { $selectionQuoteJump, addSelectionQuote, stageSelectionQuestion } from './state/selection-quotes.js'
+import { useLiteratureHandoff } from './literature-handoff.js'
+import { $selectionQuotes, $selectionQuoteJump, addSelectionQuote, stageSelectionQuestion } from './state/selection-quotes.js'
 import { resolveWorkbenchLayout, readWorkbenchProportions, saveWorkbenchProportions } from './workbench-layout.js'
 import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
@@ -3986,6 +3987,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     owner: browserOwner, sessionId, kind: session?.kind,
     label: 文件所在?.label ?? t("本机"), cwd: 文件所在 ? 文件所在.cwd : 当前工作区路径,
   } : undefined
+  const literature = useLiteratureHandoff(codeEditor, editorScope, session?.title,
+    session?.remote?.label ?? projects.find(row => row.projectId === session?.projectId)?.name ?? t("本机"),
+    editing, !!session?.remote)
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
   }, [pinnedScope, editorScope?.key])
@@ -4671,6 +4675,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       /** 掀开／收起底部终端。**与 composer 上那颗是同一个动作** */
       toggleDock: () => toggleDock(),
       showConversation: () => setView("conversation"),
+      openLiterature: window.literatureHost ? () => void window.literatureHost!.open().catch(fail) : undefined,
       /** 概览住在坞里了（2026-08-20）。命令面板这条打开坞的那一格 */
       showProjectPanel: () => {
         // 设置栏开着时这一列归设置——不先让它让开，坞就只在状态里开着（2026-09-16）
@@ -4912,7 +4917,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       切到: (id, project) => { navigation.commit(() => route.切到(id, project)) },
       说没了: () => { if (navigation.current()) route.说没了() },
     }
-    if (source.kind === "pdf" && source.pdf) {
+    if (source.kind === "literature" && source.literature) {
+      void window.literatureHost?.open(source.literature).catch(fail)
+    } else if (source.kind === "pdf" && source.pdf) {
       requestPdfJump(source.pdf)
     } else if (source.kind === "terminal" && source.terminalId) {
       void (async () => {
@@ -6045,6 +6052,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           * 自己也没了，这个能力就只剩一条藏在别处的出路。
           * 顶栏横跨整个窗口，**开着关着都在同一个位置**。
           */}
+        {appPage === 'workbench' && !(向导中 && !跳过向导) && literature.inbox}
         <DockSwitch
           onIDE={editorScope ? toggleIDE : undefined}
           editing={editing}
@@ -6618,6 +6626,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 prepareMessage={session.kind === "native" && editorScope ? text => {
                   if (parseBotCommand(text)) return text
                   if (editorScopeRef.current?.key !== editorScope.key) throw new Error(t("会话工作区已变化，请在当前会话重新发送"))
+                  // A literature question is scoped to the chosen evidence.
+                  // Do not implicitly include unsaved scripts or recent plots.
+                  if ($selectionQuotes.get()[session.sessionId]?.some(q => q.source.kind === "literature")) return text
                   const recent = results && recentPlotMessage(results, text)
                   if (recent !== undefined) return recent
                   const prepared = codeEditor.prepareLinkedEdit(editorScope.key, text)
@@ -6921,6 +6932,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                 onInterrupt={language => sessionId ? client.get('interruptKernel', { sessionId, language }) : Promise.reject(new Error(t("没有会话，跑不了")))}
               />
               </Suspense>
+              {literature.sidecar}
           </RightDock>}
           {rightDockTenant !== "code" && <RightDock
             floating={floatingTool}

@@ -1,0 +1,52 @@
+import { z } from 'zod'
+
+const page = z.number().int().nonnegative().max(100_000)
+const paperId = z.string().min(1).max(512)
+export const literatureOpen = z
+  .object({
+    // Passed by the analysis renderer from an already-authorized preview. A
+    // path is only a display name. It grants no new filesystem access.
+    base64: z.string().min(1).max(140_000_000).optional(),
+    path: z.string().max(4096).optional(),
+    page: page.optional(),
+    paperId: paperId.optional(),
+  })
+  .strict()
+  .refine((value) => value.paperId || (value.base64 && value.page !== 0))
+export const literatureTarget = z
+  .object({
+    id: z.uuid(),
+    title: z.string().max(200),
+    project: z.string().max(200),
+    remote: z.boolean(),
+  })
+  .strict()
+export const literatureReference = z
+  .object({
+    title: z.string().min(1).max(1000),
+    paperId,
+    page,
+    text: z.string().min(1).max(20_000),
+    kind: z.enum(['pin', 'quote']),
+    image: z
+      .string()
+      .max(6_000_000)
+      .refine((image) => /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image))
+      .optional(),
+  })
+  .strict()
+export const literaturePreferences = z
+  .object({
+    theme: z.enum(['light', 'dark', 'system']).nullable(),
+    lang: z.enum(['zh', 'en']).nullable(),
+    accent: z
+      .string()
+      .regex(/^#[A-Fa-f0-9]{6}$/)
+      .nullable(),
+  })
+  .strict()
+export function checkLiteraturePrompt(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 150_000)
+    throw Error('文献问答需要非空内容，单次最多 150000 字符，请缩小范围')
+  return value
+}

@@ -4,6 +4,7 @@ import { UniProtClient } from "../science/uniprot.js"
 import { SraClient } from "../science/sra.js"
 import { GeoClient } from "../science/geo.js"
 import { CrossrefClient } from "../literature/crossref.js"
+import type { LiteratureReport, LiteratureSource } from "../literature/model.js"
 import { OpenAlexClient } from "../literature/client.js"
 import { pluginEnabled } from "../tools/plugins.js"
 import { suggestLatestPrompt } from '../cli/next-prompt.js'
@@ -233,6 +234,9 @@ export interface CreateWorkbenchOptions {
 }
 
 export interface Workbench {
+  searchLiterature(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
+  literatureModel(): string
+  askLiterature(prompt: string, expectedModel: string, signal: AbortSignal): Promise<string>
   server: WorkbenchServer
   db: Database.Database
   sessions: SessionManager
@@ -826,6 +830,37 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
     },
     onExit: id => cliHost?.forgetTerminal(id),
   })
+  const literatureServices = {
+    /** 文献插件按需启用；本地固定 API 只供隔离开发与 Electron 验收。 */
+    literatureEnable: () => ({
+      off: !pluginEnabled("literature", settingsStore.get("plugin.literature.off")),
+      read: settingsStore.get("plugin.literature.read") !== "0",
+      save: settingsStore.get("plugin.literature.save") !== "0",
+    }),
+    literatureClient: () => new OpenAlexClient({
+      ...(process.env.DAWN_FAKE_OPENALEX ? {fetch: async (input: string | URL | Request, init?: RequestInit) => {
+        const target = new URL(process.env.DAWN_FAKE_OPENALEX!)
+        if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || target.username || target.password) throw new Error("OpenAlex test fixture must use loopback HTTP")
+        const original = new URL(String(input))
+        if (original.origin !== "https://api.openalex.org") throw new Error("Unexpected literature request origin")
+        return fetch(new URL(original.pathname + original.search, target), init)
+      }} : {}),
+    }),
+    crossrefEnable: () => ({
+      off: !pluginEnabled("crossref", settingsStore.get("plugin.crossref.off")),
+      read: settingsStore.get("plugin.crossref.read") !== "0",
+      save: settingsStore.get("plugin.crossref.save") !== "0",
+    }),
+    crossrefClient: () => new CrossrefClient({
+      ...(process.env.DAWN_FAKE_CROSSREF ? {fetch: async (input: string | URL | Request, init?: RequestInit) => {
+        const target = new URL(process.env.DAWN_FAKE_CROSSREF!)
+        if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || target.username || target.password) throw new Error("Crossref test fixture must use loopback HTTP")
+        const original = new URL(String(input))
+        if (original.origin !== "https://api.crossref.org") throw new Error("Unexpected literature request origin")
+        return fetch(new URL(original.pathname + original.search, target), init)
+      }} : {}),
+    }),
+  }
   const nativeRuntime = new NativeRuntime({
     planningCountdown: true,
     pdfLibraryPath:join(dirname(opts.configPath),'pdf-research.sqlite'),
@@ -876,35 +911,7 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
       ppt: settingsStore.get("plugin.office.ppt") !== "0",
       docx: settingsStore.get("plugin.office.docx") !== "0",
     }),
-    /** 文献插件按需启用；本地固定 API 只供隔离开发与 Electron 验收。 */
-    literatureEnable: () => ({
-      off: !pluginEnabled("literature", settingsStore.get("plugin.literature.off")),
-      read: settingsStore.get("plugin.literature.read") !== "0",
-      save: settingsStore.get("plugin.literature.save") !== "0",
-    }),
-    literatureClient: () => new OpenAlexClient({
-      ...(process.env.DAWN_FAKE_OPENALEX ? {fetch: async (input: string | URL | Request, init?: RequestInit) => {
-        const target = new URL(process.env.DAWN_FAKE_OPENALEX!)
-        if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || target.username || target.password) throw new Error("OpenAlex test fixture must use loopback HTTP")
-        const original = new URL(String(input))
-        if (original.origin !== "https://api.openalex.org") throw new Error("Unexpected literature request origin")
-        return fetch(new URL(original.pathname + original.search, target), init)
-      }} : {}),
-    }),
-    crossrefEnable: () => ({
-      off: !pluginEnabled("crossref", settingsStore.get("plugin.crossref.off")),
-      read: settingsStore.get("plugin.crossref.read") !== "0",
-      save: settingsStore.get("plugin.crossref.save") !== "0",
-    }),
-    crossrefClient: () => new CrossrefClient({
-      ...(process.env.DAWN_FAKE_CROSSREF ? {fetch: async (input: string | URL | Request, init?: RequestInit) => {
-        const target = new URL(process.env.DAWN_FAKE_CROSSREF!)
-        if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || target.username || target.password) throw new Error("Crossref test fixture must use loopback HTTP")
-        const original = new URL(String(input))
-        if (original.origin !== "https://api.crossref.org") throw new Error("Unexpected literature request origin")
-        return fetch(new URL(original.pathname + original.search, target), init)
-      }} : {}),
-    }),
+    ...literatureServices,
     geoEnable: () => ({
       off: !pluginEnabled("geo", settingsStore.get("plugin.geo.off")),
       read: settingsStore.get("plugin.geo.read") !== "0",
@@ -2053,7 +2060,30 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   }
 
   let closed = false
+  // Follow the no-session API model order. Never attach tools or the active editor.
+  const literatureRoute = () => Object.values(registry.agents)
+    .find((agent): agent is Extract<typeof agent,{kind:"native"}> => agent.kind === "native")
   return {
+    async searchLiterature(source, query, doi, signal) {
+      signal.throwIfAborted()
+      const access = source === "OpenAlex" ? literatureServices.literatureEnable() : literatureServices.crossrefEnable()
+      if (access.off || !access.read) throw Error(source + " 检索已禁用，请在插件设置中开启读取")
+      const client = source === "OpenAlex" ? literatureServices.literatureClient() : literatureServices.crossrefClient()
+      return doi ? client.getByDoi(query, signal) : client.search({ query, limit: 20 }, signal)
+    },
+    literatureModel() {
+      const target = literatureRoute()
+      return target ? target.provider + "/" + target.model : ""
+    },
+    async askLiterature(prompt, expectedModel, signal) {
+      signal.throwIfAborted()
+      const { askLiterature } = await import("./literature-ai.js")
+      signal.throwIfAborted()
+      const target = literatureRoute()
+      if (!target || target.provider + "/" + target.model !== expectedModel)
+        throw Error("模型已切换，请重新确认文献模型")
+      return askLiterature(nativeRuntime, target, prompt, signal)
+    },
     server,
     db,
     sessions,

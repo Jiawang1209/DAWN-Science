@@ -23,6 +23,39 @@ async function send(page: Page, text: string) {
   await expect(main(page).locator('.turns')).toContainText(CANNED_REPLY)
 }
 
+test.describe('首页移除与空白会话的目录选择', () => {
+  test.use({ dawnOptions: { showHome: true } })
+  for (const removeSelected of [true, false]) {
+    test(`输入框改选目录后移除${removeSelected ? '新项目要解绑' : '原项目要保留新目录'}`, async ({ dawn }) => {
+      const { page, dir, workspace } = dawn
+      const original = (await invoke(page, 'listProjects')).find((p: { workspace: string }) => p.workspace === workspace)
+      const selected = await invoke(page, 'createProject', { parentDirectory: dir, name: '另选项目', scienceLayout: false })
+      const agentId = (await invoke(page, 'getProviders')).agents.find((a: { kind: string }) => a.kind === 'native').agentId
+      await invoke(page, 'createTask', { agentId, workspace: selected.workspace })
+      await page.reload()
+      const home = page.locator('.app-home')
+      await home.locator('.app-home-project').filter({ hasText: original.name }).click()
+      const draft = '切换工作目录后的首条消息'
+      await main(page).getByRole('textbox').fill(draft)
+      await (await openMenu(page)).getByRole('menuitemradio', { name: selected.workspace, exact: true }).click()
+      await expect(main(page).locator('.ws-chip-label')).toHaveText(selected.name)
+      await page.getByRole('button', { name: '首页', exact: true }).click()
+      const target = removeSelected ? selected : original
+      await home.getByRole('button', { name: '项目操作：' + target.name, exact: true }).click()
+      await page.getByRole('menuitem', { name: '删除项目：' + target.name, exact: true }).click()
+      await page.getByRole('dialog', { name: /从工作台移除项目/ }).getByRole('button', { name: '移除项目' }).click()
+      await expect(home.locator('.app-home-project-card')).toHaveCount(1)
+      await home.getByRole('button', { name: '进入工作台' }).click()
+      await expect(main(page).getByRole('textbox')).toHaveValue(draft)
+      await main(page).getByRole('textbox').press('Enter')
+      await expect(main(page).locator('.turns')).toContainText(CANNED_REPLY)
+      const task = (await invoke(page, 'listTasks')).find((row: { title?: string }) => row.title === draft)
+      expect(task).toBeDefined()
+      expect(task.workspace).toBe(removeSelected ? undefined : selected.workspace)
+    })
+  }
+})
+
 test.describe('default working directory', () => {
   test.use({ dawnOptions: { toolCall: { when: 'WRITE_DEFAULT', toolName: 'bash', args: { command: 'printf DEFAULT_WORKSPACE_OK > default-proof.txt' }, perTurn: true } } })
   test('默认菜单与新建任务均使用设置目录，每段会话独立落盘，更新设置只影响新会话', async ({ dawn }, info) => {

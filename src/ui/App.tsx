@@ -3879,10 +3879,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     try {
       const path = selected ?? await client.pickDirectory(默认工作区?.path)
       if (!path) return null
-      const project = await client.get<{ projectId: string }>("openProject", { workspace: path })
+      const project = await client.get<ResponseOf<"openProject">>("openProject", { workspace: path })
       if (rethrow) setProjects(await client.get<ProjectSummary[]>('listProjects', {}))
       else await loadProjects(client)
-      return { path, projectId: project.projectId }
+      // 使用项目登记的路径，避免同一文件夹的不同入口与移除时的路径不一致。
+      return { path: project.workspace, projectId: project.projectId }
     } catch (error) { if (rethrow) throw error; fail(error); return null }
   }
 
@@ -6779,9 +6780,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                * **取消就什么都不做**：改主意不是错误。
                */
               workspaceMenu={工作目录菜单}
+              onResetDirectory={() => setHomeWorkspaceIntent({ path: undefined })}
               onPickDirectory={async (path) => {
+                const revision = appPageRevision()
                 const picked = await chooseWorkspaceDirectory(path)
-                if (!picked) return null
+                if (!picked || revision !== appPageRevision() || $activeSessionId.get()) return null
+                // 首页移除项目时也要知道输入框最后选中的目录。
+                setHomeWorkspaceIntent({ path: picked.path })
                 setActiveProjectId(picked.projectId)
                 设刚选的工作区(picked.path)
                 return picked.path

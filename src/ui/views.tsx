@@ -7186,6 +7186,7 @@ export function EmptyConversation({
   onOpenSettings,
   onOpenSetup,
   onPickDirectory,
+  onResetDirectory,
   workspaceMenu,
   先出方案,
 }: {
@@ -7240,6 +7241,7 @@ export function EmptyConversation({
    * ——**归类的那个决定应该在开口之前就能做**。
    */
   onPickDirectory?: ((path?: string) => Promise<string | null>) | undefined
+  onResetDirectory?: (() => void) | undefined
   workspaceMenu?: WorkspaceMenuData | undefined
   onOpenSettings: () => void
   onOpenSetup?: (() => void) | undefined
@@ -7538,7 +7540,11 @@ export function EmptyConversation({
                   <WorkspaceEntry
                     menu={workspaceMenu}
                     onSelect={async path => {
-                      if (path === undefined) { 设工作目录(undefined); return }
+                      if (path === undefined) {
+                        设工作目录(undefined)
+                        onResetDirectory?.()
+                        return
+                      }
                       const selected = await onPickDirectory(path)
                       if (selected) 设工作目录(selected)
                     }}

@@ -5,7 +5,9 @@ import { $lang } from "../../src/ui/i18n/index.js"
 import { StudyPageText, StudyTranslation } from "../../src/ui/study/reader-panels.js"
 import type { StudyPaper } from "../../src/ui/study/types.js"
 
-vi.mock("../../src/ui/pdf-crop.js", () => ({renderPdfPageImage:vi.fn(async () => "png")}))
+vi.mock("../../src/ui/study/scan.js", () => ({
+  recogniseScan: vi.fn(async (_doc, _page, _signal, ocr) => ocr("png"))
+}))
 
 const paper:StudyPaper = {
   id:"A",title:"Example",hasPdf:true,authors:"",abstract:"",doi:"",year:"",tags:[],createdAt:0,modified:0,

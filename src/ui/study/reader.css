@@ -181,6 +181,20 @@
   color: var(--dawn-accent-ink);
   text-align: right;
 }
+.study-reader-status > [role='status']:has(.study-table-steps) {
+  flex: none;
+  max-width: 100%;
+}
+.study-table-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dawn-space-2);
+  margin-inline-start: var(--dawn-space-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  color: var(--dawn-text-2);
+}
 .study-reader-status .btn {
   flex-shrink: 0;
 }

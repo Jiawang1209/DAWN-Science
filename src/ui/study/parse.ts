@@ -8,7 +8,8 @@ import { emptyPaper } from './model.js'
 import { assembleStudyPages, extractStudySheet, structuredOcrText, type ExtractedSheet } from './structure-layout.js'
 import type { StudyPage, StudyPaper } from './types.js'
 import { openStudyDocument } from './reader-document.js'
-import { renderPdfPageImage } from '../pdf-crop.js'
+import { recogniseScan } from './scan.js'
+import { sparseNative } from './catalog.js'
 
 export async function fingerprint(file: Blob) {
   if (file.size > 100 * 1024 * 1024) throw Error('PDF > 100 MiB')
@@ -79,13 +80,14 @@ export async function recogniseBlankPages(
     if (!window.literature) throw Error('Desktop OCR unavailable')
     const pdf = await openStudyDocument(file, job)
     for (const pg of paper.pages) {
-      if (pg.origin !== 'native' || pg.text.trim().length > 32) continue
+      if (!sparseNative(pg)) continue
       await tick(pg.page + ' / ' + paper.pages.length)
       job.throwIfAborted()
-      const result = await window.literature.ocr(await renderPdfPageImage(pdf, pg.page, job))
+      const result = await recogniseScan(pdf, pg.page, job, (png) => window.literature!.ocr(png))
       job.throwIfAborted()
       const text = structuredOcrText(result)
-      if (text.trim()) await save({ ...pg, text, origin: 'ocr', ocr: result })
+      if (text.trim() && (pg.text.trim().length <= 32 || text.length > pg.text.length * 1.5))
+        await save({ ...pg, text, origin: 'ocr', ocr: result })
     }
   } finally {
     local.abort()

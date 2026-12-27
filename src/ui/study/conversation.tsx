@@ -303,7 +303,7 @@ function AnswerMessage({ turn, sourceKey, follow }: Pick<EvidenceProps, 'sourceK
       map.set(source.label, source)
       // A bare "Fig. 3" can only be linked when unique across this turn.
       if (source.visual) {
-        const key = source.visual.kind + ':' + source.visual.number
+        const key = source.visual.kind + ':' + source.visual.number + (source.visual.panel ?? '')
         map.set(key, map.has(key) ? null : source)
       }
     }
@@ -311,7 +311,16 @@ function AnswerMessage({ turn, sourceKey, follow }: Pick<EvidenceProps, 'sourceK
   }, [turn.sources])
   const citation = useCallback<StudyCitation>(
     (label, occurrence) => {
-      const source = byLabel.get(label)
+      let source = byLabel.get(label)
+      // A model may name a panel in an answer about the whole figure. Only
+      // derive it from a unique parent in this turn, never a sibling's crop.
+      if (source === undefined && /^figure:s?\d+[a-z]$/.test(label)) {
+        const parent = byLabel.get(label.slice(0, -1))
+        if (parent?.visual) {
+          const { rect, detail, bodyPage, ...figure } = parent.visual
+          source = { ...parent, visual: { ...figure, panel: label.slice(-1) } }
+        }
+      }
       if (!source) return
       const key = referenceKey(turn, label, occurrence)
       const detail =

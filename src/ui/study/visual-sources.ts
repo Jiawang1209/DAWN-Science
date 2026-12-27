@@ -1,12 +1,17 @@
-import type { StudyPaper } from './types.js'
-import { visualIndex, visualMentions, captionLabel, type VisualTarget } from './visual-index.js'
+import type { StudyVisual, StudyPaper } from './types.js'
+import { visualIndex, visualRequests, captionLabel, type VisualTarget } from './visual-index.js'
 import { buildMaterials, pickSources, type Material } from './model.js'
 import { labelDiscussionSources } from './citation-sources.js'
 import { x } from './common.js'
+import { requestedTableRow, tableSegments } from './visual-tables.js'
 import { readOne } from './storage.js'
 
-export function visualName(target: Pick<VisualTarget, 'kind' | 'number'>) {
-  return (target.kind === 'figure' ? x('图 ', 'Figure ') : x('表 ', 'Table ')) + target.number.toUpperCase()
+export function visualName(target: Pick<VisualTarget, 'kind' | 'number' | 'panel'>) {
+  return (
+    (target.kind === 'figure' ? x('图 ', 'Figure ') : x('表 ', 'Table ')) +
+    target.number.toUpperCase() +
+    (target.panel ?? '')
+  )
 }
 
 const key = (t: Pick<VisualTarget, 'kind' | 'number'>) => t.kind + t.number
@@ -14,22 +19,44 @@ const key = (t: Pick<VisualTarget, 'kind' | 'number'>) => t.kind + t.number
 // Build only on an explicit literature question. Prefer the caption page over
 // an early mention in prose, even when it falls outside the usual page budget.
 export function visualDiscussion(papers: StudyPaper[], question: string, limit: number) {
-  const requested = visualMentions(question)
+  const requested = visualRequests(question)
   if (!requested.length) return labelDiscussionSources(buildMaterials(papers, question, limit).used)
   const anchors: Material[] = []
   const indices = papers.map((p) => new Map(visualIndex(p).map((target) => [key(target), target])))
   let budget = 20000
   for (const label of requested.slice(0, 12)) {
     for (const [i, p] of papers.entries()) {
-      const visual = indices[i]?.get(key(label))
-      if (!visual || anchors.length >= limit || visual.caption.length > budget) continue
-      budget -= visual.caption.length
+      const parent = indices[i]?.get(key(label))
+      if (!parent || anchors.length >= limit || parent.caption.length > budget) continue
+      let visual: StudyVisual = { ...parent, ...label }
+      let page = visual.page
+      let text = visual.caption
+      if (visual.kind === 'table') {
+        const parts = tableSegments(p, visual)
+        const matches = parts
+          .map((part) => ({ page: part.page, row: requestedTableRow(part.text, question) }))
+          .filter((m) => m.row)
+        const match = matches.length === 1 ? matches[0] : undefined
+        const last = /(?:最后一页|末页|last page)/i.test(question)
+        const continued = /(?:续[表页]|续）|续\)|continued|continuation)/i.test(question)
+        const part = last ? parts.at(-1) : continued ? parts[1] : undefined
+        if (match?.row && match.row.length <= Math.min(700, budget)) {
+          page = match.page
+          text = match.row
+          visual = { ...visual, row: text, bodyPage: page }
+        } else if (part && part.page !== visual.page && part.text.trim()) {
+          page = part.page
+          text = part.text.trim().split('\n')[0]!.slice(0, Math.min(700, budget))
+          visual = { ...visual, bodyPage: page }
+        }
+      }
+      budget -= text.length
       anchors.push({
         id: p.id,
         title: p.title,
         label: 'S' + (anchors.length + 1),
-        text: visual.caption,
-        page: visual.page,
+        text,
+        page,
         cut: false,
         passage: true,
         visual,
@@ -42,14 +69,42 @@ export function visualDiscussion(papers: StudyPaper[], question: string, limit: 
 }
 
 export function visualInstruction(sources: Material[], question: string) {
-  const requested = visualMentions(question)
+  const requested = visualRequests(question)
   if (!requested.length) return ''
   const links = sources
     .filter((s) => s.visual)
-    .map((s) => '[' + s.label + '] ' + s.visual!.kind + ' ' + s.visual!.number + ' (caption on PDF p.' + s.page + ')')
+    .map((s) => {
+      const v = s.visual!
+      const scope =
+        v.detail === 'panel'
+          ? 'panel'
+          : v.panel
+            ? 'parent only, panel unverified'
+            : v.detail === 'row'
+              ? 'row'
+              : v.row
+                ? 'row text, verify column alignment'
+                : 'object'
+      return (
+        '[' +
+        s.label +
+        '] ' +
+        v.kind +
+        ' ' +
+        v.number +
+        (v.panel ?? '') +
+        ' (' +
+        scope +
+        ', PDF p.' +
+        (v.bodyPage ?? s.page) +
+        ', caption p.' +
+        v.page +
+        ')'
+      )
+    })
   return (
     'For the requested figures and tables, use these locally verified caption IDs immediately after each object name, even when citing methods separately. ' +
-    'Use the matching paper and number. A body mention is not a caption. If no matching object is listed, state what is missing. Never invent a reference. Only describe a figure visually if its crop is attached. Otherwise state what the texts support. Distinguish visible marks, caption facts, methods, and suggested reproduction steps. Do not assume software, tests, or exact raw data. ' +
+    'Use the matching paper, number and panel. Name each panel separately. Check OCR numbers against any attached crop, flag conflicts, and never infer a missing cell or reorder columns. A body mention is not a caption. If no matching object is listed, state what is missing. Never invent a reference. Only describe a figure visually if its crop is attached. Otherwise state what the texts support. Distinguish visible marks, caption facts, methods, and suggested reproduction steps. Do not assume software, tests, or exact raw data. ' +
     'Object references: ' +
     (links.join(' | ') || 'none') +
     '. '
@@ -84,36 +139,50 @@ export interface PaperCrop {
   data: string
 }
 
-// A short-lived PDF worker per requested object, released even if the user
-// switches papers or the automatic crop fails. Only ask for explicit objects.
-export async function previewCrops(sources: Material[], signal: AbortSignal): Promise<PaperCrop[]> {
+// Reuse the short-lived document for sibling panels. Their geometry can
+// share a single local OCR pass. Never retain the worker after a question.
+export async function previewCrops(
+  sources: Material[],
+  signal: AbortSignal,
+  papers: StudyPaper[] = [],
+): Promise<PaperCrop[]> {
   const targets = sources.filter((s) => s.visual).slice(0, 2)
   if (!targets.length) return []
-  const [{ openStudyDocument }, { locateVisualRegion, precedingVisualRegion }, { renderPdfRegion }] = await Promise.all(
-    [import('./reader-document.js'), import('./visual-region.js'), import('../pdf-crop.js')],
-  )
+  const [{ openStudyDocument }, { resolveVisual }, { renderPdfRegion }] = await Promise.all([
+    import('./reader-document.js'),
+    import('./visual-resolver.js'),
+    import('../pdf-crop.js'),
+  ])
   const previews: PaperCrop[] = []
-  for (const source of targets) {
+  for (const id of new Set(targets.map((t) => t.id))) {
     signal.throwIfAborted()
     const scoped = new AbortController()
-    const current = AbortSignal.any([signal, scoped.signal, AbortSignal.timeout(10000)])
+    const current = AbortSignal.any([signal, scoped.signal, AbortSignal.timeout(12000)])
     try {
-      const blob = await readOne('files', source.id)
+      const blob = await readOne('files', id)
       if (!blob) continue
       const doc = await openStudyDocument(blob, current)
-      const visual = source.visual!
-      let page = source.page
-      let rect = await locateVisualRegion(doc, page, visual, current)
-      if (!rect && visual.kind === 'figure' && page > 1) {
-        rect = await precedingVisualRegion(doc, page, visual, current)
-        if (rect) page--
+      const paper = papers.find((p) => p.id === id)
+      for (const source of targets.filter((t) => t.id === id)) {
+        try {
+          const visual = source.visual!
+          const resolved = await resolveVisual(doc, visual, current, paper)
+          if (!resolved?.rect) continue
+          const { rect, bodyPage: page } = resolved
+          source.visual = resolved
+          const data = await renderPdfRegion(doc, page, rect, current)
+          current.throwIfAborted()
+          const suffix =
+            resolved.detail === 'row'
+              ? x(' · 目标行', ' · Row')
+              : visual.panel && !resolved.detail
+                ? x(' · 整图', ' · Full figure')
+                : ''
+          previews.push({ label: source.label, name: visualName(visual) + suffix, title: source.title, page, data })
+        } catch {
+          current.throwIfAborted()
+        }
       }
-      if (!rect) continue
-      // The preview and the click share the exact same rectangle in the immutable PDF.
-      source.visual = { ...visual, rect, bodyPage: page }
-      const data = await renderPdfRegion(doc, page, rect, current)
-      current.throwIfAborted()
-      previews.push({ label: source.label, name: visualName(visual), title: source.title, page, data })
     } catch {
       signal.throwIfAborted() // A crop is optional. The text path remains available.
     } finally {

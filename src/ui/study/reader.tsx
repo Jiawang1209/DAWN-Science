@@ -20,6 +20,7 @@ import { PdfOutline } from '../pdf-outline.js'
 import { PdfPage } from '../pdf-page.js'
 import { pageLayout, visiblePages } from '../pdf-reading-model.js'
 import { readPdfSelection } from '../pdf-selection.js'
+import { tableSegments } from './visual-tables.js'
 import { visualName } from './visual-sources.js'
 import { citationSpan, locateStudyCitation } from './pdf-locator.js'
 import { PdfThumbnails } from '../pdf-thumbnails.js'
@@ -454,12 +455,29 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
   // Source geometry is relative to the immutable PDF, not a zoom or viewport.
   // A question about many papers skips preview generation. Resolve only
   // the clicked page in that case and discard a late answer after navigation.
-  const [locatedVisual, setLocatedVisual] = useState<{ target: Location; rect: NonNullable<Visual>['rect'] }>()
+  const [locatedVisual, setLocatedVisual] = useState<{ target: Location; result: Visual }>()
   const visual = target?.visual
-  const verified = visual && rows.get(visual.page)?.text.includes(visual.caption)
-  const region = verified
-    ? (visual.rect ?? (locatedVisual?.target === target ? locatedVisual?.rect : undefined))
+  const parts = useMemo(() => (visual?.kind === 'table' ? tableSegments(paper, visual) : []), [paper, visual])
+  const partIndex = parts.findIndex((p) => p.page === target?.page)
+  const verified =
+    visual &&
+    rows.get(visual.page)?.text.includes(visual.caption) &&
+    (!visual.row || parts[partIndex]?.text.includes(visual.row)) &&
+    (visual.kind !== 'table' || visual.page === target?.page || partIndex >= 0)
+  const match = verified
+    ? visual.rect
+      ? visual
+      : locatedVisual?.target === target
+        ? locatedVisual?.result
+        : undefined
     : undefined
+  const region = match?.rect
+  const switchPart = (delta: number) => {
+    const part = parts[partIndex + delta]
+    if (!part || !visual) return
+    const { kind, number, page, caption } = visual
+    go(part.page, part.text.trim().split('\n')[0], 0, true, true, { kind, number, page, caption, bodyPage: part.page })
+  }
   useEffect(() => {
     if (
       !target ||
@@ -472,36 +490,31 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     )
       return
     const job = new AbortController()
-    void import('./visual-region.js')
-      .then(async ({ locateVisualRegion, precedingVisualRegion }) => {
-        const rect = await locateVisualRegion(doc, target.page, visual, job.signal)
-        if (!rect && visual.kind === 'figure' && target.page > 1) {
-          const plate = await precedingVisualRegion(doc, target.page, visual, job.signal)
-          if (plate && !job.signal.aborted && active.current === target.page) {
-            go(target.page - 1, visual.caption, 0, false, true, { ...visual, bodyPage: target.page - 1, rect: plate })
-            return
-          }
-        }
-        if (!job.signal.aborted) setLocatedVisual({ target, rect })
+    void import('./visual-resolver.js')
+      .then(async ({ resolveVisual }) => {
+        const result = await resolveVisual(doc, visual, job.signal, paper)
+        if (job.signal.aborted || active.current !== target.page) return
+        if (result && result.bodyPage !== target.page) go(result.bodyPage, visual.caption, 0, false, true, result)
+        else setLocatedVisual({ target, result })
       })
       .catch(() => {
-        if (!job.signal.aborted) setLocatedVisual({ target, rect: undefined })
+        if (!job.signal.aborted) setLocatedVisual({ target, result: undefined })
       })
     return () => job.abort()
-  }, [target, visual, verified, doc, current, locatedVisual])
+  }, [target, visual, verified, doc, current, locatedVisual, paper])
   // PdfPage calls this only after the canvas and the selectable text layer
   // for this scale are ready. The callback is local to this pane, never the IDE.
   const locateEvidence = useCallback(
     (layer: HTMLElement) => {
       const el = viewport.current
       if (!target?.citation || !el || !el.contains(layer)) return []
-      const onCaptionPage = !visual || visual.page === target.page
+      const onCaptionPage = !visual || visual.page === target.page || visual.kind === 'table'
       const result = locateStudyCitation(layer, onCaptionPage ? (target.quote ?? '') : '', rows.get(target.page))
       // Re-mounting an overscan page must not pull the reader back to a past citation.
       if (active.current !== target.page) return result.rects
       if (visual && region) setCitation(visual.kind === 'figure' ? 'figure-body' : 'table-body')
       else if (visual && verified && locatedVisual?.target !== target) setCitation('locating')
-      else if (visual && result.rects.length) setCitation('caption')
+      else if (visual && !visual.row && visual.page === target.page && result.rects.length) setCitation('caption')
       else setCitation(result.kind ?? result.state)
       const first = region ?? result.rects[0]
       if (first) {
@@ -1161,11 +1174,36 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
             data-citation-kind={citation === 'found' ? 'passage' : citation}
           >
             {visual ? visualName(visual) + ' · ' : ''}
-            {citationStatus(citation)}
-            {visual &&
+            {match?.detail === 'panel'
+              ? l('已定位子图', 'Panel highlighted')
+              : match?.detail === 'row'
+                ? l('已定位目标行', 'Row highlighted')
+                : visual?.panel && region
+                  ? l('仅定位到整图', 'Full figure only')
+                  : visual?.row && region
+                    ? l('仅定位到表体', 'Table only')
+                    : citationStatus(citation)}
+            {region && row.origin === 'ocr' && l(' · 核对扫描原图', ' · Check scan')}
+            {visual?.kind === 'figure' &&
               target.page !== visual.page &&
               region &&
               l(' · 图注见第 ' + visual.page + ' 页', ' · Caption on p. ' + visual.page)}
+            {parts.length > 1 && partIndex >= 0 && verified && (
+              <span className="study-table-steps" role="group" aria-label={l('跨页表格','Table pages')}>
+                <Button variant="text" size="xs" disabled={partIndex === 0} onClick={() => switchPart(-1)}>
+                  {l('上一段', 'Previous')}
+                </Button>
+                {partIndex + 1}/{parts.length}
+                <Button
+                  variant="text"
+                  size="xs"
+                  disabled={partIndex === parts.length - 1}
+                  onClick={() => switchPart(1)}
+                >
+                  {l('下一段', 'Next')}
+                </Button>
+              </span>
+            )}
           </span>
         ) : (
           hasPages && (

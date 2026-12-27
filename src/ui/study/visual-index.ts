@@ -1,32 +1,52 @@
 import type { StudyPaper } from './types.js'
 
 type VisualLabel = { kind: 'figure' | 'table'; number: string }
-export type VisualTarget = VisualLabel & { caption: string; page: number }
+type VisualRequest = VisualLabel & { panel?: string }
+export type VisualTarget = VisualRequest & { caption: string; page: number }
 
 // Labels only. Neither the quote nor any offset into the source is normalized.
 const label =
   /((?<![a-z_])(?:fig(?:ure)?s?|tab(?:le)?s?)|[图表])\.?[ \t]*(?:(s)[ \t]*)?([0-9]{1,4})[a-z]?(?![a-z0-9_]|\.\d)/gi
-const prefix = new RegExp('^' + label.source, 'i')
+const prefix = new RegExp('^(?:text[-– ](?=fig))?' + label.source, 'i')
 function target(name: string, supplement: string | undefined, digits: string): VisualLabel {
   const number = (supplement ? 's' : '') + Number(digits)
   return { kind: /^(?:f|图)/i.test(name) ? 'figure' : 'table', number }
 }
 
-export function visualMentions(text: string): VisualLabel[] {
-  const found = new Map<string, VisualLabel>()
-  const add = (item: VisualLabel) => found.set(item.kind + item.number, item)
+export function visualRequests(text: string): VisualRequest[] {
+  const found = new Map<string, VisualRequest>()
+  const add = (item: VisualLabel, panel?: string) => {
+    const letter = item.kind === 'figure' && panel?.toLowerCase()
+    found.set(item.kind + item.number + (letter || ''), letter ? { ...item, panel: letter } : item)
+  }
   const normalized = text.normalize('NFKC')
   for (const match of normalized.matchAll(label)) {
     const [, name, supplement, digits] = match
-    add(target(name!, supplement, digits!))
+    const item = target(name!, supplement, digits!)
+    const tail = normalized.slice(match.index + match[0].length, match.index + match[0].length + 150)
+    const bracket = /^\s*\(([a-z])\)/i.exec(tail)
+    const panel = /[a-z]$/i.exec(match[0])?.[0] ?? bracket?.[1]
+    add(item, panel)
+    // Include explicit sibling labels, not free-standing letters in prose.
+    if (panel && item.kind === 'figure') {
+      const sibling = /\s*(?:[,、/&和及与]|and\b)\s*(?:\(([a-z])\)|([a-z])(?![a-z0-9_]))/iy
+      sibling.lastIndex = bracket?.[0].length ?? 0
+      let next
+      while ((next = sibling.exec(tail))) add(item, next[1] ?? next[2])
+    }
     // Only expand an explicit plural. "Figure 3, 2021" is not a second figure.
     if (/s$/i.test(name!)) {
-      const tail = normalized.slice(match.index + match[0].length, match.index + match[0].length + 150)
-      const more = /\s*(?:,|and\b|&)\s*(s?)\s*(\d{1,3})[a-z]?(?![a-z0-9_]|\.\d)/iy
+      const more = /\s*(?:,|and\b|&)\s*(s?)\s*(\d{1,3})([a-z])?(?![a-z0-9_]|\.\d)/iy
       let next
-      while ((next = more.exec(tail))) add(target(name!, next[1] || supplement, next[2]!))
+      while ((next = more.exec(tail))) add(target(name!, next[1] || supplement, next[2]!), next[3])
     }
   }
+  return [...found.values()]
+}
+
+export function visualMentions(text: string): VisualLabel[] {
+  const found = new Map<string, VisualLabel>()
+  for (const { kind, number } of visualRequests(text)) found.set(kind + number, { kind, number })
   return [...found.values()]
 }
 
@@ -96,7 +116,7 @@ export function visualIndex(paper: StudyPaper): VisualTarget[] {
     for (const line of text.matchAll(/^[^\r\n]+/gm)) {
       const start = line[0].trimStart()
       if (section.test(start.trimEnd())) bibliography = true
-      if (bibliography || !/^(?:fig|tab|图|表)/i.test(start)) continue
+      if (bibliography || !/^(?:(?:text[-– ])?fig|tab|图|表)/i.test(start)) continue
       const item = captionLabel(start)
       if (!item) continue
       const offset = line.index + line[0].length - start.length

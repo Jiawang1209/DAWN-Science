@@ -3,7 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { useStore } from '@nanostores/react'
 import type { PdfOcrResult } from '../../protocol/pdf-ocr.js'
 import { $lang } from '../i18n/index.js'
-import { renderPdfPageImage } from '../pdf-crop.js'
+import { recogniseScan } from './scan.js'
 import { Button } from '../primitives.js'
 import { pairedPassages } from './reader-model.js'
 import type { StudyPage, StudyReaderProps } from './types.js'
@@ -38,9 +38,7 @@ export function StudyPageText({ row, doc, onText, ocr, onClip, close }: TextProp
     setPending(true)
     setError('')
     try {
-      const png = await renderPdfPageImage(doc, row.page, task.signal)
-      task.signal.throwIfAborted()
-      const result = await ocr(png)
+      const result = await recogniseScan(doc, row.page, task.signal, ocr)
       task.signal.throwIfAborted()
       if (!ocrText(result))
         throw Error(label('本页未识别到文字，原记录已保留。', 'No text found. The original record was kept.'))
@@ -54,7 +52,7 @@ export function StudyPageText({ row, doc, onText, ocr, onClip, close }: TextProp
     }
   }
   const lines = candidate ?? row.ocr
-  const isOcr = lines !== undefined && ocrText(lines) === draft.trim()
+  const isOcr = lines !== undefined && ocrText(lines).trim() === draft.trim()
   const source =
     row.origin === 'native' ? label('原生文本', 'PDF text') : row.origin === 'ocr' ? 'OCR' : label('人工校正', 'Edited')
   const original = row.native ?? (row.origin === 'native' ? row.text : undefined)

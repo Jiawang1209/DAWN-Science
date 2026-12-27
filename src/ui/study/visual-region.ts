@@ -1,11 +1,11 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { PdfRect } from '../../protocol/pdf-reading.js'
-import { extractStudySheet, type ExtractedSheet } from './structure-layout.js'
+import { extractStudySheet, project, type ExtractedSheet } from './structure-layout.js'
 import { captionLabel, type VisualTarget } from './visual-index.js'
 
 type Target = Omit<VisualTarget, 'page'>
 type Block = ExtractedSheet['blocks'][number]
-type Graphics = { images: PdfRect[]; paths: PdfRect[] }
+type Graphics = { images: PdfRect[]; paths: PdfRect[]; scan: boolean }
 
 const width = (a: PdfRect) => a[2] - a[0]
 const height = (a: PdfRect) => a[3] - a[1]
@@ -21,13 +21,14 @@ const aligned = (a: PdfRect, b: PdfRect) =>
 
 // The rendered page is owned by the reader. Inspect its drawing commands without
 // rendering another canvas, touching image buffers or cleaning up the shared page.
-async function graphics(proxy: PDFPageProxy, signal: AbortSignal): Promise<Graphics | undefined> {
+export async function graphics(proxy: PDFPageProxy, signal: AbortSignal): Promise<Graphics | undefined> {
   const v = proxy.getViewport({ scale: 1 })
   const [{ OPS, Util }, { fnArray, argsArray }] = await Promise.all([import('pdfjs-dist'), proxy.getOperatorList()])
   signal.throwIfAborted()
   if (fnArray.length > 180000) return
   const images: PdfRect[] = [],
     paths: PdfRect[] = []
+  let scan = false
   const stack: number[][] = []
   let transform = v.transform
   for (let i = 0; i < fnArray.length; i++) {
@@ -54,12 +55,15 @@ async function graphics(proxy: PDFPageProxy, signal: AbortSignal): Promise<Graph
     Util.axialAlignedBoundingBox(bounds, transform, r)
     if (!r.every(Number.isFinite)) continue
     const rect: PdfRect = [clamp(r[0] / v.width), clamp(r[1] / v.height), clamp(r[2] / v.width), clamp(r[3] / v.height)]
-    if (width(rect) * height(rect) > 0.85) continue // A full page scan cannot identify a specific figure.
+    if (width(rect) * height(rect) > 0.85) {
+      if (image) scan = true
+      continue
+    }
     if (image && width(rect) > 0.055 && height(rect) > 0.035) images.push(rect)
     if (!image && (width(rect) > 0.01 || height(rect) > 0.01)) paths.push(rect)
     if (images.length > 300 || paths.length > 16000) return
   }
-  return { images, paths }
+  return { images, paths, scan }
 }
 
 // A single rule may be drawn as one path per column. Join only contiguous
@@ -210,11 +214,8 @@ async function anchoredPage(doc: PDFDocumentProxy, page: number, visual: Target,
   const { items } = await proxy.getTextContent()
   signal.throwIfAborted()
   if (items.length > 12000) return
-  const { blocks } = extractStudySheet(
-    page,
-    items.filter((i) => 'str' in i),
-    proxy.getViewport({ scale: 1 }),
-  )
+  const textItems = items.filter((i) => 'str' in i)
+  const { blocks } = extractStudySheet(page, textItems, proxy.getViewport({ scale: 1 }))
   const caption = blocks.filter((b) => {
     const id = captionLabel(b.text)
     return id?.kind === visual.kind && id.number === visual.number.toLowerCase().replace(/(\d)[a-z]$/, '$1')
@@ -232,7 +233,7 @@ async function anchoredPage(doc: PDFDocumentProxy, page: number, visual: Target,
   const a = key(anchor.text),
     b = key(visual.caption)
   if (!b || !(a.startsWith(b) || b.startsWith(a))) return
-  return { proxy, blocks, anchor }
+  return { proxy, blocks, anchor, textItems }
 }
 
 export async function locateVisualRegion(
@@ -246,6 +247,25 @@ export async function locateVisualRegion(
   const { proxy, blocks, anchor } = match
   const shapes = await graphics(proxy, signal)
   if (!shapes) return
+  if (shapes.scan) {
+    // Legacy archives often embed a whole-page raster and a hidden word
+    // layer. Read cell positions, not the stream order of those words.
+    const { scanRegion } = await import('./scan.js')
+    signal.throwIfAborted()
+    const lines =
+      visual.kind === 'figure'
+        ? blocks
+        : [
+            anchor,
+            ...project(match.textItems, proxy.getViewport({ scale: 1 })).filter((r) => r.rect[1] >= anchor.rect[3]),
+          ]
+    const rect = scanRegion(lines, visual)
+    if (rect) return rect
+    if (visual.kind === 'figure') {
+      const { scanFrame } = await import('./scan-frame.js')
+      return scanFrame(proxy, anchor.rect, signal)
+    }
+  }
   const result = (visual.kind === 'table' ? tableBody : figureBody)(anchor.rect, blocks, shapes)
   if (result && width(result) > 0.09 && height(result) > 0.017 && width(result) * height(result) < 0.85) return result
 }

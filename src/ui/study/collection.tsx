@@ -14,7 +14,7 @@ import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
 import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
 import type { useLibraryIndex } from './navigation.js'
 import { downloadText, readOne } from './storage.js'
-import { incomplete } from './catalog.js'
+import { incomplete, sparseNative } from './catalog.js'
 import { useTextSearch } from './use-text-search.js'
 import type { StudyPaper, StudyMark } from './types.js'
 
@@ -654,7 +654,7 @@ export function StudyCollection(props: CollectionProps) {
             </p>
             {current.hasPdf &&
               (current.deferred?.sparse ??
-                current.pages.some((pg) => pg.text.length <= 32 && pg.origin === 'native')) && (
+                current.pages.some(sparseNative)) && (
                 <Button size="sm" variant="outline" disabled={props.processing} onClick={() => props.ocr(current.id)}>
                   {x('本机 OCR 空白及少字页', 'OCR sparse pages locally')}
                 </Button>

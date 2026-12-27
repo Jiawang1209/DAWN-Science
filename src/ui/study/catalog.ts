@@ -1,5 +1,17 @@
 import type { StudyPaper } from './types.js'
 
+// Expose sparse pages only on explicit OCR. A longer short text layer must
+// look like running matter (some scans have a publisher watermark or DOI).
+export function sparseNative(page: StudyPaper['pages'][number]) {
+  if (page.origin !== 'native' || page.text.length > 180) return false
+  const text = page.text.trim()
+  return (
+    text.length <= 32 ||
+    (/^(?:https?:|doi\s*:|downloaded (?:from|by)|digitized by|scanned by|扫描自|本页由)/i.test(text) &&
+      text.split(/\r?\n/).filter(Boolean).length <= 3)
+  )
+}
+
 /** The derived directory is disposable. Only a full paper can replace canonical text. */
 export function catalogRow(paper: StudyPaper): StudyPaper {
   if (paper.deferred || (!paper.pages.length && !paper.priorLayout && !paper.edits)) return paper
@@ -11,7 +23,7 @@ export function catalogRow(paper: StudyPaper): StudyPaper {
       pages: pages.length,
       searchable: pages.filter((p) => p.text.trim()).length,
       ocr: pages.filter((p) => p.origin === 'ocr').length,
-      sparse: pages.some((p) => p.text.length <= 32 && p.origin === 'native'),
+      sparse: pages.some(sparseNative),
       restore: !!priorLayout?.length,
       revisions: edits?.length ?? 0,
       headings: pages.flatMap((p) => (p.heading ? [{ page: p.page, heading: p.heading }] : [])),

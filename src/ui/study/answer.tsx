@@ -14,7 +14,7 @@ import { createMathPlugin } from '@streamdown/math'
 import 'katex/dist/katex.min.css'
 import { Button } from '../primitives.js'
 import { x } from './common.js'
-import { visualMentions } from './visual-index.js'
+import { visualRequests } from './visual-index.js'
 import './inline-citation.css'
 import { MarkdownTable } from '../markdown-table.js'
 import { observeCodeBlockVisibility } from '../code-block-visibility.js'
@@ -39,7 +39,7 @@ const CitationContext = createContext<StudyCitation | undefined>(undefined)
 // Match on the displayed text so panel letters, original spacing and full-width
 // numbers survive. The paper index owns the canonical number and supplement.
 const referenceToken =
-  /\[\s*S[1-9]\d*(?:\s*[,，、;；]\s*S[1-9]\d*)*\s*\]|(?:(?<![a-z_])(?:fig(?:ure)?|tab(?:le)?)|[图表])[.．]?[ \t\u00a0\u3000]*(?:[sｓＳ][ \t\u00a0\u3000]*)?[\d０-９]{1,4}(?:[a-z]|[(（][a-z][)）])?(?![a-z_\d０-９]|[.．][\d０-９])/gi
+  /\[\s*S[1-9]\d*(?:\s*[,，、;；]\s*S[1-9]\d*)*\s*\]|(?:(?<![a-z_])(?:fig(?:ure)?|tab(?:le)?)|[图表])[.．]?[ \t\u00a0\u3000]*(?:[sｓＳ][ \t\u00a0\u3000]*)?[\d０-９]{1,4}(?:[a-zａ-ｚＡ-Ｚ]|[ \t]*[(（][a-zａ-ｚＡ-Ｚ][)）])?(?![a-z_\d０-９]|[.．][\d０-９])/gi
 
 function studyCitationPlugin() {
   return (tree: Root) => {
@@ -57,12 +57,13 @@ function studyCitationPlugin() {
         for (const match of child.value.matchAll(referenceToken)) {
           const labels = match[0].startsWith('[')
             ? match[0].toUpperCase().match(/S\d+/g)!
-            : visualMentions(match[0]).map((item) => item.kind + ':' + item.number)
+            : visualRequests(match[0]).map((item) => item.kind + ':' + item.number + (item.panel ?? ''))
           if (labels.length !== 1 && !match[0].startsWith('[')) continue
           if (last < match.index) children.push({ type: 'text', value: child.value.slice(last, match.index) })
           const occurrences = labels.map((label) => {
-            const n = counts.get(label) ?? 0
-            counts.set(label, n + 1)
+            const key = label.replace(/^(figure:s?\d+)[a-z]$/, '$1')
+            const n = counts.get(key) ?? 0
+            counts.set(key, n + 1)
             return n
           })
           children.push({
@@ -85,10 +86,15 @@ function InlineCitation({ node }: ExtraProps & Record<string, unknown>) {
   const resolve = useContext(CitationContext)
   const { labels, occurrences, original } = node?.properties ?? {}
   if (!resolve || !Array.isArray(labels) || !Array.isArray(occurrences)) return String(original ?? '')
-  return labels.map((label, i) => {
+  return labels.map((raw, i) => {
     const occurrence = occurrences[i]
-    const citation =
-      typeof label === 'string' && typeof occurrence === 'number' ? resolve(label, occurrence) : undefined
+    if (typeof raw !== 'string' || typeof occurrence !== 'number') return String(original ?? '')
+    let label = raw
+    let citation = resolve(label, occurrence)
+    if (!citation && /^figure:s?\d+[a-z]$/.test(label)) {
+      label = label.slice(0, -1)
+      citation = resolve(label, occurrence)
+    }
     const visual = typeof label === 'string' && label.includes(':')
     const text = visual ? String(original) : '[' + label + ']'
     if (!citation) return text

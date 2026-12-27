@@ -158,3 +158,15 @@ it('ignores visual references inside math, code, links, image alt text, user pro
   view.rerender(<StudyAnswer text={text} citation={citation} user />)
   expect(view.container.querySelector('[data-visual-name]')).toBeNull()
 })
+
+it('resolves distinct panel links before falling back to a parent-only citation', () => {
+  const { container } = render(
+    <StudyAnswer
+      text="图3a、Figure 3(b)、图３（Ａ） 和图3"
+      citation={(label) => ({ title: label, active: false, onClick: () => {} })}
+    />,
+  )
+  expect(
+    [...container.querySelectorAll('[data-visual-name]')].map((node) => node.getAttribute('data-visual-name')),
+  ).toEqual(['figure:3a', 'figure:3b', 'figure:3a', 'figure:3'])
+})

@@ -47,3 +47,31 @@ it('general questions preserve the old material order and only upgrade actual ci
   expect(captions.visual?.page).toBe(2)
   expect(visualInstruction(result.used, 'richness')).toBe('')
 })
+
+it('binds independent subfigures to the same caption without conflating their citation IDs', () => {
+  const p = study('a', fig + ' (A) Forest. (B) Meadow.')
+  const { used } = visualDiscussion([p], '对比图３（Ａ）和（b），再核实 Fig. 3b。', 8)
+  const visuals = used.filter((s) => s.visual)
+  expect(visuals.map((s) => [s.label, s.visual?.panel])).toEqual([
+    ['S1', 'a'],
+    ['S2', 'b'],
+  ])
+  expect(visualInstruction(used, '图3a')).toContain('panel unverified')
+  expect(visuals[0]?.text).toBe(visuals[1]?.text)
+})
+
+it('routes the cited row to the real continuation page and keeps the table title on its original page', () => {
+  const p = study(
+    'a',
+    tbl + '\nLocation\tCount\nMeadow\t6\nWoodland\t7',
+    'Table 3 (continued).\nLocation\tCount\nDesert\t0\nMarsh\t8',
+  )
+  const ask = (q: string) => visualDiscussion([p], q, 5).used[0]!
+  expect(ask('表3中 Marsh 的记录数')).toMatchObject({
+    text: 'Marsh\t8',
+    page: 2,
+    visual: { row: 'Marsh\t8', bodyPage: 2, page: 1 },
+  })
+  expect(ask('Table 3 continued')).toMatchObject({ page: 2, visual: { page: 1, bodyPage: 2 } })
+  expect(ask('表3')).toMatchObject({ page: 1, text: tbl })
+})

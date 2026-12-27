@@ -73,6 +73,12 @@ export type StudyAsk = (
 export type StudyVisual = import('./visual-index.js').VisualTarget & {
   rect?: import('../../protocol/pdf-reading.js').PdfRect
   bodyPage?: number
+  /** Verbatim row anchor, possibly on a continuation page. */
+  row?: string
+  /** Visual reading order, kept separate from the original quote. */
+  rowText?: string
+  /** A missing detail means the rectangle covers the whole figure or table. */
+  detail?: 'panel' | 'row'
 }
 export interface StudyReaderProps {
   paper: StudyPaper

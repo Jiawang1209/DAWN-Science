@@ -20,13 +20,13 @@ const width = (r: Run) => r.rect[2] - r.rect[0]
 const height = (r: Run) => r.rect[3] - r.rect[1]
 const byY = (a: Run, b: Run) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0]
 const byX = (a: Run, b: Run) => a.rect[0] - b.rect[0]
-const caption = /^(?:table|fig(?:ure)?|[表图])\.?\s*[sS]?\d+/i
+const caption = /^(?:table|(?:text[-– ])?fig(?:ure)?|[表图])\.?\s*[sS]?\d+/i
 const number = /^(?:[<>≤≥≈=]?\s*[-−+]?\d|n\/a$|[–—-]$)/i
 const lineNumber = /^(?:[-–—]\s*)?(?:page\s*)?\d{1,5}(?:\s*(?:of|\/)\s*\d+|\s*[-–—])?$/i
 
 /** Work in the displayed page's normalized coordinate system. Using the
  * viewport also handles crop-box offsets and rotation in a PDF text layer. */
-function project(items: readonly PdfTextItem[], v: Viewport) {
+export function project(items: readonly PdfTextItem[], v: Viewport) {
   const [a = 1, b = 0, c = 0, d = -1, e = 0, f = v.height] = v.transform
   const result: Run[] = []
   for (const item of items) {
@@ -90,7 +90,7 @@ function scriptsOnBaseline(runs: Run[], em: number) {
 
 /** Sweep baselines once. Retaining horizontal gaps until grids have been
  * considered keeps numeric table columns out of the prose ordering. */
-function baselines(runs: Run[], body: number, em: number) {
+function baselines(runs: Run[], body: number, em: number, ocr = false) {
   runs.sort((a, b) => a.rect[3] - b.rect[3] || byX(a, b))
   const rows: Run[][] = []
   let baseline = -1
@@ -129,7 +129,17 @@ function baselines(runs: Run[], body: number, em: number) {
         prev && height(run) < body * 0.85 && height(prev) < body * 0.85 && prev.text.length < 30 && run.text.length < 30
           ? 0.5
           : 1.05
-      if (!prev || run.rect[0] - prev.rect[2] > em * threshold) {
+      // Vision returns whole lines. A narrow gutter between two columns
+      // can be smaller than one em and must not join adjacent sentences.
+      const adjacentColumns =
+        ocr &&
+        prev &&
+        width(prev) > 0.2 &&
+        width(run) > 0.2 &&
+        prev.text.length > 18 &&
+        run.text.length > 18 &&
+        run.rect[0] - prev.rect[2] > 0.006
+      if (!prev || adjacentColumns || run.rect[0] - prev.rect[2] > em * threshold) {
         segments.push({ ...run })
         continue
       }
@@ -706,7 +716,7 @@ function sheet(page: number, runs: Run[], aspect: number, rules: Rule[] = []): E
   const em = body * aspect
   if (page > 0) scriptsOnBaseline(runs, em)
   const fractions = displayedFractions(runs, rules)
-  const rows = baselines(fractions.runs, body, em)
+  const rows = baselines(fractions.runs, body, em, page === 0)
   const marginalNumbers = page > 0 ? separateLineNumbers(rows) : []
   const lines = groupEquations(assemble(splitColumnTables(rows, body), body), body)
   const result = ordered(fractions.formulas.length ? [...lines, ...fractions.formulas].sort(byY) : lines)

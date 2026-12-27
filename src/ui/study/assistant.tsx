@@ -331,7 +331,11 @@ export function StudyDiscussion({
         .map((turn) => turn.question + '\n' + turn.answer)
         .join('\n')
         .slice(-8000)
-      const crops = await previewCrops(materials.used, controller.signal)
+      const crops = await previewCrops(materials.used, controller.signal, deferred ? sources : papers)
+      // Text derived from PDF geometry stays within the untrusted source material.
+      for (const { label, visual } of materials.used) {
+        if (visual?.rowText) materials.text += '\n[' + label + '] Row in visual order: ' + visual.rowText
+      }
       controller.signal.throwIfAborted()
       const result = await ask(
         x('请用中文回答。', 'Answer in English. ') +
@@ -368,7 +372,13 @@ export function StudyDiscussion({
   // of excerpts per turn and should not run on each composer keystroke.
   const follow = useCallback(
     (source: Material, key: string, quote = citationQuote(source)) => {
-      open(source.id, source.visual?.bodyPage ?? source.page, source.visual?.caption ?? quote, key, source.visual)
+      open(
+        source.id,
+        source.visual?.bodyPage ?? source.page,
+        source.visual?.row ?? (source.visual?.kind === 'table' ? quote : (source.visual?.caption ?? quote)),
+        key,
+        source.visual,
+      )
     },
     [open],
   )

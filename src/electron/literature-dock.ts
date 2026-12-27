@@ -43,6 +43,54 @@ export function callDock<T extends DockResult>(post: Post, request: DockRequest,
   return { done, cancel }
 }
 
+// Only a window opened solely to serve the dock can be retired. Each request
+// is counted before loading begins and through its final IDB transaction.
+// Promotion by an explicit window open is permanent, even when minimized.
+export function dockLifetime(retire: () => void) {
+  let reader = false
+  let independent = false
+  let next = 0
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const outstanding = new Set<number>()
+  function update() {
+    clearTimeout(idle)
+    idle = undefined
+    if (!independent && !reader && !outstanding.size)
+      idle = setTimeout(() => {
+        idle = undefined
+        if (!independent && !reader && !outstanding.size) retire()
+      }, 1500)
+  }
+  return {
+    start() {
+      const ticket = ++next
+      outstanding.add(ticket)
+      update()
+      return ticket
+    },
+    finish(ticket: number) {
+      if (outstanding.delete(ticket)) update()
+    },
+    reading(value: boolean) {
+      reader = value
+      update()
+    },
+    promote() {
+      independent = true
+      update()
+    },
+    reload() {
+      outstanding.clear()
+      update()
+    },
+    dispose() {
+      independent = true
+      outstanding.clear()
+      update()
+    },
+  }
+}
+
 type Visit = Parameters<LiteratureBridge['onDock']>[0]
 type Stop = Parameters<LiteratureBridge['onDock']>[1]
 
@@ -64,8 +112,9 @@ export function dockInbox() {
       }
     }
   }
-  function receive(port: MessagePort, request: DockRequest, release?: () => void) {
+  function receive(port: MessagePort, request: DockRequest, release?: () => void, settled?: () => void) {
     let closed = false
+    let running = false
     const close = () => {
       if (closed) return
       closed = true
@@ -73,6 +122,9 @@ export function dockInbox() {
       port.onmessage = null
       port.close()
       release?.()
+      // A caller may cancel or reload while a transaction is already running.
+      // Stop the stream now, but keep the renderer until the write settles.
+      if (!running) settled?.()
     }
     const cancel = () => {
       if (closed) return
@@ -82,6 +134,7 @@ export function dockInbox() {
     function run() {
       if (!visit || closed) return
       pending.delete(run)
+      running = true
       void (async () => {
         try {
           const value = await visit!(request)
@@ -94,6 +147,7 @@ export function dockInbox() {
             port.postMessage({ error: (error instanceof Error ? error.message : String(error)).slice(0, 500) })
         } finally {
           close()
+          settled?.()
         }
       })()
     }

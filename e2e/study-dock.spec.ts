@@ -71,8 +71,29 @@ test('paper tabs and scoped questions coexist with the chat draft and the IDE bu
   await button('在 IDE 旁看').click()
   await expect(editor).toContainText('private buffer')
   await expect(page.locator('.lit-sidecar')).toContainText('soil carbon')
+  // A pin retains the selected excerpt, never the temporary library renderer.
+  await expect.poll(() => app.windows().length, { timeout: 8000 }).toBe(1)
+  const csv = join(workspace, 'sample.csv')
+  writeFileSync(csv, 'site,bulk_g_cm3\nA,1.1\nB,1.3\n')
+  await app.evaluate(({ dialog }, chosen) => {
+    const original = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => {
+      dialog.showOpenDialog = original
+      return { filePaths: [chosen], canceled: false }
+    }
+  }, csv)
+  await button('对照当前脚本').click()
+  const modal = page.getByRole('dialog', { name: '对照当前脚本' })
+  await modal.getByRole('button', { name: '参考文献改代码', exact: true }).click()
+  await modal.getByRole('button', { name: '选择项目数据', exact: true }).click()
+  await expect(modal).toContainText('sample.csv · 2 × 2')
+  await button('关闭脚本对照').click()
+  expect(app.windows()).toHaveLength(1)
+  await expect(editor).toContainText('private buffer')
   await button('回文献原页').click()
   await expect(pg).toHaveValue('2')
+  await expect(button('摘录与笔记 1')).toBeVisible()
+  await expect(dock.locator('.pdf-evidence-match').first()).toBeInViewport()
   await button('文献提问').click()
   await button('跨篇比较').click()
   await dock.getByLabel('文献问题').fill('Compare soil carbon')
@@ -133,5 +154,16 @@ test('a normal project preview stays lightweight until the user requests deep re
     page.locator('.dock-reading .study-reader .pdf-page[data-page="2"] canvas[data-rendered=true]'),
   ).toBeVisible()
   await expect(number).toHaveValue('2')
+  expect(dawn.requests).toHaveLength(0)
+  const worker = page.workers().find((worker) => worker.url().includes('pdf.worker'))
+  expect(worker).toBeDefined()
+  await page.getByRole('button', { name: /^面板/ }).first().click()
+  await expect.poll(() => dawn.app.windows().length, { timeout: 8000 }).toBe(1)
+  expect(page.workers()).not.toContain(worker)
+  await page.getByRole('button', { name: /^面板/ }).first().click()
+  await expect(number).toHaveValue('2')
+  await expect.poll(() => dawn.app.windows().length).toBe(2)
+  await page.getByRole('button', { name: '关闭文献 study.pdf', exact: true }).click()
+  await expect.poll(() => dawn.app.windows().length, { timeout: 8000 }).toBe(1)
   expect(dawn.requests).toHaveLength(0)
 })

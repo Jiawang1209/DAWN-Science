@@ -301,7 +301,8 @@ function identify(hit: StudyHit): Omit<ProcedureEvidence, 'id'> | undefined {
   }
 }
 
-export function extractProcedure(paper: StudyPaper): Procedure {
+export type ProcedurePaper = Pick<StudyPaper, 'id' | 'pages' | 'abstract'>
+export function extractProcedure(paper: ProcedurePaper): Procedure {
   const pages = new Map(paper.pages.map((page) => [page.page, page.text]))
   const evidence: ProcedureEvidence[] = []
   const seen = new Set<string>()

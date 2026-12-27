@@ -154,6 +154,8 @@ export interface LiteratureHost {
   dockSave(mark: StudyMark): Promise<void>
   dockText(paperId: string, page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult, before?: string): Promise<void>
   dockOcr(pngBase64: string): Promise<PdfOcrResult>
+  setDockReading(reading: boolean): void
+  setDockReview(token: string, localSession: string | null): void
   onDockChanged(callback: (paperId: string) => void): () => void
   reviewModel(reader?: true): Promise<LiteratureReviewRoute | null>
   requestReview(request: LiteratureReviewRequest, reader?: true): Promise<string>
@@ -183,6 +185,9 @@ export const literatureChannels = {
   project: 'dawn:literature:project',
   dock: 'dawn:literature:dock',
   dockChanged: 'dawn:literature:dockChanged',
+  dockReading: 'dawn:literature:dockReading',
+  dockSettled: 'dawn:literature:dockSettled',
+  dockReview: 'dawn:literature:dockReview',
   dockImport: 'dawn:literature:dockImport',
   columns: 'dawn:literature:columns',
   evidence: 'dawn:literature:evidence',

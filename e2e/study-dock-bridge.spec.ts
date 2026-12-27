@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { PDFDocument } from 'pdf-lib'
 import { expect, test } from './fixtures.js'
 
@@ -73,7 +74,7 @@ test('the dock shares the partition and preserves independent reader navigation 
   expect(original.size).toBe(first.length)
   await expect(reader.locator('.pdf-page[data-page="2"] .pdf-annotation-highlight')).toHaveCount(1)
   const button = (name: string) => reader.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
-  await button('解析文本与 OCR').click()
+  await (await readerTool(reader, '解析文本与 OCR')).click()
   const editor = reader.getByRole('textbox', { name: '校正本页文字' })
   await expect(editor).toHaveValue('Methods: soil carbon (corrected)')
   await editor.fill('Methods: soil carbon (verified)')
@@ -90,6 +91,10 @@ test('the dock shares the partition and preserves independent reader navigation 
       { paperId: id, before: original.text },
     ),
   ).rejects.toThrow(/已经变化/)
+  // Opening a dock-only renderer explicitly promotes it to a user window.
+  // It must survive well beyond the idle grace period even in hidden E2E.
+  await page.waitForTimeout(2000)
+  expect(study.isClosed()).toBe(false)
   await study.close()
   await expect.poll(() => app.windows().length).toBe(1)
   const record = await page.evaluate(async (paperId) => {

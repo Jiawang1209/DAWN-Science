@@ -18,6 +18,7 @@ export type StudyVisual = import('./visual-index.js').VisualTarget & {
   detail?: 'panel' | 'row'
 }
 export interface StudyReaderProps {
+  inDock?: boolean
   paper: StudyPaper
   pdf: Blob | undefined
   page: number

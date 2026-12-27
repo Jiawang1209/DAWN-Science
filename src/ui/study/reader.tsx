@@ -305,7 +305,7 @@ export function StudyReader(props: StudyReaderProps) {
   return <ReaderPane key={props.paper.id} {...props} />
 }
 
-function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus, onImageQuestion, onExcerpt }: StudyReaderProps) {
+function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus, onImageQuestion, onExcerpt }: StudyReaderProps) {
   const { doc, error } = useReaderDocument(pdf)
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
@@ -1115,6 +1115,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
             </Button>
             {panel === 'procedure' && onApply ? (
               <ProcedurePanel
+                inDock={inDock}
                 key={paper.id}
                 paper={paper}
                 onJump={(p, s) => go(p, s.slice(0, 500))}

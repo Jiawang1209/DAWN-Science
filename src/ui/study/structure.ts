@@ -245,7 +245,7 @@ function normal(text: string) {
 /** Lazy traversal keeps extraction off the import path. Section ownership
  * crosses page breaks. A corrected or legacy page needs no re-import. */
 export function searchStudyStructure(
-  papers: readonly StudyPaper[],
+  papers: readonly Pick<StudyPaper, 'id' | 'pages' | 'abstract'>[],
   query: string,
   options: StudySearch = {},
 ): StudyHit[] {

@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { PDFDocument, StandardFonts } from "pdf-lib"
@@ -48,7 +49,7 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   })
   await button("存为方法").click()
   await expect(at(11).locator(".pdf-annotation-underline").first()).toBeVisible()
-  await button("截取图表").click()
+  await (await readerTool(reader, '截取图表')).click()
   const box = await at(11).locator(".pdf-region-selector").boundingBox()
   expect(box).toBeTruthy()
   await study.mouse.move(box!.x + 20, box!.y + box!.height * .4)
@@ -60,7 +61,7 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   await button("收藏图表").click()
   await expect(at(11).locator(".pdf-annotation-underline")).toHaveCount(2)
 
-  await button("解析文本与 OCR").click()
+  await (await readerTool(reader, '解析文本与 OCR')).click()
   const text = reader.getByRole("textbox",{name:"校正本页文字"})
   await expect(text).toHaveValue(/Target estimate -1\.25/)
   await text.fill((await text.inputValue())+"\n\nVerified suffix")

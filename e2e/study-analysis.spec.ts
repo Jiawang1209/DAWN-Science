@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
@@ -227,7 +228,7 @@ test('project method roles are deliberate and custom requests contain no dataset
   await study
     .getByTestId('study-import')
     .setInputFiles({ name: 'Design.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) })
-  await study.getByRole('button', { name: '深度解析', exact: true }).click()
+  await (await readerTool(study.locator('.study-reader'), '深度解析')).click()
   await study.getByLabel('参考算法', { exact: true }).selectOption('anova')
   await study.getByRole('button', { name: '用所选方法分析', exact: true }).click()
   const form = study.getByRole('dialog', { name: '在 IDE 旁看' })

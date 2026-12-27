@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import ProcedureWorker from './procedure.worker.ts?worker'
 import { Button } from '../primitives.js'
 import { goLabel, x } from './common.js'
 import {
@@ -15,6 +16,7 @@ import {
   type ProcedureKind,
   type ProcedureSelection,
   type Procedure,
+  type ProcedurePaper,
 } from './procedure.js'
 import type { StudyPaper } from './types.js'
 import './procedure.css'
@@ -51,17 +53,96 @@ interface Props {
   onJump: (page: number, quote: string) => void
   onApply: (selection: ProcedureSelection) => void
 }
-export function ProcedurePanel({ paper, ...actions }: Props) {
-  // Navigation and reading progress changes should not repeat a full scan.
-  const report = useMemo(() => extractProcedure(paper), [paper.id, paper.pages])
-  return <EvidenceDesk key={paper.id} {...actions} report={report} />
+// Don't pay for a worker on short articles or when the separate study
+// window is already isolating the work. Measure text too, for dense OCR.
+function useProcedureReport(paper: StudyPaper, inDock: boolean) {
+  const { id, pages, abstract } = paper
+  const [retry, restart] = useState(0)
+  const job = useMemo(() => {
+    const offload =
+      inDock &&
+      typeof Worker !== 'undefined' &&
+      (pages.length > 40 || pages.reduce((n, p) => n + p.text.length, 0) > 140000)
+    return { inline: offload ? undefined : extractProcedure(paper) }
+  }, [id, pages, abstract, inDock, retry])
+  const [done, finish] = useState<{ job: typeof job; report: Procedure | null }>()
+  useEffect(() => {
+    if (job.inline) return
+    let worker: Worker | undefined
+    let closed = false
+    const stop = () => {
+      if (closed) return
+      closed = true
+      worker?.terminate()
+    }
+    const complete = (report: Procedure | null) => {
+      if (closed) return
+      stop()
+      finish({ job, report })
+    }
+    try {
+      worker = new ProcedureWorker()
+      worker.onmessage = (event: MessageEvent<Procedure | null>) => complete(event.data)
+      worker.onerror = worker.onmessageerror = () => complete(null)
+      // Post only the text, headings and source geometry needed by
+      // searchStudyStructure. No PDF, OCR bitmaps, history or user notes.
+      worker.postMessage({
+        id,
+        abstract,
+        pages: pages.map(({ page, text, origin, layout }) => ({
+          page,
+          text,
+          origin,
+          ...(layout && { layout: { ...layout, running: [], lineNumbers: [] } }),
+        })),
+      } satisfies ProcedurePaper)
+    } catch {
+      complete(null)
+    }
+    return stop
+  }, [job])
+  return { report: job.inline ?? (done?.job === job ? done.report : undefined), retry: () => restart((n) => n + 1) }
 }
-function EvidenceDesk({ report, onJump, onApply }: Omit<Props, 'paper'> & { report: Procedure }) {
+
+export function ProcedurePanel({ paper, inDock = false, ...actions }: Props & { inDock?: boolean }) {
+  const { report, retry } = useProcedureReport(paper, inDock)
+  // A revision while the async desk is loading must not silently reselect
+  // passages for a user who already reviewed a different version.
+  const previouslyShown = useRef(false)
+  useEffect(() => {
+    if (report) previouslyShown.current = true
+  }, [report])
+  if (report === undefined)
+    return (
+      <p className="hint" role="status">
+        {x('正在提取方法和原文…', 'Finding methods and passages…')}
+      </p>
+    )
+  if (!report)
+    return (
+      <p role="alert">
+        {x('未能完成深度解析。', 'Method extraction failed.')}{' '}
+        <Button size="sm" onClick={retry}>
+          {x('重试', 'Retry')}
+        </Button>
+      </p>
+    )
+  return <EvidenceDesk key={paper.id} {...actions} report={report} revised={previouslyShown.current} />
+}
+function EvidenceDesk({
+  report,
+  onJump,
+  onApply,
+  revised,
+}: Omit<Props, 'paper'> & { report: Procedure; revised: boolean }) {
   const en = x('zh', 'en') === 'en'
   const defaultAlgorithm = report.algorithms[0] ?? 'audit'
   const [method, setMethod] = useState<ProcedureAlgorithm>(defaultAlgorithm)
   const algorithm = report.algorithms.includes(method) || method === 'audit' ? method : defaultAlgorithm
-  const [picks, mark] = useState(() => ({ report, rows: suggestProcedure(report, algorithm) }))
+  const [picks, mark] = useState(() => ({
+    report: revised ? undefined : report,
+    rows: revised ? [] : suggestProcedure(report, algorithm),
+  }))
   // An OCR correction or reparse can invalidate both the IDs and quotes. Do
   // not silently substitute freshly matched sentences for checked evidence.
   const rows = picks.report === report ? picks.rows : []

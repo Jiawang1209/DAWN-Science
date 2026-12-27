@@ -8,7 +8,13 @@ import { $rightDockOpen, $rightDockTenant, setRightDockOpen, setRightDockTenant 
 import { 坞上位 } from './state/settings-column.js'
 import { x } from './study/common.js'
 
-export type Owner = NonNullable<ReturnType<typeof usePdfReadingContext>>
+export type Owner = Pick<
+  NonNullable<ReturnType<typeof usePdfReadingContext>>,
+  'scope' | 'sessionId' | 'origin' | 'onStudyReference'
+>
+export type QuotedPaper = Pick<StudyPaper, 'id' | 'title' | 'fingerprint'> & {
+  pages: ReadonlyArray<Pick<StudyPaper['pages'][number], 'text' | 'origin'> | undefined>
+}
 export type Tab = { id: string; title: string; page: number; focus?: StudyReaderProps['focus'] }
 export type Shelf = { tabs: Tab[]; current: string }
 const empty: Shelf = { tabs: [], current: '' }
@@ -112,7 +118,7 @@ function contextKey(owner: Owner) {
 }
 export function rememberSource(
   owner: Owner,
-  paper: StudyPaper,
+  paper: QuotedPaper,
   page: number,
   text: string,
   region?: PdfRect,

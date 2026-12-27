@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '@nanostores/react'
+import { $lang } from './i18n/index.js'
 import { Button, Loader } from './primitives.js'
 import { 关闭图标 } from './icons.js'
 import { LiteratureIcon } from './literature-handoff.js'
@@ -14,6 +15,7 @@ import {
   revealPanel,
   shelfFor,
   type Owner,
+  type QuotedPaper,
   type Tab,
 } from './study-dock-state.js'
 import { DockQuestions, excerpt, stageEvidence } from './study-dock-questions.js'
@@ -22,16 +24,41 @@ import { fail } from './state/sync.js'
 import './study-dock.css'
 
 export default function StudyDock() {
-  const owner = usePdfReadingContext()
-  if (!owner?.sessionId || !window.literatureHost?.dockRead)
+  // Conversation updates recreate the IDE handoff callback. Keep the reader
+  // stable while typing or streaming, but dispatch to the current script.
+  const context = usePdfReadingContext()
+  const language = useStore($lang)
+  const handler = useRef(context?.onStudyReference)
+  useLayoutEffect(() => {
+    handler.current = context?.onStudyReference
+  }, [context?.onStudyReference])
+  const sessionId = context?.sessionId
+  const scope = context?.scope
+  const reader = useMemo(() => {
+    if (!scope || !sessionId) return null
+    const owner: Owner = {
+      sessionId,
+      scope,
+      onStudyReference: (item, key) => handler.current?.(item, key) ?? false,
+    }
+    return <Shelf key={JSON.stringify([scope, sessionId])} owner={owner} />
+  }, [scope, sessionId, context?.transfer, language])
+  if (!reader || !window.literatureHost?.dockRead)
     return <p className="hint">{x('请先在桌面端打开项目会话。', 'Open a project session in the desktop app first.')}</p>
-  return <Shelf key={JSON.stringify([owner.scope, owner.sessionId])} owner={owner} />
+  return reader
 }
 
 function Shelf({ owner }: { owner: Owner }) {
   const shelf = shelfFor(owner)
   const { tabs, current } = useStore(shelf)
   const active = tabs.find((tab) => tab.id === current)
+  const reading = !!active
+  useLayoutEffect(() => {
+    if (!reading) return
+    const host = window.literatureHost
+    host?.setDockReading(true)
+    return () => host?.setDockReading(false)
+  }, [reading])
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     strip.current
@@ -233,7 +260,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
       abort.removeEventListener('abort', cancel)
     }
   }
-  const pin = (clip: StudyClip, p = paper) => {
+  const pin = (clip: StudyClip, p: QuotedPaper = paper) => {
     try {
       verify()
       const selected = excerpt(p, clip)
@@ -424,6 +451,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
         </section>
       )}
       <StudyReader
+        inDock
         paper={paper}
         pdf={pdf}
         marks={marks}

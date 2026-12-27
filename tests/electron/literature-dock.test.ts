@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { callDock, dockInbox } from '../../src/electron/literature-dock.js'
+import { callDock, dockInbox, dockLifetime } from '../../src/electron/literature-dock.js'
 import { receiveProject, sendProject } from '../../src/electron/literature-stream.js'
 import { literatureDock } from '../../src/electron/literature-safety.js'
 import type { DockDocument, DockRequest } from '../../src/protocol/literature-window.js'
@@ -23,6 +23,80 @@ const mark: StudyMark = {
 const save = { op: 'save', mark } as const
 
 describe('workbench and study window protocol', () => {
+  it('retires a background window only after the reader and all independent operations are idle', () => {
+    vi.useFakeTimers()
+    try {
+      const retire = vi.fn()
+      const window = dockLifetime(retire)
+      const batch = window.start()
+      const write = window.start()
+      window.finish(batch)
+      window.finish(batch)
+      vi.advanceTimersByTime(5000)
+      expect(retire).not.toHaveBeenCalled()
+      window.reading(true)
+      window.finish(write)
+      vi.advanceTimersByTime(5000)
+      expect(retire).not.toHaveBeenCalled()
+      window.reading(false)
+      vi.advanceTimersByTime(1499)
+      const jump = window.start()
+      vi.advanceTimersByTime(2000)
+      expect(retire).not.toHaveBeenCalled()
+      window.finish(jump)
+      vi.advanceTimersByTime(1500)
+      expect(retire).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never automatically closes a promoted library window, including across navigation', () => {
+    vi.useFakeTimers()
+    try {
+      const retire = vi.fn()
+      const window = dockLifetime(retire)
+      window.finish(window.start())
+      vi.advanceTimersByTime(1400)
+      window.promote()
+      window.reload()
+      window.reading(false)
+      window.finish(window.start())
+      vi.advanceTimersByTime(10000)
+      expect(retire).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not retire the study renderer if the client disconnects during a mark commit', async () => {
+    const inbox = dockInbox()
+    const release = vi.fn()
+    const settled = vi.fn()
+    let commit!: () => void
+    inbox.bind(() => new Promise<void>((done) => { commit = done }), vi.fn())
+    const receipt = callDock<void>((request, [port]) => inbox.receive(port!, request, release, settled), save)
+    receipt.cancel()
+    await expect(receipt.done).rejects.toThrow('已停止')
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce())
+    expect(settled).not.toHaveBeenCalled()
+    commit()
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+  })
+
+  it('settles a cancelled cold request without starting its writer on mount', async () => {
+    const inbox = dockInbox()
+    const settled = vi.fn()
+    const write = vi.fn(async () => {})
+    const receipt = callDock<void>((request, [port]) => inbox.receive(port!, request, undefined, settled), save)
+    receipt.cancel()
+    await expect(receipt.done).rejects.toThrow('已停止')
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+    inbox.bind(write, vi.fn())
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('rejects extraneous paths, non-PNG images, malformed highlights and invalid text edits', () => {
     const text = { op: 'text', paperId, page: 1, text: 'Soil', before: '', origin: 'edited' }
     for (const request of [project, read, save, text, { ...read, paperId: crypto.randomUUID() }])

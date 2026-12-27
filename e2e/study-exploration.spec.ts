@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { test, expect, type DawnFixture } from './fixtures.js'
 test.use({ dawnOptions: { showHome: true, fakeOpenAlex: true, fakeCrossref: true, reply: 'biomass 3.25' } })
@@ -135,7 +136,7 @@ test('terminology is local and only matching glossary entries travel with transl
   const paper = await createPaper('Biomass -1.25', 'translation', ['Observed biomass fell by 2.5 percent.'])
   await study.getByTestId('study-import').setInputFiles(paper)
   await expect(study.locator('.study-reader canvas[data-rendered=true]').first()).toBeVisible()
-  await button('译文').click()
+  await (await readerTool(study.locator('.study-reader'), '译文')).click()
   await study
     .locator('.study-reader-pairs article')
     .filter({ hasText: 'Observed biomass' })

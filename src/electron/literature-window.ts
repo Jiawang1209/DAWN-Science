@@ -21,6 +21,7 @@ import {
 import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 import { approvedLiteratureModel, modelLabel } from './literature-models.js'
 import type { LiteratureModel, LiteratureModels, LiteratureMedia } from '../protocol/literature-window.js'
+import { dockLifetime } from './literature-dock.js'
 import { LiteratureSources } from './literature-sources.js'
 
 import { ZoteroSession, readZoteroCredential } from './literature-zotero.js'
@@ -41,6 +42,9 @@ interface Options {
 export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   const ipc = host.webContents.ipc
   let dockJobs = new AbortController()
+  let reading = false
+  let lifetime: ReturnType<typeof dockLifetime> | undefined
+  let dockReview: { id: string; session: string; controller: AbortController } | undefined
   let dockOcr: PdfOcrService | undefined
   let study: BrowserWindow | undefined
   let loading: Promise<void> | undefined
@@ -56,7 +60,45 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame) throw Error('请从主窗口打开文献模式')
   }
 
-  function open(preferences: unknown) {
+  let picking = false
+  async function chooseColumns(parent: BrowserWindow, current: () => string | undefined, signal: AbortSignal) {
+    const sessionId = current()
+    const root = sessionId && options.localWorkspace(sessionId)
+    if (!sessionId || !root) throw Error('请先在主窗口选择本地项目会话')
+    const verify = () => {
+      signal.throwIfAborted()
+      if (current() !== sessionId || options.localWorkspace(sessionId) !== root)
+        throw Error('目标会话已变化，请重新选择数据')
+    }
+    if (picking) throw Error('请先完成本次选择')
+    picking = true
+    try {
+      const result = await dialog.showOpenDialog(parent, {
+        title: '从当前项目选择数据，仅读取列名和统计概览',
+        properties: ['openFile', 'noResolveAliases'],
+        defaultPath: root,
+        filters: [{ name: 'CSV / TSV / Excel', extensions: ['csv', 'tsv', 'xlsx'] }],
+      })
+      verify()
+      const path = result.filePaths[0]
+      if (result.canceled || !path) return null
+      const profile = await inspectStudyDataset(root, path, signal).catch((error) => {
+        // Never return OS paths or cell content in resolver/Excel errors.
+        if (/^(请选择当前项目内|请确认首行为|数据概览支持)/.test(error.message)) throw error
+        throw Error('无法读取数据，请选择 UTF-8 CSV、TSV 或首个工作表有效的 XLSX')
+      })
+      verify()
+      return profile
+    } finally {
+      picking = false
+    }
+  }
+
+  function open(preferences: unknown, dockOnly = false) {
+    if (study) {
+      if (!dockOnly) lifetime!.promote()
+      return study
+    }
     const parsed = literaturePreferences.safeParse(preferences)
     const win = new BrowserWindow({
       title: 'DAWN Science · 文献',
@@ -76,6 +118,12 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       },
     })
     study = win
+    const service = dockLifetime(() => {
+      if (study === win && !win.isDestroyed() && !win.isVisible()) win.destroy()
+    })
+    lifetime = service
+    if (!dockOnly) service.promote()
+    else service.reading(reading)
     const contents = win.webContents
     const ocr = new PdfOcrService(undefined, () => undefined)
     const newSources = () =>
@@ -142,7 +190,11 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     })
     // Reload replaces the renderer but preserves its webContents. Drop all
     // old document capabilities before any scripts run in the new document.
+    let firstPage = true
     contents.on('did-navigate', () => {
+      // Requests queued during the first load belong to this new document.
+      if (!firstPage) service.reload()
+      firstPage = false
       cancelPage()
       sources = newSources()
       jobs = new AbortController()
@@ -154,8 +206,10 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       contents.send(channels.analysisBusy, analysisBusy)
     })
     win.once('closed', () => {
+      service.dispose()
       cancelPage()
       if (study !== win) return
+      lifetime = undefined
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
       pickColumns = undefined
       study = undefined
@@ -166,40 +220,15 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       loading = undefined
       if (!host.isDestroyed()) host.webContents.send(channels.active, false)
     })
-    let picking = false
-    pickColumns = async (parent, id) => {
-      const sessionId = localSession
-      const signal = jobs.signal
-      const root = sessionId && options.localWorkspace(sessionId)
-      if (!sessionId || !root || target?.id !== id || target?.remote) throw Error('请先在主窗口选择本地项目会话')
-      const verify = () => {
-        signal.throwIfAborted()
-        if (id !== target?.id || localSession !== sessionId || options.localWorkspace(sessionId) !== root)
-          throw Error('目标会话已变化，请重新选择数据')
-      }
-      if (picking) throw Error('请先完成本次选择')
-      picking = true
-      try {
-        const result = await dialog.showOpenDialog(parent, {
-          title: '从当前项目选择数据，仅读取列名和统计概览',
-          properties: ['openFile', 'noResolveAliases'],
-          defaultPath: root,
-          filters: [{ name: 'CSV / TSV / Excel', extensions: ['csv', 'tsv', 'xlsx'] }],
-        })
-        verify()
-        const path = result.filePaths[0]
-        if (result.canceled || !path) return null
-        const profile = await inspectStudyDataset(root, path, signal).catch((error) => {
-          // Never return OS paths or cell content in resolver/Excel errors.
-          if (/^(请选择当前项目内|请确认首行为|数据概览支持)/.test(error.message)) throw error
-          throw Error('无法读取数据，请选择 UTF-8 CSV、TSV 或首个工作表有效的 XLSX')
-        })
-        verify()
-        return profile
-      } finally {
-        picking = false
-      }
-    }
+    pickColumns = (parent, id) => chooseColumns(
+      parent,
+      () => target && target.id === id && !target.remote ? localSession : undefined,
+      jobs.signal,
+    )
+    contents.ipc.on(channels.dockSettled, (event, ticket: unknown) => {
+      if (win.isDestroyed() || study !== win || event.senderFrame !== contents.mainFrame) return
+      if (typeof ticket === 'number') service.finish(ticket)
+    })
     // A hidden browser can clamp a zero-delay timer to one second per PDF
     // page. Keep cooperative yields responsive during an explicit import, and
     // restore idle throttling on completion, cancellation or a reload.
@@ -355,8 +384,29 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     return win
   }
 
+  // Pinned references outlive the temporary dock renderer. Bind selection
+  // to the live local IDE review dialog, never to a stale study target.
+  function clearDockReview() {
+    dockReview?.controller.abort()
+    dockReview = undefined
+  }
+  ipc.on(channels.dockReview, (event, id: unknown, owner: unknown) => {
+    if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame) return
+    if (owner === null) {
+      if (dockReview?.id === id) clearDockReview()
+      return
+    }
+    clearDockReview()
+    if (typeof id !== 'string' || !id || id.length > 100) return
+    if (typeof owner !== 'string' || !owner || owner.length > 200 || !options.localWorkspace(owner)) return
+    dockReview = { id, session: owner, controller: new AbortController() }
+  })
   ipc.handle(channels.columns, (event, id: unknown) => {
     checkHost(event)
+    if (dockReview && dockReview.id === id) {
+      const grant = dockReview
+      return chooseColumns(host, () => dockReview === grant ? grant.session : undefined, grant.controller.signal)
+    }
     if (!pickColumns || !study || study.isDestroyed()) throw Error('请先打开文献窗口')
     return pickColumns(host, id)
   })
@@ -365,6 +415,19 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (typeof busy !== 'boolean' || busy === analysisBusy) return
     analysisBusy = busy
     if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy)
+  })
+  function setReading(value: boolean) {
+    if (reading === value) return
+    reading = value
+    lifetime?.reading(value)
+    if (!value) {
+      dockJobs.abort()
+      dockJobs = new AbortController()
+    }
+  }
+  ipc.on(channels.dockReading, (event, value: unknown) => {
+    if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame || typeof value !== 'boolean') return
+    setReading(value)
   })
   // Workbench OCR is local-only and separately cancellable. It doesn't wake
   // the library or give the host any of the study window's other IPC routes.
@@ -381,17 +444,22 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   // Forward a validated request and reply port without showing, focusing
   // or navigating the library. PDF bytes never pass through the main loop.
   ipc.on(channels.dock, async (event, packet: unknown) => {
+    let pending: { service: ReturnType<typeof dockLifetime>; ticket: number } | undefined
     try {
       if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame) throw Error()
       const { request, preferences } = packet as { request: unknown; preferences: unknown }
       const parsed = literatureDock.parse(request)
       if (event.ports.length !== (parsed.op === 'project' ? 2 : 1)) throw Error()
-      const win = study ?? open(preferences)
+      const win = open(preferences, true)
+      const service = lifetime!
+      const ticket = service.start()
+      pending = { service, ticket }
       await loading
       if (win.isDestroyed() || study !== win || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
         throw Error()
-      win.webContents.postMessage(channels.dock, parsed, event.ports)
+      win.webContents.postMessage(channels.dock, { request: parsed, ticket }, event.ports)
     } catch {
+      if (pending) pending.service.finish(pending.ticket)
       event.ports[0]?.postMessage({ error: '请检查文献、页码与标注内容，或重新打开文献坞' })
       for (const port of event.ports) port.close()
     }
@@ -407,7 +475,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       const { source, preferences } = packet as { source: unknown; preferences: unknown }
       const parsed = literatureOpen.parse(source)
       if (!parsed.projectPapers) throw Error()
-      const win = study ?? open(preferences)
+      const win = open(preferences)
       await loading
       if (win.isDestroyed() || study !== win || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
         throw Error()
@@ -428,7 +496,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     checkHost(event)
     const source = raw === undefined ? undefined : literatureOpen.parse(raw)
     if (source?.projectPapers) throw Error('请从项目文件夹打开文献')
-    const win = study ?? open(preferences)
+    const win = open(preferences)
     await loading
     if (win.isDestroyed()) throw Error('文献窗口已关闭')
     if (source) win.webContents.send(channels.open, source)
@@ -441,7 +509,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   ipc.handle(channels.evidence, async (event, raw: unknown, preferences: unknown) => {
     checkHost(event)
     const item = analysisExcerpt.parse(raw)
-    const win = study ?? open(preferences)
+    const win = open(preferences)
     await loading
     if (win.isDestroyed() || study !== win) throw Error('文献窗口已关闭')
     win.webContents.send(channels.evidence, {
@@ -523,6 +591,8 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (event.senderFrame === host.webContents.mainFrame) receipts.get(token)?.(error)
   })
   host.webContents.on('did-start-loading', () => {
+    setReading(false)
+    clearDockReview()
     dockJobs.abort()
     dockJobs = new AbortController()
     review?.controller.abort()
@@ -541,6 +611,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
   })
   host.once('closed', () => {
+    clearDockReview()
     dockJobs.abort()
     review?.controller.abort()
     if (study && !study.isDestroyed()) study.destroy()

@@ -5,14 +5,25 @@ import { visualDiscussion, visualName, previewCrops, type PaperCrop } from './st
 import { citationPassages } from './study/citation-sources.js'
 import type { Material } from './study/model.js'
 import type { StudyClip, StudyPaper } from './study/types.js'
-import { keepSources, rememberSource, type Owner, type Tab } from './study-dock-state.js'
+import { keepSources, rememberSource, type Owner, type QuotedPaper, type Tab } from './study-dock-state.js'
 import { stageSelectionQuestion } from './state/selection-quotes.js'
 import { $activeSessionId } from './state/view.js'
 import { focusQuotedComposer } from './focus-quoted-composer.js'
 
 export type Evidence = Material & { region?: NonNullable<StudyClip['rects']>[number] }
-type Batch = { papers: StudyPaper[]; sources: Evidence[]; crops: PaperCrop[] }
-export function excerpt(paper: StudyPaper, clip: StudyClip): Evidence {
+// Keep only the text needed to verify a future source jump, at the original
+// page index. OCR geometry, corrections and every other page can be released
+// as soon as this paper's search is done.
+export function citationPages(paper: StudyPaper, rows: Evidence[]): QuotedPaper {
+  const pages: Array<QuotedPaper['pages'][number]> = []
+  for (const { page } of rows) {
+    const hit = paper.pages[page - 1]
+    if (hit) pages[page - 1] = { text: hit.text, origin: hit.origin }
+  }
+  return { id: paper.id, title: paper.title, pages, ...(paper.fingerprint && { fingerprint: paper.fingerprint }) }
+}
+type Batch = { papers: QuotedPaper[]; sources: Evidence[]; crops: PaperCrop[] }
+export function excerpt(paper: QuotedPaper, clip: StudyClip): Evidence {
   const raw = paper.pages[clip.page - 1]?.text ?? ''
   const at = clip.text.indexOf('\n')
   const text =
@@ -34,7 +45,7 @@ export function excerpt(paper: StudyPaper, clip: StudyClip): Evidence {
 
 export function stageEvidence(
   owner: Owner,
-  papers: StudyPaper[],
+  papers: QuotedPaper[],
   sources: Evidence[],
   question?: string,
   crop?: { label: string; data: string },
@@ -155,7 +166,7 @@ type Props = {
   pdf: Blob
   owner: Owner
   done: () => void
-  pin: (clip: StudyClip, paper: StudyPaper) => void
+  pin: (clip: StudyClip, paper: QuotedPaper) => void
 }
 export function DockQuestions({ paper, tab, tabs, pdf, owner, done, pin }: Props) {
   const [selected, select] = useState([paper.id])
@@ -195,19 +206,21 @@ export function DockQuestions({ paper, tab, tabs, pdf, owner, done, pin }: Props
     const controller = (job.current = new AbortController())
     const signal = controller.signal
     try {
-      const papers: StudyPaper[] = [],
-        sources: Evidence[] = []
+      const papers: QuotedPaper[] = [],
+        sources: Evidence[] = [],
+        visualPapers: StudyPaper[] = []
       for (const id of ids) {
         const p = id === paper.id ? paper : (await window.literatureHost!.dockRead(id, true, 'omit')).paper
         signal.throwIfAborted()
         const rows = selectEvidence(p, question, ids.length, onePage ? tab.page : undefined)
         if (!rows.length) throw Error(p.title + x(' · 没有可引用的文字，请先进行 OCR。', ' · No text. Run OCR first.'))
-        papers.push(p)
+        papers.push(citationPages(p, rows))
+        if (rows.some((row) => row.visual) && sources.filter((row) => row.visual).length < 2) visualPapers.push(p)
         sources.push(...rows.map((s, i) => ({ ...s, label: 'S' + (sources.length + i + 1) })))
         await new Promise((resolve) => setTimeout(resolve, 0))
         signal.throwIfAborted()
       }
-      const crops = await previewCrops(sources, signal, papers, async (id) =>
+      const crops = await previewCrops(sources, signal, visualPapers, async (id) =>
         id === paper.id
           ? pdf
           : new Blob([(await window.literatureHost!.dockRead(id, false, 'omit')).pdf], { type: 'application/pdf' }),

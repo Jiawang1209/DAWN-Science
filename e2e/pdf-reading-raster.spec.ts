@@ -39,7 +39,8 @@ test('an image-heavy PDF renders actual raster pages and releases its worker on 
  const rasterPixels=await page.locator('.pdf-page canvas').evaluate(element=>{const canvas=element as HTMLCanvasElement,data=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let index=0;index<data.length;index+=4)if(Math.max(data[index]!,data[index+1]!,data[index+2]!)-Math.min(data[index]!,data[index+1]!,data[index+2]!)>30)count++;return count})
  expect(rasterPixels).toBeGreaterThan(10_000)
  const title=page.locator('.pdf-page .textLayer span').filter({hasText:'Synthetic raster page 12'}),bounds=(await title.boundingBox())!
- await page.mouse.move(bounds.x+.1,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width-.1,bounds.y+bounds.height/2,{steps:12});await page.mouse.up()
+ // Keep both ends inside the text span after Chromium rounds pointer coordinates.
+ await page.mouse.move(bounds.x+2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width-2,bounds.y+bounds.height/2,{steps:12});await page.mouse.up()
  await expect(page.locator('.pdf-selection-tools')).toBeVisible();await page.getByRole('button',{name:'向 AI 提问',exact:true}).click()
  await expect(page.locator('.selection-quote-cards')).toContainText('Synthetic raster page 12');await expect(page.locator('main.main .turn.user')).toHaveCount(0)
  await page.screenshot({path:info.outputPath('pdf-raster-heavy.png'),animations:'disabled'})

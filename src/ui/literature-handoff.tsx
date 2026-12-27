@@ -130,6 +130,16 @@ export function useLiteratureHandoff(
   const origin = useMemo(() => (bridge ? crypto.randomUUID() : undefined), [bridge, scope?.key])
   const token = useMemo(() => (key && active ? crypto.randomUUID() : undefined), [active, key, script])
   const current = entries.filter((entry) => entry.scope === key && (!entry.script || entry.script === script))
+  // A pinned reference can still be used after the hidden reader has gone.
+  // Only a mounted local review for this editor may ask for a column preview.
+  const localReview = revision?.owner === pinScope && revision.doc.id === script && revision.entry.dockKey &&
+    current.includes(revision.entry) && scope?.kind === 'native' && !remote && !scope.owner.connectionId
+  const reviewId = useMemo(() => localReview ? crypto.randomUUID() : undefined, [localReview, revision, sessionId])
+  useLayoutEffect(() => {
+    if (!bridge || !reviewId || !sessionId || sessionId !== $activeSessionId.get()) return
+    bridge.setDockReview(reviewId, sessionId)
+    return () => bridge.setDockReview(reviewId, null)
+  }, [bridge, reviewId, sessionId])
 
   function update(next: Entry[]) {
     inbox.current = next
@@ -283,7 +293,7 @@ export function useLiteratureHandoff(
         {revision && revision.owner === pinScope && current.includes(revision.entry) && createPortal(
           <Suspense fallback={null}>
             <LiteratureRevision editor={editor} doc={revision.doc} initial={revision.entry} available={current}
-              cells={cells} token={token} close={()=>revise(undefined)}/>
+              cells={cells} token={reviewId ?? token} close={()=>revise(undefined)}/>
           </Suspense>,document.body)}
         {review && review.owner === pinScope && createPortal(<ReviewAnalysis
           item={review.entry.item} choices={review.choices} project={project.slice(0,200)}

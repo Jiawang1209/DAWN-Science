@@ -182,6 +182,8 @@ const literatureHost: LiteratureHost = {
   dockText: (paperId, page, text, origin, ocr, before) =>
     callDock<void>(postDock, { op: 'text', paperId, page, text, origin, ocr, before }).done,
   dockOcr: png => ipcRenderer.invoke(literature.ocr, png),
+  setDockReading: reading => ipcRenderer.send(literature.dockReading, reading),
+  setDockReview: (token, localSession) => ipcRenderer.send(literature.dockReview, token, localSession),
   onDockChanged(callback) {
     const listener = (_event: IpcRendererEvent, paperId: string) => callback(paperId)
     ipcRenderer.on(literature.dockChanged, listener)

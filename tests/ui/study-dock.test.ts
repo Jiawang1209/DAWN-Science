@@ -10,7 +10,7 @@ import {
   jumpDockSource,
   type Owner,
 } from '../../src/ui/study-dock-state.js'
-import { excerpt, selectEvidence, stageEvidence } from '../../src/ui/study-dock-questions.js'
+import { citationPages, excerpt, selectEvidence, stageEvidence } from '../../src/ui/study-dock-questions.js'
 import { emptyPaper } from '../../src/ui/study/model.js'
 import { $activeSessionId, draftOf, setDraft } from '../../src/ui/state/view.js'
 import { $selectionQuotes, resetSelectionQuotes } from '../../src/ui/state/selection-quotes.js'
@@ -103,4 +103,12 @@ it('stages only selected paper text with explicit links, preserves existing draf
   $activeSessionId.set('other')
   expect(() => stageEvidence(owner, [paper], sources, 'Next')).toThrow()
   expect($selectionQuotes.get().other).toBeUndefined()
+})
+
+it('retains only the hit page and its original offset when comparing multiple papers', () => {
+  const hit = excerpt(paper, { page: 2, text: paper.pages[1]!.text, kind: 'figure' })
+  const summary = citationPages(paper, [hit])
+  expect(summary.pages[0]).toBeUndefined()
+  expect(summary.pages[1]).toEqual({ text: paper.pages[1]!.text, origin: 'native' })
+  expect(rememberSource(owner, summary, 2, hit.text).anchor).toEqual(rememberSource(owner, paper, 2, hit.text).anchor)
 })

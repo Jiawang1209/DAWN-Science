@@ -37,16 +37,17 @@ window.addEventListener('pagehide', () => {
   for (const stream of transfers.values()) stream.cancel()
 })
 const inbox = dockInbox()
-ipcRenderer.on(channels.dock, (event: IpcRendererEvent, request: DockRequest) => {
+ipcRenderer.on(channels.dock, (event: IpcRendererEvent, { request, ticket }: { request: DockRequest; ticket: number }) => {
   const [reply, stream] = event.ports
-  if (!reply) return
+  const settled = () => ipcRenderer.send(channels.dockSettled, ticket)
+  if (!reply) return settled()
   if (request.op === 'project') {
     const { id, files } = request.source.projectPapers
     if (!stream || transfers.has(id) || transfers.size >= 2) {
       reply.postMessage({ error: '请等待当前项目文献传输完成' })
       reply.close()
       stream?.close()
-      return
+      return settled()
     }
     const reader = receiveProject(stream, files.length, () => transfers.delete(id))
     transfers.set(id, reader)
@@ -54,8 +55,8 @@ ipcRenderer.on(channels.dock, (event: IpcRendererEvent, request: DockRequest) =>
     inbox.receive(reply, request, () => {
       reader.cancel()
       ipcRenderer.send(channels.dockImport, id, false)
-    })
-  } else inbox.receive(reply, request)
+    }, settled)
+  } else inbox.receive(reply, request, undefined, settled)
 })
 ipcRenderer.on(channels.open, (event: IpcRendererEvent, source: LiteratureOpen) => {
   if (source.projectPapers) {

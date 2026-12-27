@@ -61,17 +61,35 @@ test("侧栏长出「有新版本」，点开能下、下完能装", async ({ da
     .not.toBe(undefined)
 })
 
-test("说了「这一版不再提醒」之后那一行就没了，重开也不回来", async ({ dawn }) => {
+test("说了「这一版不再提醒」之后侧栏保持隐藏，重开后还能从关于页下载", async ({ dawn }, info) => {
   const { page } = dawn
   await page.locator(".update-row").waitFor({ timeout: 30_000 })
   await page.locator(".update-row").click()
   await page.getByRole("button", { name: "这一版不再提醒" }).click()
+  await expect(page.locator(".update-row")).toHaveCount(0)
+  await 进设置(page, "关于")
+  const 关于 = page.locator(".about-pane")
+  await expect(关于.getByRole("status")).toContainText("这一版不再提醒")
+  await expect(关于.getByRole("button", { name: "下载新版本 9.9.9", exact: true })).toBeEnabled()
   await expect(page.locator(".update-row")).toHaveCount(0)
 
   // **重开一次**：忽略这件事必须落在盘上，只记在内存里的话下次启动它又冒出来
   const 新页 = await dawn.重开()
   await 新页.waitForTimeout(8_000)
   await expect(新页.locator(".update-row")).toHaveCount(0)
+
+  // 一小时内仍会节流自动检查。手动检查可恢复该版本的受校验下载信息。
+  await 进设置(新页, "关于")
+  const 面板 = 新页.locator(".about-pane")
+  await 面板.getByRole("button", { name: "检查更新", exact: true }).click()
+  await expect(面板.getByRole("status")).toContainText("这一版不再提醒")
+  await expect(新页.locator(".update-row")).toHaveCount(0)
+  await 新页.screenshot({ path: info.outputPath("about-ignored.png"), animations: "disabled" })
+  await 面板.getByRole("button", { name: "下载新版本 9.9.9", exact: true }).click()
+  await expect(面板.getByRole("button", { name: "重启并更新", exact: true })).toBeVisible()
+  await expect(面板.getByRole("status")).toContainText("9.9.9 已下好")
+  expect(找标记(dawn.dir)).toBeUndefined()
+  await 新页.screenshot({ path: info.outputPath("about-ready.png"), animations: "disabled" })
 })
 
 /** 假安装器换包时写的那个标记文件。userData 的隔离位置见 fixtures 里那句 `--user-data-dir` */

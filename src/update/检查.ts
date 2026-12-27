@@ -123,12 +123,13 @@ export class 更新管家 {
     return this.状态
   }
 
-  /** 下载被取消：**退回「有新版」**，不是退回「什么都没发生」 */
+  /** 从「关于」发起下载也不会撤销这一版的免提醒偏好。 */
   取消了(): 更新状态 {
     const s = this.状态
     if (s.阶段 !== "downloading") return s
     const { 阶段: _丢, 已下: _丢2, 共: _丢3, ...其余 } = s
-    this.状态 = { 阶段: "available", ...其余 }
+    const 忽略的 = this.盘().ignored
+    this.状态 = { 阶段: 忽略的 && 同一版(忽略的, s.版本) ? "ignored" : "available", ...其余 }
     return this.状态
   }
 

@@ -8946,6 +8946,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .about-ver { font-family: var(--dawn-font-mono); font-size: var(--dawn-fs-meta); color: var(--dawn-text-1); background: var(--dawn-fill-2); padding: var(--dawn-space-1) var(--dawn-space-2); border-radius: var(--dawn-radius-sm); }
 .about-update { min-width: 0; padding: var(--dawn-space-4); border: 1px solid var(--dawn-stroke-accent); border-radius: var(--dawn-radius-lg); background: var(--dawn-surface-elevated); }
 .about-update-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--dawn-space-4); }
+.about-update-actions { display: flex; flex-wrap: wrap; gap: var(--dawn-space-2); min-width: 0; }
+.about-update-actions .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.about-update .update-why { margin-top: var(--dawn-space-2); overflow-wrap: anywhere; }
 .about-update-copy { min-width: 0; }
 .about-update-title { margin: 0 0 var(--dawn-space-2); color: var(--dawn-text-1); font-size: var(--dawn-fs-sub); font-weight: var(--dawn-weight-semibold); }
 .about-status { display: flex; align-items: flex-start; gap: var(--dawn-space-2); }
@@ -8960,9 +8963,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .about-preferences .update-link { margin-top: 0; }
 .about-auto { display: flex; align-items: flex-start; gap: var(--dawn-space-2); color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); line-height: 1.5; }
 .about-auto input { flex: 0 0 auto; margin-top: 3px; }
-@container about (max-width: 26rem) {
+@container about (max-width: 36rem) {
   .about-update-head { grid-template-columns: minmax(0, 1fr); }
-  .about-update-head > .btn { justify-self: start; }
 }
 
 /**

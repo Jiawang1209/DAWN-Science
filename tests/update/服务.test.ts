@@ -46,6 +46,17 @@ describe("更新服务", () => {
     expect(service.状态().状态.阶段).toBe("available")
   })
 
+  it("关于页中止手动下载后仍忽略同一版本，允许继续下载", async () => {
+    const service = await downloadable((_resource, _progress, signal) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+    }))
+    expect(service.设偏好({ ignore: "v0.0.3" }).状态.阶段).toBe("ignored")
+    expect((await service.下载()).状态.阶段).toBe("downloading")
+    expect(service.取消().状态.阶段).toBe("ignored")
+    expect((await service.下载()).状态.阶段).toBe("downloading")
+    expect(service.取消().状态.阶段).toBe("ignored")
+  })
+
   it.each(["success", "failure"])("取消并重试后，旧下载迟到的进度或结果不能覆盖新下载：%s", async outcome => {
     const downloads: { progress: (p: { 已下: number; 共: number }) => void; resolve: (path: string) => void; reject: (error: Error) => void }[] = []
     const service = await downloadable((_resource, progress) => new Promise((resolve, reject) => downloads.push({ progress, resolve, reject })))

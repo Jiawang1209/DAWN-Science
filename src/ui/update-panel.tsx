@@ -12,7 +12,7 @@
  * ## 为什么「不再提醒」之后侧栏没了、关于里还在
  *
  * 忽略的意思是「别在侧栏烦我」，不是「把这件事从世界上抹掉」。
- * 关于那一格里照样写着 0.0.3 已发布——人回头想找它时找得到。
+ * 已忽略的版本仍可在「关于」主动下载。
  */
 import { useState } from "react"
 import { Button } from "./primitives.js"
@@ -132,7 +132,12 @@ function 更新卡片({ 状态, 动作 }: { 状态: 更新状态; 动作: 更新
     )
   }
   if (状态.阶段 === "ready") {
-    return <就绪卡 状态={状态} 动作={动作} />
+    return (
+      <div className="update-card">
+        <p className="update-head">{tf("{0} 已下好，装上要重启一次", 号(状态.版本))}</p>
+        <重启按钮 动作={动作} />
+      </div>
+    )
   }
   if (状态.阶段 !== "available" && 状态.阶段 !== "ignored") return null
   return (
@@ -165,30 +170,26 @@ function 更新卡片({ 状态, 动作 }: { 状态: 更新状态; 动作: 更新
 }
 
 /**
- * 下好了那张卡。
+ * 下载完成后，由用户决定何时重启。
  *
  * **点过之后按钮要当场变样**：解一个 223 MB 的 zip 要十几秒，
  * 这期间界面一动不动的话，人会以为没点上而再点一次——而两次换包同时跑，
  * 第二次的「备份旧的」会把刚换上去的新版挪走。后端也挡着这一下（服务里的 `装着`），
  * 但**让人看见正在发生什么**比挡住更重要。
  */
-function 就绪卡({ 状态, 动作 }: { 状态: 更新状态 & { 阶段: "ready" }; 动作: 更新动作 }) {
+function 重启按钮({ 动作 }: { 动作: 更新动作 }) {
   const [装着, 设装着] = useState(false)
   return (
-    <div className="update-card">
-      <p className="update-head">{tf("{0} 已下好，装上要重启一次", 号(状态.版本))}</p>
-      {/* **不自动重启**（规格 U4）：这台机器上随时有内核跑着、有远端会话连着 */}
-      <Button
-        variant="primary"
-        disabled={装着}
-        onClick={() => {
-          设装着(true)
-          动作.装()
-        }}
-      >
-        {装着 ? t("正在装，装完会自己重开…") : t("重启并更新")}
-      </Button>
-    </div>
+    <Button
+      variant="primary"
+      disabled={装着}
+      onClick={() => {
+        设装着(true)
+        动作.装()
+      }}
+    >
+      {装着 ? t("正在装，装完会自己重开…") : t("重启并更新")}
+    </Button>
   )
 }
 
@@ -211,6 +212,8 @@ export function 关于一格({
 }) {
   const s = 回执?.状态
   const 检查中 = 查着 === true || s?.阶段 === "checking"
+  const 新版 = !检查中 && (s?.阶段 === "available" || s?.阶段 === "ignored" || s?.阶段 === "ready") ? s : undefined
+  const 下载中 = s?.阶段 === "downloading"
   const 状态图标 = 检查中 ? 刷新图标 : s?.阶段 === "latest" || s?.阶段 === "ready" ? 勾图标 : s?.阶段 === "failed" ? 出错图标 : 下载图标
   return (
     <div className="about-pane">
@@ -234,10 +237,31 @@ export function 关于一格({
               <p className="about-say" role="status" aria-live="polite">{检查中 ? t("正在检查…") : 一句话(s)}</p>
             </div>
           </div>
-          <Button variant="primary" onClick={动作.检查} disabled={检查中}>
-            <刷新图标 />{检查中 ? t("正在检查…") : t("检查更新")}
-          </Button>
+          <div className="about-update-actions">
+            {下载中 ? (
+              <Button onClick={动作.取消}>{t("中止更新")}</Button>
+            ) : 新版 && !新版.安装.能 ? (
+              <Button variant="primary" onClick={() => 动作.开链接(新版.页面)}>
+                <下载图标 />{tf("去发布页下载 {0}", 号(新版.版本))}
+              </Button>
+            ) : 新版?.阶段 === "ready" ? (
+              <重启按钮 动作={动作} />
+            ) : 新版 ? (
+              <Button variant="primary" onClick={动作.下载}>
+                <下载图标 />{tf("下载新版本 {0}", 号(新版.版本))}
+              </Button>
+            ) : null}
+            {!下载中 && (
+              <Button variant={新版 ? "secondary" : "primary"} onClick={动作.检查} disabled={检查中}>
+                <刷新图标 />{检查中 ? t("正在检查…") : t("检查更新")}
+              </Button>
+            )}
+          </div>
         </div>
+        {下载中 && (
+          <progress className="update-bar" aria-label={tf("正在下载 {0}", 号(s.版本))} value={s.共 ? s.已下 : undefined} max={s.共 || 1} />
+        )}
+        {新版 && !新版.安装.能 ? <p className="update-why">{新版.安装.因为}</p> : null}
         <div className="about-preferences">
           <label className="about-auto">
             <input
@@ -247,8 +271,8 @@ export function 关于一格({
             />
             {t("启动时自动检查更新")}
           </label>
-          {s && (s.阶段 === "available" || s.阶段 === "ignored" || s.阶段 === "ready") ? (
-            <Button variant="ghost" size="inline" className="update-link" onClick={() => 动作.开链接(s.页面)}>
+          {新版 ? (
+            <Button variant="ghost" size="inline" className="update-link" onClick={() => 动作.开链接(新版.页面)}>
               {t("查看发布说明")}
             </Button>
           ) : null}
@@ -273,11 +297,13 @@ function 一句话(s: 更新状态 | undefined): string {
     case "ignored":
       return tf("{0} 已发布（你选择了这一版不再提醒）", 号(s.版本))
     case "downloading":
-      return tf("正在下载 {0}", 号(s.版本))
+      return tf("正在下载 {0}", 号(s.版本)) + (s.共 > 0 ? ` · ${Math.round((s.已下 / s.共) * 100)}%` : "")
     case "ready":
       return tf("{0} 已下好，等着重启", 号(s.版本))
     // **原话原样摆出来**：「查不到」和「查不到，因为 GitHub 回了 403」是两种东西
     case "failed":
+      if (s.失败于 === "下载") return tf("下载失败：{0}", s.原话)
+      if (s.失败于 === "安装") return tf("安装失败：{0}", s.原话)
       return tf("查不到：{0}", s.原话)
   }
 }

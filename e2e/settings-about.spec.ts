@@ -30,6 +30,12 @@ test("关于页宽窄排版、主题色检查、失败恢复及自动检查可�
   }
   await expect.poll(() => pane.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath("about-narrow-light.png") })
+  dawn.发布源!.设版本("9.9.9")
+  await check.click()
+  await expect(pane.getByRole("button", { name: "下载新版本 9.9.9", exact: true })).toBeVisible()
+  await expect.poll(() => pane.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath("about-narrow-download.png"), animations: "disabled" })
+  dawn.发布源!.设版本("0.0.1")
   await fetch(new URL("/__fake/fail", dawn.发布源!.url), { method: "POST", body: JSON.stringify({ status: 503 }) })
   await check.click()
   await expect(pane.getByRole("status")).toContainText("503")

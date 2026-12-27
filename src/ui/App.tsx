@@ -3989,7 +3989,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   } : undefined
   const literature = useLiteratureHandoff(codeEditor, editorScope, session?.title,
     session?.remote?.label ?? projects.find(row => row.projectId === session?.projectId)?.name ?? t("本机"),
-    editing, !!session?.remote)
+    editing, !!session?.remote, 笔记本cells, () => showCodeEditor())
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)
   }, [pinnedScope, editorScope?.key])

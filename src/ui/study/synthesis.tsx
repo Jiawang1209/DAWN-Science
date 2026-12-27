@@ -17,7 +17,7 @@ function TopicSynthesis(props: StudySynthesisProps) {
   const { papers, mode } = props
   const sources = useMemo(
     () => (ledger ? visibleSources(ledger, papers) : new Map()),
-    [ledger?.cells, ledger?.rows, ledger?.fields, ledger?.hidden, papers],
+    [ledger?.cells, ledger?.rows, ledger?.units, ledger?.fields, ledger?.hidden, papers],
   )
   if (!ledger) return <div className="syn-muted">{label('载入专题…', 'Loading topic…')}</div>
   const Page = mode === 'extract' ? ExtractPage : ReviewPage

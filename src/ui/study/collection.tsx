@@ -285,6 +285,7 @@ export interface CollectionProps extends MarksProps {
   screening: () => void
   discuss: () => void
   ocr: (id: string) => void
+  reparse: (id: string, restore: boolean) => void
   processing: boolean
   pages: Record<string, number>
   query: string
@@ -317,7 +318,19 @@ export function StudyCollection(props: CollectionProps) {
   const [sort, order] = useState('recent')
   const archive = filter === 'archive'
   const notebook = filter === 'notes'
-  const active = papers.filter((p) => !p.archived)
+  const active = useMemo(() => papers.filter((p) => !p.archived), [papers])
+  const counts = useMemo(() => {
+    const topics = new Map<string, number>()
+    const ids = new Set<string>()
+    let incomplete = 0
+    for (const p of active) {
+      ids.add(p.id)
+      if (!p.hasPdf || p.pages.some((pg) => !pg.text.trim())) incomplete++
+      for (const t of p.topics ?? []) topics.set(t, (topics.get(t) ?? 0) + 1)
+    }
+    return { topics, ids, incomplete }
+  }, [active])
+  const markCount = useMemo(() => marks.filter((m) => counts.ids.has(m.paperId)).length, [marks, counts])
   const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
   const duplicates = useMemo(() => duplicateIndex(papers), [papers])
   const filtered = useMemo(
@@ -371,13 +384,13 @@ export function StudyCollection(props: CollectionProps) {
       id: 'incomplete',
       icon: <文本文件图标 />,
       title: x('待补全文', 'Incomplete'),
-      count: active.filter((p) => !p.hasPdf || p.pages.some((pg) => !pg.text)).length,
+      count: counts.incomplete,
     },
     {
       id: 'notes',
       icon: <研究文稿图标 />,
       title: x('摘录与笔记', 'Notebook'),
-      count: marks.filter((m) => active.some((p) => p.id === m.paperId)).length,
+      count: markCount,
     },
     ...(duplicates.ids.size || filter === 'duplicates'
       ? [
@@ -422,7 +435,7 @@ export function StudyCollection(props: CollectionProps) {
             <button key={t} aria-pressed={topic === t} onClick={() => setScope('all', t)}>
               <文件夹描边图标 />
               <span>{t}</span>
-              <small>{active.filter((p) => p.topics?.includes(t)).length}</small>
+              <small>{counts.topics.get(t) ?? 0}</small>
             </button>
           ))}
         </div>
@@ -688,6 +701,28 @@ export function StudyCollection(props: CollectionProps) {
               <Button size="sm" variant="outline" disabled={props.processing} onClick={() => props.ocr(current.id)}>
                 {x('本机 OCR 空白及少字页', 'OCR sparse pages locally')}
               </Button>
+            )}
+            {current.hasPdf && (
+              <div className="study-actions">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={props.processing}
+                  onClick={() => props.reparse(current.id, false)}
+                >
+                  {x('重新解析全文', 'Reparse PDF')}
+                </Button>
+                {!!current.priorLayout?.length && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={props.processing}
+                    onClick={() => props.reparse(current.id, true)}
+                  >
+                    {x('恢复上次解析', 'Restore previous text')}
+                  </Button>
+                )}
+              </div>
             )}
             {current.edits?.length ? (
               <details>

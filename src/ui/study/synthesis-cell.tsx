@@ -16,6 +16,7 @@ import {
   type Field,
   type Ledger,
 } from './synthesis-model.js'
+import { unitLabel } from './synthesis-units.js'
 import { stateLabels } from './synthesis-export.js'
 import { label, type SynthesisPageProps } from './synthesis-store.js'
 
@@ -80,6 +81,7 @@ export function CellEditor({
     if (!current) return
     const content = [
       row.label,
+      row.unit && unitLabel(row, english),
       field.name + ' · ' + value,
       (page ? 'PDF p. ' + page : label('仅摘要', 'Abstract only')) + ' · “' + quote + '”',
       note && label('个人备注 · ', 'Personal note · ') + note,

@@ -35,10 +35,17 @@ export function definition(field: Field) {
   const rule = field.multiple ? 'Select one or more as a JSON array' : 'Select exactly one'
   return [field.hint, rule + ' · ' + field.options.join(' / ')].filter(Boolean).join(' · ')
 }
+export interface StudyUnit {
+  study: string
+  treatment: string
+  control: string
+  secondary: boolean
+}
 export interface Comparison {
   id: string
   paperId: string
   label: string
+  unit?: StudyUnit
 }
 export interface Evidence {
   value: string
@@ -70,6 +77,7 @@ export interface Link {
   judgment: Judgment
   assessedText: string
   assessedRevision: number
+  assessedUnit?: string
   note: string
 }
 export interface Claim {
@@ -82,7 +90,11 @@ export interface Section {
   name: string
   claims: Claim[]
 }
+export type CitationStyle = 'numeric' | 'author-year'
 export interface Ledger {
+  units?: Record<string, StudyUnit>
+  citationStyle?: CitationStyle
+  plan?: { requirements: string; framework: string; checks: string; accepted: string; reviewed: string }
   question: string
   fields: Field[]
   hidden: string[]
@@ -140,7 +152,12 @@ export function rowsFor(ledger: Ledger, papers: StudyPaper[]): Comparison[] {
     if (!groups.has(row.paperId)) groups.set(row.paperId, [])
     groups.get(row.paperId)!.push(row)
   }
-  return papers.flatMap((paper) => [{ id: paper.id, paperId: paper.id, label: '' }, ...(groups.get(paper.id) ?? [])])
+  return papers
+    .flatMap((paper) => [{ id: paper.id, paperId: paper.id, label: '' }, ...(groups.get(paper.id) ?? [])])
+    .map((row) => {
+      const unit = ledger.units?.[row.id]
+      return unit ? { ...row, unit } : row
+    })
 }
 export function cellKey(rowId: string, fieldId: string) {
   return JSON.stringify([rowId, fieldId])
@@ -328,6 +345,12 @@ export function pendingLink(key: string): Link {
 export function bindClaim(text: string, keys: string[] = []): Claim {
   return { id: crypto.randomUUID(), text, links: Array.from(new Set(keys)).map(pendingLink) }
 }
+export function unitSignature(row: Comparison) {
+  const u = row.unit
+  return u && (u.study.trim() || u.treatment.trim() || u.control.trim() || u.secondary)
+    ? JSON.stringify([u.study.trim(), u.treatment.trim(), u.control.trim(), u.secondary])
+    : ''
+}
 export function assess(claim: Claim, source: Source, judgment: Judgment, note: string): Claim {
   return {
     ...claim,
@@ -338,6 +361,7 @@ export function assess(claim: Claim, source: Source, judgment: Judgment, note: s
             ...link,
             assessedText: claim.text,
             assessedRevision: source.cell.revision,
+            assessedUnit: unitSignature(source.row),
             note,
             judgment: claim.text.trim() && source.state === 'verified' ? judgment : 'pending',
           },
@@ -347,6 +371,7 @@ export function assess(claim: Claim, source: Source, judgment: Judgment, note: s
 export function effectiveJudgment(claim: Claim, link: Link, source: Source | undefined): Judgment {
   return source?.state === 'verified' &&
     source.cell.revision === link.assessedRevision &&
+    unitSignature(source.row) === (link.assessedUnit ?? '') &&
     claim.text === link.assessedText
     ? link.judgment
     : 'pending'

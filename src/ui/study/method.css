@@ -1,0 +1,53 @@
+.study-method,
+.study-linked-result {
+  display: grid;
+  gap: 9px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--dawn-stroke-2);
+  min-width: 0;
+}
+.study-method small,
+.study-linked-result small {
+  font-size: 12px;
+  color: var(--dawn-text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.study-method .study-field {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px;
+}
+.study-field > * {
+  min-width: 0;
+}
+.study-method .study-field-heading {
+  grid-template-columns: 1fr 1fr 32px;
+}
+.study-dialog .study-method .study-draft {
+  font-family: var(--dawn-font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.study-field small {
+  grid-column: 1 / -1;
+}
+.study-method .study-actions small {
+  flex: 1;
+  min-width: 180px;
+}
+.study-field-list {
+  max-height: 150px;
+  overflow-y: auto;
+}
+.study-method pre,
+.study-linked-result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24vh;
+  overflow-y: auto;
+}
+.study-method summary,
+.study-linked-result summary {
+  cursor: pointer;
+}

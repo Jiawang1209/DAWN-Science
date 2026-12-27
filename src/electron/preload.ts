@@ -153,7 +153,8 @@ function literaturePreferences() {
 
 const literatureHost: LiteratureHost = {
   open: source => ipcRenderer.invoke(literature.open, source, literaturePreferences()),
-  setTarget: target => ipcRenderer.invoke(literature.target, target),
+  setTarget: (target, sessionId) => ipcRenderer.invoke(literature.target, target, sessionId),
+  evidence: item => ipcRenderer.invoke(literature.evidence, item, literaturePreferences()),
   onActive(callback) {
     const listener = (_event: IpcRendererEvent, active: boolean) => callback(active)
     ipcRenderer.on(literature.active, listener)

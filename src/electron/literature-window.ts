@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { BrowserWindow, dialog, Menu, type IpcMainInvokeEvent } from 'electron'
+import { inspectStudyDataset } from '../files/literature-import.js'
 import { PdfOcrService } from '../files/image-ocr.js'
 import { literatureChannels as channels, type LiteratureTarget } from '../protocol/literature-window.js'
 import { textContextMenuItems } from './text-context-menu.js'
 import {
+  analysisExcerpt,
   checkLiteraturePrompt,
   literatureOpen,
   literaturePreferences,
@@ -16,6 +18,7 @@ import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 import { LiteratureSources } from './literature-sources.js'
 
 interface Options {
+  localWorkspace(sessionId: string): string | undefined
   catalogRoot: string
   search(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
   devURL: string | undefined
@@ -31,6 +34,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   let study: BrowserWindow | undefined
   let loading: Promise<void> | undefined
   let target: LiteratureTarget | null = null
+  let localSession: string | undefined
   const receipts = new Map<string, (error?: string) => void>()
 
   function checkHost(event: IpcMainInvokeEvent) {
@@ -109,8 +113,44 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
       study = undefined
       target = null
+      localSession = undefined
       loading = undefined
       if (!host.isDestroyed()) host.webContents.send(channels.active, false)
+    })
+    let picking = false
+    contents.ipc.handle(channels.columns, async (event, id: unknown) => {
+      check(event)
+      const sessionId = localSession
+      const signal = jobs.signal
+      const root = sessionId && options.localWorkspace(sessionId)
+      if (!sessionId || !root || target?.id !== id || target?.remote) throw Error('请先在主窗口选择本地项目会话')
+      const verify = () => {
+        signal.throwIfAborted()
+        if (id !== target?.id || localSession !== sessionId || options.localWorkspace(sessionId) !== root)
+          throw Error('目标会话已变化，请重新选择数据')
+      }
+      if (picking) throw Error('请先完成本次选择')
+      picking = true
+      try {
+        const result = await dialog.showOpenDialog(win, {
+          title: '从当前项目选择数据，仅读取列名和统计概览',
+          properties: ['openFile', 'noResolveAliases'],
+          defaultPath: root,
+          filters: [{ name: 'CSV / TSV / Excel', extensions: ['csv', 'tsv', 'xlsx'] }],
+        })
+        verify()
+        const path = result.filePaths[0]
+        if (result.canceled || !path) return null
+        const profile = await inspectStudyDataset(root, path, signal).catch((error) => {
+          // Never return OS paths or cell content in resolver/Excel errors.
+          if (/^(请选择当前项目内|请确认首行为|数据概览支持)/.test(error.message)) throw error
+          throw Error('无法读取数据，请选择 UTF-8 CSV、TSV 或首个工作表有效的 XLSX')
+        })
+        verify()
+        return profile
+      } finally {
+        picking = false
+      }
     })
     contents.ipc.handle(channels.send, (event, id: unknown, raw: unknown) => {
       check(event)
@@ -224,10 +264,29 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
       win.focus()
     }
   })
-  ipc.handle(channels.target, (event, raw: unknown) => {
+  ipc.handle(channels.evidence, async (event, raw: unknown, preferences: unknown) => {
+    checkHost(event)
+    const item = analysisExcerpt.parse(raw)
+    const win = study ?? open(preferences)
+    await loading
+    if (win.isDestroyed() || study !== win) throw Error('文献窗口已关闭')
+    win.webContents.send(channels.evidence, {
+      ...item,
+      id: randomUUID(),
+      at: Date.now(),
+      fingerprint: createHash('sha256').update(item.text).digest('hex'),
+    })
+    if (!options.hidden) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+  })
+  ipc.handle(channels.target, (event, raw: unknown, owner: unknown) => {
     checkHost(event)
     if (!study || study.isDestroyed()) return
     target = literatureTarget.nullable().parse(raw)
+    localSession = target && !target.remote && typeof owner === 'string' && owner.length <= 200 ? owner : undefined
     study.webContents.send(channels.target, target)
   })
   ipc.on(channels.delivered, (event, token: string, error?: string) => {
@@ -235,6 +294,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   })
   host.webContents.on('did-start-loading', () => {
     target = null
+    localSession = undefined
     if (study && !study.isDestroyed()) study.webContents.send(channels.target, null)
   })
   host.webContents.on('did-finish-load', () => {

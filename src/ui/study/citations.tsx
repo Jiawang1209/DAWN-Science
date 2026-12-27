@@ -25,11 +25,12 @@ export function doiMentions(p: StudyPaper) {
 interface Props {
   paper: StudyPaper
   papers: StudyPaper[]
+  network: () => void
   close: () => void
   go: (id: string, page?: number, text?: string) => void
   query: (doi: string) => void
 }
-export function Citations({ paper, papers, go, close, query }: Props) {
+export function Citations({ paper, papers, go, close, query, network }: Props) {
   const [mode, choose] = useState<'out' | 'in' | 'missing'>('out')
   const [term, narrow] = useState('')
   const links = useMemo(() => {
@@ -76,6 +77,9 @@ export function Citations({ paper, papers, go, close, query }: Props) {
           </Button>
         ))}
       </div>
+      <Button variant="outline" size="sm" onClick={network}>
+        {x('查看引文网络', 'View citation network')}
+      </Button>
       <input
         type="search"
         placeholder={x('筛选 DOI 或上下文', 'Filter DOI or context')}

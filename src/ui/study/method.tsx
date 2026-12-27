@@ -1,10 +1,26 @@
+import './method.css'
 import { useState } from 'react'
-import type { LiteratureReference, LiteratureTarget } from '../../protocol/literature-window.js'
+import type { StudyDataset, LiteratureReference, LiteratureTarget } from '../../protocol/literature-window.js'
 import { Button } from '../primitives.js'
-import { Modal, goLabel, x } from './common.js'
+import { Modal, goLabel, message, x } from './common.js'
+import {
+  draftScript,
+  suggestPairs,
+  suggestColumn,
+  unitStatus,
+  type MethodPair,
+  type DraftLanguage,
+  type DraftMode,
+} from './method-model.js'
+export { AnalysisEvidence } from './analysis-evidence.js'
 export type Transfer = { reference: LiteratureReference; target: LiteratureTarget | null }
 
-export function AnalysisTransfer({
+export function AnalysisTransfer(props: Parameters<typeof TransferForm>[0]) {
+  // Column names and draft code never follow a change of project or script.
+  return <TransferForm key={props.target?.id} {...props} />
+}
+
+function TransferForm({
   pending,
   target,
   stage,
@@ -19,6 +35,77 @@ export function AnalysisTransfer({
   const [plan, choose] = useState<'quote' | 'method' | 'figure'>('quote')
   const [fields, fill] = useState<string[]>([])
   const source = pending.reference
+  const [dataset, profile] = useState<StudyDataset>()
+  const [pairs, map] = useState<MethodPair[]>([])
+  const [mode, setMode] = useState<DraftMode>('audit')
+  const [language, setLanguage] = useState<DraftLanguage>('Python')
+  const [include, attach] = useState(false)
+  const [reading, read] = useState(false)
+  const [status, report] = useState('')
+  const current = target && pending.target?.id === target.id
+  const [destination, direct] = useState<'cli' | 'project'>('project')
+  const draft = dataset && draftScript(dataset, pairs, mode, language, destination)
+  async function chooseFile() {
+    if (!current || !window.literature || target.remote || reading) return
+    read(true)
+    report('')
+    try {
+      const data = await window.literature.columns(target)
+      if (!data) return
+      profile(data)
+      attach(false)
+      const proposed = suggestPairs([fields[0], source.text].filter(Boolean).join(' '), data.columns)
+      map(proposed.length ? proposed : [{ variable: '', column: '' }])
+    } catch (error) {
+      report(message(error))
+    } finally {
+      read(false)
+    }
+  }
+  const change = (next: MethodPair[]) => {
+    map(next)
+    attach(false)
+    report('')
+  }
+  const lines = dataset
+    ? [
+        x('项目数据概览', 'Project data') + ' · ' + [dataset.name, dataset.sheet].filter(Boolean).join(' / '),
+        'SHA-256 · ' + dataset.fingerprint,
+        x('类型及缺失基于前', 'Inferred from first') +
+          ' ' +
+          dataset.rowsRead +
+          ' / ' +
+          dataset.totalRows +
+          x(' 行', ' rows'),
+        ...pairs.map(({ variable, column }) => {
+          const match = dataset.columns.find((c) => c.name === column)
+          return (
+            (variable || '—') +
+            ' → ' +
+            (match
+              ? match.name +
+                ' · ' +
+                match.inferred +
+                ' · ' +
+                x('缺失', 'missing') +
+                ' ' +
+                match.missing +
+                '/' +
+                dataset.rowsRead +
+                ' · ' +
+                units(variable, column)
+              : x('尚未对应', 'Unmapped'))
+          )
+        }),
+        x(
+          '核验单位、完整观测数、独立性及重复测量结构后再决定是否建模。',
+          'Verify units, complete cases, independence and repeated measures before modelling.',
+        ),
+        ...(include && draft
+          ? [language + ' · ' + x('待核验草稿', 'Draft for review'), '```' + language.toLowerCase(), draft, '```']
+          : []),
+      ]
+    : []
   const columns = [
     x('论文中的变量、处理与对照', 'Variables, treatment and control'),
     x('项目中对应的数据列', 'Matching columns in this project'),
@@ -40,6 +127,7 @@ export function AnalysisTransfer({
           ? x('拟采用的方法（待核实）', 'Proposed method, pending verification')
           : x('参考图形设计（非复现结果）', 'Figure reference, not a reproduction'),
         ...columns.map((label, i) => label + ' · ' + (fields[i]?.trim() || x('尚未核对', 'Not verified'))),
+        ...lines,
       ].join('\n')
   return (
     <Modal
@@ -78,6 +166,221 @@ export function AnalysisTransfer({
           ))}
         </div>
       )}
+      {method && (
+        <section className="study-method">
+          <div className="study-actions">
+            <Button
+              variant="outline"
+              disabled={!current || !!target?.remote || reading}
+              onClick={() => void chooseFile()}
+            >
+              {reading ? x('读取中…', 'Reading…') : x('选择项目数据', 'Choose project data')}
+            </Button>
+            <small>
+              {target?.remote
+                ? x('远程会话仅支持手动填写。', 'Remote sessions support manual mapping only.')
+                : x(
+                    '仅取本地项目 CSV、TSV 或 XLSX 首表的列名、类型、缺失数和文件指纹。',
+                    'Local CSV, TSV or first XLSX sheet. Headers, types, missing counts and file fingerprint only.',
+                  )}
+            </small>
+          </div>
+          {dataset && (
+            <>
+              <strong>{[dataset.name, dataset.sheet].filter(Boolean).join(' · ')}</strong>
+              <small>
+                {x('根据前', 'Based on the first')} {dataset.rowsRead} / {dataset.totalRows}{' '}
+                {x(
+                  '行推断。空白、NA、N/A、NaN、null、NULL、None 计为缺失。',
+                  'rows. Empty cells, NA, N/A, NaN, null, NULL and None count as missing.',
+                )}
+              </small>
+              <details>
+                <summary>
+                  {x('查看所有数据列', 'All columns')} · {dataset.columns.length}
+                </summary>
+                <div className="study-field-list">
+                  {dataset.columns.map((c) => (
+                    <div key={c.name}>
+                      {c.name} · {c.inferred} · {x('缺失', 'Missing')} {c.missing}/{dataset.rowsRead}
+                    </div>
+                  ))}
+                </div>
+              </details>
+              <small>
+                {x(
+                  '按原文、列名和单位提出建议，请逐项核对。重复或冲突的列须先校订，不自动换算。',
+                  'Check suggestions against names and units. Resolve conflicts manually. No unit conversions.',
+                )}
+              </small>
+              {!!pairs.length && (
+                <div className="study-field study-field-heading">
+                  <strong>{x('论文变量与单位', 'Paper variable and unit')}</strong>
+                  <strong>{x('项目数据列', 'Project column')}</strong>
+                </div>
+              )}
+              {pairs.map(({ variable, column }, i) => {
+                const field = dataset.columns.find((c) => c.name === column)
+                return (
+                  <div className="study-field" key={i}>
+                    <input
+                      aria-label={x('论文变量 ', 'Paper variable ') + (i + 1)}
+                      maxLength={160}
+                      placeholder={x('变量（单位）', 'Variable (unit)')}
+                      value={variable}
+                      onChange={(e) =>
+                        change(
+                          pairs.map((p, n) =>
+                            i === n
+                              ? { variable: e.target.value, column: suggestColumn(e.target.value, dataset.columns) }
+                              : p,
+                          ),
+                        )
+                      }
+                    />
+                    <select
+                      aria-label={x('数据列 ', 'Data column ') + (i + 1)}
+                      value={column}
+                      onChange={(e) =>
+                        change(pairs.map((p, n) => (i === n ? { variable, column: e.target.value } : p)))
+                      }
+                    >
+                      <option value="">{x('手动选择数据列', 'Choose a column')}</option>
+                      {dataset.columns.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={x('移除对应 ', 'Remove mapping ') + (i + 1)}
+                      onClick={() => change(pairs.filter((_, n) => i !== n))}
+                    >
+                      ×
+                    </Button>
+                    {field && (
+                      <small>
+                        {field.inferred} · {x('缺失', 'Missing')} {field.missing}/{dataset.rowsRead} ·{' '}
+                        {units(variable, column)}
+                      </small>
+                    )}
+                  </div>
+                )
+              })}
+              <div className="study-actions">
+                <Button
+                  size="sm"
+                  disabled={pairs.length >= 30}
+                  onClick={() => change([...pairs, { variable: '', column: '' }])}
+                >
+                  {x('添加变量', 'Add variable')}
+                </Button>
+                <select
+                  aria-label={x('分析草稿类型', 'Draft type')}
+                  value={mode}
+                  onChange={(e) => {
+                    setMode(e.target.value as DraftMode)
+                    attach(false)
+                    report('')
+                  }}
+                >
+                  <option value="audit">{x('描述统计与缺失核对', 'Summary and missing values')}</option>
+                  <option value="group">{x('分组统计', 'Group summaries')}</option>
+                  <option value="linear">{x('探索性线性回归', 'Exploratory linear regression')}</option>
+                  <option value="plot">{x('散点图', 'Scatter plot')}</option>
+                </select>
+                <select
+                  aria-label={x('分析语言', 'Draft language')}
+                  value={language}
+                  onChange={(e) => {
+                    setLanguage(e.target.value as DraftLanguage)
+                    attach(false)
+                    report('')
+                  }}
+                >
+                  <option>Python</option>
+                  <option>R</option>
+                </select>
+              </div>
+              {mode !== 'audit' && (
+                <small>
+                  {x(
+                    '仅使用前两行对应关系。第一列为响应变量，第二列为分组或解释变量。只分析成对完整记录。',
+                    'Uses the first two mappings as response and group or predictor, with complete pairs only.',
+                  )}
+                </small>
+              )}
+              <div className="study-actions">
+                <select
+                  aria-label={x('运行方式', 'Execution context')}
+                  value={destination}
+                  onChange={(e) => {
+                    direct(e.target.value as 'cli' | 'project')
+                    attach(false)
+                  }}
+                >
+                  <option value="project">{x('DAWN 项目内运行', 'Run in DAWN project')}</option>
+                  <option value="cli">{x('命令行传参', 'Command line argument')}</option>
+                </select>
+              </div>
+              {draft ? (
+                <>
+                  <small>
+                    {destination === 'project'
+                      ? x(
+                          '使用项目相对路径，先验证文件指纹。附上代码后可在主窗口另建脚本草稿。',
+                          'Uses the project-relative path and verifies the file. Attach the script to open it as a new draft.',
+                        )
+                      : x(
+                          '首个命令行参数为本地数据文件，先验证文件指纹。',
+                          'Pass the reviewed local file as the first argument. The script verifies the fingerprint.',
+                        )}{' '}
+                    {x('所需包', 'Packages')} ·{' '}
+                    {language === 'Python'
+                      ? 'pandas' +
+                        (dataset.sheet ? ', openpyxl' : '') +
+                        (mode === 'plot' ? ', matplotlib' : mode === 'linear' ? ', numpy' : '')
+                      : 'digest' + (dataset.sheet ? ', readxl' : '')}
+                  </small>
+                  <pre className="study-draft">{draft}</pre>
+                  <div className="study-actions">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        void navigator.clipboard.writeText(draft).then(
+                          () => report(x('已复制', 'Copied')),
+                          (e) => report(message(e)),
+                        )
+                      }
+                    >
+                      {x('复制分析草稿', 'Copy draft')}
+                    </Button>
+                    <label className="study-check">
+                      <input type="checkbox" checked={include} onChange={(e) => attach(e.target.checked)} />
+                      {x('附上代码草稿', 'Include code draft')}
+                    </label>
+                  </div>
+                </>
+              ) : (
+                <small>
+                  {x(
+                    '请补齐变量和不重复的数据列，检查单位冲突。仍可仅带入核验计划。',
+                    'Complete unique mappings and check unit conflicts. You may still stage the verification plan.',
+                  )}
+                </small>
+              )}
+              <details>
+                <summary>{x('预览待接收内容', 'Preview handoff')}</summary>
+                <pre>{text}</pre>
+              </details>
+            </>
+          )}
+          {status && <small role="status">{status}</small>}
+        </section>
+      )}
       <p>
         {target
           ? [target.project, target.title, target.remote ? x('远程会话', 'Remote session') : x('本机', 'Local')].join(
@@ -101,12 +404,18 @@ export function AnalysisTransfer({
         ) : (
           <Button
             variant="primary"
-            disabled={!target || sending || text.length > 20000 || !text.trim()}
+            disabled={!target || sending || reading || text.length > 20000 || !text.trim()}
             onClick={async () => {
               if (!target || !window.literature) return
               start(true)
               try {
-                await confirm(target, { ...source, text })
+                await confirm(target, {
+                  ...source,
+                  text,
+                  ...(method && include && draft && destination === 'project'
+                    ? { draft: { language, code: draft } }
+                    : {}),
+                })
               } finally {
                 start(false)
               }
@@ -118,4 +427,13 @@ export function AnalysisTransfer({
       </div>
     </Modal>
   )
+}
+
+function units(variable: string, column: string) {
+  const state = unitStatus(variable, column)
+  return state === 'match'
+    ? x('单位一致', 'Same units')
+    : state === 'conflict'
+      ? x('单位冲突', 'Unit conflict')
+      : x('单位待核实', 'Check units')
 }

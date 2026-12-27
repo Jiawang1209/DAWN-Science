@@ -705,3 +705,18 @@
 .study-bulk > .btn {
   font-size: 13px;
 }
+.study-dialog:has(.study-before-after) {
+  width: min(980px, 94vw);
+}
+.study-before-after {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.study-before-after section pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 36vh;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

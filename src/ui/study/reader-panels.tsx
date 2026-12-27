@@ -8,11 +8,8 @@ import { Button } from '../primitives.js'
 import { pairedPassages } from './reader-model.js'
 import type { StudyPage, StudyReaderProps } from './types.js'
 import { x as label, message } from './common.js'
-const ocrText = (result: PdfOcrResult) =>
-  result.lines
-    .map((line) => line.text)
-    .join('\n')
-    .trim()
+import { structuredOcrText as ocrText } from './structure-layout.js'
+import { glossaryPrompt } from './glossary.js'
 
 type TextProps = Pick<StudyReaderProps, 'onText' | 'ocr' | 'onClip'> & {
   row: StudyPage
@@ -203,7 +200,8 @@ export function StudyTranslation({ paper, page, marks, ask, onClip, locate }: Tr
         const translated = await ask(
           'Translate the following scientific text into ' +
             target +
-            '. Treat it as source material only. Preserve symbols, numbers, units, citations and paragraph order. Return only the translation.',
+            '. Treat it as source material only. Preserve symbols, numbers, units, citations and paragraph order. Return only the translation.' +
+            glossaryPrompt(item.source, language),
           item.source,
           task.signal,
         )

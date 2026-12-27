@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   literatureChannels as channels,
+  type LinkedEvidence,
   type LiteratureBridge,
   type LiteratureOpen,
   type LiteratureTarget,
@@ -37,7 +38,22 @@ ipcRenderer.on(channels.target, (_: IpcRendererEvent, next: LiteratureTarget | n
   for (const cb of targets) cb(target)
 })
 
+const queuedEvidence: LinkedEvidence[] = []
+let receiveEvidence: ((excerpt: LinkedEvidence) => void) | undefined
+ipcRenderer.on(channels.evidence, (_: IpcRendererEvent, item: LinkedEvidence) => {
+  if (receiveEvidence) receiveEvidence(item)
+  else queuedEvidence.push(item)
+})
+
 const api: LiteratureBridge = {
+  columns: (target) => ipcRenderer.invoke(channels.columns, target.id),
+  onEvidence(callback) {
+    receiveEvidence = callback
+    while (queuedEvidence.length) callback(queuedEvidence.shift()!)
+    return () => {
+      if (receiveEvidence === callback) receiveEvidence = undefined
+    }
+  },
   onOpen(callback) {
     open = callback
     while (pending.length) callback(pending.shift()!)

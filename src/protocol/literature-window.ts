@@ -24,6 +24,8 @@ export interface LiteratureReference {
   text: string
   kind: 'pin' | 'quote'
   image?: string
+  /** Contains only the code already present in the reviewed message. Never run automatically. */
+  draft?: { language: 'R' | 'Python'; code:string } | undefined
 }
 export interface LiteratureCatalogEntry {
   /** Opaque, short-lived handle. Never a path, database id or fingerprint. */
@@ -38,7 +40,33 @@ export interface LiteratureCatalogEntry {
   library: string
   pdf: boolean
 }
+/** Aggregate preview only. Rows, absolute paths and session ids stay in the host. */
+export interface StudyDataset {
+  name: string
+  fingerprint: string
+  delimiter: ',' | ';' | '\t' | 'xlsx'
+  sheet?: string
+  columns: { name: string; inferred: string; missing: number }[]
+  rowsRead: number
+  totalRows: number
+}
+export interface AnalysisExcerpt {
+  paperId: string
+  page: number
+  project: string
+  session: string
+  kind: 'script' | 'result' | 'executed' | 'answer'
+  label: string
+  text: string
+}
+export interface LinkedEvidence extends AnalysisExcerpt {
+  id: string
+  at: number
+  fingerprint: string
+}
 export interface LiteratureBridge {
+  columns(target: LiteratureTarget): Promise<StudyDataset | null>
+  onEvidence(callback: (excerpt: LinkedEvidence) => void): () => void
   catalog(source: 'library' | 'zotero'): Promise<LiteratureCatalogEntry[]>
   attachment(id: string): Promise<Uint8Array<ArrayBuffer>>
   search(source: LiteratureSource, query: string, doi: boolean): Promise<LiteratureReport>
@@ -56,7 +84,8 @@ export interface LiteratureBridge {
  * checking the displayed project/session again in the receiving renderer. */
 export interface LiteratureHost {
   open(source?: LiteratureOpen): Promise<void>
-  setTarget(target: LiteratureTarget | null): Promise<void>
+  setTarget(target: LiteratureTarget | null, localSession?: string): Promise<void>
+  evidence(excerpt: AnalysisExcerpt): Promise<void>
   onActive(callback: (active: boolean) => void): () => void
   onReceive(callback: (id: string, reference: LiteratureReference) => void): () => void
 }
@@ -70,6 +99,8 @@ declare global {
 
 export const literatureChannels = {
   open: 'dawn:literature:open',
+  columns: 'dawn:literature:columns',
+  evidence: 'dawn:literature:evidence',
   catalog: 'dawn:literature:catalog',
   attachment: 'dawn:literature:attachment',
   search: 'dawn:literature:search',

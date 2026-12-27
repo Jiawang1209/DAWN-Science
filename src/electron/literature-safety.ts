@@ -28,6 +28,10 @@ export const literatureReference = z
     page,
     text: z.string().min(1).max(20_000),
     kind: z.enum(['pin', 'quote']),
+    draft: z
+      .object({ language: z.enum(['R', 'Python']), code: z.string().min(1).max(16000) })
+      .strict()
+      .optional(),
     image: z
       .string()
       .max(6_000_000)
@@ -35,6 +39,7 @@ export const literatureReference = z
       .optional(),
   })
   .strict()
+  .refine((item) => !item.draft || item.text.includes(item.draft.code), '代码必须在预览文本中完整显示')
 export const literaturePreferences = z
   .object({
     theme: z.enum(['light', 'dark', 'system']).nullable(),
@@ -50,3 +55,17 @@ export function checkLiteraturePrompt(value: unknown): string {
     throw Error('文献问答需要非空内容，单次最多 150000 字符，请缩小范围')
   return value
 }
+
+// Explicitly reviewed in the analysis host. Do not transfer session ids,
+// workspace roots, non-selected cells, code buffers or unrelated attachments.
+export const analysisExcerpt = z
+  .object({
+    paperId,
+    page,
+    project: z.string().max(200),
+    session: z.string().max(200),
+    kind: z.enum(['script', 'result', 'executed', 'answer']),
+    label: z.string().min(1).max(320),
+    text: z.string().min(1).max(12_000),
+  })
+  .strict()

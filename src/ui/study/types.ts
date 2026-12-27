@@ -6,6 +6,14 @@ export interface StudyPage {
   ocr?: PdfOcrResult
   origin: 'native' | 'ocr' | 'edited'
   heading?: string
+  /** Only valid for the native text. Edited pages are indexed from their current text. */
+  layout?: {
+    columns: number
+    running: string[]
+    lineNumbers?: string[]
+    headings: string[]
+    regions: { start: number; rect: [number, number, number, number] }[]
+  }
 }
 export interface StudyPaper {
   id: string
@@ -16,6 +24,8 @@ export interface StudyPaper {
   abstract: string
   tags: string[]
   pages: StudyPage[]
+  /** One previous native parsing result. Omitted from search and model material. */
+  priorLayout?: StudyPage[]
   hasPdf: boolean
   createdAt: number
   modified: number

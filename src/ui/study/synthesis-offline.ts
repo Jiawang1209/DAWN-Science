@@ -7,6 +7,8 @@ import {
   visibleSources,
   type Ledger,
 } from './synthesis-model.js'
+import { unitLabel } from './synthesis-units.js'
+import { bibliography } from './synthesis-bibliography.js'
 import { stateLabels, verdictLabels } from './synthesis-export.js'
 import type { StudyPaper } from './types.js'
 
@@ -69,6 +71,12 @@ export function offlineReport(ledger: Ledger, papers: StudyPaper[], options: Rep
     output.push('<h2 id="' + id + '">' + name + '</h2>')
   }
   if (options.review) {
+    const citations = bibliography(
+      ledger.sections.flatMap((s) => s.claims),
+      sources,
+      ledger.citationStyle,
+      english,
+    )
     section('review', L('综述与论断', 'Review and claims'))
     for (const item of ledger.sections) {
       const claims = item.claims.filter((c) => c.text.trim())
@@ -83,7 +91,7 @@ export function offlineReport(ledger: Ledger, papers: StudyPaper[], options: Rep
         })
         output.push(
           '<p>' +
-            escapeText(claim.text) +
+            escapeText([claim.text, citations.citation(claim)].filter(Boolean).join(' ')) +
             '</p><p class="muted">' +
             (claimReady(claim, sources)
               ? L('已核对', 'Reviewed')
@@ -94,6 +102,11 @@ export function offlineReport(ledger: Ledger, papers: StudyPaper[], options: Rep
         )
       }
     }
+    if (citations.entries.length)
+      output.push(
+        '<h3>' + L('参考文献', 'Bibliography') + '</h3>',
+        ...citations.entries.map((e) => '<p>' + escapeText(e.reference) + '</p>'),
+      )
   }
   if (options.comparison) {
     section('table', L('差异对照', 'Comparison'))
@@ -112,7 +125,13 @@ export function offlineReport(ledger: Ledger, papers: StudyPaper[], options: Rep
         return '<td>' + value + '<br><small>' + status(key) + ' ' + (source ? link(key) : '') + '</small></td>'
       })
       output.push(
-        '<tr><th scope="row">' + ref(row.paperId) + ' ' + escapeText(row.label) + '</th>' + values.join('') + '</tr>',
+        '<tr><th scope="row">' +
+          ref(row.paperId) +
+          ' ' +
+          escapeText([row.label, row.unit && unitLabel(row, english)].filter(Boolean).join(' · ')) +
+          '</th>' +
+          values.join('') +
+          '</tr>',
       )
     }
     output.push('</tbody></table></div>')
@@ -142,7 +161,7 @@ export function offlineReport(ledger: Ledger, papers: StudyPaper[], options: Rep
           '<small>' +
           ref(src.paper.id) +
           ' ' +
-          escapeText(src.row.label) +
+          escapeText([src.row.label, src.row.unit && unitLabel(src.row, english)].filter(Boolean).join(' · ')) +
           ' · ' +
           found +
           ' · ' +

@@ -351,3 +351,76 @@
 .syn-transfer > .btn {
   flex-grow: 1;
 }
+.study-dialog:has(.syn-research),
+.study-dialog:has(.syn-publish) {
+  max-width: min(1120px, 94vw);
+}
+.syn-research,
+.syn-publish {
+  font-size: var(--dawn-fs-sub);
+  max-height: calc(88vh - 94px);
+  overflow: auto;
+}
+.syn-research-table,
+.syn-manuscript {
+  overflow: auto;
+  min-height: 155px;
+  border: 1px solid var(--dawn-rule);
+  border-radius: var(--dawn-radius-md);
+}
+.syn-research-table table {
+  border-spacing: 0;
+  table-layout: fixed;
+  width: 100%;
+  min-width: 800px;
+  font-size: var(--dawn-fs-sub);
+}
+.syn-research-table th,
+.syn-research-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  border-bottom: 1px solid var(--dawn-rule);
+}
+.syn-research-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--dawn-surface-sidebar);
+}
+.syn-research-table th:first-child {
+  width: 23%;
+}
+.syn-research-table th:nth-child(5) {
+  width: 10%;
+}
+.syn-research-table th:last-child {
+  width: 28%;
+}
+.syn-research-table small {
+  display: block;
+  color: var(--dawn-accent-ink);
+}
+.syn-research-table td .control {
+  width: 100%;
+  min-width: 0;
+}
+.syn-summary {
+  padding: 10px 14px;
+  background: var(--dawn-surface-sidebar);
+  border-radius: var(--dawn-radius-md);
+}
+.syn-summary > div {
+  max-height: 66px;
+  overflow: auto;
+}
+.syn-manuscript {
+  padding: 1em 2em;
+  line-height: 1.75;
+}
+.syn-manuscript h3 {
+  color: var(--dawn-accent-ink);
+}
+.syn-manuscript p {
+  margin-block: 8px;
+}

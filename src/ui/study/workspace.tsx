@@ -1,5 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { AnalysisTransfer } from './method.js'
+import { AnalysisTransfer, AnalysisEvidence } from './method.js'
+import { pageUpgrade, updatedVersion, UpgradePreview, type ReparsePreview } from './reparse.js'
+import { useResearch } from './research-store.js'
+import type { ResearchTab } from './research.js'
+import { glossaryPrompt } from './glossary.js'
 import { Citations } from './citations.js'
 import { Discover } from './discover.js'
 import type {
@@ -11,6 +15,7 @@ import type {
 import { Button, Loader } from '../primitives.js'
 import {
   加号图标,
+  搜索图标,
   关闭图标,
   对话图标,
   返回图标,
@@ -34,7 +39,8 @@ const Screen = lazy(() => import('./screen.js').then((m) => ({ default: m.StudyS
 const MindMap = lazy(() => import('./mindmap.js').then((m) => ({ default: m.StudyMindMap })))
 const Reader = lazy(() => import('./reader.js').then((m) => ({ default: m.StudyReader })))
 const Synthesis = lazy(() => import('./synthesis.js').then((m) => ({ default: m.StudySynthesis })))
-type View = 'library' | 'read' | 'extract' | 'review'
+const Research = lazy(() => import('./research.js').then((m) => ({ default: m.Research })))
+type View = 'library' | 'read' | 'extract' | 'review' | 'explore'
 type Nav = {
   active: string
   pages: Record<string, number>
@@ -71,6 +77,10 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [marks, updateMarks] = useState(() => initial.marks.sort((a, b) => b.createdAt - a.createdAt))
   const [nav, navigate] = useState(savedNav)
   const [view, show] = useState<View>('library')
+  const research = useResearch()
+  const [tab, switchTab] = useState<ResearchTab>('search')
+  const [records, showRecords] = useState(false)
+  const [anchor, setAnchor] = useState('')
   const [back, previous] = useState<View>('library')
   const [filter, setFilter] = useState('all'),
     [query, search] = useState('')
@@ -87,6 +97,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [screen, screening] = useState(false)
   const [group, discuss] = useState(false)
   const [mapping, map] = useState(false)
+  const [preview, propose] = useState<ReparsePreview>()
   const [metadata, edit] = useState<StudyPaper>()
   const [target, to] = useState<LiteratureTarget | null>(null)
   const [handoff, stage] = useState<{ reference: LiteratureReference; target: LiteratureTarget | null }>()
@@ -100,12 +111,23 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     attach = useRef('')
-  const visible = papers.filter((p) => !p.archived)
-  const ordered = visible.filter((p) => !nav.topic || p.topics?.includes(nav.topic))
-  const chosen = ordered.filter((p) => selected.includes(p.id))
-  const pool = selected.length
-    ? chosen
-    : ordered.filter((p) => p.decisions?.findLast((d) => d.topic === nav.topic)?.status !== 'exclude')
+  const visible = useMemo(() => papers.filter((p) => !p.archived), [papers])
+  const ordered = useMemo(
+    () => (nav.topic ? visible.filter((p) => p.topics?.includes(nav.topic)) : visible),
+    [visible, nav.topic],
+  )
+  const chosen = useMemo(() => {
+    const ids = new Set(selected)
+    return ordered.filter((p) => ids.has(p.id))
+  }, [selected, ordered])
+  const pool = useMemo(
+    () =>
+      selected.length
+        ? chosen
+        : ordered.filter((p) => p.decisions?.findLast((d) => d.topic === nav.topic)?.status !== 'exclude'),
+    [chosen, ordered, selected.length, nav.topic],
+  )
+  const poolIds = useMemo(() => new Set(pool.map((p) => p.id)), [pool])
   const main = papers.find((p) => p.id === nav.active)
   const second = side ? papers.find((p) => p.id === side.id) : undefined
   const forReader = useMemo(() => marks.filter((m) => m.paperId === main?.id), [marks, main?.id])
@@ -363,6 +385,26 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       )
     })
   }
+  function reparse(id: string, restore: boolean) {
+    void runJob(async (tick, signal) => {
+      const paper = catalog.current.find((p) => p.id === id)
+      if (!paper) return
+      if (restore && paper.priorLayout) {
+        propose(pageUpgrade(paper, paper.priorLayout, true))
+        return
+      }
+      const blob = await readOne('files', id)
+      if (!blob) throw Error(x('找不到附件', 'Missing PDF'))
+      const { parsePDF, fingerprint } = await import('./parse.js')
+      const key = await fingerprint(blob)
+      if (paper.fingerprint && paper.fingerprint !== key)
+        throw Error(x('PDF 版本不一致，未替换解析', 'Different PDF version. No changes applied.'))
+      const parsed = await parsePDF(blob, key, paper.title, tick, signal)
+      signal.throwIfAborted()
+      const latest = catalog.current.find((p) => p.id === id)
+      if (latest) propose(pageUpgrade(latest, parsed.pages))
+    })
+  }
   function ocr(id: string) {
     void runJob(async (tick, signal) => {
       const paper = catalog.current.find((p) => p.id === id)
@@ -455,7 +497,8 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
         if (action === 'translate') {
           void ai
             .ask(
-              'Translate into Simplified Chinese. Preserve units, numbers and scientific terms. Return only the translation.',
+              'Translate into Simplified Chinese. Preserve units, numbers and scientific terms. Return only the translation.' +
+                glossaryPrompt(clip.text, 'zh'),
               clip.text,
             )
             .then((note) => {
@@ -476,6 +519,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
     { id: 'read', title: x('精读', 'Read'), icon: <研究文稿图标 /> },
     { id: 'extract', title: x('对照提取', 'Extract'), icon: <表格文件图标 /> },
     { id: 'review', title: x('综述', 'Review'), icon: <概览图标 /> },
+    { id: 'explore', title: x('研究探索', 'Explore'), icon: <搜索图标 /> },
   ] as const
   return (
     <div
@@ -595,6 +639,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           upload={upload}
           pages={nav.pages}
           ocr={ocr}
+          reparse={reparse}
           processing={!!busy}
           filter={filter}
           query={query}
@@ -603,6 +648,50 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           add={() => edit(emptyPaper(crypto.randomUUID(), ''))}
         />
       )}
+      {view === 'explore' && (
+        <Suspense fallback={loading()}>
+          <Research
+            key={nav.topic}
+            papers={pool}
+            all={visible}
+            marks={marks}
+            topic={nav.topic}
+            selected={selected.length}
+            clear={() => select([])}
+            ledger={research}
+            tab={tab}
+            switchTab={switchTab}
+            open={open}
+            ask={ai.ask}
+            startReader={(hit, ask) => {
+              open(hit.paperId, hit.page, hit.text)
+              if (ask) {
+                selectQuote({ page: hit.page, text: hit.text, kind: 'question' })
+                panel('chat')
+              }
+            }}
+            saveHit={(hit) =>
+              remember(hit.paperId, {
+                page: hit.page,
+                text: hit.text,
+                kind: hit.chapter === 'methods' ? 'method' : hit.chapter === 'results' ? 'result' : 'note',
+              })
+            }
+            send={(hit) => hand(hit.paperId, hit.page, hit.text, 'quote')}
+            lookup={(query) => {
+              prepare(query)
+              discover('Crossref')
+            }}
+            add={receiveCatalog}
+            updateMark={editMark}
+            analysis={() => showRecords(true)}
+            initialPaper={anchor || focus || nav.active}
+            selectPaper={setAnchor}
+            busy={!!busy}
+          />
+        </Suspense>
+      )}
+      <AnalysisEvidence papers={papers} open={open} visible={records} close={() => showRecords(false)} />
       {viewerOpen && (
         <>
           <div className="study-tabs">
@@ -762,7 +851,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
                 mode={view}
                 papers={pool}
                 topic={nav.topic || '全部文献'}
-                marks={marks.filter((m) => pool.some((p) => p.id === m.paperId))}
+                marks={marks.filter((m) => poolIds.has(m.paperId))}
                 ask={ai.ask}
                 onOpen={open}
                 onSend={hand}
@@ -781,6 +870,30 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           {target ? [target.project, target.title].join(' / ') : x('未关联', 'Not connected')}
         </span>
       </footer>
+      {preview && (
+        <UpgradePreview
+          plan={preview}
+          close={() => propose(undefined)}
+          apply={async () => {
+            try {
+              const original = catalog.current.find((p) => p.id === preview.id)
+              if (original) {
+                const updated = updatedVersion(original, preview)
+                await writeRecords([['papers', updated.id, updated]])
+                if (catalog.current.find((p) => p.id === updated.id) === original) put([updated])
+                else
+                  notify(
+                    x('文献刚刚发生变动，请重新检查。', 'The document changed during the update. Please check it.'),
+                  )
+              }
+            } catch (e) {
+              handleError(e)
+            } finally {
+              propose(undefined)
+            }
+          }}
+        />
+      )}
       {screen && (
         <Suspense fallback={loading()}>
           <Screen
@@ -796,6 +909,21 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       {citations && (
         <Citations
           paper={citations}
+          network={() => {
+            setAnchor(citations.id)
+            if (!poolIds.has(citations.id)) {
+              if (citations.archived) {
+                notify(x('请先恢复已归档的文献', 'Restore the archived paper first.'))
+                linkPapers(undefined)
+                return
+              }
+              // Keep the previous scope, adding just the requested paper explicitly.
+              select([...pool.map((p) => p.id), citations.id])
+            }
+            linkPapers(undefined)
+            switchTab('network')
+            show('explore')
+          }}
           papers={visible}
           go={open}
           close={() => linkPapers(undefined)}

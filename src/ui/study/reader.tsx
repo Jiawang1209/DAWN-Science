@@ -23,13 +23,14 @@ import { readPdfSelection } from '../pdf-selection.js'
 import { PdfThumbnails } from '../pdf-thumbnails.js'
 import { Button, Loader } from '../primitives.js'
 import { StudyPageText, StudyTranslation } from './reader-panels.js'
+import { StudyStructure } from './reader-structure.js'
 import { StudyPageFigures } from './reader-figures.js'
 import { x as l } from './common.js'
 import { pageMarks, pageNumber, pageScale, searchPages, type ReaderSize } from './reader-model.js'
 import type { StudyClip, StudyReaderProps } from './types.js'
 import './reader.css'
 
-type Panel = 'outline' | 'pages' | 'figures' | 'references' | 'text' | 'translation' | 'graphics'
+type Panel = 'outline' | 'pages' | 'figures' | 'references' | 'text' | 'translation' | 'graphics' | 'structure'
 type Location = { page: number; offset: number; quote?: string | undefined }
 const firstSize = { width: 612, height: 792 }
 const blank: PdfAnnotation[] = []
@@ -412,8 +413,8 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
     event.preventDefault()
     event.stopPropagation()
   }
-  const currentTitle = row.heading || paper.title
-  const showNav = panel && !['text', 'translation'].includes(panel)
+  const currentTitle = (row.origin === 'native' && row.heading) || paper.title
+  const showNav = panel && !['text', 'translation', 'structure'].includes(panel)
   const panelLabels = {
     outline: l('目录', 'Outline'),
     pages: l('缩略图', 'Pages'),
@@ -422,7 +423,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
     graphics: l('识图', 'Detect'),
   }
   const dismiss = () => setPanel(undefined)
-  const panelExtras = panel === 'translation' || panel === 'text'
+  const panelExtras = panel === 'translation' || panel === 'text' || panel === 'structure'
   return (
     <section className="study-reader" aria-label={paper.title} onKeyDown={handleKey} data-paper={paper.id}>
       <div className="pdf-reader-toolbar study-reader-toolbar">
@@ -523,6 +524,14 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
               <div className="study-reader-extra">
                 <Button
                   variant="ghost"
+                  size="sm"
+                  aria-pressed={panel === 'structure'}
+                  onClick={() => openPanel('structure')}
+                >
+                  {l('结构', 'Structure')}
+                </Button>
+                <Button
+                  variant="ghost"
                   size="icon"
                   aria-label={l('截取图表', 'Capture figure')}
                   data-tooltip={l('截取图表', 'Capture figure')}
@@ -596,6 +605,9 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
             {l('校正文本', 'Edit text')}
           </Button>
           <div className="study-reader-compact">
+            <Button variant="ghost" size="sm" onClick={() => openPanel('structure')}>
+              {l('结构', 'Structure')}
+            </Button>
             <Button variant="ghost" size="sm" disabled={!doc} onClick={toggleCrop}>
               {l('截取图表', 'Capture figure')}
             </Button>
@@ -791,7 +803,17 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
             <Button size="icon" variant="ghost" aria-label={l('关闭对照区', 'Close comparison')} onClick={dismiss}>
               <关闭图标 />
             </Button>
-            {panel === 'text' ? (
+            {panel === 'structure' ? (
+              <StudyStructure
+                key={paper.id}
+                paper={paper}
+                marks={marks}
+                page={current}
+                onClip={onClip}
+                locate={(hit) => go(hit.page, hit.text.slice(0, 500), hit.rect ? Math.max(0, hit.rect[1] - 0.12) : 0)}
+                edit={() => openPanel('text')}
+              />
+            ) : panel === 'text' ? (
               <StudyPageText
                 key={current}
                 row={row}

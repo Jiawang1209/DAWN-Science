@@ -266,3 +266,79 @@
     justify-content: center;
   }
 }
+
+.study-reader-structure {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.study-reader-structure summary {
+  color: var(--dawn-text-2);
+  cursor: pointer;
+}
+.study-reader-structure .control {
+  min-width: 0;
+  max-width: 100%;
+}
+.study-reader-structure textarea,
+.study-reader-structure pre {
+  user-select: text;
+  tab-size: 4;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.study-reader-structure .study-reader-heading {
+  border: none;
+  background: none;
+  padding: var(--dawn-space-1) 0;
+  font: inherit;
+  text-align: start;
+  color: var(--dawn-text-1);
+  cursor: pointer;
+}
+.study-reader-heading:hover {
+  color: var(--dawn-accent-ink);
+}
+.study-reader-grid {
+  max-width: 100%;
+  max-height: 42vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.study-reader-grid table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+}
+.study-reader-grid td {
+  padding: 0;
+  border: 1px solid var(--dawn-rule);
+}
+.study-reader-grid input {
+  color: var(--dawn-text-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: none;
+  padding: var(--dawn-space-2);
+  width: 8em;
+  min-width: 100%;
+}
+/* Keep narrow numeric columns visible next to the source. Long labels can
+   still scroll without expanding the whole reader. */
+@supports (field-sizing: content) {
+  .study-reader-grid input {
+    field-sizing: content;
+    width: auto;
+    min-width: max(3.5em, 100%);
+    max-width: 18em;
+    padding-inline: var(--dawn-space-1);
+  }
+}
+.study-reader-grid tr:first-child {
+  background: var(--dawn-surface-elevated);
+  font-weight: 600;
+}
+.study-reader-grid input:focus {
+  outline: 1px solid var(--dawn-accent-ink);
+  outline-offset: -1px;
+}

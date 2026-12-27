@@ -296,6 +296,11 @@ function createWindow(): void {
   win.once("closed", () => { if (主窗口 === win) 主窗口 = undefined })
   attachLiteratureWindow(win, {
     devURL: DEV_URL, hidden: 隐藏窗口, catalogRoot: dirname(CONFIG),
+    localWorkspace: sessionId => {
+      const session = workbench?.sessions.get(sessionId)
+      if (!session || session.connectionId || !session.projectId) return undefined
+      return session.workspace
+    },
     search: async (source, query, doi, signal) => {
       await 后端建好了
       signal.throwIfAborted()

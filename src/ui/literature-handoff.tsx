@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '@nanostores/react'
+import { analysisOptions, ReviewAnalysis } from './literature-evidence.js'
+import type {Cell} from '../protocol/notebook-cells.js'
 import { atom } from 'nanostores'
 import type { LiteratureReference, LiteratureTarget } from '../protocol/literature-window.js'
 import type { CodeEditorStore, EditorScope } from './state/code-editor.js'
+import { 主槽 } from './state/transcript.js'
 import { $activeSessionId } from './state/view.js'
 import { stageSelectionQuestion } from './state/selection-quotes.js'
 import { fail } from './state/sync.js'
@@ -88,11 +91,14 @@ export function useLiteratureHandoff(
   project: string,
   editing: boolean,
   remote: boolean,
+  cells: readonly Cell[],
+  showEditor: () => void,
 ) {
   const bridge = window.literatureHost
   const [active, setActive] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const inbox = useRef(entries)
+  const [review, setReview] = useState<{entry:Entry, choices:ReturnType<typeof analysisOptions>, owner:string}>()
   const [expanded, setExpanded] = useState<string>()
   const [pins, setPins] = useState<Record<string, string>>({})
   const sessionId = scope?.sessionId
@@ -101,6 +107,7 @@ export function useLiteratureHandoff(
   const scripts = useStore(active || entries.length ? editor.$active : noScripts)
   const script = key && editing ? scripts[key] : undefined
   const pinScope = JSON.stringify([key, script])
+  useEffect(() => { setReview(undefined) }, [pinScope])
   const pinned = pins[pinScope]
   const setPinned = (id?: string) =>
     setPins((old) => {
@@ -127,7 +134,7 @@ export function useLiteratureHandoff(
           title: (title || t("新会话")).slice(0, 200),
         }
       : null
-    void bridge.setTarget(destination).catch(fail)
+    void bridge.setTarget(destination, remote || scope?.owner.connectionId ? undefined : sessionId).catch(fail)
     return bridge.onReceive((id, item) => {
       if (
         !key ||
@@ -170,6 +177,35 @@ export function useLiteratureHandoff(
       beside={beside}
       onPick={(next) => (beside ? setPinned(next.id) : setExpanded(next.id))}
       onAccept={() => accept(row)}
+      onDraft={row.item.draft && !remote && !scope?.owner.connectionId ? () => {
+        if (!scope || !key || !sessionId || !row.item.draft || sessionId !== $activeSessionId.get() ||
+            (editing && editor.$active.get()[key] !== script)) {
+          fail(Error(t("目标会话已变化，请重新确认")))
+          return
+        }
+        const draft = row.item.draft
+        // Never evaluate text extracted from the paper. A separate typed payload
+        // is shown only when explicitly attached and already visible in this entry.
+        if (!row.item.text.includes(draft.code)) return
+        const documentId = editor.openSource(scope, 'literature-' + row.id, draft.code, draft.language)
+        // Preserve the original tab, pin and chat binding. Place a copy of the
+        // source by the new tab, with a fresh entry but no nested draft action.
+        const {draft: _draft,...reference} = row.item
+        try {
+          const next = incomingReference(inbox.current, key, documentId, {...reference,kind:'pin'})
+          update(next)
+          setPins(old=>({...old,[JSON.stringify([key,documentId])]:next[0]!.id}))
+        } catch (error) { fail(error) }
+        close()
+        showEditor()
+      } : undefined}
+      onEvidence={() => {
+        if (!sessionId || !key || sessionId !== $activeSessionId.get()) return
+        const activeDoc = script ? editor.$documents.get()[script] : undefined
+        const choices = analysisOptions(activeDoc?.scope.key === key ? activeDoc : undefined, cells, 主槽.$items.get())
+        setReview({entry:row, choices, owner:pinScope})
+        close()
+      }}
       onRemove={() => remove(row)}
       onPin={
         editing && !beside
@@ -196,6 +232,11 @@ export function useLiteratureHandoff(
           {tf("文献参考 {0}", current.length)}
         </Button>
         {entry && createPortal(display(entry, false), document.body)}
+        {review && review.owner === pinScope && createPortal(<ReviewAnalysis
+          item={review.entry.item} choices={review.choices} project={project.slice(0,200)}
+          session={(title||t("新会话")).slice(0,200)} close={()=>setReview(undefined)}
+          valid={()=>!!key && sessionId === $activeSessionId.get() && (!editing || editor.$active.get()[key] === script)}
+        />,document.body)}
       </>
     ) : null,
     sidecar: selected && editing ? display(selected, true) : null,
@@ -209,6 +250,8 @@ function ReferencePanel({
   beside,
   onPick,
   onAccept,
+  onDraft,
+  onEvidence,
   onPin,
   onRemove,
   onClose,
@@ -219,6 +262,8 @@ function ReferencePanel({
   beside: boolean
   onPick: (entry: Entry) => void
   onAccept: () => void
+  onDraft: (()=>void) | undefined
+  onEvidence: () => void
   onPin: (() => void) | undefined
   onRemove: () => void
   onClose: () => void
@@ -304,6 +349,8 @@ function ReferencePanel({
         <Button variant="outline" size="sm" onClick={onAccept}>
           {remote ? t("加入远程会话草稿") : t("加入会话草稿")}
         </Button>
+        {onDraft&&<Button variant="outline" size="sm" onClick={onDraft}>{t("在 IDE 新建草稿")}</Button>}
+        <Button variant="ghost" size="sm" onClick={onEvidence}>{t("关联分析证据")}</Button>
         <Button variant="ghost" size="sm" onClick={onRemove}>
           {t("移除此条参考")}
         </Button>

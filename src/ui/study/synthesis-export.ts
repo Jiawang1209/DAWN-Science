@@ -1,3 +1,5 @@
+import { unitLabel } from './synthesis-units.js'
+import { bibliography } from './synthesis-bibliography.js'
 import type { StudyPaper } from './types.js'
 import {
   cellKey,
@@ -88,6 +90,11 @@ export function exportTables(ledger: Ledger, papers: StudyPaper[], english = fal
       fields.map((f) => f.name),
     ),
   ]
+  const groupHeaders = english
+    ? ['Study ID', 'Treatment', 'Control ID', 'Duplicate report']
+    : ['研究编号', '处理组', '对照编号', '重复报告']
+  evidence[0]!.push(...groupHeaders)
+  comparison[0]!.push(...groupHeaders)
   const confirmed = [evidence[0]!]
   for (const p of papers)
     catalog.push([
@@ -102,6 +109,12 @@ export function exportTables(ledger: Ledger, papers: StudyPaper[], english = fal
   const titles = new Map(papers.map((p) => [p.id, p.title]))
   for (const row of rowsFor(ledger, papers)) {
     const base = [row.paperId, titles.get(row.paperId)!, row.id, row.label]
+    const group = [
+      row.unit?.study.trim() ?? '',
+      row.unit?.treatment.trim() ?? '',
+      row.unit?.control.trim() ?? '',
+      row.unit?.secondary ? '1' : '0',
+    ]
     const values = fields.map((field) => {
       const src = sources.get(cellKey(row.id, field.id))
       const data = src?.cell.data
@@ -123,6 +136,7 @@ export function exportTables(ledger: Ledger, papers: StudyPaper[], english = fal
         data ? new Date(data.at).toISOString() : '',
         src?.paper.fingerprint ?? '',
         data?.stamp ?? '',
+        ...group,
       ]
       evidence.push(record)
       if (src?.state === 'verified') {
@@ -131,7 +145,7 @@ export function exportTables(ledger: Ledger, papers: StudyPaper[], english = fal
       }
       return '[' + label + ']'
     })
-    comparison.push([...base, ...values])
+    comparison.push([...base, ...values, ...group])
   }
   return { catalog, evidence, comparison, confirmed }
 }
@@ -187,6 +201,12 @@ export function reviewMarkdown(ledger: Ledger, papers: StudyPaper[], english = f
     '',
   ]
   const footnotes: string[] = []
+  const bibliographyData = bibliography(
+    ledger.sections.flatMap((s) => s.claims),
+    sources,
+    ledger.citationStyle,
+    english,
+  )
   for (const section of ledger.sections) {
     lines.push('## ' + md(section.name), '')
     for (const claim of section.claims) {
@@ -204,6 +224,7 @@ export function reviewMarkdown(ledger: Ledger, papers: StudyPaper[], english = f
           source.paper.year,
           source.paper.doi,
           source.row.label,
+          source.row.unit ? unitLabel(source.row, english) : '',
           source.field.name,
           data.value,
           at,
@@ -217,9 +238,19 @@ export function reviewMarkdown(ledger: Ledger, papers: StudyPaper[], english = f
         return '[' + id + ']'
       })
       const status = claimReady(claim, sources) ? '' : english ? '[Needs review] ' : '[待核] '
-      lines.push(status + md(claim.text) + ' ' + refs.join(' '), '')
+      lines.push(
+        [status + md(claim.text), md(bibliographyData.citation(claim)), refs.join(' ')].filter(Boolean).join(' '),
+        '',
+      )
     }
   }
+  if (bibliographyData.entries.length)
+    lines.push(
+      english ? '## References' : '## 参考文献',
+      '',
+      ...bibliographyData.entries.map((e) => '- ' + md(e.reference)),
+      '',
+    )
   lines.push(english ? '## Evidence' : '## 论断依据', '', ...footnotes, '')
   return lines.join('\n')
 }

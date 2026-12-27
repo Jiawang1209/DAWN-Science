@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../primitives.js'
 import { downloadResult } from '../result-check.js'
+import { StudyComparison } from './synthesis-compare.js'
+import { unitLabel } from './synthesis-units.js'
 import { CellEditor } from './synthesis-cell.js'
 import { label, type SynthesisPageProps } from './synthesis-store.js'
 import {
@@ -387,6 +389,17 @@ export function ExtractPage(props: SynthesisPageProps) {
         >
           {label('增加比较', 'Add comparison')}
         </Button>
+        <StudyComparison
+          {...props}
+          initialField={fieldId}
+          onCell={(row, field) => {
+            setFilter('all')
+            setFieldId(field)
+            showPage(Math.floor(rows.findIndex((r) => r.id === row.id) / pageSize))
+            select(cellKey(row.id, field))
+            setPanel('')
+          }}
+        />
         <small className="syn-muted syn-expand">
           {label('已确认', 'Confirmed')} {confirmed} / {available.length * rows.length}
         </small>
@@ -522,8 +535,8 @@ export function ExtractPage(props: SynthesisPageProps) {
         <div className="syn-config syn-row">
           <span className="syn-expand">
             {label(
-              '导出当前文献与未隐藏字段。分析表每行一条已核证据，排除',
-              'Selected papers and visible fields. Confirmed records only in CSV. Omitted cells',
+              '导出当前文献与未隐藏字段。分析表每行一条已核证据，不能直接按行计数。归并后请用「研究分组与差异」导出。排除',
+              'Selected papers and visible fields. CSV rows are evidence, not independent studies. Use Studies & differences to aggregate. Omitted cells',
             )}{' '}
             {available.length * rows.length - confirmed} {label('格。', '')}
           </span>
@@ -580,6 +593,7 @@ export function ExtractPage(props: SynthesisPageProps) {
                       <small>
                         {row.label || [paper.year, paper.authors].filter(Boolean).join(' · ') || label('本篇', 'Paper')}
                       </small>
+                      {row.unit && <small>{unitLabel(row, english)}</small>}
                     </th>
                     {fields.map((field) => {
                       const key = cellKey(row.id, field.id),

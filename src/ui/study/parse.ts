@@ -1,5 +1,7 @@
-import { analysePdfLayout, type PdfTextItem } from '../../protocol/pdf-layout.js'
-import { chapterOf, emptyPaper } from './model.js'
+import type { PdfTextItem } from '../../protocol/pdf-layout.js'
+import { frontMatterDoi } from './reference-index.js'
+import { emptyPaper } from './model.js'
+import { assembleStudyPages, extractStudySheet, structuredOcrText, type ExtractedSheet } from './structure-layout.js'
 import type { StudyPage, StudyPaper } from './types.js'
 import { openStudyDocument } from './reader-document.js'
 import { renderPdfPageImage } from '../pdf-crop.js'
@@ -24,7 +26,7 @@ export async function parsePDF(
     if (pdf.numPages > 5000) throw Error('PDF > 5000 pages')
     const meta = await pdf.getMetadata().catch(() => null)
     const info = meta?.info as { Title?: unknown; Author?: unknown; CreationDate?: unknown } | undefined
-    const pages: StudyPage[] = []
+    const sheets: ExtractedSheet[] = []
     let chars = 0
     for (let n = 1; n <= pdf.numPages; n++) {
       await tick(n + ' / ' + pdf.numPages)
@@ -35,18 +37,16 @@ export async function parsePDF(
         const items = content.items.filter((i): i is typeof i & { str: string } => 'str' in i) as PdfTextItem[]
         if (items.length > 100000 || items.reduce((acc, i) => acc + i.str.length, 0) > 1_000_000)
           throw Error('PDF page exceeds text budget')
-        const layout = analysePdfLayout(items, page.getViewport({ scale: 1 }))
-        const text = layout.text.trim()
-        chars += text.length
+        const sheet = extractStudySheet(n, items, page.getViewport({ scale: 1 }))
+        chars += sheet.blocks.reduce((size, block) => size + block.text.length + 2, 0)
         if (chars > 8_000_000) throw Error('PDF > 8M characters')
-        const heading = layout.blocks
-          .find((block) => block.kind === 'heading' || !!chapterOf(block.text.slice(0, 50)))
-          ?.text.slice(0, 180)
-        pages.push({ page: n, text, origin: 'native', ...(heading ? { heading } : {}) })
+        sheets.push(sheet)
       } finally {
         page.cleanup()
       }
     }
+    job.throwIfAborted()
+    const pages = assembleStudyPages(sheets)
     const title =
       typeof info?.Title === 'string' && info.Title.trim() && info.Title.toLowerCase() !== 'untitled'
         ? info.Title.trim()
@@ -55,8 +55,7 @@ export async function parsePDF(
       .slice(0, 2)
       .map((p) => p.text)
       .join('\n')
-    const doi =
-      first.match(/(?:doi(?:\.org\/|\s*:?\s*))(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)/i)?.[1]?.replace(/[.,;]+$/, '') ?? ''
+    const doi = frontMatterDoi(first)
     const abstract =
       first
         .match(
@@ -95,7 +94,7 @@ export async function recogniseBlankPages(
       job.throwIfAborted()
       const result = await window.literature.ocr(await renderPdfPageImage(pdf, pg.page, job))
       job.throwIfAborted()
-      const text = result.lines.map((l) => l.text).join('\n')
+      const text = structuredOcrText(result)
       if (text.trim()) await save({ ...pg, text, origin: 'ocr', ocr: result })
     }
   } finally {

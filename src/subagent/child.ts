@@ -167,7 +167,7 @@ async function realSession(spec: SubagentChildSpec): Promise<ChildPiSession> {
       const stop=observeAgentContext(session,sample=>emit({type:'context_observation',sample}))
       try{await session.prompt(text)}finally{stop()}
     },
-    ...(taskTools?{evidence:()=>bindToolRecords(taskTools.evidence(),session.sessionManager.getBranch().filter(entry=>!beforeIds.has(entry.id)),session.sessionManager.getSessionFile(),!!taskTools.submission)}:{}),
+    ...(taskTools?{evidence:()=>bindToolRecords(taskTools.evidence(),session.sessionManager.getBranch().filter(entry=>!beforeIds.has(entry.id)),session.sessionManager.getSessionFile(),taskTools.submission?.shortRefsByCall())}:{}),
     submitted:()=>taskTools?.submission?.result(),
     submittedVersions:()=>taskTools?.submission?.receipt()?.versions,
     submissionObservation:()=>taskTools?.submission?.observation()??{submissionAttempts:0,invalidSubmissions:0},

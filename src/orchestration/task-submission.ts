@@ -39,6 +39,10 @@ export class TaskSubmission {
   this.aliases.set(key,record.toolCallId)
   return key
  }
+ /** Snapshot the aliases actually issued for this turn. Looking up a label must not issue a new one. */
+ shortRefsByCall():ReadonlyMap<string,string> {
+  return new Map([...this.aliases].map(([ref,id])=>[id,ref]))
+ }
  private resolveRefs(result:TaskResult,proof:readonly RouteToolEvidence[]) {
   if (!this.aliases.size) return
   const known = new Set(proof.map(r => r.toolCallId))

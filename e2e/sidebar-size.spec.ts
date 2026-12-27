@@ -252,18 +252,18 @@ test("**收着时通过原命令面板搜索，独立浮层可用且焦点归还
  * 而不是某个具体像素——后者改一次行高就要跟着改一次。
  */
 test("**项目那一列的高度由条数决定，不吃掉剩余空间**", async ({ dawn }) => {
-  const { page } = dawn
-  await page.evaluate(async () => {
-    const w = window as unknown as {
-      dawn: { invoke: (op: string, req: unknown) => Promise<{ data?: unknown }> }
+  const { page, workspace } = dawn
+  await page.evaluate(async workspace => {
+    const p = await window.dawn!.invoke("getProviders", {})
+    if (!p.ok) throw new Error(p.error?.message)
+    const agentId = (p.data as { agents: { agentId: string }[] }).agents[0]?.agentId
+    if (!agentId) throw new Error("测试没有可用的 agent")
+    // 使用本次夹具创建的真实目录，并另建一段无项目会话。
+    for (const input of [{ agentId, workspace }, { agentId }]) {
+      const result = await window.dawn!.invoke("createTask", input)
+      if (!result.ok) throw new Error(result.error?.message)
     }
-    const p = (await w.dawn.invoke("getProviders", {})) as {
-      data?: { agents?: { agentId: string }[] }
-    }
-    const agentId = p.data?.agents?.[0]?.agentId
-    await w.dawn.invoke("createTask", { agentId, workspace: "/tmp/dawn-gap-甲" })
-    await w.dawn.invoke("createTask", { agentId }) // 一段没路径的，好让「会话」栏也在
-  })
+  }, workspace)
   await page.reload()
   await expect(page.locator(".proj-list .proj-item")).toHaveCount(1, { timeout: 30_000 })
 

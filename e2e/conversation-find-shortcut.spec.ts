@@ -16,7 +16,10 @@ test("会话快捷键按焦点切换查找开关，Esc返回，顶栏只保留�
   await expect(input).toBeFocused()
   await input.press("Control+f")
   await expect(search).toBeFocused()
-  await expect(main.locator(".conversation-search")).toHaveCSS("border-top-width", "2px")
+  // 工作台用 1px 边框和独立的 2px 焦点环，聚焦时不应改变输入框尺寸。
+  const searchBar = main.locator(".conversation-search")
+  await expect(searchBar).toHaveCSS("border-top-width", "1px")
+  await expect(searchBar).toHaveCSS("box-shadow", /0px 0px 0px 2px/)
   await search.press("Escape")
   await expect(input).toBeFocused()
   await expect(input).toHaveValue("保留主区草稿")

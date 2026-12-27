@@ -1,10 +1,45 @@
-import { test, expect, CANNED_REPLY } from './fixtures.js'
+import { test, expect, CANNED_REPLY, 进坞 } from './fixtures.js'
 import { basename, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import Database from 'better-sqlite3'
 
 test.describe('App homepage', () => {
   test.use({ dawnOptions: { showHome: true } })
+
+  test('从首页移除项目只清除该项目的侧边对话，取消时保留挂载', async ({ dawn }) => {
+    const { page } = dawn
+    const home = page.locator('.app-home')
+    await home.locator('.app-home-project').first().click()
+    await page.locator('main.main .composer textarea').fill('建立项目会话')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByText(CANNED_REPLY, { exact: false }).last()).toBeVisible()
+    await 进坞(page, '对话')
+    const dock = page.locator('aside.right-dock')
+    await dock.getByRole('button', { name: '另开一段', exact: true }).click()
+    await expect(dock.locator('.side-chat-head')).toBeVisible()
+    const readDock = () => page.evaluate(() => JSON.parse(localStorage.getItem('dawn.project.side-session') ?? '{}'))
+    const keys = Object.keys(await readDock())
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^p:/)
+    await page.evaluate(() => {
+      const key = 'dawn.project.side-session'
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), 'p:other': 'keep' }))
+    })
+    const before = await readDock()
+    await page.getByRole('button', { name: '首页', exact: true }).click()
+    const remove = async () => {
+      await home.getByRole('button', { name: /项目操作：/ }).click()
+      await page.getByRole('menuitem', { name: /删除项目：/ }).click()
+    }
+    await remove()
+    const dialog = page.getByRole('dialog', { name: /从工作台移除项目/ })
+    await dialog.getByRole('button', { name: '取消' }).click()
+    expect(await readDock()).toEqual(before)
+    await remove()
+    await dialog.getByRole('button', { name: '移除项目' }).click()
+    await expect(home).toContainText('还没有项目')
+    expect(await readDock()).toEqual({ 'p:other': 'keep' })
+  })
 
   test('首页移除已经选中但尚未发言的项目，不把下一句发到旧目录', async ({ dawn }) => {
     const { page, workspace } = dawn

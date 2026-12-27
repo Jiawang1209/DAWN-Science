@@ -2744,7 +2744,9 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     // 别处挂着的也要从表里抹掉（Task 6 审查 M6）：不然回到那一处，`sideGone` 会把人亲手删的报成「已经不在了」
     从坞表抹掉(ids, 地方们)
     const id = $侧边会话id.get()
-    if (!id || !ids.includes(id)) return
+    const place = $侧边地方.get()
+    const removedPlace = place !== undefined && 地方们.includes(place)
+    if (!id || (!removedPlace && !ids.includes(id))) return
     从坞拿下()
     note(说)
   }, [])
@@ -3126,7 +3128,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   await client.get("deleteProject", { projectId: g.projectId,...(retained?.count?{deleteRetained:true,retainedRevision:retained.revision}:{}) })
                   // 整个项目没了：坞里挂的若是这个项目的，它也没了（任务清单未必列全这个项目的会话）
                   const 那处 = `p:${g.projectId}`
-                  if ($侧边地方.get() === 那处) 删掉的.push($侧边会话id.get())
                   删掉的地方.push(那处)
                   // 它名下散的会话在「会话」那一组（`t:`）——那一处还在、只是少了这几段：按 id 抹，不抹整格（2026-09-25）
                   for (const x of [...$sessions.get(), ...$tempSessions.get()]) if (x.projectId === g.projectId) 删掉的.push(x.sessionId)
@@ -3197,6 +3198,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       projectId: pid,
       ...(impact.retained?.count ? { deleteRetained: true, retainedRevision: impact.retained.revision } : {}),
     })
+    // 单个移除和批量移除一样，要清掉项目的坞记录，以及散会话在其他位置留下的引用。
+    const removedIds = [...$sessions.get(), ...$tempSessions.get()]
+      .filter(session => session.projectId === pid)
+      .map(session => session.sessionId)
+    坞里那段没了(removedIds, t("坞里那段对话已删除，已从坞里拿下"), [`p:${pid}`])
     removeWorkspaceFolder(impact.workspace)
     设刚选的工作区(current => current === impact.workspace ? undefined : current)
     // 空白会话也可能已选中这个目录。显式清空它，防止下一条消息重新挂回已移除的项目。
@@ -3218,7 +3224,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
       }
     }
     await Promise.all([loadTempSessions(client), loadTasks(client), loadProjects(client)])
-  }, [client, 问一句])
+  }, [client, 问一句, 坞里那段没了])
 
   /* ── 底部终端（2026-08-11） ──────────────────────────────────── */
 

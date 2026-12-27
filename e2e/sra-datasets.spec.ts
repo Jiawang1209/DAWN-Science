@@ -15,7 +15,7 @@ test('SRA 默认开启 → 真检索和 Run 文库详情 → 清单预览；关�
  expect(dawn.science!.requests[0]).toMatchObject({path:'/entrez/eutils/esearch.fcgi',query:{db:'sra',term:'soil',retmax:'2'}})
  const paths=await page.getByRole('group',{name:'本轮生成的文件'}).last().textContent()
  await expect(page.getByRole('group',{name:'本轮生成的文件'}).last()).toContainText('已生成 2 个文件')
- await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:/数据清单\.md$/}).click()
+ await page.getByRole('group',{name:'本轮生成的文件'}).last().getByRole('button',{name:/^打开产物 .*\/数据清单\.md$/}).click()
  await expect(page.locator('.right-dock .preview')).toContainText('ILLUMINA')
  const fs=await import('node:fs'),folder=fs.readdirSync(join(workspace,'outputs/datasets'))[0]!,dir=join(workspace,'outputs/datasets',folder)
  const saved=JSON.parse(readFileSync(join(dir,'records.json'),'utf8'))

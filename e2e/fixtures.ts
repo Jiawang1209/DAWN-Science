@@ -870,8 +870,9 @@ export const test = base.extend<{ dawnOptions: DawnOptions; dawn: DawnFixture }>
           ? {}
           : { DAWN_JUPYTER_ROOTS: join(dir, "jupyter", "kernels") }),
         ...(dawnOptions.fakeSsh ? { DAWN_FAKE_SSH: "1" } : {}),
-        ...(dawnOptions.fakeSshPython ? { DAWN_FAKE_SSH_PYTHON: dawnOptions.fakeSshPython } : {}),
-        ...(dawnOptions.fakeSshR ? { DAWN_FAKE_SSH_R: dawnOptions.fakeSshR } : {}),
+        // 仅由当前用例接入真内核，避免继承单元测试的本机路径而改变假服务器候选列表。
+        DAWN_FAKE_SSH_PYTHON: dawnOptions.fakeSshPython ?? "",
+        DAWN_FAKE_SSH_R: dawnOptions.fakeSshR ?? "",
         ...(weixin ? { DAWN_FAKE_ILINK: weixin.url } : {}),
         ...(feishu ? { DAWN_FAKE_FEISHU: feishu.url } : {}),
         // 假发布源 + 假安装器（准入规则 1：与 dev:mock 共用同一份假的）

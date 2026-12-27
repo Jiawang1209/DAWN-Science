@@ -12063,6 +12063,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 }
 .session-discussion-context { justify-content: space-between; margin-bottom: var(--dawn-space-2); }
 .session-discussion-log { max-height: min(42vh, 29em); overflow-y: auto; overscroll-behavior: contain; }
+/* 窄坞为下一步操作和展开按钮留出空间。交接记录仍可滚动，展开工作台后使用完整高度。 */
+@container (max-width: 300px) {
+  .collaboration-outcome:not([data-compact="true"]) .session-discussion-log { max-height: min(14vh, 10em); }
+}
 .session-discussion-entries > div { padding-block: var(--dawn-space-2); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
 .session-discussion-log header strong { flex: 0 1 auto; color: var(--dawn-ink); }
 .session-discussion-log header span { font-size: var(--dawn-fs-meta); color: var(--dawn-muted); }

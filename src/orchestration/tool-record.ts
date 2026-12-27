@@ -6,7 +6,7 @@ import type {RouteToolEvidence} from '../runtime/analysis-route-evidence.js'
 import {ToolRecordRefSchema,type ToolRecordRef,type ToolRecordResponse} from '../protocol/tool-record.js'
 
 /** Capture coordinates from the current invocation only. No second copy of tool payloads. */
-export function bindToolRecords(records:readonly RouteToolEvidence[],entries:readonly SessionEntry[],file:string|undefined,hasHostTags=false):RouteToolEvidence[]{
+export function bindToolRecords(records:readonly RouteToolEvidence[],entries:readonly SessionEntry[],file:string|undefined,shortRefsByCall?:ReadonlyMap<string,string>):RouteToolEvidence[]{
  if(!file)return [...records]
  const calls=new Map<string,{id:string;index:number;name:string;input:unknown}|null>()
  const results=new Map<string,{id:string;index:number;name:string;error:boolean;content:unknown}|null>()
@@ -22,7 +22,9 @@ export function bindToolRecords(records:readonly RouteToolEvidence[],entries:rea
  return records.map(record=>{
   const call=calls.get(record.toolCallId),result=results.get(record.toolCallId)
   if(counts.get(record.toolCallId)!==1||!call||!result||call.index>=result.index||call.name!==record.name||result.name!==record.name||result.error!==(record.status==='error'))return record
-  const ref=ToolRecordRefSchema.safeParse({file:basename(file),callEntry:call.id,resultEntry:result.id,payloadSha256:payloadFingerprint(call.input,result.content),...(hasHostTags?{evidenceTagSha256:sha256(hostSuffix(result.content,taskEvidenceTag(record)))}:{})})
+  // No map means this turn had no host labels. An empty map still permits a tag without a short reference.
+  const tag=shortRefsByCall && taskEvidenceTag(record,shortRefsByCall.get(record.toolCallId))
+  const ref=ToolRecordRefSchema.safeParse({file:basename(file),callEntry:call.id,resultEntry:result.id,payloadSha256:payloadFingerprint(call.input,result.content),...(tag?{evidenceTagSha256:sha256(hostSuffix(result.content,tag))}:{})})
   return ref.success?{...record,transcriptRef:ref.data}:record
  })
 }

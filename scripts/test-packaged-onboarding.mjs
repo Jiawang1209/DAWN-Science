@@ -61,6 +61,10 @@ try {
   execFileSync("/usr/bin/ditto", [sourceBundle, installed])
   const first = await launch()
   expect(first).toMatch(/^[a-f\d-]{36}(?:@.+)?$/)
+  // 首次启动跟随系统语言，后续验收用中文操作，并验证重启后选择仍然生效。
+  const chinese = page.locator(".setup-wizard").getByRole("radio", { name: "中文", exact: true })
+  await chinese.click()
+  await expect(chinese).toBeChecked()
   await welcome()
   // 模拟已配置用户保留的旧完成标记：保留用户数据时应直接进入首页。
   await page.evaluate(async () => {
@@ -98,7 +102,8 @@ try {
   await welcome()
   for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "下一页", exact: true }).click()
   await expect(page.getByRole("heading", { name: "连接你的计算环境" })).toBeVisible()
-  await page.getByRole("button", { name: "开始使用 →", exact: true }).click()
+  // 隔离配置只有模型，没有选择本地解释器。
+  await page.locator(".setup-wizard").getByRole("button", { name: "跳过，进入首页", exact: true }).click()
   await expect(page.locator(".setup-wizard")).toHaveCount(0)
   check("四步可完整走完，沿用已有密钥，可稍后配置解释器")
   await quit()

@@ -119,13 +119,16 @@ function serveFiles(sftp: SFTPWrapper, workspace: string, fileModeChanges: boole
   return close
 }
 
-export async function startLoopbackSsh(options: { fileModeChanges?: boolean; stallNextFileRequests?: readonly FileRequestEvent[] } = {}) {
+export async function startLoopbackSsh(options: { fileModeChanges?: boolean; stallNextFileRequests?: readonly FileRequestEvent[]; separateHome?: boolean } = {}) {
   const stall: FileRequestStall = { next: new Set(options.stallNextFileRequests), pending: [] }
-  const workspace = await realpath(await mkdtemp(join(tmpdir(), "dawn-loopback-ssh-")))
+  const home = await realpath(await mkdtemp(join(tmpdir(), "dawn-loopback-ssh-")))
+  // SFTP tests inspect every project entry. Keep login caches (including
+  // Rosetta's ~/.cache on emulated Linux) outside that directory.
+  const workspace = options.separateHome ? await mkdtemp(join(home, "project-")) : home
   const host = "127.0.0.1", username = "dawn-test", password = "isolated-test-password"
   const env = {
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-    HOME: workspace, USER: username, LOGNAME: username,
+    HOME: home, USER: username, LOGNAME: username,
     LANG: "en_US.UTF-8", TERM: "xterm-256color", PS1: "dawn-test> ",
   }
   // Test-only key created in memory; never use the user's keys or SSH configuration.
@@ -223,12 +226,13 @@ export async function startLoopbackSsh(options: { fileModeChanges?: boolean; sta
       server.once("error", reject)
       server.listen(0, host, () => { server.removeListener("error", reject); resolve() })
     })
-  } catch (error) { await rm(workspace, { recursive: true, force: true }); throw error }
+  } catch (error) { await rm(home, { recursive: true, force: true }); throw error }
   const address = server.address()
   if (!address || typeof address === "string") throw new Error("Loopback SSH did not bind a TCP port")
   let closing: Promise<void> | undefined
   return {
     port: address.port, host, username, password, workspace,
+    get pendingFileRequests() { return stall.pending.length },
     /** Deliver a deliberately withheld protocol response, allowing late stream cleanup to complete. */
     releaseFileRequests() { for (const complete of stall.pending.splice(0)) complete() },
     /** Total accepted SSH connections, so multiplexing tests can detect reconnects. */
@@ -238,7 +242,7 @@ export async function startLoopbackSsh(options: { fileModeChanges?: boolean; sta
         for (const stop of [...processes]) stop()
         for (const client of clients) client.end()
         await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
-        await rm(workspace, { recursive: true, force: true })
+        await rm(home, { recursive: true, force: true })
       })()
     },
   }

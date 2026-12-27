@@ -3,6 +3,7 @@ import {startEvaluationGate} from '../../scripts/evaluation-request-gate.js'
 import {researchBudgetTrial} from '../../scripts/research-trial-budget.js'
 import {researchManifest,researchModelDeclaration} from '../../src/evaluation/research-manifest.js'
 import {researchTasks} from '../../src/evaluation/research-tasks.js'
+import {expectApprovedPairs} from '../helpers/approved-worker.js'
 const input={runId:'300',generatedAt:'2026-11-08T00:00:00.000Z',inference:'live' as const,provider:'fixture',model:'fixture',modelDeclaration:researchModelDeclaration({},'fixture','fixture'),tasks:researchTasks().slice(0,1),repeats:1,perArmLimit:150,enforced:true,sourceFingerprint:'source',childBuildFingerprint:'child'}
 it('caps 301 parallel arrivals at exactly 300 forwarded requests and drains all of them',async()=>{
  let received=0
@@ -60,7 +61,8 @@ it('freezes and executes both 150-request arms through the existing runner and r
   writeFileSync(modelsPath,JSON.stringify(config))
   const work={provider:'dawn-evaluation-work',model:'deepseek-flash'},review={provider:'dawn-evaluation-review',model:'deepseek-flash'}
   const out=join(root,'output'),report=await runResearchEvaluation(out,{requestLimit:300,provider:'deepseek',model:'deepseek-flash',modelsPath,credential:gate.token,kind:'fixture',requests:()=>gate.stats().forwarded,multiExecution:'approved-plan',multiStageLimits:{work:110,review:40},multiStageModels:{check:work,analyze:work,review},beginTrial:(limit,mode)=>researchBudgetTrial(gate.partition(limit),mode,'deepseek-flash')},{taskIds:['carbon-missing']})
-  expect(report.qualifiedPairs).toBe(1);expect(report.requestAllocation.perArmLimit).toBe(150)
+  expectApprovedPairs(out,report)
+  expect(report.requestAllocation.perArmLimit).toBe(150)
   const manifest=JSON.parse(readFileSync(join(out,'research-manifest.json'),'utf8'))
   expect(manifest.requestAllocation).toMatchObject({totalLimit:300,perArmLimit:150,multiStageLimits:{work:110,review:40}})
   expect(timer.mock.calls.filter(c=>c[1]===1800000&&typeof c[0]==='function'&&c[0].name==='abort')).toHaveLength(2)

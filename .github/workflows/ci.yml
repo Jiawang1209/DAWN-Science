@@ -1,16 +1,12 @@
-# 测试。**它不挡发布**——这是 2026-09-05 拆出来的那一刀。
-#
-# 之前测试与打包在同一个 job 里，`release` 又写着 `needs: package`：
-# Linux 那两台在测试步骤上超时（15 分钟砍掉），于是**已经打成功的 mac 与 Windows 产物一起作废**，
-# Release 永远不出。一个测试挂死不该让四个平台的包发不出去——验是验，发是发。
-#
-# 红了要有人看见，但看见的方式是这条工作流红着，不是「包发不出来」。
+# 独立报告测试结果。标签打包和安装包补发由 release.yml 负责。
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test:
     strategy:
@@ -19,31 +15,27 @@ jobs:
         os: [macos-15, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm }
       - name: Test release retries and asset reconciliation offline
         run: node --test scripts/release/*.test.mjs
-      - name: Linux 依赖（node-pty 现场编译）
+      # Use the same Mac for the native-free check and the full suite. A second
+      # macOS job may be cancelled in the queue before it ever gets a runner.
+      - name: Check UI portability without native install scripts
+        if: runner.os == 'macOS'
+        run: npm ci --ignore-scripts && npm run test:ui:portability
+      # ELECTRON_RUN_AS_NODE still loads Electron's shared libraries.
+      - name: Install Linux build tools, test shells and Electron libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential python3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 zsh libgtk-3-0 libnss3 libgbm1 libasound2
       - run: npm ci
       - run: npm run typecheck
-      # **Windows 不在矩阵里**：这份代码还没在 Windows 上跑过（2026-08-28 首轮 25 个文件红：
-      # 绝对路径判断、分隔符、文件权限、命名管道、时区、bash……）。移植是另一项工作，
-      # 在那之前把它挂在这里只会让这条工作流长期红着，然后没人再看它。
-      #
-      # 内核集成组（tests/kernel/*.integration）靠本机 kernelspec 跳过，CI 上没东西可测。
-      #
-      # 20 分钟兜底：**Linux 上这一步 2026-08-28 起就会挂死**（测试跑完不退出，或某个文件卡住），
-      # 根因还没定；先让它红在这条工作流里，别再连累发布。
-      #
-      # **2026-09-05 量到的症状**（run 33939797954，第一次看它的日志）：开跑约 2 分半之后
-      # 输出**彻底停住**——最后一行是 `tests/ui/slash-menu.test.ts` 通过，此后 18 分半一个字都没有，
-      # 没有下一个文件开始，也没有汇总，直到超时被砍；收尾时 runner 报还剩两个孤儿 `node`。
-      # 也就是说不是「某条测试很慢」，而是 **ui 那组跑到一半整个 runner 不动了**。
-      # 同一份代码在 macOS runner 上 2 分 34 秒跑完全绿。下一步：把 ui 那个 project 单独跑、
-      # 或 `--pool=forks --poolOptions.forks.singleFork` 看是不是 worker 池死锁。
+      # 完整测试依赖 Unix shell 和文件权限。Windows 运行下面的 UI 测试。
+      # 依赖本地 kernelspec 的内核集成测试由独立的科研测试套件负责。
       # npm test runs pretest first: real child integration tests need the
       # compiled subagent entry even on a completely clean checkout.
       - run: npm test -- --project node --project ui --project research
@@ -54,12 +46,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-15]
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts
-      - run: npx --no-install vitest run --project ui --maxWorkers=2 tests/ui/code-result-check.test.ts tests/ui/code-chat.test.ts tests/ui/code-bundle.test.ts tests/ui/code-editor-state.test.ts tests/ui/shortcut-panel.test.tsx
+      - run: npm run test:ui:portability

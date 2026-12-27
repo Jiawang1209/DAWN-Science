@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {researchTasks} from '../../src/evaluation/research-tasks.js'
 import {runResearchEvaluation} from '../../scripts/evaluate-research.js'
+import {expectApprovedPairs,supportsApprovedWorker} from '../helpers/approved-worker.js'
 // @ts-expect-error shared deterministic inference
 import {startMockInferenceServer,mockModelsJson} from '../../scripts/mock-inference-server.mjs'
 // @ts-expect-error shared deterministic inference
@@ -50,7 +51,7 @@ it('compares the approved-plan adapter with the existing single executor under t
  try{
   const modelsPath=join(root,'models.json'),out=join(root,'results');writeFileSync(modelsPath,JSON.stringify(mockModelsJson(server.url)))
   const report=await runResearchEvaluation(out,{provider:'deepseek',model:'deepseek-flash',modelsPath,credential:'offline',kind:'fixture',requests:()=>server.requests.length,multiExecution:'approved-plan'},{taskIds:['carbon-missing'],perArmLimit:15})
-  expect(report.qualifiedPairs).toBe(1)
+  expectApprovedPairs(out,report)
   const trial=join(out,readdirSync(out).find(p=>p.startsWith('carbon-missing-multi-'))!)
   expect(existsSync(join(trial,'approved-plan.json'))).toBe(true)
   expect(report.multiExecution).toBe('approved-plan')
@@ -242,12 +243,14 @@ it('counts real planning calls in the multi arm and compiles the model-selected 
  try{
   const modelsPath=join(root,'models.json'),out=join(root,'results');writeFileSync(modelsPath,JSON.stringify(mockModelsJson(server.url)))
   const report=await runResearchEvaluation(out,{provider:'deepseek',model:'deepseek-flash',modelsPath,credential:'offline',kind:'fixture',requests:()=>server.requests.length,multiExecution:'automatic-plan'},{taskIds:['carbon-missing'],perArmLimit:15})
-  expect(report.qualifiedPairs,JSON.stringify({rows:report.rows,integrity:report.integrity})).toBe(1)
+  expectApprovedPairs(out,report)
   const multi=report.rows.find(row=>row.mode==='multi')!
-  expect(multi.arrangement).toMatchObject({taskCount:2,valid:true,reviewCovered:true,compiled:true});expect(multi.arrangement!.requests).toBeGreaterThan(0);expect(multi.requests).toBeGreaterThan(multi.arrangement!.requests)
+  expect(multi.arrangement).toMatchObject({taskCount:2,valid:true,reviewCovered:true,compiled:true});expect(multi.arrangement!.requests).toBeGreaterThan(0)
+  if(supportsApprovedWorker)expect(multi.requests).toBeGreaterThan(multi.arrangement!.requests)
+  else expect(multi.requests).toBe(multi.arrangement!.requests)
   expect(report.multiExecution).toBe('automatic-plan')
   expect(multi.phaseUsage?.planning.visibleTokens).toBeGreaterThan(0)
-  expect(multi.phaseUsage?.review.scopes).toBe(1)
+  expect(multi.phaseUsage?.review.scopes).toBe(supportsApprovedWorker?1:0)
   expect(multi.totalUsage?.visibleTokens).toBe(multi.usage.visibleTokens+multi.phaseUsage!.planning.visibleTokens!)
   expect(report.rows.find(r=>r.mode==='single')?.phaseUsage?.planning.state).toBe('not-run')
  }finally{await server.close()}
@@ -278,7 +281,7 @@ it('keeps independently frozen check/analyze/review routes and guidance for a th
    const trial=researchBudgetTrial(gate.partition(limit),mode,'deepseek-flash');if(mode==='single')return trial
    return{...trial,stageRoutes:Object.fromEntries(['check','analyze','review'].map(stage=>[stage,{...trial.stageRoutes![stage as 'check'],...route(stage)}])) as NonNullable<typeof trial.stageRoutes>,stageGuidance:(stage,frozen)=>`[budget-${stage}]`+trial.stageGuidance!(stage,frozen)}
   }},{taskIds:['carbon-missing'],perArmLimit:15})
-  expect(report.qualifiedPairs).toBe(1)
+  expectApprovedPairs(out,report)
   const dir=join(out,readdirSync(out).find(name=>name.includes('-multi-'))!,'session','teams'),team=JSON.parse(readFileSync(join(dir,readdirSync(dir)[0]!,'team.json'),'utf8'))
   for(const task of team.tasks){const stage=task.contract.resultType==='review'?'review':task.contract.resultType==='data-summary'?'check':'analyze',member=team.members.find((m:any)=>m.name===task.assignee);expect(member.provider).toBe(stage+'-route');expect(member.frozenAgentDefinition.systemPrompt).toContain(`[budget-${stage}]`)}
  }finally{await gate.close();await server.close()}

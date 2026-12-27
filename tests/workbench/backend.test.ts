@@ -106,7 +106,9 @@ function newRepo(): string {
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env })
   writeFileSync(join(dir, "seed.txt"), "seed\n")
   execFileSync("git", ["add", "."], { cwd: dir, env })
-  execFileSync("git", ["commit", "-q", "-m", "seed"], { cwd: dir, env })
+  // A detached maintenance process can remove .git/objects/maintenance.lock
+  // between the two filesystem snapshots in the layout conflict tests.
+  execFileSync("git", ["-c", "maintenance.auto=false", "commit", "-q", "-m", "seed"], { cwd: dir, env })
   return dir
 }
 

@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile, chmod, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { Client } from 'ssh2'
@@ -9,8 +9,12 @@ import { startLoopbackSsh } from '../helpers/loopback-ssh.js'
 import { readRemoteCodeDocument, saveRemoteCodeDocument } from '../../src/remote/code-document.js'
 import { createHash } from 'node:crypto'
 
+function startFileServer(options: Parameters<typeof startLoopbackSsh>[0] = {}) {
+  return startLoopbackSsh({ ...options, separateHome: true })
+}
+
 it('reads and writes Chinese temporary paths over real loopback SFTP on the existing SSH connection', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
   try {
     await executor.connect()
@@ -29,7 +33,7 @@ it('reads and writes Chinese temporary paths over real loopback SFTP on the exis
 })
 
 it('rejects absolute and parent escapes, sibling prefix paths and file/directory symlinks without changing external temporary files', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const outside = await realpath(await mkdtemp(join(tmpdir(), 'dawn-sftp-outside-')))
   const sibling = `${fixture.workspace}-sibling`
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
@@ -42,7 +46,7 @@ it('rejects absolute and parent escapes, sibling prefix paths and file/directory
     await symlink(outside, join(fixture.workspace, 'directory-link'))
     await symlink(join(outside, 'missing.txt'), join(fixture.workspace, 'dangling-link'))
     await executor.connect()
-    for (const path of [secret, `../${outside.split('/').at(-1)}/temporary-only.txt`, siblingFile, 'file-link', 'directory-link/temporary-only.txt', 'dangling-link']) {
+    for (const path of [secret, relative(fixture.workspace, secret), siblingFile, 'file-link', 'directory-link/temporary-only.txt', 'dangling-link']) {
       await expect(executor.readFile(path)).rejects.toThrow()
       await expect(executor.writeFile(path, 'must not escape')).rejects.toThrow()
       await expect(executor.stat(path)).rejects.toThrow()
@@ -58,7 +62,7 @@ it('rejects absolute and parent escapes, sibling prefix paths and file/directory
 
 
 it('bounds code reads, creates temps exclusively and reports missing safe replacement support on real SFTP', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
   try {
     await executor.connect()
@@ -77,7 +81,7 @@ it('bounds code reads, creates temps exclusively and reports missing safe replac
 
 
 it('creates a full UTF8 code document over real SFTP and preserves it when atomic replacement is unsupported', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
   try {
     await executor.connect()
@@ -95,7 +99,7 @@ it('creates a full UTF8 code document over real SFTP and preserves it when atomi
 
 
 it('refuses an exclusive write when the server cannot restore masked permission bits and removes its temp', async () => {
-  const fixture = await startLoopbackSsh({ fileModeChanges: false })
+  const fixture = await startFileServer({ fileModeChanges: false })
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
   try {
     await executor.connect()
@@ -110,7 +114,7 @@ it('refuses an exclusive write when the server cannot restore masked permission 
 })
 
 it('times out stalled bounded SFTP reads, destroys the stream and releases a queued save', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const client = new Client()
   const originalSftp = client.sftp.bind(client)
   const stalled = new PassThrough()
@@ -144,7 +148,7 @@ it('times out stalled bounded SFTP reads, destroys the stream and releases a que
 
 
 it('restores exact permission bits masked by umask on the exclusively opened SFTP handle', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client() })
   try {
     await executor.connect()
@@ -157,7 +161,7 @@ it('restores exact permission bits masked by umask on the exclusively opened SFT
 
 
 it('rejects an acknowledged but ineffective mode change before writing and cleans the owned SFTP file', async () => {
-  const fixture = await startLoopbackSsh()
+  const fixture = await startFileServer()
   const client = new Client(), originalSftp = client.sftp.bind(client)
   client.sftp = callback => originalSftp((error, sftp) => {
     if (sftp) sftp.fchmod = (_handle, _mode, done) => done()
@@ -174,7 +178,7 @@ it('rejects an acknowledged but ineffective mode change before writing and clean
 
 
 it.each(['OPEN', 'CLOSE'] as const)('bounds a real ssh2 read stalled in %s and releases a queued save before late stream cleanup', async event => {
-  const fixture = await startLoopbackSsh({ stallNextFileRequests: event === 'CLOSE' ? ['READ', 'CLOSE'] : ['OPEN'] })
+  const fixture = await startFileServer({ stallNextFileRequests: event === 'CLOSE' ? ['READ', 'CLOSE'] : ['OPEN'] })
   const executor = new RemoteExecutor({ config: fixture, createClient: () => new Client(), idleTimeoutMs: 20 })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -201,7 +205,7 @@ it.each(['OPEN', 'CLOSE'] as const)('bounds a real ssh2 read stalled in %s and r
 })
 
 it.each([false, true])('cleans a successful exclusive OPEN after its deadline without removing a pre-existing path (existing=%s)', async existing => {
-  const fixture = await startLoopbackSsh({ stallNextFileRequests: ['OPEN'] })
+  const fixture = await startFileServer({ stallNextFileRequests: ['OPEN'] })
   const client = new Client(), originalSftp = client.sftp.bind(client)
   const closedHandles: Buffer[] = []
   client.sftp = callback => originalSftp((error, sftp) => {
@@ -211,12 +215,16 @@ it.each([false, true])('cleans a successful exclusive OPEN after its deadline wi
     }
     callback(error, sftp)
   })
-  const executor = new RemoteExecutor({ config: fixture, createClient: () => client, metadataTimeoutMs: 20 })
+  const executor = new RemoteExecutor({ config: fixture, createClient: () => client, metadataTimeoutMs: 500 })
   try {
     const path = join(fixture.workspace, '.script.py.dawn-code-owned-temp')
     if (existing) await writeFile(path, 'existing temporary owner')
     await executor.connect()
+    // Establish the SFTP channel before testing the OPEN deadline. On Linux the
+    // handshake alone can exceed 20 ms, leaving no late OPEN to clean up.
+    expect((await executor.lstat(fixture.workspace)).kind).toBe('directory')
     await expect(executor.writeFileExclusive(path, Buffer.from('new'))).rejects.toThrow(/超时/)
+    await expect.poll(() => fixture.pendingFileRequests).toBe(1)
     fixture.releaseFileRequests()
     if (existing) {
       // A following round trip ensures the late failed OPEN response was processed.

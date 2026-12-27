@@ -8,6 +8,7 @@ import { NativeRuntime } from '../../src/runtime/native.js'
 import type { 方案 } from '../../src/protocol/plan.js'
 import { autoArrangementPrompt } from '../../src/protocol/task-arrangement.js'
 import { analysis, finding, fourRoleScenario, input, interpreters, output, raw, task } from '../helpers/four-role-science.js'
+import { expectSandboxRefusal, supportsApprovedWorker } from '../helpers/approved-worker.js'
 import { selectCollaborationOutcome } from '../../src/protocol/collaboration-outcome.js'
 import { publicRunOverview } from '../../src/orchestration/run-overview.js'
 // @ts-expect-error Local deterministic development server, no declaration.
@@ -18,9 +19,12 @@ const hash = (data: string) => createHash('sha256').update(data).digest('hex')
 for (const config of interpreters) {
   const { executable, language, script } = config
   const evidence = process.env.DAWN_FOUR_ROLE_EVIDENCE_DIR
-  const available = spawnSync(executable, ['--version'], { timeout: 5000 }).status === 0
-  it.skipIf(!available && !evidence)(`approved science plan runs ${language} twice and delivers only the re-reviewed result`, async () => {
-    expect(available, `Evidence requires a working ${executable}`).toBe(true)
+  const available = supportsApprovedWorker && spawnSync(executable, ['--version'], { timeout: 5000 }).status === 0
+  const title = supportsApprovedWorker
+    ? `approved science plan runs ${language} twice and delivers only the re-reviewed result`
+    : `approved science plan refuses ${language} execution without a supported sandbox`
+  it.skipIf(supportsApprovedWorker && !available && !evidence)(title, async () => {
+    if (evidence) expect(available, `Evidence requires a supported sandbox and working ${executable}`).toBe(true)
     const entry = resolve('dist/electron/subagent-child.js')
     expect(existsSync(entry), 'Build the actual Pi child before running the integration').toBe(true)
     const root = mkdtempSync(join(tmpdir(), 'dawn-role-cycle-'))
@@ -74,14 +78,29 @@ for (const config of interpreters) {
       await vi.waitFor(() => {
         const { team } = runtime.runOverview(parent)!
         expect(team?.tasks.length).toBeGreaterThanOrEqual(3)
-        const inProgress = team!.tasks.some(t => ['pending', 'claimed', 'in_progress'].includes(t.status))
-        expect(inProgress && !team!.approvedPlanPaused || runtime.hasActiveChildren()).toBe(false)
+        expect(runtime.hasActiveChildren()).toBe(false)
+        // An unreachable review stays pending when its worker cannot start.
+        if (!supportsApprovedWorker) expect(team!.tasks[1]?.status).toBe('failed')
+        else if (!team!.approvedPlanPaused) expect(team!.tasks.some(t => ['pending', 'claimed', 'in_progress'].includes(t.status))).toBe(false)
       }, { timeout: 40_000, interval: 100 })
       const view = publicRunOverview(runtime.runOverview(parent)!)
       const team = view.team!
       const detail = JSON.stringify({ observed, reason: team.approvedPlanPauseReason, tasks:
         team.tasks.map(t => ({ id: t.id, state: t.status, reason: t.receipt?.reason })) })
       expect(team.id).toBe(approved.executionTeamId)
+      if (!supportsApprovedWorker) {
+        expect(team.tasks.map(t => t.id), detail).toEqual(['plan_1', 'plan_2', 'plan_3'])
+        expect(team.tasks[0]?.receipt?.state).toBe('accepted')
+        expectSandboxRefusal(team.tasks)
+        expect(view.budget).toMatchObject({ consumedRuns: 2, inFlight: 0 })
+        expect(observed).toEqual([])
+        expect(decisions.size).toBe(0)
+        expect(read(input)).toBe(raw)
+        expect(existsSync(join(workspace, script))).toBe(false)
+        expect(existsSync(join(workspace, output))).toBe(false)
+        expect(selectCollaborationOutcome(view).artifacts).toEqual([])
+        return
+      }
       expect(team.tasks.map(t => t.id), detail).toEqual(['plan_1', 'plan_2', 'plan_3', 'plan_2_r1', 'plan_3_r1'])
       expect(team.tasks.map(t => t.receipt?.state), detail).toEqual(['accepted', 'accepted', 'blocked', 'accepted', 'accepted'])
       expect(team.approvedPlan).toMatchObject({

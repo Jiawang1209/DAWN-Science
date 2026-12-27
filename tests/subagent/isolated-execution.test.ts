@@ -158,7 +158,8 @@ PY` })
 
   it('preserves the attested Python execution route without letting it write outside the sandbox', async () => {
     const { cwd, outside } = setup()
-    const environment = await probeScienceEnvironment('python', cwd)
+    // Host PATH may resolve to a different Python than the admitted Worker.
+    const environment = await probeScienceEnvironment('python', cwd, undefined, new IsolatedExecution(cwd, ['samples.csv']))
     expect(environment.state).toBe('known')
     const task = assigned(cwd, { version: 1, kind: 'tabular-ecology', scriptPath: 'analysis.py',
       resultPath: 'result.json', reportPath: 'report.md', environment })

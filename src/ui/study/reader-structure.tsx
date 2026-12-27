@@ -312,9 +312,11 @@ function Candidate({
                   {row.map((cell, c) => (
                     <td key={c}>
                       <input
+                        className="control control-integrated"
                         aria-label={x('行 ' + (r + 1) + ' 列 ' + (c + 1), 'Row ' + (r + 1) + ' column ' + (c + 1))}
                         value={cell}
-                        title={cell}
+                        data-hint-anchor=""
+                        data-tooltip={cell}
                         onChange={(event) => {
                           const next = rows.map((row) => row.slice())
                           next[r]![c] = event.target.value
@@ -619,9 +621,9 @@ export function StudyStructure({ paper, page, marks, locate, onClip, edit }: Pro
                   </span>
                 </div>
                 {unit === 'heading' ? (
-                  <button className="study-reader-heading" onClick={() => locate(hit)}>
+                  <Button variant="ghost" size="sm" className="study-reader-heading" onClick={() => locate(hit)}>
                     {hit.text}
-                  </button>
+                  </Button>
                 ) : (
                   <>
                     {hit.text.length <= 900 ? (

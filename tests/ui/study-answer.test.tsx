@@ -54,7 +54,7 @@ it('resolves grouped and repeated evidence labels in reading order across lists,
   const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.study-inline-citation'))
   expect(buttons.map((b) => b.textContent)).toEqual(['[S1]', '[S2]', '[S1]', '[S1]', '[S2]', '[S2]', '[S1]'])
   expect(container.textContent).toContain('[S99]')
-  expect(buttons.every((b) => b.type === 'button' && b.title === 'paper.pdf · 4' && b.hasAttribute('aria-label'))).toBe(
+  expect(buttons.every((b) => b.type === 'button' && b.dataset.tooltip === 'paper.pdf · 4' && b.hasAttribute('aria-label'))).toBe(
     true,
   )
   expect(buttons.filter((b) => b.getAttribute('aria-current') === 'true')).toEqual([buttons[2], buttons[4]])
@@ -95,12 +95,13 @@ it('changes the active marker and action without stale callbacks for identical M
   const current = vi.fn()
   const text = 'Line [S1]'
   const view = render(<StudyAnswer text={text} citation={() => ({ title: 'old', active: false, onClick: previous })} />)
-  const button = view.getByTitle('old')
+  const button = view.getByRole('button', { name: /S1/ })
+  expect(button.dataset.tooltip).toBe('old')
   button.focus()
   view.rerender(<StudyAnswer text={text} citation={() => ({ title: 'new', active: true, onClick: current })} />)
   expect(document.activeElement).toBe(button)
   expect(button.getAttribute('aria-current')).toBe('true')
-  expect(button.title).toBe('new')
+  expect(button.dataset.tooltip).toBe('new')
   fireEvent.click(button)
   expect(current).toHaveBeenCalledTimes(1)
   expect(previous).not.toHaveBeenCalled()

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '../primitives.js'
+import { Button, Row } from '../primitives.js'
 import { zoteroDOI, type ZoteroFields, type ZoteroPreview, type ZoteroRow } from '../../protocol/study-zotero.js'
 import { message, x } from './common.js'
 import { emptyPaper } from './model.js'
@@ -214,7 +214,7 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
           />
           <div className="study-zsync-list">
             {filtered.slice(0, 80).map((pair) => (
-              <button
+              <Row
                 type="button"
                 key={pair.doi}
                 disabled={busy}
@@ -238,7 +238,7 @@ export function ZoteroSync({ papers, commit }: SyncProps) {
                 <span>
                   {pair.local?.title || pair.remote?.title} · {pair.doi}
                 </span>
-              </button>
+              </Row>
             ))}
           </div>
           <small>

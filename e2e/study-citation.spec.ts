@@ -30,8 +30,8 @@ test('inline citations select the right sentence, survive zoom and never ask the
   await study.getByRole('button', { name: '同意并继续' }).click()
   const cites = chat.locator('.study-inline-citation')
   await expect(cites).toHaveCount(3)
-  await expect(cites.nth(0)).toHaveAttribute('title', /Thirty oak plots/)
-  await expect(cites.nth(1)).toHaveAttribute('title', /Mean oak height/)
+  await expect(cites.nth(0)).toHaveAttribute('data-tooltip', /Thirty oak plots/)
+  await expect(cites.nth(1)).toHaveAttribute('data-tooltip', /Mean oak height/)
   await expect(chat.locator('.study-answer')).toContainText('[S999]')
   const requests = dawn.requests.length
   await draft.fill('这条草稿要保留')
@@ -92,7 +92,7 @@ test('switching between abstract citations retains the multi-paper discussion an
   const visited = new Set<string>()
   for (let i = 0; i < 3; i++) {
     const cite = cites.nth(i)
-    const title = await cite.getAttribute('title')
+    const title = await cite.getAttribute('data-tooltip')
     const paper = rows.find((row) => title?.includes(row.abstract))!
     visited.add(paper.title)
     await cite.click()

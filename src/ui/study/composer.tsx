@@ -5,7 +5,8 @@ import { PDF文件图标, 上箭头图标, 下拉图标, 停止图标, 关闭图
 import { Button } from '../primitives.js'
 import { textCount } from './catalog.js'
 import { goLabel, x } from './common.js'
-import type { StudyClip, StudyPaper } from './types.js'
+import type { StudyPaper } from './types.js'
+import type { QuestionSeed } from './selection-question.js'
 
 export interface ComposerTools {
   modelSlot: (el: HTMLSpanElement | null) => void
@@ -18,7 +19,7 @@ interface Props extends ComposerTools {
   papers?: StudyPaper[]
   choices?: number
   switchScope?: (multi: boolean) => void
-  seed?: StudyClip | undefined
+  seed?: QuestionSeed | undefined
   clear?: () => void
   input?: Ref<HTMLTextAreaElement>
   draft?: string
@@ -63,6 +64,7 @@ export function StudyComposer({
             <label className="ws-chip study-material-select">
               <PDF文件图标 />
               <select
+                className="control"
                 aria-label={label}
                 disabled={!!stop || !!seed || !papers.length}
                 value={multi ? 'multi' : 'one'}
@@ -84,7 +86,7 @@ export function StudyComposer({
               size="sm"
               className="composer-location"
               aria-label={x('查看材料范围', 'Review materials')}
-              title={title}
+              data-tooltip={title}
               aria-expanded={expanded}
               onClick={() => toggle(!expanded)}
             >
@@ -104,6 +106,9 @@ export function StudyComposer({
         )}
         {seed && (
           <div className="study-inline-quote">
+            {seed.imageQuestion && seed.image && (
+              <img src={seed.image} alt={x('待确认截图', 'Crop for review')} width={40} height={32} />
+            )}
             <span title={seed.text}>
               {goLabel(seed.page)} · {seed.text}
             </span>
@@ -111,6 +116,7 @@ export function StudyComposer({
               variant="ghost"
               size="icon"
               aria-label={x('移除引用', 'Remove quote')}
+              data-tooltip={x('移除引用', 'Remove quote')}
               disabled={!!stop}
               onClick={clear}
             >
@@ -123,7 +129,7 @@ export function StudyComposer({
             <草稿输入框
               ref={input}
               className="composer-field"
-              disabled={!papers.length}
+              disabled={!papers.length || (!!seed?.imageQuestion && !!stop)}
               值={draft}
               on值变={(value) => change?.(value)}
               aria-label={x('文献提问', 'Ask literature')}
@@ -186,7 +192,9 @@ export function StudyComposer({
             {rounds} {x('轮', 'rounds')} ·{' '}
           </>
         )}
-        {seed ? x('仅使用选中原文', 'Selected excerpt only') : x('仅使用所选材料', 'Selected sources only')}
+        {seed?.imageQuestion
+          ? x('文献问答 · 发送前确认截图与模型', 'Literature · Review the image and model before sending')
+          : seed ? x('仅使用选中原文', 'Selected excerpt only') : x('仅使用所选材料', 'Selected sources only')}
       </div>
     </form>
   )

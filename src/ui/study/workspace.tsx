@@ -3,6 +3,8 @@ import { AnalysisTransfer, AnalysisEvidence, type Transfer } from './method.js'
 import { pageUpgrade, updatedVersion, UpgradePreview, type ReparsePreview } from './reparse.js'
 import { useResearch } from './research-store.js'
 import type { ResearchTab } from './research.js'
+import type { PdfRect } from '../../protocol/pdf-reading.js'
+import type { QuestionSeed } from './selection-question.js'
 import { glossaryPrompt } from './glossary.js'
 import { Citations } from './citations.js'
 import { Discover } from './discover.js'
@@ -30,6 +32,7 @@ import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook } from './collection.js'
 import { StudySidebar, useLibraryIndex, type View } from './navigation.js'
 import { StudyLayout } from './layout.js'
+import { PaperTabs } from './paper-tabs.js'
 import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
 import { catalogRow, pageCount } from './catalog.js'
 import { useContent } from './use-content.js'
@@ -127,7 +130,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
   const [discussionPane, panel] = useState<'chat' | 'notes' | 'summary' | 'closed'>('chat')
-  const [seed, selectQuote] = useState<StudyClip>()
+  const [seed, selectQuote] = useState<QuestionSeed>()
   const [pendingTopic, topicInput] = useState<string>()
   const [discovery, discover] = useState<'library' | 'OpenAlex' | 'Crossref'>()
   const [citations, linkPapers] = useState<StudyPaper>()
@@ -268,12 +271,21 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
     notify(x('已保存到摘录与笔记', 'Saved to notebook'))
   }
-  const pendingPage = useRef<{ id: string; n: number | undefined; text: string | undefined; sourceKey: string | undefined; visual: StudyVisual | undefined } | null>(null)
+  const pendingPage = useRef<{
+    id: string
+    n: number | undefined
+    text: string | undefined
+    sourceKey: string | undefined
+    visual: StudyVisual | undefined
+    region: PdfRect | undefined
+  } | null>(null)
   useEffect(() => {
     const page = pendingPage.current
-    if (page && (!indexing || rows.some((p) => p.id === page.id))) open(page.id, page.n, page.text, page.sourceKey, page.visual)
+    if (page && (!indexing || rows.some((p) => p.id === page.id))) {
+      open(page.id, page.n, page.text, page.sourceKey, page.visual, page.region)
+    }
   }, [indexing, rows])
-  function open(id: string, n?: number, text?: string, sourceKey?: string, visual?: StudyVisual) {
+  function open(id: string, n?: number, text?: string, sourceKey?: string, visual?: StudyVisual, region?: PdfRect) {
     pendingPage.current = null
     map(false)
     // Following evidence changes the PDF, not the ongoing multi-paper conversation.
@@ -281,7 +293,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) {
       if (indexingRef.current) {
-        pendingPage.current = { id, n, text, sourceKey, visual }
+        pendingPage.current = { id, n, text, sourceKey, visual, region }
         return
       }
       notify(x('本地库中未找到该版本', 'Version unavailable in this library'))
@@ -301,7 +313,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       selectQuote(undefined)
     }
     if (!nav.pages[id] && !paper.progress) update({ ...paper, progress: 'reading' })
-    locate({ page: next, text: text ?? '', serial: performance.now(), ...(sourceKey ? { citation: true, sourceKey } : {}), ...(visual ? { visual } : {}) })
+    locate({
+      page: next,
+      text: text ?? '',
+      serial: performance.now(),
+      ...(sourceKey ? { citation: true, sourceKey } : {}),
+      ...(visual ? { visual } : {}),
+      ...(region ? { region } : {}),
+    })
     setFocus(id)
     show('read')
   }
@@ -742,6 +761,12 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   }
   const noteProps = { papers, marks, edit: editMark, hand: handMark, go: open }
   function propsFor(p: StudyPaper, secondary: boolean): Omit<StudyReaderProps, 'pdf'> {
+    const prepareQuestion = (selection: QuestionSeed) => {
+      if (secondary) open(p.id, selection.page)
+      discuss(false)
+      selectQuote(selection)
+      panel('chat')
+    }
     return {
       paper: p,
       page: secondary ? side!.page : page,
@@ -777,15 +802,15 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           },
         })
       },
+      onExcerpt: (clip) => remember(p.id, { ...clip, kind: 'note' }),
+      onImageQuestion: (clip, formula) => prepareQuestion({ ...clip, imageQuestion: formula ? 'formula' : 'figure' }),
       onClip: (clip, action) => {
         if (action === 'pin' || action === 'quote') {
           hand(p.id, clip.page, clip.text, action, clip.image)
           return
         }
         if (action === 'ask') {
-          if (secondary) open(p.id, clip.page)
-          selectQuote(clip)
-          panel('chat')
+          prepareQuestion({ page: clip.page, text: clip.text, kind: 'question' })
           return
         }
         if (action === 'translate') {
@@ -823,9 +848,15 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             ['notes', x('摘录', 'Notes') + ' ' + forReader.length],
             ['summary', x('总结', 'Summary')],
           ] as const).map(([id, label]) => (
-            <button key={id} aria-current={id === discussionPane ? 'page' : undefined} onClick={() => panel(id)}>
+            <Button
+              key={id}
+              variant="ghost"
+              size="menu-row"
+              aria-current={id === discussionPane ? 'page' : undefined}
+              onClick={() => panel(id)}
+            >
               {label}
-            </button>
+            </Button>
           ))}
         </nav>
       ) : (
@@ -848,7 +879,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           others={multi ? chosen
             : viewerOpen && second && second.id !== conversation.id ? [conversation, second] : [conversation]}
           seed={conversation.id === main?.id ? seed : undefined}
-          clear={() => selectQuote(undefined)}
+          clear={() => selectQuote((current) => (current === seed ? undefined : current))}
           ask={ai.discuss}
           open={open}
           save={(clip) => remember(conversation.id, clip)}
@@ -1067,26 +1098,16 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         {reading && main && (
           <>
             <div className="study-tabs">
-              <Button size="icon" variant="ghost" aria-label={x('返回上一视图', 'Back')} onClick={() => show(back)}>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={x('返回上一视图', 'Back')}
+                data-tooltip={x('返回上一视图', 'Back')}
+                onClick={() => show(back)}
+              >
                 <返回图标 />
               </Button>
-              <div>
-                {chronological.map((p) => (
-                  <div className="study-tab" key={p.id} data-current={nav.active === p.id}>
-                    <button title={p.title} onClick={() => open(p.id)}>
-                      {p.title}
-                    </button>
-                    <Button
-                      size="icon"
-                      aria-label={x('关闭', 'Close') + ' ' + p.title}
-                      variant="ghost"
-                      onClick={() => leave(p.id)}
-                    >
-                      <关闭图标 />
-                    </Button>
-                  </div>
-                ))}
-              </div>
+              <PaperTabs tabs={chronological} current={nav.active} select={open} close={leave} />
               {!mapping && (
                 <Button size="sm" variant="ghost" onClick={() => map(true)}>
                   {x('阅读导图', 'Mind map')}
@@ -1105,6 +1126,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                 </Button>
               ) : (
                 <select
+                  className="control"
                   aria-label={x('对照阅读', 'Compare papers')}
                   value=""
                   onChange={(e) => compare([main.id, e.target.value])}
@@ -1124,6 +1146,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                 variant="ghost"
                 size="icon"
                 aria-label={x('切换文献问答', 'Toggle assistant')}
+                data-tooltip={discussionPane === 'closed' ? x('展开文献问答', 'Show discussion') : x('收起文献问答', 'Hide discussion')}
                 aria-pressed={discussionPane !== 'closed'}
                 onClick={() => panel(discussionPane === 'closed' ? 'chat' : 'closed')}
               >
@@ -1313,6 +1336,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             <label>
               {x('专题名称', 'Collection name')}
               <input
+                className="control"
                 autoFocus
                 required
                 value={pendingTopic}
@@ -1380,7 +1404,13 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
               <Button size="sm" onClick={() => editMark(returnMark)}>
                 {x('撤销移除', 'Undo removal')}
               </Button>
-              <Button size="icon" aria-label={x('关闭', 'Close')} onClick={() => restore(undefined)}>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={x('关闭', 'Close')}
+                data-tooltip={x('关闭', 'Close')}
+                onClick={() => restore(undefined)}
+              >
                 <关闭图标 />
               </Button>
             </>
@@ -1490,9 +1520,9 @@ function PaperSummary({
       <details>
         <summary>{x('查看来源范围', 'Inspect sources')}</summary>
         {excerpts.used.map((m) => (
-          <button className="study-hit" key={m.label} onClick={() => go(m.id, m.page, m.text)}>
+          <Button variant="ghost" size="sm" className="study-hit" key={m.label} onClick={() => go(m.id, m.page, m.text)}>
             {m.label} · {goLabel(m.page)} {m.cut ? x('节选', 'excerpt') : ''}
-          </button>
+          </Button>
         ))}
       </details>
       <Button disabled={!excerpts.used.length || pending} onClick={() => void run()}>
@@ -1518,6 +1548,7 @@ function PaperSummary({
         </details>
       )}
       <textarea
+        className="control"
         disabled={pending}
         rows={14}
         placeholder={x('记录研究设计、结论、局限和疑问…', 'Design, findings, limitations…')}

@@ -55,6 +55,9 @@ async function openReader() {
 
 it('restores an empty or cancelled page edit without losing the current reading position', async () => {
   const { page, outer } = await openReader()
+  // Restoring the saved page schedules scrolling in a separate effect. Wait
+  // for that scroll before measuring only the two cancelled edits below.
+  await waitFor(() => expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled())
   vi.mocked(HTMLElement.prototype.scrollTo).mockClear()
   fireEvent.change(page, { target: { value: '' } })
   fireEvent.blur(page)

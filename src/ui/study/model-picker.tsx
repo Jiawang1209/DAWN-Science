@@ -87,7 +87,7 @@ function ModelOptions({
                     className="study-model-option"
                     active={picked}
                     aria-label={routeName(choice)}
-                    title={routeName(choice)}
+                    data-tooltip={routeName(choice)}
                     aria-pressed={picked}
                     disabled={locked}
                     onClick={() => onPick(choice)}
@@ -277,7 +277,7 @@ export function StudyModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={title}
+        data-tooltip={title}
         disabled={busy || saving}
         onClick={toggle}
         onKeyDown={(event) => {
@@ -321,7 +321,13 @@ export function StudyModelPicker({
               ) : (
                 <strong>{label}</strong>
               )}
-              <Button variant="ghost" size="icon" aria-label={x('关闭', 'Close')} onClick={close}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={x('关闭', 'Close')}
+                data-tooltip={x('关闭', 'Close')}
+                onClick={close}
+              >
                 <关闭图标 />
               </Button>
             </div>

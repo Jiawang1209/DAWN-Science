@@ -11,8 +11,10 @@ import {
   搜索图标,
   更多图标,
   概览图标,
-  返回图标,
+  分析趋势图标,
+  研究文稿图标,
 } from '../icons.js'
+import { SessionMenu } from '../session-menu-items.js'
 import { 在组词 } from '../ime.js'
 import { PdfContentsNavigation } from '../pdf-contents-navigation.js'
 import { PdfNavigationHistory } from '../pdf-navigation.js'
@@ -135,6 +137,7 @@ function useReaderDocument(pdf: StudyReaderProps['pdf'], inDock: boolean, page: 
 }
 
 function ClipBar({
+  inDock,
   clip,
   send,
   apply,
@@ -143,6 +146,7 @@ function ClipBar({
   close,
   paper,
 }: {
+  inDock: boolean
   paper: StudyReaderProps['paper']
   clip: StudyClip
   send: StudyReaderProps['onClip']
@@ -193,7 +197,11 @@ function ClipBar({
         )}
         {clip.image && (
           <span className="hint">
-            {l('问图注只发送输入的文字。', 'Caption questions send only the text you enter.')}
+            {l('问图注只发送文字。', 'Caption questions send only text. ')}
+            {onImageQuestion &&
+              (inDock
+                ? l('带图提问和识别公式会加入当前会话草稿。', 'Image and equation questions go to the current chat draft.')
+                : l('带图提问和识别公式会在文献问答中确认截图。', 'Confirm the screenshot in the literature chat for image and equation questions.'))}
           </span>
         )}
         {expanded && (
@@ -265,7 +273,13 @@ function ClipBar({
           <Button size="sm" variant="ghost" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
             {l('批注', 'Annotate')}
           </Button>
-          <Button size="icon" variant="ghost" aria-label={l('关闭选区', 'Dismiss selection')} onClick={close}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={l('关闭选区', 'Dismiss selection')}
+            data-tooltip={l('关闭选区', 'Dismiss selection')}
+            onClick={close}
+          >
             <关闭图标 />
           </Button>
         </div>
@@ -328,7 +342,8 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
   const { doc, initialSheet, error } = useReaderDocument(pdf, inDock, page)
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
-  const [more, setMore] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const [more, setMore] = useState<{ left: number; top: number; dialog: HTMLDialogElement | null }>()
   const [zoom, setZoom] = useState(1)
   const [wholePage, setWholePage] = useState(false)
   const [pageDraft, setPageDraft] = useState(String(page))
@@ -448,7 +463,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
     if (focus && focus.serial !== lastFocus.current && (doc || (focus.citation ? fallbackVisible : !pdf))) {
       lastFocus.current = focus.serial
       if (focus.citation) {
-        setMore(false)
+        setMore(undefined)
         setSearch(false)
         // Keep editing panels mounted, but dismiss overlays obscuring the PDF.
         setPanel((p) => (p && ['outline', 'pages', 'figures', 'references', 'graphics'].includes(p) ? undefined : p))
@@ -667,14 +682,14 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
     setSelection(undefined)
     setMatchNumber(undefined)
     setPanel(next === panel ? undefined : next)
-    setMore(false)
+    setMore(undefined)
   }
   const scaleBy = (factor: number) => setZoom((x) => Math.min(4, Math.max(0.4, x * factor)))
   const toggleCrop = () => {
     setCrop(!crop)
     setSelection(undefined)
     setPanel(undefined)
-    setMore(false)
+    setMore(undefined)
   }
   const navigation = (page: number, quote?: string, offset?: number) => {
     go(page, quote, offset)
@@ -683,9 +698,11 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
   const handleKey = (event: KeyboardEvent) => {
     if (在组词(event) || (event.target as HTMLElement).closest('dialog')) return
     if (event.key === 'Escape') {
-      if (selection) closeSelection()
+      if (more) {
+        setMore(undefined)
+        moreButton.current?.focus()
+      } else if (selection) closeSelection()
       else if (crop) setCrop(false)
-      else if (more) setMore(false)
       else if (panel) setPanel(undefined)
       else if (search) toggleSearch()
       else return
@@ -708,6 +725,9 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
     graphics: l('识图', 'Detect'),
   }
   const dismiss = () => setPanel(undefined)
+  const moreLabel = l('更多阅读工具', 'More reading tools')
+  const methodsLabel = l('深度解析', 'Methods')
+  const plotLabel = l('参考绘图', 'Plot design')
   const panelExtras =
     panel === 'procedure' ||
     panel === 'referenceFigures' ||
@@ -716,18 +736,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
     panel === 'structure'
   return (
     <section className="study-reader" aria-label={paper.title} onKeyDown={handleKey} data-paper={paper.id}>
-      <div className="pdf-reader-toolbar study-reader-toolbar">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={l('目录与图表', 'Contents and figures')}
-          data-tooltip={l('目录与图表', 'Contents and figures')}
-          aria-expanded={!!showNav}
-          disabled={!doc}
-          onClick={() => (showNav ? dismiss() : openPanel('outline'))}
-        >
-          <概览图标 />
-        </Button>
+      <div className="pdf-reader-toolbar study-reader-toolbar" role="toolbar" aria-label={l('PDF 阅读工具', 'PDF reading tools')}>
         {hasPages && (
           <div className="pdf-page-navigation">
             <Button
@@ -735,6 +744,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
               size="icon"
               disabled={current <= 1}
               aria-label={l('上一页', 'Previous page')}
+              data-tooltip={l('上一页', 'Previous page')}
               onClick={() => go(current - 1)}
             >
               <上箭头图标 className="pdf-page-previous" />
@@ -766,6 +776,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
               variant="ghost"
               size="icon"
               aria-label={l('下一页', 'Next page')}
+              data-tooltip={l('下一页', 'Next page')}
               disabled={current >= count}
               onClick={() => go(current + 1)}
             >
@@ -779,11 +790,18 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
             size="icon"
             disabled={zoom <= 0.4}
             aria-label={l('缩小', 'Zoom out')}
+            data-tooltip={l('缩小', 'Zoom out')}
             onClick={() => scaleBy(1 / 1.15)}
           >
             −
           </Button>
-          <Button variant="ghost" size="sm" aria-label={l('还原缩放', 'Reset zoom')} onClick={() => setZoom(1)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={l('还原缩放', 'Reset zoom')}
+            data-tooltip={l('还原缩放', 'Reset zoom')}
+            onClick={() => setZoom(1)}
+          >
             {Math.round(zoom * 100)}%
           </Button>
           <Button
@@ -791,6 +809,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
             size="icon"
             disabled={zoom >= 4}
             aria-label={l('放大', 'Zoom in')}
+            data-tooltip={l('放大', 'Zoom in')}
             onClick={() => scaleBy(1.15)}
           >
             <加号图标 />
@@ -809,72 +828,68 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
               <搜索图标 />
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={l('目录与图表', 'Contents and figures')}
+            data-tooltip={l('目录与图表', 'Contents and figures')}
+            aria-expanded={!!showNav}
+            disabled={!doc}
+            onClick={() => (showNav ? dismiss() : openPanel('outline'))}
+          >
+            <概览图标 />
+          </Button>
           {hasPages && (
             <>
-              <div className="study-reader-extra">
-                {onApply && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-pressed={panel === 'procedure'}
-                      onClick={() => openPanel('procedure')}
-                    >
-                      {l('深度解析', 'Methods')}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-pressed={panel === 'referenceFigures'}
-                      onClick={() => openPanel('referenceFigures')}
-                    >
-                      {l('参考绘图', 'Plot design')}
-                    </Button>
-                  </>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={panel === 'structure'}
-                  onClick={() => openPanel('structure')}
-                >
-                  {l('结构', 'Structure')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={l('截取图表', 'Capture figure')}
-                  data-tooltip={l('截取图表', 'Capture figure')}
-                  disabled={!doc}
-                  aria-pressed={crop}
-                  onClick={toggleCrop}
-                >
-                  <图片文件图标 />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={l('解析文本与 OCR', 'Page text and OCR')}
-                  aria-pressed={panel === 'text'}
-                  onClick={() => openPanel('text')}
-                >
-                  OCR
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={panel === 'translation'}
-                  onClick={() => openPanel('translation')}
-                >
-                  {l('译文', 'Translate')}
-                </Button>
-              </div>
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={l('更多阅读工具', 'More reading tools')}
-                aria-expanded={more}
-                onClick={() => setMore(!more)}
+                aria-label={l('截取图表', 'Capture figure')}
+                data-tooltip={l('截取图表', 'Capture figure')}
+                disabled={!doc}
+                aria-pressed={crop}
+                onClick={toggleCrop}
+              >
+                <图片文件图标 />
+              </Button>
+              {onApply && (
+                <div className="study-reader-research">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={methodsLabel}
+                    data-tooltip={methodsLabel}
+                    aria-pressed={panel === 'procedure'}
+                    onClick={() => openPanel('procedure')}
+                  >
+                    <研究文稿图标 />
+                    <span>{methodsLabel}</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={plotLabel}
+                    data-tooltip={plotLabel}
+                    aria-pressed={panel === 'referenceFigures'}
+                    onClick={() => openPanel('referenceFigures')}
+                  >
+                    <分析趋势图标 />
+                    <span>{plotLabel}</span>
+                  </Button>
+                </div>
+              )}
+              <Button
+                ref={moreButton}
+                variant="ghost"
+                size="icon"
+                aria-label={moreLabel}
+                data-tooltip={more ? undefined : moreLabel}
+                aria-haspopup="menu"
+                aria-expanded={!!more}
+                onClick={({ currentTarget }) => {
+                  const { bottom, left } = currentTarget.getBoundingClientRect()
+                  setMore({ top: bottom + 4, left, dialog: currentTarget.closest('dialog') })
+                }}
               >
                 <更多图标 />
               </Button>
@@ -883,72 +898,67 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
         </div>
       </div>
       {more && (
-        <div className="study-reader-tools study-reader-action-row">
-          <Button variant="ghost" size="sm" disabled={!history.current.canBack} onClick={() => historyGo('back')}>
-            <返回图标 />
-            {l('上一位置', 'Back')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={!history.current.canForward} onClick={() => historyGo('forward')}>
-            {l('下一位置', 'Forward')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!doc}
-            onClick={() => {
-              setZoom(1)
-              setWholePage(!wholePage)
+        <SessionMenu
+          label={moreLabel}
+          position={{ top: more.top, left: more.left }}
+          onClose={() => setMore(undefined)}
+          restoreFocus={() => moreButton.current?.focus()}
+          {...(more.dialog ? { portalRoot: more.dialog } : {})}
+        >
+          <div
+            className="pdf-options-actions study-reader-tools"
+            onClick={(event) => {
+              if (!(event.target as Element).closest('[role="menuitem"]')) return
+              setMore(undefined)
+              moreButton.current?.focus()
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Tab') {
+                setMore(undefined)
+                moreButton.current?.focus()
+              }
             }}
           >
-            {wholePage ? l('适合宽度', 'Fit width') : l('整页', 'Fit page')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('figures')}>
-            {l('图表', 'Figures')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('graphics')}>
-            {l('识别本页图表', 'Detect figures on page')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={!doc} onClick={() => openPanel('references')}>
-            {l('参考文献', 'References')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => openPanel('text')}>
-            {l('校正文本', 'Edit text')}
-          </Button>
-          <div className="study-reader-compact">
-            {onApply && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={panel === 'procedure'}
-                  onClick={() => openPanel('procedure')}
-                >
-                  {l('深度解析', 'Methods')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={panel === 'referenceFigures'}
-                  onClick={() => openPanel('referenceFigures')}
-                >
-                  {l('参考绘图', 'Plot design')}
-                </Button>
-              </>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => openPanel('structure')}>
+            <Button role="menuitem" variant="ghost" size="sm" aria-pressed={panel === 'structure'} onClick={() => openPanel('structure')}>
               {l('结构', 'Structure')}
             </Button>
-            <Button variant="ghost" size="sm" disabled={!doc} onClick={toggleCrop}>
-              {l('截取图表', 'Capture figure')}
+            <Button role="menuitem" variant="ghost" size="sm" aria-pressed={panel === 'text'} onClick={() => openPanel('text')}>
+              {l('解析文本与 OCR', 'Page text and OCR')}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => openPanel('text')}>
-              OCR
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => openPanel('translation')}>
+            <Button role="menuitem" variant="ghost" size="sm" aria-pressed={panel === 'translation'} onClick={() => openPanel('translation')}>
               {l('译文', 'Translate')}
             </Button>
+            <div role="separator" />
+            <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel === 'figures'} onClick={() => openPanel('figures')}>
+              {l('图表', 'Figures')}
+            </Button>
+            <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel === 'graphics'} onClick={() => openPanel('graphics')}>
+              {l('识别本页图表', 'Detect figures on page')}
+            </Button>
+            <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel === 'references'} onClick={() => openPanel('references')}>
+              {l('参考文献', 'References')}
+            </Button>
+            <div role="separator" />
+            <Button
+              role="menuitem"
+              variant="ghost"
+              size="sm"
+              disabled={!doc}
+              onClick={() => {
+                setZoom(1)
+                setWholePage(!wholePage)
+              }}
+            >
+              {wholePage ? l('适合宽度', 'Fit width') : l('整页', 'Fit page')}
+            </Button>
+            <Button role="menuitem" variant="ghost" size="sm" disabled={!history.current.canBack} onClick={() => historyGo('back')}>
+              {l('上一位置', 'Back')}
+            </Button>
+            <Button role="menuitem" variant="ghost" size="sm" disabled={!history.current.canForward} onClick={() => historyGo('forward')}>
+              {l('下一位置', 'Forward')}
+            </Button>
           </div>
-        </div>
+        </SessionMenu>
       )}
       {search && (
         <div className="pdf-search">
@@ -985,6 +995,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
             size="icon"
             variant="ghost"
             aria-label={l('上一命中页', 'Previous match')}
+            data-tooltip={l('上一命中页', 'Previous match')}
             disabled={!searched || !found.length}
             onClick={() => find(-1)}
           >
@@ -994,12 +1005,19 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
             size="icon"
             variant="ghost"
             aria-label={l('下一命中页', 'Next match')}
+            data-tooltip={l('下一命中页', 'Next match')}
             disabled={!searched || !found.length}
             onClick={() => find(1)}
           >
             <下箭头图标 />
           </Button>
-          <Button size="icon" variant="ghost" aria-label={l('关闭查找', 'Close search')} onClick={toggleSearch}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={l('关闭查找', 'Close search')}
+            data-tooltip={l('关闭查找', 'Close search')}
+            onClick={toggleSearch}
+          >
             <关闭图标 />
           </Button>
         </div>
@@ -1018,7 +1036,13 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
                   {panelLabels[key]}
                 </Button>
               ))}
-              <Button size="icon" variant="ghost" aria-label={l('关闭目录', 'Close contents')} onClick={dismiss}>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={l('关闭目录', 'Close contents')}
+                data-tooltip={l('关闭目录', 'Close contents')}
+                onClick={dismiss}
+              >
                 <关闭图标 />
               </Button>
             </div>
@@ -1141,7 +1165,13 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
         </div>
         {panelExtras && (
           <aside className="study-reader-side">
-            <Button size="icon" variant="ghost" aria-label={l('关闭对照区', 'Close comparison')} onClick={dismiss}>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={l('关闭对照区', 'Close comparison')}
+              data-tooltip={l('关闭对照区', 'Close comparison')}
+              onClick={dismiss}
+            >
               <关闭图标 />
             </Button>
             {panel === 'procedure' && onApply ? (
@@ -1198,6 +1228,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
           <ClipBar
             key={selection.page + ':' + selection.text + ':' + selection.rects?.[0]?.join('/')}
             paper={paper}
+            inDock={inDock}
             clip={selection}
             apply={onApply}
             onImageQuestion={onImageQuestion}

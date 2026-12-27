@@ -90,6 +90,7 @@ export function FigureRecipeForm({
     <label>
       {name}
       <select
+        className="control"
         aria-label={name}
         value={v[key]}
         onChange={(e) => update({ [key]: e.target.value, ...(key === 'x' ? { order: '' } : {}) })}
@@ -112,7 +113,13 @@ export function FigureRecipeForm({
   const caption = (key: 'xlabel' | 'ylabel' | 'title', name: string, hint: string) => (
     <label>
       {name}
-      <input maxLength={90} value={v[key]} placeholder={hint} onChange={(e) => update({ [key]: e.target.value })} />
+      <input
+        className="control"
+        maxLength={90}
+        value={v[key]}
+        placeholder={hint}
+        onChange={(e) => update({ [key]: e.target.value })}
+      />
     </label>
   )
   return (
@@ -152,6 +159,7 @@ export function FigureRecipeForm({
         <label>
           {x('图形类型', 'Chart type')}
           <select
+            className="control"
             value={v.kind}
             onChange={(e) => {
               const kind = e.target.value as FigureRecipe['kind']
@@ -172,7 +180,11 @@ export function FigureRecipeForm({
         {summary && (
           <label>
             {x('误差定义', 'Error definition')}
-            <select value={v.error} onChange={(e) => update({ error: e.target.value as FigureRecipe['error'] })}>
+            <select
+              className="control"
+              value={v.error}
+              onChange={(e) => update({ error: e.target.value as FigureRecipe['error'] })}
+            >
               {errorKinds.map((k) => (
                 <option value={k} key={k}>
                   {label(errors[k])}
@@ -184,7 +196,7 @@ export function FigureRecipeForm({
         {v.facet && (
           <label>
             {x('分面列数', 'Panels per row')}
-            <select value={v.columns} onChange={(e) => update({ columns: Number(e.target.value) })}>
+            <select className="control" value={v.columns} onChange={(e) => update({ columns: Number(e.target.value) })}>
               {[1, 2, 3, 4].map((n) => (
                 <option key={n}>{n}</option>
               ))}
@@ -204,6 +216,7 @@ export function FigureRecipeForm({
         <label>
           {x('分类顺序', 'Category order')}
           <input
+            className="control"
             aria-label={x('分类顺序', 'Category order')}
             maxLength={800}
             placeholder="None,Few,Many"
@@ -299,7 +312,7 @@ export function FigureRecipeForm({
           {caption('title', x('图标题', 'Chart title'), x('可不填', 'Optional'))}
           <label>
             {x('文字与标记比例', 'Text and symbol scale')}
-            <select value={v.scale} onChange={(e) => update({ scale: Number(e.target.value) })}>
+            <select className="control" value={v.scale} onChange={(e) => update({ scale: Number(e.target.value) })}>
               {[0.8, 1, 1.2, 1.4].map((n) => (
                 <option key={n} value={n}>
                   {n}×

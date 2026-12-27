@@ -49,7 +49,7 @@ test('literature follows live session and model changes, refuses stale approval 
   const question = study.getByLabel('文献提问')
   await question.fill('Which grassland plots were measured?')
   await chatModel(page, deep.model)
-  await expect(selector(study)).toHaveAttribute('title', new RegExp(route(deep)))
+  await expect(selector(study)).toHaveAttribute('data-tooltip', new RegExp(route(deep)))
   await expect.poll(() => models(study)).toMatchObject({ follow: deep, effective: deep, selected: null })
   await expect(study.evaluate(({ label, revision }) =>
     window.literature!.ask('Do not send after changing model', label, revision),

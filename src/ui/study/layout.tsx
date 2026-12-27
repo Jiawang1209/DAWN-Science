@@ -37,7 +37,8 @@ export function StudyLayout({ navigation, actions, rail, children, onHome }: Pro
   const compact = viewport < 1040
   const [collapsed, collapse] = useState(() => localStorage.getItem('study.nav.collapsed') === '1')
   const [drawer, reveal] = useState(false)
-  const header = useRef<HTMLElement>(null)
+  // This standalone window also hosts menus rendered through portals.
+  const hintRoot = useRef<HTMLElement>(document.body)
   const toggle = useRef<HTMLButtonElement>(null)
   const navigationRef = useRef<HTMLDivElement>(null)
   const shown = compact ? drawer : !collapsed
@@ -67,8 +68,8 @@ export function StudyLayout({ navigation, actions, rail, children, onHome }: Pro
   }, [drawer])
   return (
     <>
-      <header ref={header} className="topbar study-top">
-        <ButtonHintLayer root={header} className="study-top" />
+      <ButtonHintLayer root={hintRoot} className="study" />
+      <header className="topbar study-top">
         <div className="brand-stack">
           <Button variant="text" size="inline" className="brand" onClick={onHome}>
             <img className="brand-mark" src={rpIcon} alt="" />
@@ -118,7 +119,6 @@ export function StudyLayout({ navigation, actions, rail, children, onHome }: Pro
             if (compact && (event.target as Element).closest('button:not([aria-expanded])')) close()
           }}
         >
-          <ButtonHintLayer root={navigationRef} className="study-navigation" />
           {navigation}
           {!compact && <SideSash attach="edge" {...side} />}
         </div>

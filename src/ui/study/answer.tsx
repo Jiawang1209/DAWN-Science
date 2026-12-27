@@ -110,7 +110,7 @@ function InlineCitation({ node }: ExtraProps & Record<string, unknown>) {
         data-occurrence={occurrence}
         aria-label={x('查看原文 ', 'View source ') + (visual ? text : label)}
         aria-current={citation.active || undefined}
-        title={citation.title}
+        data-tooltip={citation.title}
         onClick={(e) => {
           e.currentTarget.closest<HTMLDialogElement>('dialog[data-streamdown="table-fullscreen"]')?.close()
           citation.onClick()

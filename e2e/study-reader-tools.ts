@@ -1,13 +1,13 @@
 import type { Locator } from '@playwright/test'
 
-// The extra row folds into the menu below a 520px reader width, including
-// when the desktop test window is constrained by the available display.
+// The dock and standalone reader use the same PDF menu, portalled outside
+// the pane so long command lists fit even in a short or split window.
 export async function readerTool(reader: Locator, name: string) {
-  const button = (label: string) =>
-    reader.getByRole('button', { name: label, exact: true }).filter({ visible: true }).first()
-  const more = button('更多阅读工具')
+  const toolbar = reader.getByRole('toolbar', { name: 'PDF 阅读工具', exact: true }).first()
+  const direct = toolbar.getByRole('button', { name, exact: true })
+  const more = toolbar.getByRole('button', { name: '更多阅读工具', exact: true })
   await more.waitFor()
-  if (await button(name).isVisible()) return button(name)
+  if (await direct.isVisible()) return direct
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
-  return button(name === '解析文本与 OCR' ? 'OCR' : name)
+  return reader.page().getByRole('menu', { name: '更多阅读工具', exact: true }).getByRole('menuitem', { name, exact: true })
 }

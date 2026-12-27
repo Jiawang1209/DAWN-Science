@@ -24,23 +24,20 @@
 .study-zsync-grid .study-zsync-row > * {
   padding-block: var(--dawn-space-1);
 }
-.study-zsync-list button {
+.study-zsync-list .row {
   display: grid;
   grid-template-columns: 8em minmax(0, 1fr);
   width: 100%;
-  align-items: center;
-  text-align: start;
-  gap: var(--dawn-space-2);
-  padding: var(--dawn-space-2);
+  margin-inline: 0;
 }
 .study-zsync-list button span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.study-zsync-list button[aria-pressed='true'] {
+.study-zsync-list .row[aria-pressed='true'] {
   color: var(--dawn-accent-ink);
-  background: var(--dawn-surface-sidebar);
+  background: var(--dawn-row-active);
 }
 .study-zsync-grid {
   display: grid;

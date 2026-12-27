@@ -36,25 +36,21 @@
 .study :where(button:not(.control, .btn, .study-chat *)):hover {
   background: var(--dawn-control-hover);
 }
-.study :where(input:not([type='checkbox']), textarea, select):where(:not(.study-chat *)) {
-  color: inherit;
-  background: var(--dawn-surface-input);
-  padding: 7px 9px;
-  border: 1px solid var(--dawn-stroke-2);
-  border-radius: var(--dawn-radius-sm);
-  font: inherit;
+.study :where(.control) {
   min-width: 0;
+}
+.topbar-tooltip[data-scope='study'] {
+  max-width: min(480px, calc(100vw - var(--dawn-space-4)));
+  max-height: 35vh;
+  white-space: pre-line;
+  overflow: hidden;
 }
 .study :where(textarea:not(.composer-field)) {
   resize: vertical;
 }
-.study :where(button, input, textarea, select):where(:not(.study-chat *)):focus-visible {
+.study :where(button:not(.btn), input:not(.control)):focus-visible {
   outline: 2px solid var(--dawn-stroke-accent);
   outline-offset: 1px;
-}
-.study :where(button):disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .study :where(select) {
   font-size: 13px;
@@ -227,13 +223,6 @@
   align-items: center;
   gap: 5px;
 }
-.study-rail > nav button {
-  padding: 7px 13px;
-  white-space: nowrap;
-  border-radius: var(--dawn-radius-md);
-  font-weight: 500;
-  color: var(--dawn-text-2);
-}
 .study-rail > nav button[aria-current],
 .study-detail button[aria-pressed='true'] {
   color: var(--dawn-accent-ink);
@@ -321,10 +310,10 @@
   width: clamp(160px, 48%, 420px);
   font-size: 13px;
 }
-.study-search input {
-  border: none;
-  background: none;
-  width: 100%;
+.study-search:focus-within {
+  outline: 2px solid var(--dawn-accent);
+  outline-offset: -1px;
+  border-color: transparent;
 }
 .study-filters,
 .study-bulk {
@@ -333,10 +322,11 @@
   flex-wrap: wrap;
   font-size: 13px;
 }
-.study-filters select {
-  border-color: transparent;
-  color: var(--dawn-text-2);
-  background: var(--dawn-surface-sidebar);
+.study-row > select.control,
+.study-filters select,
+.study-bulk > select,
+.study-tabs select {
+  width: auto;
 }
 .study-filters .btn {
   margin-left: auto;
@@ -365,12 +355,15 @@
   background: var(--dawn-tint);
   box-shadow: inset 3px 0 var(--dawn-accent);
 }
-.study-row-paper > button:not(.btn) {
+.study-row-paper > .study-paper-select {
   min-width: 0;
   text-align: left;
   display: grid;
   gap: 4px;
   flex: 1;
+  background: transparent;
+}
+.study-row-paper > .study-paper-select:hover:not(:disabled) {
   background: transparent;
 }
 .study-row-paper span {
@@ -452,11 +445,8 @@
 .study-source {
   display: block;
   width: 100%;
-  border-radius: 5px;
-  padding: 6px 2px;
   text-align: left;
   overflow-wrap: anywhere;
-  font-size: 13px;
   color: var(--dawn-accent-ink);
 }
 .study-foot {
@@ -477,36 +467,8 @@
 .study-tabs {
   padding: 0 0 6px;
 }
-.study-tabs > div {
-  min-width: 0;
-  display: flex;
-  flex: 1;
-  gap: 6px;
-  overflow: auto;
-}
 .study-tabs select {
   max-width: 165px;
-}
-.study-tab {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  border-radius: var(--dawn-radius-md);
-  max-width: min(270px, 100%);
-  flex: none;
-  padding: 0 3px;
-}
-.study-tab > button:first-child {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
-  padding: 5px;
-}
-.study-tab[data-current='true'] {
-  background: var(--dawn-accent-soft);
-  color: var(--dawn-accent-ink);
 }
 .study-chat-heading {
   display: flex;
@@ -522,10 +484,10 @@
   border-bottom: 1px solid var(--dawn-stroke-1);
 }
 .study-rail > nav button {
-  font-size: 13px;
   flex: 1;
   justify-content: center;
-  padding: 7px 5px;
+  font-weight: var(--dawn-weight-medium);
+  white-space: nowrap;
 }
 .study-summary textarea {
   min-height: 140px;
@@ -584,7 +546,7 @@
 .study-dialog::backdrop {
   background: color-mix(in srgb, var(--dawn-ink) 25%, transparent);
 }
-.study-dialog > * + *,
+.study-dialog > * + :not(.topbar-tooltip),
 .study-dialog form > * + * {
   margin-top: 14px;
 }

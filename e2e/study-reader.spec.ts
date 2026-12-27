@@ -112,3 +112,43 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   expect(readFileSync(source)).toEqual(original)
   expect(errors).toEqual([])
 })
+
+test('reader keeps project actions visible and the shared tools menu keyboard-accessible at narrow widths', async ({ dawn }) => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([480, 640]).drawText('Independent plots and measured biomass.')
+  pdf.addPage([480, 640]).drawText('Results')
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  await study.setViewportSize({ width: 800, height: 580 })
+  await study.getByTestId('study-import').setInputFiles({
+    name: 'plots.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()),
+  })
+  const reader = study.locator('.study-reader')
+  await expect(reader.locator('canvas[data-rendered=true]').first()).toBeInViewport()
+  const bar = reader.getByRole('toolbar', { name: 'PDF 阅读工具' })
+  const button = (name: string) => bar.getByRole('button', { name, exact: true })
+  for (const name of ['下一页', '放大', '目录与图表', '截取图表', '深度解析', '参考绘图', '更多阅读工具']) {
+    await expect(button(name)).toBeInViewport()
+    await expect(button(name)).toHaveAttribute('data-tooltip', name)
+  }
+  await expect.poll(() => bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const more = button('更多阅读工具')
+  const menu = study.getByRole('menu', { name: '更多阅读工具' })
+  await more.press('Enter')
+  await expect(menu.getByRole('menuitem', { name: '结构' })).toBeFocused()
+  await study.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('menuitem', { name: '解析文本与 OCR' })).toBeFocused()
+  await study.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(more).toBeFocused()
+  await (await readerTool(reader, '结构')).click()
+  await expect(reader.getByRole('region', { name: '文献结构' })).toBeVisible()
+  await expect(menu).toHaveCount(0)
+  await more.click()
+  await study.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await expect(reader.getByRole('region', { name: '文献结构' })).toBeVisible()
+  await expect(reader.getByRole('spinbutton', { name: 'PDF 页码' })).toHaveValue('1')
+  expect(dawn.requests).toHaveLength(0)
+})

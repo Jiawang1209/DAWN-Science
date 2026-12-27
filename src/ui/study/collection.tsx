@@ -56,6 +56,7 @@ export function EditPaper({
         <label>
           {x('题名', 'Title')}
           <input
+            className="control"
             autoFocus
             required
             value={draft.title}
@@ -65,29 +66,42 @@ export function EditPaper({
         </label>
         <label>
           {x('作者', 'Authors')}
-          <input value={draft.authors} onChange={(e) => change({ ...draft, authors: e.target.value })} />
+          <input
+            className="control"
+            value={draft.authors}
+            onChange={(e) => change({ ...draft, authors: e.target.value })}
+          />
         </label>
         <div className="study-row">
           <label>
             {x('年份', 'Year')}
-            <input value={draft.year} onChange={(e) => change({ ...draft, year: e.target.value })} />
+            <input className="control" value={draft.year} onChange={(e) => change({ ...draft, year: e.target.value })} />
           </label>
           <label>
             {x('期刊', 'Journal')}
-            <input value={draft.journal ?? ''} onChange={(e) => change({ ...draft, journal: e.target.value })} />
+            <input
+              className="control"
+              value={draft.journal ?? ''}
+              onChange={(e) => change({ ...draft, journal: e.target.value })}
+            />
           </label>
         </div>
         <label>
           DOI
-          <input value={draft.doi} onChange={(e) => change({ ...draft, doi: e.target.value })} />
+          <input className="control" value={draft.doi} onChange={(e) => change({ ...draft, doi: e.target.value })} />
         </label>
         <label>
           {x('标签，用逗号分开', 'Tags, separated by commas')}
-          <input value={tags} onChange={(e) => edit(e.target.value)} />
+          <input className="control" value={tags} onChange={(e) => edit(e.target.value)} />
         </label>
         <label>
           {x('摘要', 'Abstract')}
-          <textarea value={draft.abstract} rows={6} onChange={(e) => change({ ...draft, abstract: e.target.value })} />
+          <textarea
+            className="control"
+            value={draft.abstract}
+            rows={6}
+            onChange={(e) => change({ ...draft, abstract: e.target.value })}
+          />
         </label>
         <div className="study-actions">
           <Button type="submit" variant="primary">
@@ -121,12 +135,13 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
     <section className="study-book">
       <div className="study-row">
         <input
+          className="control"
           type="search"
           placeholder={x('查找摘录和笔记', 'Search notes')}
           value={q}
           onChange={(e) => search(e.target.value)}
         />
-        <select aria-label={x('类型', 'Type')} value={kind} onChange={(e) => filter(e.target.value)}>
+        <select className="control" aria-label={x('类型', 'Type')} value={kind} onChange={(e) => filter(e.target.value)}>
           <option value="">
             {x('全部', 'All')} · {marks.length}
           </option>
@@ -158,9 +173,9 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
                 {x('编辑', 'Edit')}
               </Button>
             </div>
-            <button className="study-source" onClick={() => go(paper.id, m.page, m.text)}>
+            <Button variant="ghost" size="sm" className="study-source" onClick={() => go(paper.id, m.page, m.text)}>
               {goLabel(m.page)} · {paper.title}
-            </button>
+            </Button>
             {stale && <small className="study-warn">{x('原句未匹配，请复核', 'Quote changed. Check source.')}</small>}
             {m.image && <img src={m.image} alt={m.text} />}
             <blockquote>{m.text}</blockquote>
@@ -194,6 +209,7 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
           <label>
             {x('类型', 'Type')}
             <select
+              className="control"
               value={current.kind}
               onChange={(e) => change({ ...current, kind: e.target.value as StudyMark['kind'] })}
             >
@@ -209,6 +225,7 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
           <label>
             {x('我的笔记', 'My notes')}
             <textarea
+              className="control"
               rows={6}
               autoFocus
               value={current.note ?? ''}
@@ -416,7 +433,9 @@ export function StudyCollection(props: CollectionProps) {
             <label className="study-search">
               <搜索图标 />
               <input
+                className="control control-integrated"
                 type="search"
+                aria-label={x('搜索题名、作者、标签或全文', 'Search title, author, tag or text')}
                 placeholder={x('搜索题名、作者、标签或全文', 'Search title, author, tag or text')}
                 value={query}
                 onChange={(e) => search(e.target.value)}
@@ -435,6 +454,7 @@ export function StudyCollection(props: CollectionProps) {
           <>
             <div className="study-filters">
               <select
+                className="control"
                 value={screen}
                 aria-label={x('筛选决定', 'Screening')}
                 onChange={(e) => setScreen(e.target.value)}
@@ -445,7 +465,12 @@ export function StudyCollection(props: CollectionProps) {
                 <option value="unsure">{x('待定', 'Pending')}</option>
                 <option value="exclude">{x('已排除', 'Excluded')}</option>
               </select>
-              <select value={sort} aria-label={x('排序', 'Sort')} onChange={(e) => order(e.target.value)}>
+              <select
+                className="control"
+                value={sort}
+                aria-label={x('排序', 'Sort')}
+                onChange={(e) => order(e.target.value)}
+              >
                 <option value="recent">{x('最近更新', 'Recently updated')}</option>
                 <option value="year">{x('发表年份', 'Year')}</option>
                 <option value="title">{x('标题', 'Title')}</option>
@@ -466,6 +491,7 @@ export function StudyCollection(props: CollectionProps) {
                   {x('已选', 'Selected')} {selected.length}
                 </strong>
                 <select
+                  className="control"
                   value=""
                   aria-label={x('加入专题', 'Add to collection')}
                   onChange={(e) => {
@@ -513,7 +539,14 @@ export function StudyCollection(props: CollectionProps) {
                       checked={selected.includes(p.id)}
                       onChange={() => toggle(p.id)}
                     />
-                    <button onClick={() => setFocus(p.id)} onDoubleClick={() => go(p.id, props.pages[p.id] ?? 1)}>
+                    <Button
+                      variant="ghost"
+                      size="inline"
+                      className="study-paper-select"
+                      aria-pressed={current?.id === p.id}
+                      onClick={() => setFocus(p.id)}
+                      onDoubleClick={() => go(p.id, props.pages[p.id] ?? 1)}
+                    >
                       <span className="study-row-title">
                         {p.starred && <星图标 />}
                         {p.title}
@@ -532,7 +565,7 @@ export function StudyCollection(props: CollectionProps) {
                                 ? x('排除', 'Excluded')
                                 : x('待定', 'Pending'))}
                       </small>
-                    </button>
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => go(p.id, props.pages[p.id] ?? 1)}>
                       {p.hasPdf ? x('精读', 'Read') : x('查看', 'View')}
                     </Button>
@@ -581,6 +614,9 @@ export function StudyCollection(props: CollectionProps) {
             <strong>{x('文献详情', 'Reference details')}</strong>
             <div className="study-actions">
               <Button
+                data-tooltip={
+                  current.starred ? x('取消收藏', 'Remove from favorites') : x('收藏文献', 'Add to favorites')
+                }
                 aria-label={x('切换收藏', 'Toggle favorite')}
                 aria-pressed={!!current.starred}
                 variant="ghost"
@@ -590,6 +626,7 @@ export function StudyCollection(props: CollectionProps) {
                 <星图标 />
               </Button>
               <Button
+                data-tooltip={x('编辑题录', 'Edit reference')}
                 aria-label={x('编辑题录', 'Edit reference')}
                 variant="ghost"
                 size="icon"
@@ -683,16 +720,28 @@ export function StudyCollection(props: CollectionProps) {
             )}
             <Revisions key={current.modified} paper={current} />
             {hits?.get(current.id)?.map((hit) => (
-              <button className="study-hit" key={hit.page} onClick={() => go(current.id, hit.page, query.trim())}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="study-hit"
+                key={hit.page}
+                onClick={() => go(current.id, hit.page, query.trim())}
+              >
                 <strong>{goLabel(hit.page)}</strong> {hit.snippet}
-              </button>
+              </Button>
             ))}
             {searchPages.slice(0, 12).map((pg) => {
               const at = pg.text.toLowerCase().indexOf(query.trim().toLowerCase())
               return (
-                <button className="study-hit" key={pg.page} onClick={() => go(current.id, pg.page, query.trim())}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="study-hit"
+                  key={pg.page}
+                  onClick={() => go(current.id, pg.page, query.trim())}
+                >
                   <strong>{goLabel(pg.page)}</strong> {pg.text.slice(Math.max(0, at - 36), at + 70)}
-                </button>
+                </Button>
               )
             })}
           </section>
@@ -701,6 +750,7 @@ export function StudyCollection(props: CollectionProps) {
               {x('筛选决定', 'Screening')} · {topic || x('全部文献', 'All')}
             </strong>
             <input
+              className="control"
               placeholder={x('记录理由', 'Decision reason')}
               value={reason}
               onChange={(e) => input(e.target.value)}
@@ -751,10 +801,16 @@ export function StudyCollection(props: CollectionProps) {
                 .slice()
                 .reverse()
                 .map((transfer, i) => (
-                  <button key={i} className="study-hit" onClick={() => go(current.id, transfer.page)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={i}
+                    className="study-hit"
+                    onClick={() => go(current.id, transfer.page)}
+                  >
                     {goLabel(transfer.page)} · {transfer.project} / {transfer.session} ·{' '}
                     {new Date(transfer.at).toLocaleString()}
-                  </button>
+                  </Button>
                 ))}
               <small>{x('仅表示已传到工作台，不代表采用或执行。', 'Staged only, not evidence of execution.')}</small>
             </details>
@@ -771,9 +827,15 @@ export function StudyCollection(props: CollectionProps) {
                 .filter((pg) => pg.heading && chapterOf(pg.heading))
                 .slice(0, 8)
                 .map((pg) => (
-                  <button key={pg.page} className="study-hit" onClick={() => go(current.id, pg.page)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={pg.page}
+                    className="study-hit"
+                    onClick={() => go(current.id, pg.page)}
+                  >
                     {goLabel(pg.page)} · {pg.heading}
-                  </button>
+                  </Button>
                 ))}
             </section>
           )}

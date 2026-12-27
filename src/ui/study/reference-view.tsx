@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '../primitives.js'
+import { Button, Row } from '../primitives.js'
 import { goLabel, x, message } from './common.js'
 import { downloadText, visitPapers } from './storage.js'
 import type { ReadyResearch } from './research.js'
@@ -56,11 +56,12 @@ function diagram(p: StudyPaper, papers: Map<string, StudyPaper>, links: Relation
           />
         </svg>
         <button
+          type="button"
           className="ex-node"
           style={{ top: y + '%', left: left ? '0%' : '74%' }}
           disabled={!id}
           onClick={() => choose(id)}
-          title={title?.title || row.label}
+          data-tooltip={title?.title || row.label}
         >
           <small>
             {title?.year || ''} {relationName(row.kind)}
@@ -76,7 +77,7 @@ function diagram(p: StudyPaper, papers: Map<string, StudyPaper>, links: Relation
         <small>
           {p.year} · {x('当前篇', 'Selected')}
         </small>
-        <span title={p.title}>{p.title}</span>
+        <span data-hint-anchor="" data-tooltip={p.title}>{p.title}</span>
       </div>
       {incoming.slice(0, 3).map((r, i) => draw(r, i, 'in', Math.min(3, incoming.length)))}
       {outgoing.slice(0, 3).map((r, i) => draw(r, i, 'out', Math.min(3, outgoing.length)))}
@@ -191,15 +192,15 @@ export function ReferenceDesk(props: ReadyResearch) {
       <article className="ex-entry" key={i}>
         <div className="ex-meta">
           <strong>{relationName(r.kind)}</strong>
-          <button className="ex-link" onClick={() => change(source.id)}>
+          <Button variant="text" size="inline" className="ex-link" onClick={() => change(source.id)}>
             {source.title}
-          </button>
+          </Button>
           {other && (
             <>
               <span>→</span>
-              <button className="ex-link" onClick={() => change(other.id)}>
+              <Button variant="text" size="inline" className="ex-link" onClick={() => change(other.id)}>
                 {other.title}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -248,6 +249,7 @@ export function ReferenceDesk(props: ReadyResearch) {
     <div className="ex-split">
       <aside className="ex-pane">
         <input
+          className="control"
           type="search"
           aria-label={x('定位网络中的论文', 'Find a paper')}
           placeholder={x('题名、年份、作者、DOI', 'Title, year, author, DOI')}
@@ -262,12 +264,12 @@ export function ReferenceDesk(props: ReadyResearch) {
         </small>
         <div className="ex-scroll">
           {list.slice(0, size).map(({ p, n }) => (
-            <button className="ex-pick" key={p.id} aria-pressed={current.id === p.id} onClick={() => change(p.id)}>
+            <Row className="ex-pick" key={p.id} aria-pressed={current.id === p.id} onClick={() => change(p.id)}>
               {p.title}
               <small>
                 {p.year || '—'} · {n} {x('条关系', 'links')}
               </small>
-            </button>
+            </Row>
           ))}
           {list.length > size && (
             <Button size="sm" onClick={() => more(size + 60)}>
@@ -295,9 +297,9 @@ export function ReferenceDesk(props: ReadyResearch) {
           {mode === 'focus' ? (
             <>
               <div className="ex-meta">
-                <button className="ex-link" onClick={() => open(current.id)}>
+                <Button variant="text" size="inline" className="ex-link" onClick={() => open(current.id)}>
                   {current.title}
-                </button>
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => toggle(!dialog)}>
                   {x('关联补充材料或论文', 'Link supplement or paper')}
                 </Button>
@@ -306,6 +308,7 @@ export function ReferenceDesk(props: ReadyResearch) {
                 <div className="ex-linker">
                   <div className="ex-tools">
                     <select
+                      className="control"
                       aria-label={x('关联类型', 'Link type')}
                       value={kind}
                       onChange={(e) => relate(e.target.value as HandLink['kind'])}
@@ -317,6 +320,7 @@ export function ReferenceDesk(props: ReadyResearch) {
                       ))}
                     </select>
                     <input
+                      className="control"
                       type="search"
                       value={title}
                       placeholder={x('搜索已入库的附件或论文', 'Find an imported supplement or paper')}
@@ -327,6 +331,7 @@ export function ReferenceDesk(props: ReadyResearch) {
                     />
                   </div>
                   <select
+                    className="control"
                     aria-label={x('关联文献', 'Related paper')}
                     value={peer}
                     onChange={(e) => target(e.target.value)}
@@ -340,6 +345,7 @@ export function ReferenceDesk(props: ReadyResearch) {
                   </select>
                   <div className="ex-tools">
                     <input
+                      className="control"
                       maxLength={800}
                       placeholder={x('关系说明，可选', 'Optional note')}
                       value={note}

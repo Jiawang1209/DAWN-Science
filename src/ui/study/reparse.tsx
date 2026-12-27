@@ -160,6 +160,7 @@ export function UpgradePreview({
       {!!n && (
         <>
           <select
+            className="control"
             aria-label={x('查看变更页', 'Review changes')}
             value={index}
             onChange={(e) => choose(Number(e.target.value))}

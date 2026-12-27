@@ -7,6 +7,7 @@ import { figureRecipe, figureScript, figureSummary, figurePackages, figurePairs 
 import { FigureRecipeForm } from './figure-recipe-form.js'
 import { useState } from 'react'
 import type { StudyDataset, LiteratureReference, LiteratureTarget } from '../../protocol/literature-window.js'
+import { 关闭图标 } from '../icons.js'
 import { Button } from '../primitives.js'
 import { Modal, goLabel, message, x } from './common.js'
 import {
@@ -268,6 +269,7 @@ function TransferForm({
       <label>
         {x('作为', 'Use as')}
         <select
+          className="control"
           value={plan}
           onChange={(e) => {
             choose(e.target.value as typeof plan)
@@ -287,6 +289,7 @@ function TransferForm({
               <label key={i}>
                 {label}
                 <input
+                  className="control"
                   value={fields[i] ?? ''}
                   maxLength={1000}
                   placeholder={x('尚未核对', 'Not verified')}
@@ -345,6 +348,7 @@ function TransferForm({
               </details>
               <div className="study-actions study-method-options">
                 <select
+                  className="control"
                   hidden={figure}
                   aria-label={x('分析草稿类型', 'Draft type')}
                   value={mode}
@@ -380,6 +384,7 @@ function TransferForm({
                   </optgroup>
                 </select>
                 <select
+                  className="control"
                   aria-label={x('分析语言', 'Draft language')}
                   value={language}
                   onChange={(e) => {
@@ -432,6 +437,7 @@ function TransferForm({
                         <label>
                           {x('第二列输入', 'Second input')}
                           <select
+                            className="control"
                             value={settings.precision}
                             onChange={(e) => {
                               configure({ ...settings, precision: e.target.value as MethodSettings['precision'] })
@@ -447,6 +453,7 @@ function TransferForm({
                         <label>
                           {x('近邻数 k', 'Neighbors k')}
                           <select
+                            className="control"
                             value={settings.neighbors}
                             onChange={(e) => {
                               configure({ ...settings, neighbors: Number(e.target.value) })
@@ -489,6 +496,8 @@ function TransferForm({
                   )}
                   {pairs.map(({ variable, column }, i) => {
                     const field = dataset.columns.find((c) => c.name === column)
+                    const removeLabel =
+                      (model ? x('清空对应 ', 'Clear mapping ') : x('移除对应 ', 'Remove mapping ')) + (i + 1)
                     return (
                       <div className="study-field" key={i}>
                         {model && <strong className="study-field-role">{model.roles[i]}</strong>}
@@ -502,6 +511,7 @@ function TransferForm({
                           </strong>
                         )}
                         <input
+                          className="control"
                           aria-label={x('论文变量 ', 'Paper variable ') + (i + 1)}
                           maxLength={160}
                           placeholder={x('变量（单位）', 'Variable (unit)')}
@@ -517,6 +527,7 @@ function TransferForm({
                           }
                         />
                         <select
+                          className="control"
                           aria-label={x('数据列 ', 'Data column ') + (i + 1)}
                           value={column}
                           onChange={(e) =>
@@ -553,9 +564,8 @@ function TransferForm({
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={
-                            (model ? x('清空对应 ', 'Clear mapping ') : x('移除对应 ', 'Remove mapping ')) + (i + 1)
-                          }
+                          data-tooltip={removeLabel}
+                          aria-label={removeLabel}
                           onClick={() =>
                             change(
                               model || mode === 'correlation' || mode === 'anova'
@@ -564,7 +574,7 @@ function TransferForm({
                             )
                           }
                         >
-                          ×
+                          <关闭图标 />
                         </Button>
                         {field && (
                           <small>
@@ -598,6 +608,7 @@ function TransferForm({
               )}
               <div className="study-actions">
                 <select
+                  className="control"
                   aria-label={x('运行方式', 'Execution context')}
                   value={destination}
                   onChange={(e) => {

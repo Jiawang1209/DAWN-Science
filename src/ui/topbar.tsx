@@ -107,5 +107,5 @@ export function ButtonHintLayer({ root, className, active = true }: {
       header.removeEventListener('pointerdown', hide, true)
     }
   }, [active, cancel, hide, show, target, root])
-  return active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" data-scope={className} style={position}>{owner.getAttribute('data-tooltip')}</span>, document.body) : null
+  return active && owner ? createPortal(<span ref={tip} id={id} role="tooltip" className="topbar-tooltip" data-scope={className} style={position}>{owner.getAttribute('data-tooltip')}</span>, owner.closest('[data-tooltip-portal]') ?? document.body) : null
 }

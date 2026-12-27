@@ -468,7 +468,7 @@ export function DistillDesk(props: Props) {
               size="sm"
               variant="outline"
               disabled={!ready || count < 2 || props.busy}
-              title={x(
+              data-tooltip={x(
                 '选择至少两篇不同文献。单次调用，对照发现、边界、可能机制和待验证问题。',
                 'Select at least two distinct papers. One model call to compare outcomes and limits.',
               )}
@@ -535,9 +535,15 @@ export function DistillDesk(props: Props) {
                     <summary>{x('对照各句的指标词', 'Compare outcome terms')}</summary>
                     {review.sources.map((h) => (
                       <div key={h.id}>
-                        <button type="button" className="ex-link" onClick={() => props.open(h.paperId, h.page, h.text)}>
+                        <Button
+                          variant="text"
+                          size="inline"
+                          type="button"
+                          className="ex-link"
+                          onClick={() => props.open(h.paperId, h.page, h.text)}
+                        >
                           {h.id} · {goLabel(h.page)}
-                        </button>
+                        </Button>
                         　{outcomeKeys(h.text).join(' / ') || x('未识别，请查看原句', 'Unknown, check excerpt')}
                       </div>
                     ))}

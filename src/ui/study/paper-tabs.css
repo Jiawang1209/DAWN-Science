@@ -1,0 +1,18 @@
+.study-paper-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-1);
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.study-paper-tabs .study-tab {
+  max-width: 100%;
+}
+.study-paper-tabs .session-tab {
+  align-self: stretch;
+}
+.study-paper-tabs .btn:focus-visible {
+  outline-offset: -2px;
+}

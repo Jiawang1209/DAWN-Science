@@ -101,7 +101,7 @@ export function StudyWelcome({
                     variant="outline"
                     size="card-compact"
                     aria-label={question}
-                    title={question}
+                    data-tooltip={question}
                     disabled={!ask}
                     onClick={() => ask?.(question)}
                   >

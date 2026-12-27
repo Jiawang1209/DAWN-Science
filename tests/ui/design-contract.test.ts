@@ -18,7 +18,8 @@
  */
 import { describe, expect, it } from "vitest"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, relative } from "node:path"
+import { parseSync, Visitor } from "rolldown/utils"
 import { EN } from "../../src/ui/i18n/en.js"
 
 const UI_DIR = join(import.meta.dirname, "../../src/ui")
@@ -2196,5 +2197,59 @@ describe('首页入口布局', () => {
     const css = read('styles.css')
     expect(css).toContain('.app-home-actions .icon { width: 20px; height: 20px; }')
     expect(css).not.toContain('.app-home-new-chat { flex-basis: 100%')
+  })
+})
+
+// The literature window has its own entry point and lazy-loaded panels. Parse
+// JSX attributes so callbacks, comments and nested tags cannot end a match.
+describe("设计契约 · 文献窗口与会话文献坞", () => {
+  const shapes = new Set([
+    "mindmap.tsx:study-map-item",         // draggable node
+    "reader-plot.tsx:study-plot-image",   // plot coordinates
+    "reference-view.tsx:ex-node",        // positioned graph node
+  ])
+  it("递归检查共享按钮、图标提示与文本控件，图形命中区域按文件和类名单独保留", () => {
+    const files = [
+      ...readdirSync(join(UI_DIR, "study"), { recursive: true, encoding: "utf8" })
+        .filter(f => f.endsWith(".tsx")).map(f => join("study", f)),
+      ...tsxFiles().filter(f => /^study-dock(?:-.*)?\.tsx$/.test(f)),
+    ]
+    const violations: string[] = []
+    for (const file of files) {
+      const code = source(file)
+      const { program, errors } = parseSync(file, code)
+      expect(errors, file).toEqual([])
+      new Visitor({
+        JSXOpeningElement(element) {
+          if (element.name.type !== "JSXIdentifier") return
+          const tag = element.name.name
+          if (!["button", "Button", "Row", "input", "textarea", "select"].includes(tag)) return
+          const props = new Map<string, string>()
+          for (const attr of element.attributes) {
+            if (attr.type !== "JSXAttribute" || attr.name.type !== "JSXIdentifier") continue
+            const value = attr.value
+            const literal = value?.type === "JSXExpressionContainer" ? value.expression : value
+            props.set(attr.name.name, literal?.type === "Literal" ? String(literal.value) :
+              value ? code.slice(value.start, value.end) : "")
+          }
+          const fail = (message: string) => violations.push(
+            file + ":" + code.slice(0, element.start).split("\n").length + " <" + tag + "> " + message,
+          )
+          const classes = props.get("className") ?? ""
+          if (tag === "input" || tag === "textarea" || tag === "select") {
+            if (tag === "input" && ["file", "checkbox", "color"].includes(props.get("type") ?? "")) return
+            if (!/(?:^|\s)control(?:\s|$)/.test(classes)) fail("需要共享 .control")
+            return
+          }
+          if (tag === "button" && !shapes.has(relative(join(UI_DIR, "study"), join(UI_DIR, file)) + ":" + classes))
+            fail("使用 Button 或 Row")
+          if (props.has("title")) fail("使用 DAWN 提示，不使用原生 title")
+          if (props.get("size") === "icon" &&
+            (!props.get("aria-label")?.trim() || !props.get("data-tooltip")?.trim()))
+            fail("图标按钮需要 aria-label 和 data-tooltip")
+        },
+      }).visit(program)
+    }
+    expect(violations).toEqual([])
   })
 })

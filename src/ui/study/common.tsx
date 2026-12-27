@@ -32,6 +32,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
   return (
     <dialog
       className="study-dialog"
+      data-tooltip-portal=""
       ref={ref}
       aria-label={title}
       onCancel={(e) => {
@@ -41,7 +42,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     >
       <div className="study-row">
         <h2>{title}</h2>
-        <Button variant="ghost" size="icon" aria-label={x('关闭', 'Close')} onClick={close}>
+        <Button variant="ghost" size="icon" data-tooltip={x('关闭', 'Close')} aria-label={x('关闭', 'Close')} onClick={close}>
           <关闭图标 />
         </Button>
       </div>

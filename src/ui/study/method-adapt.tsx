@@ -75,7 +75,7 @@ export function EcologyForm(props: Props) {
   const chooser = (label: string, value: string, other: string, set: (v: string) => void) => (
     <label>
       {label}
-      <select aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+      <select className="control" aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
         <option value="">{x('请选择', 'Choose')}</option>
         {data.columns
           .filter((c) => c.name !== other)
@@ -91,6 +91,7 @@ export function EcologyForm(props: Props) {
     <label>
       {label}
       <input
+        className="control"
         type="number"
         min={min}
         max={max}
@@ -122,7 +123,11 @@ export function EcologyForm(props: Props) {
             {number(x('随机种子', 'Random seed'), 'seed', 0, 2147483646)}
             <label>
               mtry
-              <select value={s.mtry} onChange={(e) => update({ mtry: e.target.value as typeof s.mtry })}>
+              <select
+                className="control"
+                value={s.mtry}
+                onChange={(e) => update({ mtry: e.target.value as typeof s.mtry })}
+              >
                 <option value="sqrt">√p</option>
                 <option value="third">p / 3</option>
                 <option value="all">p</option>
@@ -160,7 +165,11 @@ export function EcologyForm(props: Props) {
       {mode === 'correlation' && (
         <label>
           {x('相关系数', 'Correlation method')}
-          <select value={s.rank ? 'rank' : 'linear'} onChange={(e) => update({ rank: e.target.value === 'rank' })}>
+          <select
+            className="control"
+            value={s.rank ? 'rank' : 'linear'}
+            onChange={(e) => update({ rank: e.target.value === 'rank' })}
+          >
             <option value="linear">Pearson</option>
             <option value="rank">Spearman</option>
           </select>
@@ -178,6 +187,7 @@ export function EcologyForm(props: Props) {
               · {choices.filter((p) => p.column).length}
             </strong>
             <input
+              className="control"
               type="search"
               aria-label={x('筛选项目列', 'Filter fields')}
               placeholder={x('查找列名', 'Find column')}
@@ -272,6 +282,7 @@ function CustomMethod({ source, pairs, language, settings, ask, change }: Props)
         )}
       </small>
       <textarea
+        className="control"
         rows={2}
         value={goal}
         disabled={busy}
@@ -305,6 +316,7 @@ function CustomMethod({ source, pairs, language, settings, ask, change }: Props)
       <label>
         {x('定制片段 · 已选数据框 chosen', 'Custom code · selected data frame chosen')}
         <textarea
+          className="control"
           spellCheck={false}
           rows={7}
           maxLength={10000}

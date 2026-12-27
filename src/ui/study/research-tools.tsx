@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '../primitives.js'
+import { Button, Row } from '../primitives.js'
 import { goLabel, message, x } from './common.js'
 import { checkTranslation, loadTerms, termKey, saveTerms, type Term } from './glossary.js'
 import { recordIdentity, type SourceWatch } from './research-model.js'
@@ -57,6 +57,7 @@ export function TrackingDesk(props: ReadyResearch & { initial: string; consume: 
       <aside className="ex-pane">
         <h3>{x('保存检索', 'Save a search')}</h3>
         <input
+          className="control"
           aria-label={x('跟踪关键词', 'Tracked query')}
           placeholder={x('关键词，如 soil respiration', 'e.g. soil respiration')}
           maxLength={300}
@@ -64,6 +65,7 @@ export function TrackingDesk(props: ReadyResearch & { initial: string; consume: 
           onChange={(e) => write(e.target.value)}
         />
         <select
+          className="control"
           aria-label={x('跟踪来源', 'Database')}
           value={source}
           onChange={(e) => from(e.target.value as typeof source)}
@@ -86,7 +88,7 @@ export function TrackingDesk(props: ReadyResearch & { initial: string; consume: 
         </Button>
         <div className="ex-scroll">
           {watches.map((w) => (
-            <button
+            <Row
               key={w.id}
               className="ex-pick"
               aria-pressed={current?.id === w.id}
@@ -99,7 +101,7 @@ export function TrackingDesk(props: ReadyResearch & { initial: string; consume: 
               <small>
                 {w.source} · {w.daily ? x('每天', 'Daily') : x('手动', 'Manual')}
               </small>
-            </button>
+            </Row>
           ))}
         </div>
       </aside>
@@ -263,6 +265,7 @@ export function GlossaryDesk(props: ReadyResearch) {
           )}
         </small>
         <input
+          className="control"
           aria-label={x('中文术语', 'Chinese term')}
           placeholder={x('中文术语', 'Chinese term')}
           value={zh}
@@ -270,6 +273,7 @@ export function GlossaryDesk(props: ReadyResearch) {
           maxLength={150}
         />
         <input
+          className="control"
           aria-label={x('英文术语', 'English term')}
           placeholder={x('英文术语', 'English term')}
           value={en}
@@ -308,7 +312,7 @@ export function GlossaryDesk(props: ReadyResearch) {
         {error && <p role="alert">{error}</p>}
         <div className="ex-scroll">
           {terms.map((t, i) => (
-            <button
+            <Row
               key={i}
               className="ex-pick"
               aria-pressed={editing === i}
@@ -320,7 +324,7 @@ export function GlossaryDesk(props: ReadyResearch) {
             >
               {t.zh}
               <small>{t.en}</small>
-            </button>
+            </Row>
           ))}
         </div>
       </aside>
@@ -330,6 +334,7 @@ export function GlossaryDesk(props: ReadyResearch) {
             {x('译文校对', 'Translation checks')} · {issues.length} / {translations.length}
           </h3>
           <select
+            className="control"
             aria-label={x('译文语言', 'Translation language')}
             value={target}
             onChange={(e) => language(e.target.value as 'zh' | 'en')}
@@ -359,9 +364,14 @@ export function GlossaryDesk(props: ReadyResearch) {
           )}
           {(all ? translations : issues).map(({ m, numbers, missing }) => (
             <article key={m.id} className="ex-entry">
-              <button className="ex-link" onClick={() => props.open(m.paperId, m.page, m.text)}>
+              <Button
+                variant="text"
+                size="inline"
+                className="ex-link"
+                onClick={() => props.open(m.paperId, m.page, m.text)}
+              >
                 {byId.get(m.paperId)?.title} · {goLabel(m.page)}
-              </button>
+              </Button>
               <strong>
                 {numbers && x('请核对数值与符号。', 'Check values and signs. ')}
                 {missing.length ? x('待核术语 ', 'Check terms ') + missing.join(' / ') : ''}
@@ -370,6 +380,7 @@ export function GlossaryDesk(props: ReadyResearch) {
               {item?.id === m.id ? (
                 <>
                   <textarea
+                    className="control"
                     rows={4}
                     aria-label={x('修订译文', 'Revise translation')}
                     value={item.note ?? ''}

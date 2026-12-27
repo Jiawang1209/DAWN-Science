@@ -153,6 +153,7 @@ export function Discover({
           </p>
           <div className="study-row">
             <input
+              className="control"
               required
               maxLength={300}
               value={query}
@@ -189,13 +190,14 @@ export function Discover({
         <>
           <div className="study-row">
             <input
+              className="control"
               type="search"
               placeholder={x('筛选结果', 'Filter results')}
               value={filter}
               onChange={(e) => narrow(e.target.value)}
             />
             {libraries.length > 1 && (
-              <select value={group} onChange={(e) => choose(e.target.value)}>
+              <select className="control" value={group} onChange={(e) => choose(e.target.value)}>
                 <option value="">{x('全部来源', 'All sources')}</option>
                 {libraries.map((g) => (
                   <option key={g}>{g}</option>

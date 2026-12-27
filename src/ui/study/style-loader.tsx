@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Button } from '../primitives.js'
 import CslWorker from './style.worker.ts?worker'
 import { label as l } from './synthesis-store.js'
 import { styleData, validateStyle, type StyleResult } from './style-data.js'
@@ -84,9 +85,9 @@ export function useCitationStyle(draft: Manuscript) {
           }}
         />
         {(style || failure) && (
-          <button type="button" onClick={clear}>
+          <Button variant="outline" size="sm" type="button" onClick={clear}>
             {l('恢复内置样式', 'Reset style')}
-          </button>
+          </Button>
         )}
         <small>citeproc-ts · CSL project · https://CitationStyles.org/ · locales CC BY-SA 3.0</small>
       </details>

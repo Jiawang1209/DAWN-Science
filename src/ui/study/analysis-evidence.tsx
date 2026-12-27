@@ -150,6 +150,7 @@ export function AnalysisEvidence({
         <>
           <div className="study-row">
             <input
+              className="control"
               type="search"
               placeholder={x('筛选论文、项目、会话或输出', 'Filter by paper, project, session or output')}
               value={query}

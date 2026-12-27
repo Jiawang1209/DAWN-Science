@@ -1,0 +1,97 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PDFDocument } from 'pdf-lib'
+import { expect, test, 在项目里开会话 } from './fixtures.js'
+import { readerTool } from './study-reader-tools.js'
+
+test.use({ dawnOptions: { showHome: false } })
+
+test('standalone selections save excerpts and require explicit consent for each image without replacing drafts', async ({ dawn }) => {
+  const pdf = await PDFDocument.create()
+  const p = pdf.addPage([480, 620])
+  p.drawText('Grassland biomass across plots.', { x: 48, y: 555, size: 14 })
+  p.drawText('B = N / A', { x: 48, y: 470, size: 16 })
+  const path = join(dawn.workspace, 'habitats.pdf')
+  writeFileSync(path, await pdf.save())
+  await 在项目里开会话(dawn.page)
+  const main = dawn.page.locator('main.main textarea.composer-field')
+  await main.fill('分析草稿不可发送')
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.evaluate(() => window.literatureHost!.open())
+  const study = await opened
+  await study.setViewportSize({ width: 1440, height: 900 })
+  await study.getByTestId('study-import').setInputFiles(path)
+  const reader = study.locator('.study-reader')
+  const chat = study.locator('.study-chat')
+  const draft = chat.getByLabel('文献提问', { exact: true })
+  const btn = (name: string) => study.getByRole('button', { name, exact: true })
+  const sheet = reader.locator('.pdf-page[data-page="1"]')
+  await expect(sheet.locator('canvas[data-rendered=true]')).toBeInViewport()
+  await sheet.locator('.pdf-text-layer span').filter({ hasText: 'Grassland biomass' }).first().evaluate((node) => {
+    const r = document.createRange()
+    r.selectNodeContents(node)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(r)
+    node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+  await btn('摘录').click()
+  await study.locator('.study-rail').getByRole('button', { name: /^摘录\s*1$/ }).click()
+  await expect(study.locator('.study-book')).toContainText('Grassland biomass across plots.')
+  await btn('文献问答').click()
+  await draft.fill('原文献草稿不可发送')
+  const crop = async () => {
+    await (await readerTool(reader, '截取图表')).click()
+    const box = (await sheet.locator('.pdf-region-selector').boundingBox())!
+    await study.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.19)
+    await study.mouse.down()
+    await study.mouse.move(box.x + box.width * 0.42, box.y + box.height * 0.3, { steps: 5 })
+    await study.mouse.up()
+    const preview = reader.getByRole('img', { name: '截图预览' })
+    await expect(preview).toBeVisible()
+    return preview.getAttribute('src')
+  }
+
+  await crop()
+  await btn('带图提问').click()
+  await expect(draft).toHaveValue(/解释截图中的图表/)
+  await btn('移除引用').click()
+  await expect(draft).toHaveValue('原文献草稿不可发送')
+
+  const png = await crop()
+  await btn('识别公式').click()
+  await expect(draft).toHaveValue(/LaTeX/)
+  await draft.fill('请识别所选公式并解释单位。')
+  await btn('发送问题').click()
+  const confirm = btn('同意并继续')
+  const checkbox = study.getByRole('checkbox', { name: /本次附上预览/ })
+  await expect(study.locator('.study-crop-previews img')).toHaveAttribute('src', png!)
+  await expect(checkbox).not.toBeChecked()
+  await expect(confirm).toBeDisabled()
+  await study.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+  await expect(draft).toHaveValue('请识别所选公式并解释单位。')
+  expect(dawn.requests).toHaveLength(0)
+  await btn('发送问题').click()
+  await checkbox.check()
+  await confirm.click()
+  // The fixture acknowledges images without inventing a citation. The source
+  // chip still has to lead back to the selected rectangle in this turn.
+  await expect(chat.locator('.study-answer')).toContainText('我收到了 1 张图')
+  await chat.locator('.study-turn-sources summary').click()
+  await chat.getByRole('button', { name: /^S1 · 第 1 页/ }).click()
+  await expect(sheet.locator('[data-pdf-region]')).toBeInViewport()
+  await expect(draft).toHaveValue('原文献草稿不可发送')
+  await expect(main).toHaveValue('分析草稿不可发送')
+  expect(dawn.requests).toHaveLength(1)
+  const sent = JSON.stringify(dawn.requests[0])
+  expect(sent).toContain(png!)
+  expect(sent).toContain('请识别所选公式并解释单位。')
+  expect(sent).not.toContain('草稿不可发送')
+
+  await crop()
+  await btn('带图提问').click()
+  await btn('发送问题').click()
+  await expect(checkbox).not.toBeChecked()
+  await expect(confirm).toBeDisabled()
+  expect(dawn.requests).toHaveLength(1)
+  await study.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+})

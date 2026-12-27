@@ -98,6 +98,7 @@ export function ReferenceFigures({
       {item && (
         <>
           <select
+            className="control"
             aria-label={x('选择参考图', 'Choose figure')}
             value={idx}
             onChange={(e) => {

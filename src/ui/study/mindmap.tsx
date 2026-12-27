@@ -403,6 +403,7 @@ function Editor({
             <Button
               size="icon"
               variant="ghost"
+              data-tooltip={x('缩小导图', 'Zoom out map')}
               aria-label={x('缩小导图', 'Zoom out map')}
               disabled={zoom < 0.6}
               onClick={() => scale((z) => Math.round((z - 0.1) * 10) / 10)}
@@ -415,6 +416,7 @@ function Editor({
             <Button
               size="icon"
               variant="ghost"
+              data-tooltip={x('放大导图', 'Zoom in map')}
               aria-label={x('放大导图', 'Zoom in map')}
               disabled={zoom >= 1.6}
               onClick={() => scale((z) => Math.round((z + 0.1) * 10) / 10)}

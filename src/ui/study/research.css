@@ -24,20 +24,14 @@
   overflow: auto;
   gap: 3px;
 }
-.ex-nav nav button {
-  padding: 6px 12px;
-  border-radius: var(--dawn-radius-md);
-  font-weight: 500;
+.ex-nav nav .btn {
+  font-weight: var(--dawn-weight-medium);
   white-space: nowrap;
 }
 .ex-nav nav button[aria-current],
 .study .ex-pick[aria-pressed='true'] {
   background: var(--dawn-accent-soft);
   color: var(--dawn-accent-ink);
-}
-.ex-nav nav button:hover,
-.ex-pick:hover {
-  background: var(--dawn-surface-hover);
 }
 .ex-meta {
   flex-wrap: wrap;
@@ -97,15 +91,11 @@
   color: var(--dawn-text-2);
 }
 .study .ex-pick {
-  display: flex;
   align-items: stretch;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px;
+  gap: var(--dawn-space-1);
   margin: 2px 0;
-  text-align: left;
-  border-radius: var(--dawn-radius-md);
-  font-weight: 500;
+  font-weight: var(--dawn-weight-medium);
   overflow-wrap: anywhere;
   width: 100%;
 }
@@ -142,9 +132,6 @@
   text-align: left;
   overflow-wrap: anywhere;
   max-width: 100%;
-}
-.study .ex-link:hover {
-  text-decoration: underline;
 }
 .ex-linker {
   display: grid;

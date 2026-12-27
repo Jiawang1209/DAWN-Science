@@ -2,13 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '@nanostores/react'
 import { $lang } from './i18n/index.js'
 import { Button, Loader } from './primitives.js'
-import { 关闭图标 } from './icons.js'
+import { 关闭图标, 加号图标 } from './icons.js'
+import { PaperTabs } from './study/paper-tabs.js'
+import { ButtonHints } from './topbar.js'
 import { LiteratureIcon } from './literature-handoff.js'
 import { usePdfReadingContext } from './pdf-reading-context.js'
 import { kindLabel, message, x } from './study/common.js'
 import { receiveDockBytes } from '../protocol/dock-bytes.js'
 import { mountDockWorkers } from './study/dock-worker.js'
 import { dockPdf } from './study/dock-pdf.js'
+import { imagePrompt } from './study/selection-question.js'
 import { StudyReader } from './study/reader.js'
 import type { StudyAsk, StudyClip, StudyMark, StudyPaper, StudyReaderProps } from './study/types.js'
 import {
@@ -66,41 +69,19 @@ function Shelf({ owner }: { owner: Owner }) {
       host?.setDockReading(false)
     }
   }, [reading])
-  const strip = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    strip.current
-      ?.querySelector<HTMLElement>('[aria-selected=true]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [current])
   const library = () =>
     void window.literatureHost!.open(active ? { paperId: active.id, page: active.page } : undefined).catch(fail)
   return (
-    <div className="dock-reading">
+    <ButtonHints className="dock-reading">
       {active ? (
         <>
-          <div className="dock-reading-tabs" role="tablist" ref={strip} aria-label={x('已打开的文献', 'Open papers')}>
-            {tabs.map((t) => (
-              <div key={t.id} data-active={t.id === current}>
-                <Button
-                  role="tab"
-                  aria-selected={t.id === current}
-                  data-tooltip={t.title}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => shelf.set({ ...shelf.get(), current: t.id })}
-                >
-                  {t.title}
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={x('关闭文献 ', 'Close paper ') + t.title}
-                  onClick={() => shelf.set(closeTab(shelf.get(), t.id))}
-                >
-                  <关闭图标 />
-                </Button>
-              </div>
-            ))}
+          <div className="dock-reading-tabs">
+            <PaperTabs
+              tabs={tabs}
+              current={current}
+              select={id => shelf.set({ ...shelf.get(), current: id })}
+              close={id => shelf.set(closeTab(shelf.get(), id))}
+            />
             <Button
               size="icon"
               variant="ghost"
@@ -108,7 +89,7 @@ function Shelf({ owner }: { owner: Owner }) {
               aria-label={x('从项目添加文献', 'Add project papers')}
               onClick={() => revealPanel('files')}
             >
-              +
+              <加号图标 />
             </Button>
           </div>
           <ActivePaper key={active.id} owner={owner} tab={active} tabs={tabs} library={library} />
@@ -131,7 +112,7 @@ function Shelf({ owner }: { owner: Owner }) {
           </Button>
         </div>
       )}
-    </div>
+    </ButtonHints>
   )
 }
 
@@ -363,8 +344,14 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
       {error && (
         <div role="alert" className="dock-reading-actions caveat">
           {error}
-          <Button size="icon" variant="ghost" onClick={() => report('')}>
-            ×
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={x('关闭', 'Close')}
+            data-tooltip={x('关闭', 'Close')}
+            onClick={() => report('')}
+          >
+            <关闭图标 />
           </Button>
         </div>
       )}
@@ -483,20 +470,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
         ask={ask}
         onClip={clipAction}
         onExcerpt={(clip) => save({ ...clip, kind: 'note' })}
-        onImageQuestion={(clip, formula) =>
-          stage(
-            clip,
-            formula
-              ? x(
-                  '识别截图中的公式，写出 LaTeX，逐项核对符号、上下标、单位和换算。看不清的地方请标明。',
-                  'Transcribe this equation to LaTeX and check symbols, units, and conversions. Flag uncertain parts.',
-                )
-              : x(
-                  '解释截图中的图表、分组、坐标和误差线，哪些细节还需核对原文？',
-                  'Explain the plot, groups, axes and uncertainty, noting what requires checking.',
-                ),
-          )
-        }
+        onImageQuestion={(clip, formula) => stage(clip, imagePrompt(formula))}
         onApply={(clip, plan) => show({ clip, plan })}
       />
     </>

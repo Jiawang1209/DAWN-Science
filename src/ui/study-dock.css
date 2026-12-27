@@ -31,7 +31,6 @@
   color: var(--dawn-accent-ink);
 }
 .dock-reading-tabs,
-.dock-reading-tabs > div,
 .dock-reading-actions {
   display: flex;
   align-items: center;
@@ -44,39 +43,10 @@
 }
 .dock-reading-tabs {
   flex: none;
-  overflow: auto;
-  scrollbar-width: thin;
-  padding-inline: var(--dawn-space-2);
+  padding: var(--dawn-space-1) var(--dawn-space-2);
 }
-.dock-reading-tabs > div {
-  flex: none;
-  gap: 0;
-  padding-block: var(--dawn-space-1);
-  border-bottom: 2px solid transparent;
-}
-.dock-reading-tabs > div[data-active='true'] {
-  border-color: var(--dawn-accent);
-}
-.dock-reading-tabs [role='tab'] {
-  display: block;
-  max-width: 154px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dock-reading-tabs [aria-selected='true'],
 .dock-reading-header [aria-expanded='true'] {
   color: var(--dawn-accent-ink);
-}
-.dock-reading-tabs .btn-icon {
-  width: 22px;
-  height: 22px;
-  flex: none;
-  color: var(--dawn-text-3);
-}
-.dock-reading-tabs .btn-icon svg {
-  width: 13px;
-  height: 13px;
 }
 .dock-reading-actions {
   flex-wrap: wrap;

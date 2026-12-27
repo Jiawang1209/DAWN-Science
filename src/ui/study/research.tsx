@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Loader } from '../primitives.js'
+import { Button, Loader, Row } from '../primitives.js'
 import type { LiteratureCatalogEntry } from '../../protocol/literature-window.js'
 import { x, message, goLabel } from './common.js'
 import { downloadText, visitPapers } from './storage.js'
@@ -83,9 +83,15 @@ export function Research(props: ResearchProps) {
       <div className="ex-nav">
         <nav>
           {(Object.keys(titles) as ResearchTab[]).map((key) => (
-            <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => switchTab(key)}>
+            <Button
+              variant="ghost"
+              size="menu-row"
+              key={key}
+              aria-current={tab === key ? 'page' : undefined}
+              onClick={() => switchTab(key)}
+            >
               {x(titles[key]![0]!, titles[key]![1]!)}
-            </button>
+            </Button>
           ))}
         </nav>
         <Button variant="outline" size="sm" onClick={props.analysis}>
@@ -242,6 +248,7 @@ function SearchDesk(
     <div className="ex-pane">
       <div className="ex-tools">
         <input
+          className="control"
           type="search"
           aria-label={x('检索正文', 'Search text')}
           placeholder={x('查找样本量、处理定义或关键短语', 'Find phrases in the selected papers')}
@@ -249,6 +256,7 @@ function SearchDesk(
           onChange={(e) => input(e.target.value)}
         />
         <select
+          className="control"
           aria-label={x('论文章节', 'Section')}
           value={chapter}
           onChange={(e) => scope(e.target.value as StudyChapter | '')}
@@ -261,6 +269,7 @@ function SearchDesk(
           ))}
         </select>
         <select
+          className="control"
           aria-label={x('检索单元', 'Search unit')}
           value={unit}
           onChange={(e) => unitOf(e.target.value as StudyUnit)}
@@ -318,6 +327,7 @@ function SearchDesk(
               {x('加入问题', 'Add to')} · {current.name}
             </span>
             <select
+              className="control"
               value={role}
               onChange={(e) => mark(e.target.value as EvidenceNote['role'])}
               aria-label={x('线索用途', 'Role')}
@@ -349,9 +359,9 @@ function SearchDesk(
           )
           return (
             <article className="ex-entry" key={i}>
-              <button className="ex-link" onClick={() => props.startReader(r, false)}>
+              <Button variant="text" size="inline" className="ex-link" onClick={() => props.startReader(r, false)}>
                 {title} · {goLabel(r.page)}
-              </button>
+              </Button>
               <small>
                 {label(chapters[r.chapter]!)}
                 {r.heading && ' · ' + r.heading} ·{' '}
@@ -470,6 +480,7 @@ function QuestionDesk(
           }}
         >
           <input
+            className="control"
             placeholder={x('新研究问题', 'New question')}
             aria-label={x('新研究问题', 'New question')}
             value={draft}
@@ -482,7 +493,7 @@ function QuestionDesk(
         </form>
         <div className="ex-scroll">
           {questions.map((q) => (
-            <button
+            <Row
               key={q.id}
               className="ex-pick"
               aria-pressed={q.id === current?.id}
@@ -492,7 +503,7 @@ function QuestionDesk(
               <small>
                 {q.evidence.length} {x('条线索', 'passages')}
               </small>
-            </button>
+            </Row>
           ))}
         </div>
         <Button
@@ -516,12 +527,14 @@ function QuestionDesk(
           <>
             <div className="ex-tools">
               <input
+                className="control"
                 aria-label={x('问题标题', 'Question title')}
                 maxLength={300}
                 value={current.name}
                 onChange={(e) => update({ ...current, name: e.target.value, phase: 'open' })}
               />
               <select
+                className="control"
                 aria-label={x('研究进度', 'Progress')}
                 value={current.phase}
                 onChange={(e) => update({ ...current, phase: e.target.value as Question['phase'] })}
@@ -559,6 +572,7 @@ function QuestionDesk(
                 </article>
               )}
               <textarea
+                className="control"
                 aria-label={x('研究笔记', 'Research notes')}
                 value={current.notes}
                 rows={5}
@@ -575,11 +589,18 @@ function QuestionDesk(
                 return (
                   <article className="ex-entry" key={i}>
                     <div className="ex-meta">
-                      <button className="ex-link" disabled={!p} onClick={() => props.open(e.paperId, e.page, e.quote)}>
+                      <Button
+                        variant="text"
+                        size="inline"
+                        className="ex-link"
+                        disabled={!p}
+                        onClick={() => props.open(e.paperId, e.page, e.quote)}
+                      >
                         {e.sourceLabel && '[' + e.sourceLabel + '] '}
                         {e.title} · {goLabel(e.page)}
-                      </button>
+                      </Button>
                       <select
+                        className="control"
                         aria-label={x('证据用途', 'Evidence role')}
                         value={e.role}
                         onChange={(event) =>

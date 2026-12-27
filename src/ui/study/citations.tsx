@@ -96,6 +96,7 @@ export function Citations({ paper, papers, go, close, query, network, active }: 
         {x('查看引文网络', 'View citation network')}
       </Button>
       <input
+        className="control"
         type="search"
         placeholder={x('筛选 DOI 或上下文', 'Filter DOI or context')}
         value={term}
@@ -109,7 +110,8 @@ export function Citations({ paper, papers, go, close, query, network, active }: 
           .filter((r) => r.hit.context.toLowerCase().includes(term.toLowerCase()))
           .map((item) => (
             <section key={item.from.id + item.doi}>
-              <button
+              <Button
+                variant="ghost" size="sm"
                 className="study-source"
                 onClick={() => {
                   close()
@@ -117,10 +119,11 @@ export function Citations({ paper, papers, go, close, query, network, active }: 
                 }}
               >
                 {goLabel(item.hit.page)} · {item.doi}
-              </button>
+              </Button>
               <p>{item.hit.context}</p>
               {item.targets.map((p) => (
-                <button
+                <Button
+                  variant="ghost" size="sm"
                   key={p.id}
                   className="study-hit"
                   onClick={() => {
@@ -129,7 +132,7 @@ export function Citations({ paper, papers, go, close, query, network, active }: 
                   }}
                 >
                   {p.year} {p.title}
-                </button>
+                </Button>
               ))}
               {!item.targets.length && (
                 <Button

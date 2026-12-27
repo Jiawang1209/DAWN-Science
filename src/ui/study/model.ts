@@ -84,6 +84,8 @@ export interface Material {
   cut: boolean
   /** Single, locally labelled excerpt. Absent for legacy page-sized sources. */
   passage?: boolean
+  /** Original user-selected crop coordinates. Do not persist the screenshot itself. */
+  region?: import('../../protocol/pdf-reading.js').PdfRect
   /** Bound to a specific caption in this document, never an ID from generated text. */
   visual?: import('./types.js').StudyVisual
 }

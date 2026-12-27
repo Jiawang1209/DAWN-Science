@@ -172,7 +172,8 @@ export async function 在项目里开会话(page: Page): Promise<void> {
  */
 export async function 等进了对话(page: Page): Promise<void> {
   await page.locator(".conv-title").waitFor({ timeout: 60_000 })
-  await page.getByPlaceholder(/输入问题/).waitFor({ timeout: 60_000 })
+  // 首次回答后占位文案可能已换成追问建议，仍须等到主会话的输入框可见。
+  await page.locator("main.main textarea.composer-field").waitFor({ timeout: 60_000 })
 }
 
 /**

@@ -1,18 +1,34 @@
 import { getDocument, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist'
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?worker'
 
+// The dock has one active reader. Its successor waits only for *that*
+// reader to retire. Import jobs use their own signals, never this queue.
+let retiringDock: Promise<void> | undefined
+const retiringImports = new WeakMap<AbortSignal, Promise<void>>()
+export function studyDocumentCleanup(signal: AbortSignal): Promise<void> {
+  return retiringImports.get(signal) ?? Promise.resolve()
+}
+
 /**
  * Every open pane or one-off import owns one worker. Aborting the caller's
  * signal closes it even while PDF.js is still streaming the first page.
  * Blob.arrayBuffer() returns a private copy that PDF.js can transfer.
  */
 export async function openStudyDocument(
-  blob: Blob,
+  blob: Pick<Blob, 'arrayBuffer'>,
   signal: AbortSignal,
   fontExtraProperties = false,
+  importData?: ArrayBuffer,
+  inDock = false,
 ): Promise<PDFDocumentProxy> {
   signal.throwIfAborted()
-  const bytes = await blob.arrayBuffer()
+  if (inDock && retiringDock) {
+    await retiringDock
+    signal.throwIfAborted()
+  }
+  // The import path transfers the private bytes already used for hashing.
+  // Reading, cropping and OCR always open the full original independently.
+  const bytes = importData ?? (await blob.arrayBuffer())
   signal.throwIfAborted()
   const assets = new URL('./pdf-assets/', document.baseURI).href
   const port = new PdfWorker()
@@ -30,15 +46,49 @@ export async function openStudyDocument(
         port.terminate()
       }
     }
-    if (task) void task.destroy().then(release, release)
-    else release()
+    if (!task) return release()
+    if (!inDock && !importData) {
+      void task.destroy().then(release, release)
+      return
+    }
+    // A slow or corrupt page must not block a new tab indefinitely. Let
+    // PDF.js clear pending renders and fonts, then retire the private port.
+    const loading = task
+    const done = new Promise<void>((resolve) => {
+      let released = false
+      const finish = () => {
+        if (released) return
+        released = true
+        clearTimeout(timer)
+        try {
+          release()
+        } finally {
+          resolve()
+        }
+      }
+      const timer = setTimeout(finish, 250)
+      try {
+        void loading.destroy().then(finish, finish)
+      } catch {
+        finish()
+      }
+    })
+    if (inDock) {
+      retiringDock = done
+      void done.then(() => {
+        if (retiringDock === done) retiringDock = undefined
+      })
+    } else retiringImports.set(signal, done)
   }
   signal.addEventListener('abort', close, { once: true })
   try {
-    worker = PDFWorker.create({ port })
+    worker = PDFWorker.create(importData ? { port, verbosity: 0 } : { port })
     task = getDocument({
       worker,
       fontExtraProperties,
+      // Equation rules and embedded glyph names require the operator list,
+      // but never its decoded image bitmaps. Keep this out of rendered panes.
+      ...(importData ? { maxImageSize: 0 } : {}),
       data: new Uint8Array(bytes),
       useWasm: false,
       useWorkerFetch: false,

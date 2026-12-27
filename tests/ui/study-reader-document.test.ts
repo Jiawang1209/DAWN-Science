@@ -4,7 +4,7 @@ import { Blob as NodeBlob } from "node:buffer"
 const calls=vi.hoisted(()=>({terminate:vi.fn(),create:vi.fn(),destroy:vi.fn(),document:vi.fn(),stop:vi.fn()}))
 vi.mock("pdfjs-dist",()=>({PDFWorker:{create:calls.create},getDocument:calls.document}))
 vi.mock("pdfjs-dist/build/pdf.worker.mjs?worker",()=>({default:class{terminate(){calls.terminate()}}}))
-import { openStudyDocument } from "../../src/ui/study/reader-document.js"
+import { openStudyDocument, studyDocumentCleanup } from "../../src/ui/study/reader-document.js"
 
 const pdf = new NodeBlob(["test"]) as unknown as Blob
 beforeEach(()=>{
@@ -42,5 +42,74 @@ it("releases the underlying worker on corrupt input",async()=>{
   await expect(openStudyDocument(pdf,cancel.signal)).rejects.toThrow("corrupt")
   cancel.abort()
   expect(calls.destroy).toHaveBeenCalledOnce()
+  expect(calls.terminate).toHaveBeenCalledOnce()
+})
+
+function holdFirstCleanup() {
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => { release = resolve })
+  calls.document.mockImplementationOnce(() => ({ promise: Promise.resolve({ numPages: 1 }), destroy: () => waiting }))
+  return release
+}
+
+it("waits for the previous dock worker, skipping intermediate tabs without reading their bytes", async () => {
+  const release = holdFirstCleanup()
+  const first = new AbortController()
+  await openStudyDocument(pdf, first.signal, true, undefined, true)
+  first.abort()
+  const bytes = vi.spyOn(pdf, "arrayBuffer")
+  const middle = new AbortController(), last = new AbortController()
+  const skipped = openStudyDocument(pdf, middle.signal, true, undefined, true)
+  middle.abort()
+  const active = openStudyDocument(pdf, last.signal, true, undefined, true)
+  await Promise.resolve()
+  expect(bytes).not.toHaveBeenCalled()
+  release()
+  await expect(skipped).rejects.toThrow()
+  await active
+  expect(bytes).toHaveBeenCalledOnce()
+  expect(calls.terminate).toHaveBeenCalledOnce()
+  expect(calls.create).toHaveBeenCalledTimes(2)
+  last.abort()
+  await Promise.resolve()
+})
+
+it("bounds a hung dock cleanup without blocking the standalone reader or terminating twice", async () => {
+  vi.useFakeTimers()
+  try {
+    const release = holdFirstCleanup()
+    const old = new AbortController(), next = new AbortController(), standalone = new AbortController()
+    await openStudyDocument(pdf, old.signal, true, undefined, true)
+    old.abort()
+    const queued = openStudyDocument(pdf, next.signal, true, undefined, true)
+    await openStudyDocument(pdf, standalone.signal)
+    expect(calls.create).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(250)
+    await queued
+    expect(calls.create).toHaveBeenCalledTimes(3)
+    expect(calls.terminate).toHaveBeenCalledOnce()
+    release()
+    await Promise.resolve()
+    expect(calls.terminate).toHaveBeenCalledOnce()
+    next.abort()
+    standalone.abort()
+    await Promise.resolve()
+    expect(calls.terminate).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("lets a sequential importer await only the document it just aborted", async () => {
+  const release = holdFirstCleanup()
+  const controller = new AbortController()
+  await openStudyDocument(pdf, controller.signal, true, new ArrayBuffer(4))
+  controller.abort()
+  const closed = studyDocumentCleanup(controller.signal)
+  await studyDocumentCleanup(new AbortController().signal)
+  expect(calls.terminate).not.toHaveBeenCalled()
+  release()
+  await closed
   expect(calls.terminate).toHaveBeenCalledOnce()
 })

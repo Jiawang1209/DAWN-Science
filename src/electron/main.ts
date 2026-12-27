@@ -9,6 +9,7 @@ import { app, clipboard, Tray, Menu, nativeImage, BrowserWindow, dialog, ipcMain
 import { fileURLToPath } from "node:url"
 import { extname, join, dirname } from "node:path"
 import { attachLiteratureWindow } from "./literature-window.js"
+import { createKernelActivity } from "./kernel-activity.js"
 import { 迁旧数据 } from "./migrate-userdata.js"
 import { createOnboardingInstallation } from "./onboarding-installation.js"
 import { 合并PATH, 问PATH的命令 } from "./login-shell-path.js"
@@ -218,6 +219,7 @@ const LEASE_TTL = Number(process.env.DAWN_LEASE_TTL ?? "") || undefined
 const COMPACT_KEEP_RECENT = Number(process.env.DAWN_COMPACT_KEEP_RECENT_TOKENS ?? "") || undefined
 
 let workbench: Workbench | undefined
+const kernelActivity = createKernelActivity()
 
 let 托盘: Tray | undefined
 let 正在退出 = false
@@ -295,6 +297,7 @@ function createWindow(): void {
   主窗口 = win
   win.once("closed", () => { if (主窗口 === win) 主窗口 = undefined })
   attachLiteratureWindow(win, {
+    kernelActivity,
     canSyncZotero: write => workbench?.canSyncZotero(write) ?? false,
     devURL: DEV_URL, hidden: 隐藏窗口, catalogRoot: dirname(CONFIG),
     localWorkspace: sessionId => {
@@ -738,6 +741,7 @@ app.whenReady().then(() => {
   workbenchHandle(IPC_CHANNEL, (event, operation: unknown, request: unknown, requestId?: string) => {
     if (operation === "manageBrowserEntry" && (request as { command?: { action?: unknown } } | null)?.command?.action === "dragOut")
       return withDragGesture(event.sender, () => dispatch(operation, request, requestId))
+    if (operation === "runInKernel") return kernelActivity.track(() => dispatch(operation, request, requestId))
     return dispatch(operation, request, requestId)
   })
 

@@ -1,5 +1,5 @@
 import type { PdfAnnotation } from '../../protocol/pdf-reading.js'
-import { pdfText } from '../pdf-reading-model.js'
+import { pdfText, visiblePages } from '../pdf-reading-model.js'
 import type { StudyMark, StudyPage } from './types.js'
 
 export function pageNumber(value: string | number, previous: number, total: number) {
@@ -9,6 +9,21 @@ export function pageNumber(value: string | number, previous: number, total: numb
 }
 
 export type ReaderSize = { width: number; height: number }
+/** A dock tab can reopen halfway through a paper. Mount its actual viewport
+ * immediately, without decoding the front cover and its adjacent pages first.
+ * The independent reader keeps its one-page lookahead in both directions. */
+export function readerPages(
+  layout: Parameters<typeof visiblePages>[0],
+  top: number | undefined,
+  height: number,
+  page: number,
+  inDock: boolean,
+) {
+  if (!inDock) return visiblePages(layout, top ?? 0, height)
+  const y = top ?? layout.offsets[page - 1] ?? 0
+  return visiblePages(layout, Math.max(0, Math.min(y, layout.total - height)), height, 0)
+}
+
 export function pageScale(sheet: ReaderSize, box: ReaderSize, wholePage: boolean, zoom: number) {
   const horizontal = Math.max(1, box.width - 24) / sheet.width
   const vertical = Math.max(1, box.height - 24) / sheet.height

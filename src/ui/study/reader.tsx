@@ -18,6 +18,7 @@ import { PdfContentsNavigation } from '../pdf-contents-navigation.js'
 import { PdfNavigationHistory } from '../pdf-navigation.js'
 import { PdfOutline } from '../pdf-outline.js'
 import { PdfPage } from '../pdf-page.js'
+import type { PdfRegion } from '../pdf-region-selector.js'
 import { pageLayout, visiblePages } from '../pdf-reading-model.js'
 import { readPdfSelection } from '../pdf-selection.js'
 import { studyTextLayer } from './structure-fonts.js'
@@ -33,7 +34,7 @@ import { ReferenceFigures } from './reference-figures.js'
 import { StudyStructure } from './reader-structure.js'
 import { StudyPageFigures } from './reader-figures.js'
 import { x as l } from './common.js'
-import { pageMarks, pageNumber, pageScale, searchPages, type ReaderSize } from './reader-model.js'
+import { pageMarks, pageNumber, pageScale, readerPages, searchPages, type ReaderSize } from './reader-model.js'
 import type { StudyClip, StudyReaderProps } from './types.js'
 import './reader.css'
 
@@ -94,25 +95,43 @@ function citationStatus(state: CitationState) {
 const firstSize = { width: 612, height: 792 }
 const blank: PdfAnnotation[] = []
 
-function useReaderDocument(pdf: Blob | undefined) {
-  const [doc, setDoc] = useState<PDFDocumentProxy>()
+function useReaderDocument(pdf: StudyReaderProps['pdf'], inDock: boolean, page: number) {
+  const [opened, setOpened] = useState<{ doc: PDFDocumentProxy; sheet: ReaderSize }>()
   const [error, setError] = useState('')
+  const requested = useRef(page)
+  useLayoutEffect(() => {
+    requested.current = page
+  }, [page])
   useEffect(() => {
     const controller = new AbortController()
-    setDoc(undefined)
+    setOpened(undefined)
     setError('')
     if (pdf)
       void import('./reader-document.js')
-        .then(({ openStudyDocument }) => openStudyDocument(pdf, controller.signal, true))
-        .then((next) => {
-          if (!controller.signal.aborted) setDoc(next)
+        .then(({ openStudyDocument }) => openStudyDocument(pdf, controller.signal, true, undefined, inDock))
+        .then(async (doc) => {
+          if (controller.signal.aborted) return
+          let sheet = firstSize
+          if (inDock) {
+            // PDF.js caches getPage. Measure the requested sheet once so
+            // non-letter PDFs don't allocate a second set of canvases when
+            // the first render discovers their actual width.
+            const n = pageNumber(requested.current, 1, doc.numPages)
+            const proxy = await doc.getPage(n).catch(() => undefined)
+            if (controller.signal.aborted) return
+            if (proxy) {
+              const { width, height } = proxy.getViewport({ scale: 1 })
+              sheet = { width, height }
+            }
+          }
+          setOpened({ doc, sheet })
         })
         .catch((reason) => {
           if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
         })
     return () => controller.abort()
-  }, [pdf])
-  return { doc, error }
+  }, [pdf, inDock])
+  return { doc: opened?.doc, initialSheet: opened?.sheet ?? firstSize, error }
 }
 
 function ClipBar({
@@ -306,7 +325,7 @@ export function StudyReader(props: StudyReaderProps) {
 }
 
 function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus, onImageQuestion, onExcerpt }: StudyReaderProps) {
-  const { doc, error } = useReaderDocument(pdf)
+  const { doc, initialSheet, error } = useReaderDocument(pdf, inDock, page)
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
   const [more, setMore] = useState(false)
@@ -328,7 +347,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
   const searchInput = useRef<HTMLInputElement>(null)
   const [box, setBox] = useState<ReaderSize>({ width: 560, height: 700 })
   const [sizes, setSizes] = useState(new Map<number, ReaderSize>())
-  const [top, setTop] = useState(0)
+  const [top, setTop] = useState<number>()
   const count = doc?.numPages ?? Math.max(1, paper.pages.length)
   const current = pageNumber(page, 1, count)
   const hasPages = paper.pages.length > 0
@@ -342,7 +361,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
   const position = useRef(0)
   const lastFocus = useRef<number | undefined>(undefined)
   const chart = useMemo(() => {
-    const sheet = sizes.get(1) ?? firstSize
+    const sheet = sizes.get(1) ?? initialSheet
     const scale = (s: ReaderSize) => pageScale(s, box, wholePage, zoom)
     const layout = pageLayout(
       count,
@@ -350,10 +369,14 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
       new Map([...sizes].map(([n, s]) => [n, s.height * scale(s)])),
     )
     return { layout, sheet, scale }
-  }, [count, box, wholePage, zoom, sizes])
+  }, [count, box, wholePage, zoom, sizes, initialSheet])
   const { layout } = chart
-  const range = visiblePages(layout, top, box.height)
+  const range = readerPages(layout, top, box.height, current, inDock)
   const isVisible = (n: number) => n > range.start && n <= range.end + 1
+  const captureRegion = useCallback((region: PdfRegion) => {
+    setCrop(false)
+    setSelection({ page: region.page, text: '', image: region.image, rects: [region.rect], kind: 'figure' })
+  }, [])
   const onSize = useCallback(
     (n: number, width: number, height: number) =>
       setSizes((before) => {
@@ -443,7 +466,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
     const el = viewport.current
     if (!el || !doc || pending.current) return
     const y = el.scrollTop
-    const visible = visiblePages(layout, y, box.height)
+    const visible = readerPages(layout, y, box.height, current, inDock)
     const atBottom = y > 0 && y + el.clientHeight >= el.scrollHeight - 2
     // PdfPage scrolls a cited passage to the first quarter of the viewport.
     // A sliver of the preceding page may still be visible above the passage.
@@ -1048,16 +1071,7 @@ function ReaderPane({ inDock = false, paper, pdf, page, marks, onPage, onApply, 
                     onSize={onSize}
                     crop={crop}
                     ocr={ocrLayer}
-                    onRegion={(region) => {
-                      setCrop(false)
-                      setSelection({
-                        page: region.page,
-                        text: '',
-                        image: region.image,
-                        rects: [region.rect],
-                        kind: 'figure',
-                      })
-                    }}
+                    onRegion={captureRegion}
                     onRegionError={setNotice}
                     onTextNavigate={textNavigate}
                     {...(region && target?.page === n ? { region } : {})}

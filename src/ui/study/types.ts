@@ -20,7 +20,7 @@ export type StudyVisual = import('./visual-index.js').VisualTarget & {
 export interface StudyReaderProps {
   inDock?: boolean
   paper: StudyPaper
-  pdf: Blob | undefined
+  pdf: Pick<Blob, 'arrayBuffer'> | undefined
   page: number
   marks: StudyMark[]
   onPage: (page: number) => void

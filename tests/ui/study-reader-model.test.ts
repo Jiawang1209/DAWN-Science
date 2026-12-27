@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { pageNumber, pageMarks, pageScale, pageParagraphs, pairedPassages, searchPages } from "../../src/ui/study/reader-model.js"
+import { pageNumber, pageMarks, pageScale, pageParagraphs, pairedPassages, readerPages, searchPages } from "../../src/ui/study/reader-model.js"
+import { pageLayout } from "../../src/ui/pdf-reading-model.js"
 import type { StudyMark, StudyPage } from "../../src/ui/study/types.js"
 
 const pages: StudyPage[] = [
@@ -9,6 +10,17 @@ const pages: StudyPage[] = [
 const mark: StudyMark = { id: "1", paperId: "A", kind: "highlight", createdAt: 0, text: "Treatment 1.25", page: 1, rects: [[0,0,1,.1]] }
 
 describe("independent document panes", () => {
+  it("opens a dock tab on its saved page without decoding hidden pages", () => {
+    const layout = pageLayout(20, 800, new Map())
+    expect(readerPages(layout, undefined, 600, 13, true)).toEqual({ start: 12, end: 12 })
+    expect(readerPages(layout, 12 * 812 + 400, 600, 13, true)).toEqual({ start: 12, end: 13 })
+    expect(readerPages(layout, 12 * 812 + 400, 600, 13, false)).toEqual({ start: 11, end: 14 })
+  })
+  it("fills the bottom of a zoomed-out dock with earlier pages and respects mixed heights", () => {
+    const layout = pageLayout(20, 320, new Map([[19, 180]]))
+    expect(readerPages(layout, undefined, 600, 20, true)).toEqual({ start: 17, end: 19 })
+    expect(readerPages(layout, layout.offsets[18], 165, 19, true)).toEqual({ start: 18, end: 18 })
+  })
   it("keeps case from the original text and distinguishes numeric signs and punctuation", () => {
     expect(searchPages(pages, " treatment  1.25 ")).toEqual([{page: 1, quote: "Treatment 1.25"}])
     expect(searchPages(pages, "p > 0.05")).toEqual([{page: 2, quote: "p > 0.05"}])

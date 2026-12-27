@@ -1,0 +1,123 @@
+// Opt-in paired DAWN kernel workloads. Use vegan's installed community data,
+// never project observations. The fixture owns the scratch directory.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+
+type Run = (language: 'R' | 'python', code: string) => Promise<unknown>
+type Job = {
+  phase: string
+  language: 'R' | 'python'
+  start: number
+  end: number
+  ms: number
+  cpu: number
+  checksum: string
+  rpcMs: number
+}
+
+export function ecologyLoad(workspace: string, run: Run) {
+  const jobs: Job[] = []
+  const filename = (name: string) => join(workspace, 'perf-' + name)
+  const csv = JSON.stringify(filename('mite.csv'))
+  const setupR = `suppressPackageStartupMessages(library(vegan))
+data(mite, package="vegan")
+data(mite.env, package="vegan")
+stopifnot(nrow(mite)==70, ncol(mite)==35, identical(rownames(mite),rownames(mite.env)))
+write.csv(cbind(mite.env[,1:2],mite),${csv}, row.names=FALSE)
+bench_perm <- function(n, times, result) {
+ stopifnot(perf_check==50005000)
+ start <- as.numeric(Sys.time())
+ t <- proc.time()
+ z <- vapply(seq_len(n),function(i) {
+   set.seed(7320+i)
+   idx <- sample.int(nrow(mite),60)
+   mat <- mite[idx,]
+   env <- mite.env[idx,]
+   a <- adonis2(mat ~ SubsDens + WatrCont, data=env, permutations=5999, method="bray")
+   c(a$R2[1],a$F[1],a$\`Pr(>F)\`[1])
+ },numeric(3))
+ cpu <- sum((proc.time()-t)[1:2])
+ end <- as.numeric(Sys.time())
+ stopifnot(all(is.finite(z)))
+ writeLines(sprintf("%.6f %.6f %.6f",start,end,cpu), times)
+ writeLines(sprintf("%.10f",as.vector(z)),result)
+}`
+  const setupPy = `import time, math, numpy as np
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+bench_data = np.genfromtxt(${csv},delimiter=",",skip_header=1)
+assert bench_data.shape == (70,37)
+def bench_rf(n,times,result):
+    assert perf_check==50005000
+    start,cpu=time.time(),time.process_time()
+    a=bench_data
+    scores=[]
+    for i in range(n):
+        for j,(tr,te) in enumerate(KFold(n_splits=5,shuffle=True,random_state=310+i).split(a)):
+            forest=RandomForestRegressor(n_estimators=220, min_samples_leaf=2, max_features=0.5, random_state=7+5*i+j,n_jobs=3)
+            forest.fit(a[tr,2:],a[tr,1])
+            scores.append(np.sqrt(np.mean((forest.predict(a[te,2:])-a[te,1])**2)))
+    end,cpu=time.time(),time.process_time()-cpu
+    assert np.isfinite(scores).all()
+    with open(times,'w') as f:
+        f.write(f"{start:.6f} {end:.6f} {cpu:.6f}")
+    np.savetxt(result,scores,fmt="%.8f")`
+  async function job(language: 'R' | 'python', phase: string, n: number) {
+    const path = filename(phase + '-' + language)
+    const cmd =
+      (language === 'R' ? 'bench_perm' : 'bench_rf') +
+      '(' +
+      n +
+      ',' +
+      JSON.stringify(path + '.clock') +
+      ',' +
+      JSON.stringify(path + '.out') +
+      ')'
+    const t = performance.now()
+    await run(language, cmd)
+    const rpcMs = performance.now() - t
+    const [start, end, cpu] = readFileSync(path + '.clock', 'utf8')
+      .trim()
+      .split(/\s+/)
+      .map((s) => Math.round(Number(s) * 1000))
+    const rows = readFileSync(path + '.out', 'utf8')
+      .trim()
+      .split(/\r?\n/)
+    if (
+      !start ||
+      !end ||
+      !cpu ||
+      start >= end ||
+      rows.length !== n * (language === 'R' ? 3 : 5) ||
+      rows.some((x) => !Number.isFinite(+x))
+    )
+      throw Error('Invalid kernel timing or result')
+    jobs.push({
+      phase,
+      language,
+      start,
+      end,
+      ms: end - start,
+      cpu,
+      rpcMs,
+      checksum: createHash('sha256').update(rows.join('\n')).digest('hex'),
+    })
+  }
+  return {
+    jobs,
+    async warm() {
+      await run('R', setupR)
+      await run('python', setupPy)
+      await Promise.all([job('R', 'warm', 1), job('python', 'warm', 1)])
+    },
+    async pair(phase: 'import' | 'deep') {
+      await Promise.all([
+        job('R', phase, phase === 'import' ? 110 : 70),
+        job('python', phase, phase === 'import' ? 22 : 26),
+      ])
+      const [a, b] = jobs.filter((x) => x.phase === phase)
+      if (!a || !b || Math.max(a.start, b.start) >= Math.min(a.end, b.end)) throw Error('No simultaneous work')
+    },
+  }
+}

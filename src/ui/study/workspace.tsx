@@ -21,6 +21,7 @@ import {
   返回图标,
   下载图标,
 } from '../icons.js'
+import { studyActivity } from './analysis-yield.js'
 import { decodePdfBytes } from '../pdf-bytes.js'
 import { importReferences } from './duplicates.js'
 import { commonPaper, type StudyDoc } from './workspace-helpers.js'
@@ -63,26 +64,24 @@ const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
 export function StudyWorkspace() {
   const [ready, setReady] = useState<Directory>()
   const [err, error] = useState('')
-  const active = useRef(false)
-  const isAnalyzing = useMemo(() => () => active.current, [])
+  const activity = useMemo(studyActivity, [])
   useEffect(() => {
     document.title = x('DAWN Science · 文献', 'DAWN Science · Literature')
     const controller = new AbortController()
-    const off = window.literature?.onAnalysisBusy?.((busy) => {
-      active.current = busy
-    })
-    void readDirectory(controller.signal, isAnalyzing, setReady).catch((e) => {
+    const off = window.literature?.onAnalysisBusy?.(activity.update)
+    void readDirectory(controller.signal, activity.active, setReady).catch((e) => {
       if (!controller.signal.aborted) error(message(e))
     })
     return () => {
       controller.abort()
       off?.()
     }
-  }, [isAnalyzing])
-  return err ? <p role="alert">{err}</p> : ready ? <Desk initial={ready} active={isAnalyzing} /> : loading()
+  }, [activity])
+  return err ? <p role="alert">{err}</p> : ready ? <Desk initial={ready} activity={activity} /> : loading()
 }
 
-function Desk({ initial, active }: { initial: Directory; active: () => boolean }) {
+function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<typeof studyActivity> }) {
+  const active = activity.active
   const [rows, list] = useState(initial.papers)
   const catalog = useRef(rows)
   const [owners, setOwners] = useState(initial.owners)
@@ -362,12 +361,17 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     const signal = job.abort.signal
     processing.current = job
     dockProject.current = dockId
+    const yieldPage = activity.job(signal)
+    let lastProgress = -Infinity
     const tick = async (label: string, firstProjectPaper = false) => {
       job.label = label
-      setBusy({ label, paused: job.paused })
-      // Even the foreground paper yields between pages. Once it is readable,
-      // keep subsequent bulk work at lower priority during active analysis.
-      await wait(active() ? (firstProjectPaper ? 24 : 100) : 0)
+      // Avoid repainting the entire hidden library for every page. A promoted
+      // window still gets progress, and pause/stop act on the job itself.
+      if (!dockId || performance.now() - lastProgress >= 150) {
+        lastProgress = performance.now()
+        setBusy({ label, paused: job.paused })
+      }
+      await yieldPage(firstProjectPaper)
       while (job.paused && !signal.aborted) await wait(120)
       signal.throwIfAborted()
     }
@@ -427,7 +431,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     const failures: string[] = []
     return runJob(async (tick, signal) => {
       if (project) signal.addEventListener('abort', release, { once: true })
-      const { parsePDF, fingerprint } = await import('./parse.js')
+      const { prepareImport } = await import('./parse.js')
       // Open the first usable paper immediately. Completing a long batch must
       // not navigate a second time or reset the reader's page, selection or topic.
       let firstSelection: string[] | undefined
@@ -482,7 +486,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
             setFocus(records[0]!.id)
             continue
           }
-          const hash = await fingerprint(file)
+          const { hash, parse } = await prepareImport(file, signal)
           signal.throwIfAborted()
           const old = catalog.current.find((p) => p.fingerprint === hash)
           if (old) {
@@ -500,7 +504,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
             continue
           }
           const foreground = !!project && incomingIds.size === 0
-          const parsed = await parsePDF(file, hash, file.name, (part) => tick(title + ' · ' + part, foreground), signal)
+          const parsed = await parse((part) => tick(title + ' · ' + part, foreground))
           signal.throwIfAborted()
           const existing = link ? catalog.current.find((p) => p.id === link) : undefined
           if (link && (!existing || existing.hasPdf)) throw Error(x('附件目标已变更', 'Reference changed'))

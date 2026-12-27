@@ -6,6 +6,7 @@ import { 关闭图标 } from './icons.js'
 import { LiteratureIcon } from './literature-handoff.js'
 import { usePdfReadingContext } from './pdf-reading-context.js'
 import { kindLabel, message, x } from './study/common.js'
+import { dockPdf } from './study/dock-pdf.js'
 import { StudyReader } from './study/reader.js'
 import type { StudyAsk, StudyClip, StudyMark, StudyPaper, StudyReaderProps } from './study/types.js'
 import {
@@ -128,7 +129,7 @@ function Shelf({ owner }: { owner: Owner }) {
   )
 }
 
-type DocumentState = { paper: StudyPaper; marks: StudyMark[]; pdf: Blob }
+type DocumentState = { paper: StudyPaper; marks: StudyMark[]; pdf: ReturnType<typeof dockPdf> }
 type Drawer = 'questions' | 'notes' | { clip: StudyClip; plan: 'method' | 'figure' }
 function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; tabs: Tab[]; library: () => void }) {
   const shelf = shelfFor(owner)
@@ -161,7 +162,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
   useEffect(() => {
     const controller = (task.current = new AbortController())
     let order = 0
-    let pdf: Blob | undefined
+    let pdf: DocumentState['pdf'] | undefined
     const read = async () => {
       const request = ++order
       try {
@@ -169,7 +170,10 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
         if (request !== order || controller.signal.aborted || !valid()) return
         if (!pdf) {
           if (!doc.pdf?.byteLength) throw Error(x('无法读取原始 PDF', 'Original PDF unavailable.'))
-          pdf = new Blob([doc.pdf], { type: 'application/pdf' })
+          pdf = dockPdf(doc.pdf, async () => {
+            controller.signal.throwIfAborted()
+            return (await host.dockRead(id, false, 'omit')).pdf
+          })
         }
         set({ paper: doc.paper, marks: doc.marks, pdf })
         if (/^PDF \d+$/.test(tab.title)) update({ title: doc.paper.title })
@@ -362,7 +366,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
         </span>
       ) : null}
       {drawer === 'questions' && (
-        <DockQuestions {...{ paper, tab, tabs, owner, pdf, pin }} done={() => show(undefined)} />
+        <DockQuestions {...{ paper, tab, tabs, owner, pin }} done={() => show(undefined)} />
       )}
       {drawer === 'notes' && (
         <section className="dock-reading-drawer">

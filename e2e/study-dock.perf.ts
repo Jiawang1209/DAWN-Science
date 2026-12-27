@@ -1,6 +1,7 @@
 // Run after building, with DAWN_STUDY_PERF_PDFS, DAWN_E2E_PYTHON and DAWN_E2E_R:
 // npm run perf:streaming -- e2e/study-dock.perf.ts
 // Use DAWN_STUDY_PERF_COUNT to compare prefixes of the same set of distinct PDFs.
+import { ecologyLoad } from './study-ecology-load.js'
 import { readerTool } from './study-reader-tools.js'
 import { createHash } from 'node:crypto'
 import { copyFileSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
@@ -11,6 +12,7 @@ import { test, expect, 在项目里开会话, 进坞 } from './fixtures.js'
 import type { SessionSnapshot, TaskSummary } from '../src/protocol/index.js'
 import { literatureChannels, projectPaperBytes, projectPaperLimit } from '../src/protocol/literature-window.js'
 
+const workload = process.env.DAWN_STUDY_PERF_LOAD
 const folder = process.env.DAWN_STUDY_PERF_PDFS
 const python = process.env.DAWN_E2E_PYTHON
 const r = process.env.DAWN_E2E_R
@@ -164,6 +166,35 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
     const instances = (s: SessionSnapshot) => s.kernels?.map((k) => [k.language, k.kernelInstanceId]).sort()
     await run('python', 'import math\nperf_check = sum(range(10001))')
     await run('R', 'perf_check <- sum(0:10000)')
+    if (workload && !['control', 'papers'].includes(workload)) throw Error('Unknown workload')
+    const load = workload ? ecologyLoad(workspace, run) : undefined
+    const activity: { busy: boolean; kernel?: boolean; t: number }[] = []
+    const signals: Promise<unknown>[] = []
+    if (load) {
+      mark('warmup')
+      await load.warm()
+      Object.assign(report, { workload, jobs: load.jobs, activity })
+      // A hidden renderer can retire before the slow kernel finishes. Record
+      // transitions as they arrive, including the first one on a cold load.
+      app.on('window', (win) => {
+        signals.push(
+          (async () => {
+            await win.exposeFunction('recordTestActivity', (busy: boolean, kernel: boolean, t: number) => {
+              activity.push({ busy, kernel, t })
+            })
+            await win.waitForFunction(() => !!window.literature, null, { timeout: 10000 })
+            await win.evaluate(() => {
+              const record = (
+                window as typeof window & { recordTestActivity: (busy: boolean, kernel: boolean, t: number) => Promise<void> }
+              ).recordTestActivity
+              window.literature!.onAnalysisBusy((busy, kernel) => {
+                void record(busy, !!kernel, Date.now())
+              })
+            })
+          })().catch(() => {}),
+        )
+      })
+    }
     const initial = instances(await snap())
     expect(initial).toHaveLength(2)
     const chat = page.locator('main.main textarea.composer-field')
@@ -267,6 +298,10 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
       }
     }
     const pair = () => Promise.all([compute(), type(chat, 'chat').then(() => type(editor, 'IDE'))])
+    const edit = async () => {
+      await type(chat, 'chat')
+      await type(editor, 'IDE')
+    }
     const analyze = async () => {
       const b = await readerTool(reader, '深度解析')
       await measure('method', async () => {
@@ -285,8 +320,29 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
       await pause(1000)
       mark('baseline')
       const before = await memory('before')
-      await pair()
+      if (load) await edit()
+      else await pair()
       await memory('base')
+      if (load && workload === 'control') {
+        mark('import')
+        await Promise.all([load.pair('import'), edit()])
+        mark('deep')
+        await Promise.all([load.pair('deep'), type(chat, 'chat', 6 * Math.ceil(count / 4))])
+        mark('reading')
+        await type(chat, 'chat')
+        await edit()
+        const clean = readFileSync(path, 'utf8') === script
+        const after = await snap()
+        expect(instances(after)).toEqual(initial)
+        expect(clean).toBe(true)
+        await expect(editor).toContainText('standalone-check ' + 'x'.repeat(72))
+        expect(await chat.inputValue()).toBe('分析草稿 ' + 'x'.repeat(96 + 6 * Math.ceil(count / 4)))
+        expect(report.errors).toBe(0)
+        expect(dawn.requests).toHaveLength(0)
+        expect(app.windows().length).toBe(before.win)
+        report.passed = true
+        return
+      }
       mark('choose')
       await 进坞(page, '文件')
       for (const { file } of corpus)
@@ -296,13 +352,20 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
           .click({ modifiers: ['ControlOrMeta'] })
       await memory('selected')
       mark('import')
+      const importWork = load?.pair('import').then(
+        () => true,
+        () => false,
+      )
+      if (load) await pause(450)
       await button('在文献坞精读').click()
       await ide()
       await expect(editor).toBeVisible()
-      await pair()
+      if (load) await edit()
+      else await pair()
       await expect
         .poll(async () => (await imports.jsonValue()).some((i) => !i.busy), { timeout: 130000, intervals: [220, 340] })
         .toBe(true)
+      if (load) expect(await importWork).toBe(true)
       await memory('imported')
       mark('show')
       await 进坞(page, '文献')
@@ -310,6 +373,11 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
       await ready()
       await memory('ready')
       mark('deep')
+      const deepWork = load?.pair('deep').then(
+        () => true,
+        () => false,
+      )
+      if (load) await pause(350)
       for (const [i, { file }] of corpus.entries()) {
         const tab = dock.getByRole('tab', { name: file, exact: true })
         await measure(
@@ -328,7 +396,7 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
         report.actions.push({ file, hash, length: text.length, pages })
         if (i % 4 === 0) {
           await type(chat, 'chat', 6)
-          await compute(1)
+          if (!load) await compute(1)
         }
         if (i % 5 === 4) await memory('deep' + (i + 1))
       }
@@ -347,19 +415,33 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
       const dismiss = button('关闭对照区', reader)
       if (await dismiss.isVisible()) await dismiss.click()
       mark('reading')
-      await Promise.all([compute(), type(chat, 'chat')])
+      if (load) {
+        await type(chat, 'chat')
+        expect(await deepWork).toBe(true)
+        await Promise.all(signals)
+        for (const phase of ['import', 'deep']) {
+          const tasks = load.jobs.filter((j) => j.phase === phase)
+          const start = Math.min(...tasks.map((j) => j.start))
+          const end = Math.max(...tasks.map((j) => j.end))
+          const seen = activity.filter((s) => s.t < end)
+          // A renderer already reporting active at task start needn't send a second notification.
+          expect(seen.some((s) => s.kernel && s.busy && s.t >= start - 1500)).toBe(true)
+          expect(seen.filter((s) => s.t > start + 300 && !s.kernel)).toEqual([])
+        }
+      } else await Promise.all([compute(), type(chat, 'chat')])
       await memory('preClose')
       mark('close')
       await close()
       const closed = Date.now()
       const releases = []
-      for (const t of [0, 1000, 3000, 6000, 12000, 20000]) {
+      const checkpoints = load ? [0, 1000, 3000, 6000] : [0, 1000, 3000, 6000, 12000, 20000]
+      for (const t of checkpoints) {
         await pause(Math.max(0, t - (Date.now() - closed)))
         const item = await memory('close' + t)
-        if (t === 20000) releases.push(item)
+        if (t === checkpoints.at(-1)) releases.push(item)
       }
       mark('reopen')
-      for (let i = 1; i <= 3; i++) {
+      for (let i = 1; i <= (load ? 0 : 3); i++) {
         await measure('reopen', async () => {
           await panel.click()
           await ready()
@@ -379,7 +461,8 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       })
       mark('after')
-      await pair()
+      if (load) await edit()
+      else await pair()
       await memory('final')
 
       const after = await snap()
@@ -392,7 +475,7 @@ test('multi-paper dock impact on typing, editing and warm kernels', async ({ daw
       const unchanged = readFileSync(path, 'utf8') === script
       Object.assign(report, { results: { py, r, requests, unchanged } })
       const rounds = Math.ceil(count / 4)
-      expect([py, r]).toEqual([17 + rounds, 17 + rounds])
+      expect([py, r]).toEqual(load ? [1, 1] : [17 + rounds, 17 + rounds])
       expect(instances(after)).toEqual(initial)
       expect(unchanged).toBe(true)
       await expect(editor).toContainText('standalone-check ' + 'x'.repeat(72))

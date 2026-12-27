@@ -118,7 +118,8 @@ export type DockResult = string[] | DockDocument | void
 export interface LiteratureBridge {
   onDock(handle: (request: DockRequest) => Promise<DockResult>, stop: (id: string) => void): () => void
   dockChanged(paperId: string): void
-  onAnalysisBusy(callback: (busy: boolean) => void): () => void
+  /** busy includes workbench activity and every pending runInKernel dispatch. */
+  onAnalysisBusy(callback: (busy: boolean, kernelRunning?: boolean) => void): () => void
   readProject(id: string): Promise<ProjectChunk>
   cancelProject(id: string): void
   zotero(request: import('./study-zotero.js').ZoteroRequest): Promise<import('./study-zotero.js').ZoteroResult>

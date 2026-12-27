@@ -22,11 +22,13 @@ import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 import { approvedLiteratureModel, modelLabel } from './literature-models.js'
 import type { LiteratureModel, LiteratureModels, LiteratureMedia } from '../protocol/literature-window.js'
 import { dockLifetime } from './literature-dock.js'
+import type { createKernelActivity } from './kernel-activity.js'
 import { LiteratureSources } from './literature-sources.js'
 
 import { ZoteroSession, readZoteroCredential } from './literature-zotero.js'
 
 interface Options {
+  kernelActivity: ReturnType<typeof createKernelActivity>
   canSyncZotero(write:boolean):boolean
   localWorkspace(sessionId: string): string | undefined
   catalogRoot: string
@@ -50,7 +52,9 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   let loading: Promise<void> | undefined
   let target: LiteratureTarget | null = null
   let localSession: string | undefined
-  let analysisBusy = false
+  const analysis = options.kernelActivity.bind((busy, kernelRunning) => {
+    if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy, kernelRunning)
+  })
   let modelSession: string | null = null
   let contextEpoch = 0
   let pickColumns: ((parent: BrowserWindow, id: unknown) => Promise<StudyDataset | null>) | undefined
@@ -203,12 +207,13 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     contents.on('did-finish-load', () => {
       if (!host.isDestroyed()) host.webContents.send(channels.active, true)
       contents.send(channels.target, target)
-      contents.send(channels.analysisBusy, analysisBusy)
+      analysis.connect()
     })
     win.once('closed', () => {
       service.dispose()
       cancelPage()
       if (study !== win) return
+      analysis.disconnect()
       lifetime = undefined
       for (const receipt of receipts.values()) receipt('文献窗口已关闭')
       pickColumns = undefined
@@ -412,9 +417,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   })
   ipc.handle(channels.analysisBusy, (event, busy: unknown) => {
     checkHost(event)
-    if (typeof busy !== 'boolean' || busy === analysisBusy) return
-    analysisBusy = busy
-    if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy)
+    if (typeof busy === 'boolean' && study && !study.isDestroyed()) analysis.setWorkbenchBusy(busy)
   })
   function setReading(value: boolean) {
     if (reading === value) return
@@ -598,12 +601,11 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     review?.controller.abort()
     target = null
     localSession = undefined
-    analysisBusy = false
+    analysis.setWorkbenchBusy(false)
     modelSession = null
     contextEpoch++
     if (study && !study.isDestroyed()) {
       study.webContents.send(channels.target, null)
-      study.webContents.send(channels.analysisBusy, false)
       study.webContents.send(channels.modelsChanged)
     }
   })
@@ -611,6 +613,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
   })
   host.once('closed', () => {
+    analysis.disconnect()
     clearDockReview()
     dockJobs.abort()
     review?.controller.abort()

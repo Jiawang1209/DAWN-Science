@@ -163,12 +163,11 @@ type Props = {
   paper: StudyPaper
   tab: Tab
   tabs: Tab[]
-  pdf: Blob
   owner: Owner
   done: () => void
   pin: (clip: StudyClip, paper: QuotedPaper) => void
 }
-export function DockQuestions({ paper, tab, tabs, pdf, owner, done, pin }: Props) {
+export function DockQuestions({ paper, tab, tabs, owner, done, pin }: Props) {
   const [selected, select] = useState([paper.id])
   const [onePage, limit] = useState(false)
   const [question, set] = useState('')
@@ -221,9 +220,7 @@ export function DockQuestions({ paper, tab, tabs, pdf, owner, done, pin }: Props
         signal.throwIfAborted()
       }
       const crops = await previewCrops(sources, signal, visualPapers, async (id) =>
-        id === paper.id
-          ? pdf
-          : new Blob([(await window.literatureHost!.dockRead(id, false, 'omit')).pdf], { type: 'application/pdf' }),
+        new Blob([(await window.literatureHost!.dockRead(id, false, 'omit')).pdf], { type: 'application/pdf' }),
       )
       signal.throwIfAborted()
       preview({ papers, sources, crops })

@@ -234,6 +234,7 @@ export interface CreateWorkbenchOptions {
 }
 
 export interface Workbench {
+  canSyncZotero(write: boolean): boolean
   searchLiterature(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
   literatureModel(): string
   askLiterature(prompt: string, expectedModel: string, signal: AbortSignal): Promise<string>
@@ -2064,6 +2065,10 @@ export function createWorkbench(opts: CreateWorkbenchOptions): Workbench {
   const literatureRoute = () => Object.values(registry.agents)
     .find((agent): agent is Extract<typeof agent,{kind:"native"}> => agent.kind === "native")
   return {
+    canSyncZotero(write) {
+      const access = literatureServices.literatureEnable()
+      return !access.off && access.read && (!write || access.save)
+    },
     async searchLiterature(source, query, doi, signal) {
       signal.throwIfAborted()
       const access = source === "OpenAlex" ? literatureServices.literatureEnable() : literatureServices.crossrefEnable()

@@ -43,6 +43,18 @@ const asClip = (hit: StudyHit): StudyClip => ({
   ...(hit.rect ? { rects: [hit.rect] } : {}),
 })
 
+// Repeated column labels are optional on continuation pages. Never discard
+// identical numeric observations just because the first row happens to match.
+export function combineStudyTables(rows: string[][], next: string[][]) {
+  const header = rows[0]
+  if (!header || !next.length || next.some((row) => row.length !== header.length)) return
+  const repeated =
+    header.every((v, i) => v.trim() === next[0]![i]!.trim()) &&
+    header.some((v) => /\p{L}/u.test(v)) &&
+    !header.some((v) => /^[−+\d.-]/.test(v.trim()))
+  return [...rows, ...(repeated ? next.slice(1) : next)]
+}
+
 function Candidate({
   hit,
   source,
@@ -69,19 +81,35 @@ function Candidate({
   const [verified, verify] = useState(!!source)
   const [saved, save] = useState(!!source)
   const [raw, rawMode] = useState(false)
+  const [joined, join] = useState<StudyHit[]>([])
+  const [lookAhead, look] = useState(false)
+  const last = joined.at(-1) ?? hit
+  const candidates = useMemo(
+    () => (lookAhead ? searchStudyStructure([paper], '', { unit: 'table', page: last.page + 1, limit: 25 }) : []),
+    [paper.pages, lookAhead, last],
+  )
   const editor = useRef<HTMLTextAreaElement>(null)
   const rows = useMemo(() => (isTable ? structureTable(draft) : undefined), [draft, isTable])
-  const valid = (!isTable || !!rows) && !!draft.trim() && draft.length <= 9800 && hit.text.length <= 20000
+  const changed = joined.some((item) => !paper.pages[item.page - 1]?.text.includes(item.text))
+  const valid = !changed && (!isTable || !!rows) && !!draft.trim() && draft.length <= 9800 && hit.text.length <= 20000
   const change = (text: string) => {
     set(text)
     verify(false)
     save(false)
   }
   const small = rows && rows.length <= 75 && rows[0]!.length <= 24 && rows.length * rows[0]!.length <= 360
-  const copy = prefix(hit) + draft
+  const joinedLabel = joined.length
+    ? x('跨页表格', 'Joined table') + ' · ' + goLabel(hit.page) + ' – ' + goLabel(last.page)
+    : ''
+  const copy = (joinedLabel ? joinedLabel + ' · ' + x('已核对', 'Reviewed') + '\n' : prefix(hit)) + draft
   const download = () => {
     if (!rows || !verified || !valid) return
-    const file = paper.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '-p' + hit.page + '-table.csv'
+    const file =
+      paper.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) +
+      '-p' +
+      hit.page +
+      (joined.length ? '-p' + last.page : '') +
+      '-table.csv'
     downloadText(file, 'text/csv;charset=utf-8', safeCsv(rows))
   }
   return (
@@ -125,6 +153,74 @@ function Candidate({
             </Button>
           )}
         </div>
+      )}
+      {isTable && rows && (
+        <>
+          {!!joined.length && (
+            <div className="study-reader-action-row">
+              <strong>{joinedLabel}</strong>
+              {joined.map((piece) => (
+                <Button key={piece.page} size="xs" variant="text" onClick={() => locate(piece)}>
+                  {goLabel(piece.page)}
+                </Button>
+              ))}
+            </div>
+          )}
+          {changed && (
+            <p role="alert" className="caveat">
+              {x('续页文字有变化，请重置为候选后重新拼接。', 'A continuation changed. Reset and join again.')}
+            </p>
+          )}
+          {last.page < paper.pages.length && (
+            <Button size="xs" variant="ghost" aria-expanded={lookAhead} onClick={() => look(!lookAhead)}>
+              {x('查看下一页续表', 'Check next page for continuation')}
+            </Button>
+          )}
+          {lookAhead && (
+            <>
+              <p className="hint">
+                {x(
+                  '先查看下一页，确认表号、单位及列顺序。仅匹配列数，重复的文字表头会自动略去。',
+                  'Check the table, units and column order. Only the width is matched. Repeated text headers are skipped.',
+                )}
+              </p>
+              {!candidates.length && (
+                <p className="hint">
+                  {x('下一页未识别到表格，可手动编辑制表符文本。', 'No candidate. You can edit TSV manually.')}
+                </p>
+              )}
+              {candidates.map((candidate, i) => {
+                const next = structureTable(candidate.text)
+                const merged = next && combineStudyTables(rows, next)
+                const combined = merged?.map((row) => row.join('\t')).join('\n')
+                return (
+                  <div key={i}>
+                    <pre>{candidate.text.slice(0, 160)}</pre>
+                    <div className="study-reader-action-row">
+                      <Button size="xs" variant="text" onClick={() => locate(candidate)}>
+                        {x('查看原页', 'View source')} · {goLabel(candidate.page)}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={!combined || combined.length > 9800}
+                        onClick={() => {
+                          if (!combined) return
+                          change(combined)
+                          join([...joined, candidate])
+                          look(false)
+                          locate(candidate)
+                        }}
+                      >
+                        {combined ? x('追加此表', 'Append rows') : x('列数不一致', 'Column mismatch')}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </>
+          )}
+        </>
       )}
       {isTable && small && !raw ? (
         <div className="study-reader-grid">
@@ -241,14 +337,22 @@ function Candidate({
         >
           {x('在 IDE 旁看', 'Pin to IDE')}
         </Button>
-        <Button size="xs" variant="ghost" onClick={() => change(original)}>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            join([])
+            look(false)
+            change(original)
+          }}
+        >
           {x('重置为候选', 'Reset')}
         </Button>
       </div>
       <span className="hint">
         {x(
-          '保存后原文和校订版会一起进入笔记，原 PDF 保持不变。',
-          'Saving keeps both versions in your notes and leaves the PDF intact.',
+          '保存后保留首页候选和校订稿。跨页表格会注明页码范围，原 PDF 保持不变。',
+          'The note keeps the first candidate, edited text and page range. The PDF stays intact.',
         )}
       </span>
     </>

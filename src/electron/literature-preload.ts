@@ -46,6 +46,7 @@ ipcRenderer.on(channels.evidence, (_: IpcRendererEvent, item: LinkedEvidence) =>
 })
 
 const api: LiteratureBridge = {
+  zotero: (request) => ipcRenderer.invoke(channels.zotero,request),
   columns: (target) => ipcRenderer.invoke(channels.columns, target.id),
   onEvidence(callback) {
     receiveEvidence = callback

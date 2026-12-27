@@ -5,6 +5,7 @@ import type { LiteratureCatalogEntry } from '../../protocol/literature-window.js
 import type { LiteratureReport } from '../../literature/model.js'
 import { Modal, x, message } from './common.js'
 import { cleanDoi } from '../../literature/bibliography-text.js'
+import { ZoteroSync, type SyncProps } from './zotero-sync.js'
 import type { StudyPaper } from './types.js'
 
 type Source = 'library' | 'zotero' | 'OpenAlex' | 'Crossref'
@@ -27,14 +28,17 @@ export function Discover({
   doi,
   papers,
   accept,
+  commit,
   close,
 }: {
   initial: Source
   doi: string
   papers: StudyPaper[]
   accept: (rows: LiteratureCatalogEntry[]) => void
+  commit: SyncProps['commit']
   close: () => void
 }) {
+  const [sync, setSync] = useState(false)
   const [source, setSource] = useState<Source>(initial)
   const [rows, results] = useState<LiteratureCatalogEntry[]>([])
   const [checked, select] = useState<string[]>([])
@@ -100,6 +104,7 @@ export function Discover({
             size="sm"
             disabled={busy}
             onClick={() => {
+              setSync(false)
               setSource(key)
               choose('')
               notice('')
@@ -112,7 +117,29 @@ export function Discover({
           </Button>
         ))}
       </div>
-      {online ? (
+      {source === 'zotero' && (
+        <div className="study-actions">
+          <Button size="sm" variant={!sync ? 'primary' : 'outline'} disabled={busy} onClick={() => setSync(false)}>
+            {x('本机只读导入', 'Read local copy')}
+          </Button>
+          <Button
+            size="sm"
+            variant={sync ? 'primary' : 'outline'}
+            disabled={busy}
+            onClick={() => {
+              setSync(true)
+              results([])
+              notice('')
+              select([])
+            }}
+          >
+            {x('双向同步', 'Two-way sync')}
+          </Button>
+        </div>
+      )}
+      {source === 'zotero' && sync ? (
+        <ZoteroSync papers={papers} commit={commit} />
+      ) : online ? (
         <form
           onSubmit={(e) => {
             e.preventDefault()

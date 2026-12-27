@@ -149,6 +149,8 @@ test('project PDF opens at the selected page in study without changing the previ
   await page.getByRole('button',{name:'刷新当前文件夹和文件内容',exact:true}).click()
   await page.getByText('study-handoff.pdf',{exact:true}).click()
   const original=page.getByRole('spinbutton',{name:'PDF 页码',exact:true})
+  // The input mounts before the preview has restored its starting page.
+  await expect(page.locator('.pdf-page[data-page="1"] canvas')).toHaveAttribute('data-rendered','true')
   await original.fill('2')
   await original.press('Enter')
   await expect(page.locator('.pdf-page[data-page="2"] canvas')).toHaveAttribute('data-rendered','true')

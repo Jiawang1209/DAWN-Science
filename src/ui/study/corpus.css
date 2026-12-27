@@ -1,0 +1,44 @@
+.study-dialog:has(.study-corpus) {
+  max-width: min(900px, 94vw);
+}
+.study-corpus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+.study-corpus .study-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.study-corpus .control {
+  flex: 1;
+  min-width: 220px;
+}
+.study-corpus small {
+  color: var(--dawn-text-2);
+}
+.corpus-list {
+  overflow: auto;
+  max-height: 49vh;
+}
+.corpus-list article {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--dawn-stroke-1);
+  padding: 12px 4px;
+}
+.corpus-list article div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.corpus-list article small {
+  display: block;
+  margin-top: 5px;
+}
+.corpus-list p {
+  margin-top: 6px;
+  user-select: text;
+}

@@ -52,6 +52,39 @@ function project(items: readonly PdfTextItem[], v: Viewport) {
   return result
 }
 
+const scripts = ['0123456789−-+i=n()', '⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁻⁺ⁱ⁼ⁿ⁽⁾', '₀₁₂₃₄₅₆₇₈₉₋₋₊ᵢ₌ₙ₍₎']
+// A real sub/superscript has a smaller em and a displaced baseline
+// immediately following a base character. Do not invent powers from digits.
+function scriptsOnBaseline(runs: Run[], em: number) {
+  let base: Run | undefined
+  let prior: Run | undefined
+  for (const run of runs) {
+    const dx = prior ? run.rect[0] - prior.rect[2] : Infinity
+    if (
+      base &&
+      prior &&
+      dx >= -0.12 * em &&
+      dx < em * 0.2 &&
+      height(run) / height(base) < 0.86 &&
+      height(run) / height(base) >= 0.42 &&
+      !/^[()]+$/.test(base.text) &&
+      /^[0-9−+i=n()\-]{1,5}$/.test(run.text)
+    ) {
+      const shift = (base.rect[3] - run.rect[3]) / height(base)
+      if (Math.abs(shift) > 0.1 && Math.abs(shift) < 0.66) {
+        const chars = scripts[shift > 0 ? 1 : 2]!
+        run.text = Array.from(run.text, (c) => chars[scripts[0]!.indexOf(c)] ?? c).join('')
+        // Snap the bottom to the line for the sweep. The PDF and its glyphs
+        // remain untouched. Region lookup uses the union with the base.
+        run.rect = [run.rect[0], base.rect[1], run.rect[2], base.rect[3]]
+        prior = run
+        continue
+      }
+    }
+    base = prior = run
+  }
+}
+
 /** Sweep baselines once. Retaining horizontal gaps until grids have been
  * considered keeps numeric table columns out of the prose ordering. */
 function baselines(runs: Run[], body: number, em: number) {
@@ -69,12 +102,18 @@ function baselines(runs: Run[], body: number, em: number) {
     const segments: Run[] = []
     for (const run of row.sort(byX)) {
       const prev = segments.at(-1)
-      if (!prev || run.rect[0] - prev.rect[2] > em * 1.05) {
+      const threshold =
+        prev && height(run) < body * 0.85 && height(prev) < body * 0.85 && prev.text.length < 30 && run.text.length < 30
+          ? 0.69
+          : 1.05
+      if (!prev || run.rect[0] - prev.rect[2] > em * threshold) {
         segments.push({ ...run })
         continue
       }
       const gap = run.rect[0] - prev.rect[2]
-      const insert = gap > em * 0.13 && !(/[\p{Script=Han}]$/u.test(prev.text) && /^\p{Script=Han}/u.test(run.text))
+      const insert =
+        (gap > em * 0.13 || (gap > -0.35 * em && /[:⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(prev.text) && /^[A-Za-z]/.test(run.text))) &&
+        !(/[\p{Script=Han}]$/u.test(prev.text) && /^\p{Script=Han}/u.test(run.text))
       prev.text += (insert ? ' ' : '') + run.text
       prev.rect = union(prev.rect, run.rect)
     }
@@ -136,6 +175,60 @@ function separateLineNumbers(rows: Run[][]) {
   return removed
 }
 
+// A dense table in one column can share its baselines with independent
+// prose in the other. Isolate those rows before fitting any grid.
+function splitColumnTables(rows: Run[][], body: number) {
+  if (rows.length > 5000) return rows
+  const split = 0.5
+  const inCell = (r: Run) => r.text.length <= 42 && width(r) < 0.21
+  const sides = rows.map((row) => {
+    if (row.some((r) => r.rect[0] < split - 0.02 && r.rect[2] > split + 0.018)) return
+    return [row.filter((r) => r.rect[0] < split - 0.02), row.filter((r) => r.rect[0] >= split - 0.02)]
+  })
+  const consumed = new Set<Run>()
+  const tables: Run[][] = []
+  for (const i of [0, 1]) {
+    let band: Run[][] = []
+    const flush = () => {
+      if (
+        band.length >= 3 &&
+        band.some((row) => row.length >= 3) &&
+        band.filter((row) => row.some((r) => number.test(r.text))).length >= 2
+      ) {
+        // Require simultaneous long prose outside the grid. Full-width
+        // tables must not get split at the centre of the page.
+        const top = band[0]![0]!.rect[1],
+          bottom = band.at(-1)![0]!.rect[3]
+        if (sides.some((s) => s?.[1 - i]?.some((r) => r.text.length >= 42 && r.rect[1] < bottom && r.rect[3] > top))) {
+          for (const group of band) {
+            tables.push(group)
+            for (const r of group) consumed.add(r)
+          }
+        }
+      }
+      band = []
+    }
+    for (const side of sides) {
+      if (!side) {
+        flush()
+        continue
+      }
+      const row = side[i]!
+      if (!row.length) continue
+      if (band.length && row[0]!.rect[1] - band.at(-1)![0]!.rect[3] > body * 1.65) flush()
+      if (!compact(row) || !row.every(inCell)) {
+        flush()
+        continue
+      }
+      band.push(row)
+    }
+    flush()
+  }
+  if (!tables.length) return rows
+  const kept = rows.map((row) => row.filter((r) => !consumed.has(r))).filter((row) => row.length)
+  return [...kept, ...tables]
+}
+
 function assemble(rows: Run[][], body: number) {
   const lines: Piece[] = []
   for (let i = 0; i < rows.length; i++) {
@@ -160,7 +253,65 @@ function assemble(rows: Run[][], body: number) {
         grid.length >= 2 &&
         ((labelled && (observed || row.length > 2)) || (grid.length >= 3 && observed >= Math.ceil(grid.length / 2)))
       ) {
-        const rect = grid.reduce((area, r) => r.reduce((box, cell) => union(box, cell.rect), area), row[0]!.rect)
+        let rect = grid.reduce((area, r) => r.reduce((box, cell) => union(box, cell.rect), area), row[0]!.rect)
+        // A printed two-tier heading frequently has fewer cells than the
+        // numeric rows below it. Attach labels by position; leave subordinate
+        // blank cells empty rather than copying a merged value into them.
+        if (row.filter((r) => number.test(r.text)).length >= 2 && row.length >= 3) {
+          const labels = row.map(() => '')
+          const used = new Set<Piece>()
+          let boundary = rect[1]
+          for (let level = 0; level < 3; level++) {
+            const nearby = lines
+              .slice(-40)
+              .filter(
+                (p) =>
+                  !used.has(p) &&
+                  p.kind !== 'table' &&
+                  p.kind !== 'caption' &&
+                  p.rect[0] >= rect[0] - 0.03 &&
+                  p.rect[2] <= rect[2] + 0.04 &&
+                  p.rect[3] <= boundary + body * 0.25 &&
+                  p.rect[3] >= boundary - body * 1.5,
+              )
+            if (!nearby.length) break
+            const baseY = Math.max(...nearby.map((p) => p.rect[3]))
+            const tier = nearby.filter((p) => baseY - p.rect[3] < body * 0.52)
+            if (
+              tier.length < 2 ||
+              tier.some((p) => number.test(p.text) || p.text.length > 35 || /[\n.;。；]$/.test(p.text))
+            )
+              break
+            const mapped = tier.map((p) => {
+              let best = -1,
+                d = 0.033
+              row.forEach((cell, idx) => {
+                const delta = Math.min(
+                  Math.abs(cell.rect[0] - p.rect[0]),
+                  Math.abs(cell.rect[0] + cell.rect[2] - p.rect[0] - p.rect[2]) / 2,
+                )
+                if (delta < d) {
+                  d = delta
+                  best = idx
+                }
+              })
+              return best
+            })
+            if (mapped.includes(-1) || new Set(mapped).size !== mapped.length) break
+            for (const [j, piece] of tier.entries()) {
+              const target = mapped[j]!
+              labels[target] = (piece.text + ' ' + labels[target]).trim()
+              used.add(piece)
+              boundary = Math.min(boundary, piece.rect[1])
+              rect = union(rect, piece.rect)
+            }
+          }
+          if (used.size) {
+            for (let k = lines.length - 1; k >= Math.max(0, lines.length - 45); k--)
+              if (used.has(lines[k]!)) lines.splice(k, 1)
+            values.unshift(labels)
+          }
+        }
         lines.push({ text: values.map((r) => r.join('\t')).join('\n'), kind: 'table', rect })
         i = end - 1
         continue
@@ -185,7 +336,7 @@ function assemble(rows: Run[][], body: number) {
           : structureHeading(text) || (text.length < 145 && height(run) >= body * 1.23)
             ? 'heading'
             : 'body'
-      const edge = run.rect[3] < 0.093 ? 'top' : run.rect[1] > 0.91 ? 'bottom' : undefined
+      const edge = run.rect[3] < 0.072 ? 'top' : run.rect[1] > 0.935 ? 'bottom' : undefined
       lines.push({
         ...run,
         kind,
@@ -194,6 +345,73 @@ function assemble(rows: Run[][], body: number) {
     }
   }
   return lines.sort(byY)
+}
+
+// A displayed fraction is often dozens of tiny runs. Associate a nearby
+// equation tag with the whole region and retain separate visual rows. There
+// is no implied division or symbolic reconstruction of an absent rule.
+function groupEquations(lines: Piece[], body: number) {
+  const tag = /^[（(]\s*\d{1,3}[a-z]?\s*[)）]$/i
+  const marks = lines.filter((p) => p.rect[0] > 0.35 && tag.test(p.text))
+  if (!marks.length || marks.length > 80 || lines.length > 5000) return lines
+  const grouped = new Set<Piece>()
+  const equations: Piece[] = []
+  for (const [i, mark] of marks.entries()) {
+    const y = mark.rect[3]
+    const minX = mark.rect[0] > 0.72 ? 0.5 : 0
+    const maxX = mark.rect[2]
+    const inColumn = (p: Piece) => p.rect[0] >= minX && p.rect[2] <= maxX + 0.003
+    const main = lines
+      .filter(
+        (p) =>
+          inColumn(p) &&
+          Math.abs(p.rect[3] - y) < body * 0.76 &&
+          p.text.length <= 70 &&
+          structureFormula(p.text) &&
+          p.text.includes('='),
+      )
+      .sort((a, b) => Math.abs(a.rect[3] - y) - Math.abs(b.rect[3] - y))[0]
+    if (!main) continue
+    let top = y - 3.7 * body,
+      bottom = y + 3.5 * body
+    const prior = marks[i - 1],
+      next = marks[i + 1]
+    if (prior && inColumn(prior)) top = Math.max(top, (prior.rect[3] + y) / 2)
+    if (next && inColumn(next)) bottom = Math.min(bottom, (next.rect[3] + y) / 2)
+    const group = lines.filter(
+      (p) =>
+        !grouped.has(p) &&
+        inColumn(p) &&
+        p.rect[3] >= top &&
+        p.rect[3] < bottom &&
+        p.kind !== 'table' &&
+        p.kind !== 'caption' &&
+        (p === main || p === mark || (p.text.length <= 26 && !/[a-z]{4,}/i.test(p.text) && !tag.test(p.text))),
+    )
+    if (!group.includes(main) || !group.includes(mark)) continue
+    const region = group.reduce((box, p) => union(box, p.rect), main.rect)
+    const cluster: Piece[][] = []
+    for (const piece of group.filter((p) => p !== mark).sort((a, b) => a.rect[3] - b.rect[3])) {
+      const row = cluster.at(-1)
+      if (!row || piece.rect[3] - row[0]!.rect[3] > body * 0.42) cluster.push([piece])
+      else row.push(piece)
+    }
+    const text =
+      cluster
+        .map((row) =>
+          row
+            .sort(byX)
+            .map((p) => p.text)
+            .join(' '),
+        )
+        .join('\u2028') +
+      ' ' +
+      mark.text
+    if (text.length > 600 || !structureFormula(text)) continue
+    for (const p of group) grouped.add(p)
+    equations.push({ kind: 'formula', text, rect: region })
+  }
+  return [...lines.filter((p) => !grouped.has(p)), ...equations].sort(byY)
 }
 
 function ordered(lines: Piece[]) {
@@ -257,9 +475,10 @@ function sheet(page: number, runs: Run[], aspect: number): ExtractedSheet {
   const sizes = runs.map(height).sort((a, b) => a - b)
   const body = Math.min(0.07, Math.max(0.002, sizes[Math.floor(sizes.length * 0.5)] ?? 0.013))
   const em = body * aspect
+  if (page > 0) scriptsOnBaseline(runs, em)
   const rows = baselines(runs, body, em)
   const marginalNumbers = page > 0 ? separateLineNumbers(rows) : []
-  const result = ordered(assemble(rows, body))
+  const result = ordered(groupEquations(assemble(splitColumnTables(rows, body), body), body))
   const blocks: Piece[] = []
   for (const line of result.lines) {
     const prev = blocks.at(-1)

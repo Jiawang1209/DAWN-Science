@@ -5,6 +5,7 @@ import { Button } from '../primitives.js'
 import { Modal, goLabel, message, x } from './common.js'
 import {
   draftScript,
+  methodConflict,
   suggestPairs,
   suggestColumn,
   unitStatus,
@@ -12,6 +13,15 @@ import {
   type DraftLanguage,
   type DraftMode,
 } from './method-model.js'
+import {
+  advancedModes,
+  defaultSettings,
+  isAdvanced,
+  preset,
+  presetName,
+  presetPackages,
+  type MethodSettings,
+} from './method-presets.js'
 export { AnalysisEvidence } from './analysis-evidence.js'
 export type Transfer = { reference: LiteratureReference; target: LiteratureTarget | null }
 
@@ -19,6 +29,8 @@ export function AnalysisTransfer(props: Parameters<typeof TransferForm>[0]) {
   // Column names and draft code never follow a change of project or script.
   return <TransferForm key={props.target?.id} {...props} />
 }
+
+const emptyRoles = (): MethodPair[] => Array.from({ length: 3 }, () => ({ variable: '', column: '' }))
 
 function TransferForm({
   pending,
@@ -36,7 +48,9 @@ function TransferForm({
   const [fields, fill] = useState<string[]>([])
   const source = pending.reference
   const [dataset, profile] = useState<StudyDataset>()
-  const [pairs, map] = useState<MethodPair[]>([])
+  const [basicPairs, map] = useState<MethodPair[]>([])
+  const [rolePairs, assign] = useState<MethodPair[]>(emptyRoles)
+  const [settings, configure] = useState<MethodSettings>(defaultSettings)
   const [mode, setMode] = useState<DraftMode>('audit')
   const [language, setLanguage] = useState<DraftLanguage>('Python')
   const [include, attach] = useState(false)
@@ -44,7 +58,20 @@ function TransferForm({
   const [status, report] = useState('')
   const current = target && pending.target?.id === target.id
   const [destination, direct] = useState<'cli' | 'project'>('project')
-  const draft = dataset && draftScript(dataset, pairs, mode, language, destination)
+  const model = isAdvanced(mode) ? preset(mode, settings, x) : undefined
+  const pairs = model ? rolePairs : basicPairs
+  const draft = dataset && draftScript(dataset, pairs, mode, language, destination, settings)
+  const packages = [
+    ...(language === 'Python'
+      ? [
+          'pandas',
+          ...(dataset?.sheet ? ['openpyxl'] : []),
+          ...(mode === 'plot' ? ['matplotlib'] : mode === 'linear' ? ['numpy'] : []),
+        ]
+      : ['digest', ...(dataset?.sheet ? ['readxl'] : [])]),
+    ...(isAdvanced(mode) ? presetPackages(mode, language) : []),
+  ]
+  const conflict = methodConflict(mode, pairs, settings)
   async function chooseFile() {
     if (!current || !window.literature || target.remote || reading) return
     read(true)
@@ -53,6 +80,7 @@ function TransferForm({
       const data = await window.literature.columns(target)
       if (!data) return
       profile(data)
+      assign(emptyRoles())
       attach(false)
       const proposed = suggestPairs([fields[0], source.text].filter(Boolean).join(' '), data.columns)
       map(proposed.length ? proposed : [{ variable: '', column: '' }])
@@ -63,7 +91,8 @@ function TransferForm({
     }
   }
   const change = (next: MethodPair[]) => {
-    map(next)
+    if (model) assign(next)
+    else map(next)
     attach(false)
     report('')
   }
@@ -77,9 +106,11 @@ function TransferForm({
           ' / ' +
           dataset.totalRows +
           x(' 行', ' rows'),
-        ...pairs.map(({ variable, column }) => {
+        ...(model ? [model.name + ' · ' + model.equation, model.check] : []),
+        ...pairs.map(({ variable, column }, index) => {
           const match = dataset.columns.find((c) => c.name === column)
           return (
+            (model ? model.roles[index] + ' · ' : '') +
             (variable || '—') +
             ' → ' +
             (match
@@ -141,7 +172,13 @@ function TransferForm({
       <pre>{source.text}</pre>
       <label>
         {x('作为', 'Use as')}
-        <select value={plan} onChange={(e) => choose(e.target.value as typeof plan)}>
+        <select
+          value={plan}
+          onChange={(e) => {
+            choose(e.target.value as typeof plan)
+            attach(false)
+          }}
+        >
           <option value="quote">{x('原文参考', 'Reference')}</option>
           <option value="method">{x('方法与数据列对应表', 'Method and variable mapping')}</option>
           <option value="figure">{x('图表参考方案', 'Figure design')}</option>
@@ -207,6 +244,94 @@ function TransferForm({
                   ))}
                 </div>
               </details>
+              <div className="study-actions study-method-options">
+                <select
+                  aria-label={x('分析草稿类型', 'Draft type')}
+                  value={mode}
+                  onChange={(e) => {
+                    setMode(e.target.value as DraftMode)
+                    assign(emptyRoles())
+                    configure(defaultSettings)
+                    attach(false)
+                    report('')
+                  }}
+                >
+                  <option value="audit">{x('描述统计与缺失核对', 'Summary and missing values')}</option>
+                  <option value="group">{x('分组统计', 'Group summaries')}</option>
+                  <option value="linear">{x('探索性线性回归', 'Exploratory linear regression')}</option>
+                  <option value="plot">{x('散点图', 'Scatter plot')}</option>
+                  <optgroup label={x('高级分析', 'Advanced analyses')}>
+                    {advancedModes.map((m) => (
+                      <option key={m} value={m}>
+                        {presetName(m, x)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <select
+                  aria-label={x('分析语言', 'Draft language')}
+                  value={language}
+                  onChange={(e) => {
+                    setLanguage(e.target.value as DraftLanguage)
+                    attach(false)
+                    report('')
+                  }}
+                >
+                  <option>Python</option>
+                  <option>R</option>
+                </select>
+              </div>
+              {model && (
+                <div className="study-method-assumptions">
+                  <strong>{model.equation}</strong>
+                  <small>{model.check}</small>
+                  {mode === 'meta' && (
+                    <label>
+                      {x('第二列输入', 'Second input')}
+                      <select
+                        value={settings.precision}
+                        onChange={(e) => {
+                          configure({ ...settings, precision: e.target.value as MethodSettings['precision'] })
+                          change(rolePairs.map((p, i) => (i === 1 ? { variable: '', column: '' } : p)))
+                        }}
+                      >
+                        <option value="se">{x('标准误 SE', 'Standard error SE')}</option>
+                        <option value="variance">{x('抽样方差 vi', 'Sampling variance vi')}</option>
+                      </select>
+                    </label>
+                  )}
+                  {mode === 'spatial' && (
+                    <label>
+                      {x('近邻数 k', 'Neighbors k')}
+                      <select
+                        value={settings.neighbors}
+                        onChange={(e) => {
+                          configure({ ...settings, neighbors: Number(e.target.value) })
+                          attach(false)
+                          report('')
+                        }}
+                      >
+                        {Array.from({ length: 12 }, (_, i) => (
+                          <option value={i + 1} key={i}>
+                            {i + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <small>
+                    {mode === 'meta'
+                      ? x(
+                          '运行时检查记录是否完整、编号是否唯一，以及标准误或方差是否大于零。',
+                          'Study IDs, positive uncertainty measures and completeness are checked at runtime.',
+                        )
+                      : x(
+                          '按角色逐项对应，运行时只分析三列均非缺失的记录。',
+                          'Match by role. Only rows complete on all three columns are analyzed.',
+                        )}
+                  </small>
+                </div>
+              )}
               <small>
                 {x(
                   '按原文、列名和单位提出建议，请逐项核对。重复或冲突的列须先校订，不自动换算。',
@@ -223,6 +348,7 @@ function TransferForm({
                 const field = dataset.columns.find((c) => c.name === column)
                 return (
                   <div className="study-field" key={i}>
+                    {model && <strong className="study-field-role">{model.roles[i]}</strong>}
                     <input
                       aria-label={x('论文变量 ', 'Paper variable ') + (i + 1)}
                       maxLength={160}
@@ -242,7 +368,20 @@ function TransferForm({
                       aria-label={x('数据列 ', 'Data column ') + (i + 1)}
                       value={column}
                       onChange={(e) =>
-                        change(pairs.map((p, n) => (i === n ? { variable, column: e.target.value } : p)))
+                        change(
+                          pairs.map((p, n) =>
+                            i === n
+                              ? {
+                                  variable:
+                                    variable ||
+                                    (model && e.target.value
+                                      ? (basicPairs.find((b) => b.column === e.target.value)?.variable ?? '')
+                                      : ''),
+                                  column: e.target.value,
+                                }
+                              : p,
+                          ),
+                        )
                       }
                     >
                       <option value="">{x('手动选择数据列', 'Choose a column')}</option>
@@ -255,8 +394,16 @@ function TransferForm({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label={x('移除对应 ', 'Remove mapping ') + (i + 1)}
-                      onClick={() => change(pairs.filter((_, n) => i !== n))}
+                      aria-label={
+                        (model ? x('清空对应 ', 'Clear mapping ') : x('移除对应 ', 'Remove mapping ')) + (i + 1)
+                      }
+                      onClick={() =>
+                        change(
+                          model
+                            ? pairs.map((p, n) => (i === n ? { variable: '', column: '' } : p))
+                            : pairs.filter((_, n) => i !== n),
+                        )
+                      }
                     >
                       ×
                     </Button>
@@ -269,42 +416,18 @@ function TransferForm({
                   </div>
                 )
               })}
-              <div className="study-actions">
-                <Button
-                  size="sm"
-                  disabled={pairs.length >= 30}
-                  onClick={() => change([...pairs, { variable: '', column: '' }])}
-                >
-                  {x('添加变量', 'Add variable')}
-                </Button>
-                <select
-                  aria-label={x('分析草稿类型', 'Draft type')}
-                  value={mode}
-                  onChange={(e) => {
-                    setMode(e.target.value as DraftMode)
-                    attach(false)
-                    report('')
-                  }}
-                >
-                  <option value="audit">{x('描述统计与缺失核对', 'Summary and missing values')}</option>
-                  <option value="group">{x('分组统计', 'Group summaries')}</option>
-                  <option value="linear">{x('探索性线性回归', 'Exploratory linear regression')}</option>
-                  <option value="plot">{x('散点图', 'Scatter plot')}</option>
-                </select>
-                <select
-                  aria-label={x('分析语言', 'Draft language')}
-                  value={language}
-                  onChange={(e) => {
-                    setLanguage(e.target.value as DraftLanguage)
-                    attach(false)
-                    report('')
-                  }}
-                >
-                  <option>Python</option>
-                  <option>R</option>
-                </select>
-              </div>
-              {mode !== 'audit' && (
+              {!model && (
+                <div className="study-actions">
+                  <Button
+                    size="sm"
+                    disabled={pairs.length >= 30}
+                    onClick={() => change([...pairs, { variable: '', column: '' }])}
+                  >
+                    {x('添加变量', 'Add variable')}
+                  </Button>
+                </div>
+              )}
+              {!model && mode !== 'audit' && (
                 <small>
                   {x(
                     '仅使用前两行对应关系。第一列为响应变量，第二列为分组或解释变量。只分析成对完整记录。',
@@ -337,12 +460,7 @@ function TransferForm({
                           '首个命令行参数为本地数据文件，先验证文件指纹。',
                           'Pass the reviewed local file as the first argument. The script verifies the fingerprint.',
                         )}{' '}
-                    {x('所需包', 'Packages')} ·{' '}
-                    {language === 'Python'
-                      ? 'pandas' +
-                        (dataset.sheet ? ', openpyxl' : '') +
-                        (mode === 'plot' ? ', matplotlib' : mode === 'linear' ? ', numpy' : '')
-                      : 'digest' + (dataset.sheet ? ', readxl' : '')}
+                    {x('所需包', 'Packages')} · {packages.join(', ')}
                   </small>
                   <pre className="study-draft">{draft}</pre>
                   <div className="study-actions">
@@ -366,10 +484,20 @@ function TransferForm({
                 </>
               ) : (
                 <small>
-                  {x(
-                    '请补齐变量和不重复的数据列，检查单位冲突。仍可仅带入核验计划。',
-                    'Complete unique mappings and check unit conflicts. You may still stage the verification plan.',
-                  )}
+                  {conflict === 'precision'
+                    ? x(
+                        '请检查第二列的含义、单位和输入方式。标准误、抽样方差与标准差不能混用。',
+                        'Check the second input, units and uncertainty type. Do not interchange SE, sampling variance and SD.',
+                      )
+                    : conflict === 'coordinates'
+                      ? x(
+                          '请核实投影坐标。两个轴须使用相同长度单位，不能直接使用经纬度。',
+                          'Check projected coordinates. Use the same linear units on both axes, never longitude and latitude.',
+                        )
+                      : x(
+                          '请补齐变量和不重复的数据列，检查单位冲突。仍可仅带入核验计划。',
+                          'Complete unique mappings and check unit conflicts. You may still stage the verification plan.',
+                        )}
                 </small>
               )}
               <details>

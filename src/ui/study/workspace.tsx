@@ -39,6 +39,7 @@ const Screen = lazy(() => import('./screen.js').then((m) => ({ default: m.StudyS
 const MindMap = lazy(() => import('./mindmap.js').then((m) => ({ default: m.StudyMindMap })))
 const Reader = lazy(() => import('./reader.js').then((m) => ({ default: m.StudyReader })))
 const Synthesis = lazy(() => import('./synthesis.js').then((m) => ({ default: m.StudySynthesis })))
+const Corpus = lazy(() => import('./corpus.js'))
 const Research = lazy(() => import('./research.js').then((m) => ({ default: m.Research })))
 type View = 'library' | 'read' | 'extract' | 'review' | 'explore'
 type Nav = {
@@ -79,6 +80,8 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
   const [view, show] = useState<View>('library')
   const research = useResearch()
   const [tab, switchTab] = useState<ResearchTab>('search')
+  const [digestSession] = useState<import('./distill-desk.js').DigestSession>(() => ({}))
+  const [corpus, showCorpus] = useState(false)
   const [records, showRecords] = useState(false)
   const [anchor, setAnchor] = useState('')
   const [back, previous] = useState<View>('library')
@@ -527,7 +530,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       data-file-drop-target=""
       onDragOver={(e) => {
         e.preventDefault()
-        if (e.dataTransfer.types.includes('Files')) dragging(true)
+        if (!corpus && e.dataTransfer.types.includes('Files')) dragging(true)
       }}
       onDragLeave={(e) => {
         if (!e.relatedTarget) dragging(false)
@@ -535,7 +538,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
       onDrop={(e) => {
         e.preventDefault()
         dragging(false)
-        ingest([...e.dataTransfer.files])
+        if (!corpus) ingest([...e.dataTransfer.files])
       }}
     >
       <input
@@ -574,6 +577,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           ))}
         </nav>
         <div className="study-actions">
+          {view === 'library' && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => showCorpus(true)}>{x('批量全文库', 'Full-text archive')}</Button>}
           {ai.busy && (
             <Button variant="outline" size="sm" onClick={ai.cancel}>
               {x('停止 AI', 'Stop AI')}
@@ -659,6 +663,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
             selected={selected.length}
             clear={() => select([])}
             ledger={research}
+            digestSession={digestSession}
             tab={tab}
             switchTab={switchTab}
             open={open}
@@ -677,7 +682,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
                 kind: hit.chapter === 'methods' ? 'method' : hit.chapter === 'results' ? 'result' : 'note',
               })
             }
-            send={(hit) => hand(hit.paperId, hit.page, hit.text, 'quote')}
+            send={(hit) => hand(hit.paperId, hit.page, hit.text, tab === 'digest' ? 'pin' : 'quote')}
             lookup={(query) => {
               prepare(query)
               discover('Crossref')
@@ -691,6 +696,7 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           />
         </Suspense>
       )}
+      {corpus && <Suspense fallback={loading()}><Corpus close={() => showCorpus(false)} bring={(files, n) => ingest(files, '', n)} /></Suspense>}
       <AnalysisEvidence papers={papers} open={open} visible={records} close={() => showRecords(false)} />
       {viewerOpen && (
         <>
@@ -939,6 +945,15 @@ function Desk({ initial }: { initial: { papers: StudyPaper[]; marks: StudyMark[]
           papers={papers}
           initial={discovery}
           accept={receiveCatalog}
+          commit={async (expected,next)=>{
+            if(catalog.current.find(p=>p.id===next.id)!==expected)
+              throw Error(x('本机题录已更新，请重新核对','Local metadata changed. Review again.'))
+            const row=expected||!nav.topic?next:{...next,topics:[nav.topic]}
+            await writeRecords([['papers',row.id,row]])
+            if(catalog.current.find(p=>p.id===row.id)!==expected)
+              throw Error(x('本机题录已更新，请重新核对','Local metadata changed. Review again.'))
+            put([row])
+          }}
           close={() => {
             discover(undefined)
             prepare('')

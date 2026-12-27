@@ -2,7 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { $lang } from '../../src/ui/i18n/index.js'
 import { emptyPaper, indexText } from '../../src/ui/study/model.js'
-import { StudyStructure } from '../../src/ui/study/reader-structure.js'
+import { studyFrontMatter } from '../../src/ui/study/structure-front.js'
+import { glyphText, decodeStudyGlyphs } from '../../src/ui/study/structure-fonts.js'
+import { plotAxis } from '../../src/ui/study/reader-plot.js'
+import { combineStudyTables, StudyStructure } from '../../src/ui/study/reader-structure.js'
 import { structureTable, studySentences, searchStudyStructure } from '../../src/ui/study/structure.js'
 import { assembleStudyPages, extractStudySheet, structuredOcrText } from '../../src/ui/study/structure-layout.js'
 import type { StudyPaper } from '../../src/ui/study/types.js'
@@ -243,4 +246,124 @@ it('applies library filters before the requested result cap', () => {
     ['Right second sentence.', 1],
     ['Right second sentence.', 2],
   ])
+})
+
+it('repairs legacy mathematical glyphs only under matching font and advance, keeping real digits unchanged', async () => {
+  const minus = { ...span('2', 60, 610, 10), width: 8.33, fontName: 'symbol' }
+  expect(glyphText(minus, 'XYZABC+AdvP7DA6')).toBe('−')
+  expect(glyphText(minus, 'AdvP40319B')).toBe('2')
+  expect(glyphText({ ...minus, width: 5 }, 'AdvP7DA6')).toBe('2')
+  expect(glyphText({ ...minus, str: '6' }, 'AdvP3D3256')).toBe('±')
+  expect(glyphText({ ...minus, str: '6', width: 10 }, 'AdvPi1')).toBe('×')
+  const getOperatorList = vi.fn()
+  const obj = {
+    commonObjs: { has: () => !!getOperatorList.mock.calls.length, get: () => ({ name: 'XYZABC+AdvP7DA6' }) },
+    getOperatorList,
+  } as unknown as Parameters<typeof decodeStudyGlyphs>[0]
+  const fonts = new Map<string, string>()
+  const changed = await decodeStudyGlyphs(obj, [minus, span('2', 70, 610, 10)], fonts)
+  expect(changed.map((it) => it.str)).toEqual(['−', '2'])
+  expect(minus.str).toBe('2')
+  await decodeStudyGlyphs(obj, [minus], fonts)
+  expect(getOperatorList).toHaveBeenCalledTimes(1)
+})
+
+it('identifies the paper DOI across a printed line break without taking the underlying data DOI', () => {
+  const pages: StudyPaper['pages'] = [
+    {
+      page: 1,
+      origin: 'native',
+      text: 'Citation: Author A (2020) An ecological study. doi:10.1200/journal.\nplants.0003\n\nPublished: June 9, 2020\n\ndoi:10.1200/some-data\n\nAbstract. A sample of 300 observations was drawn from forest plots.\n\n1 Introduction',
+    },
+  ]
+  const sheet = extractStudySheet(
+    1,
+    [
+      span('Long term variation in', 60, 700, 18),
+      span('forest diversity', 60, 680, 18),
+      span('A. Author, B. Researcher', 60, 648),
+      span('1 Institute of Studies', 60, 628),
+      span('Abstract', 60, 570),
+    ],
+    viewport,
+  )
+  expect(studyFrontMatter(sheet, pages, 'local.pdf', { Title: 'articles.0003 1..6' })).toMatchObject({
+    title: 'Long term variation in forest diversity',
+    year: '2020',
+    doi: '10.1200/journal.plants.0003',
+    abstract: 'A sample of 300 observations was drawn from forest plots.',
+  })
+  expect(
+    studyFrontMatter(
+      undefined,
+      [
+        {
+          page: 1,
+          text: 'Abstract. A dataset from https://doi.org/10.1200/survey is available.\nIntroduction',
+          origin: 'native',
+        },
+      ],
+      'article.pdf',
+    ),
+  ).toMatchObject({ title: 'article', year: '', doi: '' })
+})
+it('separates sections from wrapped prose and bibliography, retaining line breaks in citations', () => {
+  const mixed = {
+    ...paper,
+    pages: [
+      {
+        page: 1,
+        origin: 'native' as const,
+        text: 'Abstract. Soil carbon was measured over\n5 years from a semiarid grassland.\n\n1 Introduction\n\nMicrobio-\nlogical changes.\n\nReferences\n\nSmith et al.\nabstract.\nMore references.',
+      },
+    ],
+  }
+  expect(searchStudyStructure([mixed], '5 years', { chapter: 'abstract' })).toHaveLength(1)
+  expect(searchStudyStructure([mixed], 'microbiological')[0]?.text).toContain('Microbio-\nlogical')
+  expect(searchStudyStructure([mixed], 'More references')).toHaveLength(0)
+})
+it('keeps scaled units and chemical indices using the observed base plus offset', () => {
+  const items = [
+    span('m', 50, 560, 10),
+    span('−', 55, 564, 7),
+    span('2', 58.4, 564, 7),
+    span('CO', 50, 530, 10),
+    span('2', 60, 528, 7),
+    span('R2', 50, 500, 10),
+  ]
+  const [p] = assembleStudyPages([extractStudySheet(1, items, viewport)])
+  expect(p!.text).toContain('m⁻²')
+  expect(p!.text).toContain('CO₂')
+  expect(p!.text).toContain('R2')
+})
+it('joins an adjacent candidate only on request with review revoked and both pages cited', () => {
+  const onClip = vi.fn()
+  const locate = vi.fn()
+  render(<StudyStructure paper={paper} page={1} marks={[]} onClip={onClip} locate={locate} edit={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '表格' }))
+  fireEvent.click(screen.getAllByRole('button', { name: '对照核查' })[0]!)
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: '查看下一页续表' }))
+  fireEvent.click(screen.getByRole('button', { name: '追加此表' }))
+  expect(locate).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+  expect((screen.getByLabelText('行 4 列 2') as HTMLInputElement).value).toBe('-1.20')
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: '存为摘录' }))
+  expect(onClip).toHaveBeenCalledWith(
+    expect.objectContaining({ note: expect.stringContaining('第 1 页 – 第 2 页') }),
+    'save',
+  )
+  expect(combineStudyTables([['1', '2']], [['1', '2']])).toHaveLength(2)
+  expect(combineStudyTables([['A', 'B']], [['1', '2', '3']])).toBeUndefined()
+})
+it('fits log and reversed linear axes, blocking malformed, degenerate or extrapolated readings', () => {
+  expect(plotAxis(0.9, 0.1, '0', '100', 'linear')?.(0.5)).toBeCloseTo(50)
+  expect(plotAxis(0.1, 0.9, '1', '100', 'log')?.(0.5)).toBeCloseTo(10)
+  expect(plotAxis(0.1, 0.9, '-10', '10', 'linear')?.(0.5)).toBeCloseTo(0)
+  expect(plotAxis(0.1, 0.9, '-10', '10', 'log')).toBeUndefined()
+  expect(plotAxis(0.1, 0.9, '5', '5', 'linear')).toBeUndefined()
+  expect(plotAxis(0.1, 0.11, '1', '10', 'linear')).toBeUndefined()
+  expect(plotAxis(0.1, 0.9, '1', '10', 'linear')?.(0.95)).toBeUndefined()
+  expect(plotAxis(0.1, 0.9, '1', '10x', 'linear')).toBeUndefined()
 })

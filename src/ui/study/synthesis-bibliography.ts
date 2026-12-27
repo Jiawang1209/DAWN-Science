@@ -92,5 +92,5 @@ export function bibliography(
     if (style === 'numeric') return '[' + names.sort((a, b) => Number(a) - Number(b)).join(', ') + ']'
     return '(' + names.join('; ') + ')'
   }
-  return { entries, citation }
+  return { entries, citation, citedIds: (claim: Claim) => links.get(claim.id) ?? [] }
 }

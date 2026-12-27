@@ -23,6 +23,7 @@ import { readPdfSelection } from '../pdf-selection.js'
 import { PdfThumbnails } from '../pdf-thumbnails.js'
 import { Button, Loader } from '../primitives.js'
 import { StudyPageText, StudyTranslation } from './reader-panels.js'
+import { PlotReader } from './reader-plot.js'
 import { StudyStructure } from './reader-structure.js'
 import { StudyPageFigures } from './reader-figures.js'
 import { x as l } from './common.js'
@@ -56,10 +57,22 @@ function useReaderDocument(pdf: Blob | undefined) {
   return { doc, error }
 }
 
-function ClipBar({ clip, send, close }: { clip: StudyClip; send: StudyReaderProps['onClip']; close: () => void }) {
+function ClipBar({
+  clip,
+  send,
+  close,
+  paper,
+}: {
+  paper: StudyReaderProps['paper']
+  clip: StudyClip
+  send: StudyReaderProps['onClip']
+  close: () => void
+}) {
   const [note, setNote] = useState(clip.note ?? '')
   const [expanded, setExpanded] = useState(false)
   const [caption, setCaption] = useState(clip.text)
+  const [digitize, showPlot] = useState(false)
+  const [full, setFull] = useState(false)
   const submit = (action: Parameters<typeof send>[1], kind = clip.kind) => {
     send(
       {
@@ -73,97 +86,130 @@ function ClipBar({ clip, send, close }: { clip: StudyClip; send: StudyReaderProp
     close()
   }
   return (
-    <div
-      className="study-reader-clip"
-      role="group"
-      aria-label={l('选区操作', 'Selection actions')}
-      onMouseDown={(event) => {
-        if ((event.target as HTMLElement).closest('button')) event.preventDefault()
-      }}
-    >
-      {clip.image && (
-        <div className="study-reader-action-row">
-          <img src={clip.image} alt={l('截图预览', 'Crop preview')} />
-          <input
-            className="control"
-            aria-label={l('图号与图注', 'Figure and caption')}
-            maxLength={6000}
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            placeholder={l('图号与图注', 'Figure and caption')}
-          />
-        </div>
-      )}
-      {clip.image && (
-        <span className="hint">{l('问图注只发送输入的文字。', 'Caption questions send only the text you enter.')}</span>
-      )}
-      {expanded && (
-        <textarea
-          autoFocus
-          rows={2}
-          className="control"
-          value={note}
-          maxLength={10000}
-          placeholder={l('添加批注…', 'Add a note…')}
-          aria-label={l('选区批注', 'Selection note')}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      )}
-      <div className="study-reader-action-row">
-        <Button size="sm" variant="secondary" onClick={() => submit('save')}>
-          {clip.image
-            ? l('收藏图表', 'Save figure')
-            : clip.rects
-              ? l('高亮', 'Highlight')
-              : l('收藏选段', 'Save passage')}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={!!clip.image && !caption.trim()} onClick={() => submit('ask')}>
-          {clip.image ? l('问图注', 'Ask about caption') : l('提问', 'Ask')}
-        </Button>
-        {!clip.image && (
-          <>
-            <Button size="sm" variant="ghost" onClick={() => submit('translate')}>
-              {l('翻译', 'Translate')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => submit('save', 'method')}>
-              {l('存为方法', 'Method')}
-            </Button>
-          </>
+    <>
+      <div
+        className="study-reader-clip"
+        role="group"
+        aria-label={l('选区操作', 'Selection actions')}
+        onMouseDown={(event) => {
+          if ((event.target as HTMLElement).closest('button')) event.preventDefault()
+        }}
+      >
+        {clip.image && (
+          <div className="study-reader-action-row">
+            <img src={clip.image} alt={l('截图预览', 'Crop preview')} />
+            <input
+              className="control"
+              aria-label={l('图号与图注', 'Figure and caption')}
+              maxLength={6000}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder={l('图号与图注', 'Figure and caption')}
+            />
+          </div>
         )}
-        <Button size="sm" variant="ghost" onClick={() => submit('pin')}>
-          {l('在 IDE 旁看', 'Pin to IDE')}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => submit('quote')}>
-          {l('引用到会话', 'Quote in chat')}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
-          {l('批注', 'Annotate')}
-        </Button>
-        <Button size="icon" variant="ghost" aria-label={l('关闭选区', 'Dismiss selection')} onClick={close}>
-          <关闭图标 />
-        </Button>
-      </div>
-      {expanded && (
+        {clip.image && (
+          <span className="hint">
+            {l('问图注只发送输入的文字。', 'Caption questions send only the text you enter.')}
+          </span>
+        )}
+        {expanded && (
+          <textarea
+            autoFocus
+            rows={2}
+            className="control"
+            value={note}
+            maxLength={10000}
+            placeholder={l('添加批注…', 'Add a note…')}
+            aria-label={l('选区批注', 'Selection note')}
+            onChange={(event) => setNote(event.target.value)}
+          />
+        )}
         <div className="study-reader-action-row">
-          <Button size="sm" variant="secondary" onClick={() => submit('save', clip.image ? 'figure' : 'note')}>
-            {l('保存批注', 'Save note')}
+          <Button size="sm" variant="secondary" onClick={() => submit('save')}>
+            {clip.image
+              ? l('收藏图表', 'Save figure')
+              : clip.rects
+                ? l('高亮', 'Highlight')
+                : l('收藏选段', 'Save passage')}
           </Button>
+          <Button size="sm" variant="ghost" disabled={!!clip.image && !caption.trim()} onClick={() => submit('ask')}>
+            {clip.image ? l('问图注', 'Ask about caption') : l('提问', 'Ask')}
+          </Button>
+          {clip.image && (
+            <Button size="sm" variant="ghost" onClick={() => showPlot(true)}>
+              {l('曲线取点', 'Read plotted values')}
+            </Button>
+          )}
           {!clip.image && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => submit('save', 'intro')}>
-                {l('存为导言', 'Introduction')}
+              <Button size="sm" variant="ghost" onClick={() => submit('translate')}>
+                {l('翻译', 'Translate')}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => submit('save', 'result')}>
-                {l('存为结果', 'Result')}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => submit('save', 'question')}>
-                {l('记疑问', 'Question')}
+              <Button size="sm" variant="ghost" onClick={() => submit('save', 'method')}>
+                {l('存为方法', 'Method')}
               </Button>
             </>
           )}
+          <Button size="sm" variant="ghost" onClick={() => submit('pin')}>
+            {l('在 IDE 旁看', 'Pin to IDE')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => submit('quote')}>
+            {l('引用到会话', 'Quote in chat')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
+            {l('批注', 'Annotate')}
+          </Button>
+          <Button size="icon" variant="ghost" aria-label={l('关闭选区', 'Dismiss selection')} onClick={close}>
+            <关闭图标 />
+          </Button>
         </div>
+        {expanded && (
+          <div className="study-reader-action-row">
+            <Button size="sm" variant="secondary" onClick={() => submit('save', clip.image ? 'figure' : 'note')}>
+              {l('保存批注', 'Save note')}
+            </Button>
+            {!clip.image && (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => submit('save', 'intro')}>
+                  {l('存为导言', 'Introduction')}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => submit('save', 'result')}>
+                  {l('存为结果', 'Result')}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => submit('save', 'question')}>
+                  {l('记疑问', 'Question')}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {digitize && (
+        <PlotReader
+          paper={paper}
+          clip={clip}
+          caption={caption}
+          close={() => showPlot(false)}
+          save={(txt) => {
+            const next = [note.trim(), txt].filter(Boolean).join('\n\n')
+            if (next.length > 10000) {
+              setFull(true)
+              return
+            }
+            setFull(false)
+            setNote(next)
+            setExpanded(true)
+            showPlot(false)
+          }}
+        />
       )}
-    </div>
+      {full && (
+        <span role="alert" className="caveat">
+          {l('批注过长，请导出 CSV。', 'Note too long. Export CSV instead.')}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -396,7 +442,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
     setPanel(undefined)
   }
   const handleKey = (event: KeyboardEvent) => {
-    if (在组词(event)) return
+    if (在组词(event) || (event.target as HTMLElement).closest('dialog')) return
     if (event.key === 'Escape') {
       if (selection) closeSelection()
       else if (crop) setCrop(false)
@@ -836,7 +882,13 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onClip, onText, ocr, ask,
           </aside>
         )}
         {selection && (
-          <ClipBar key={selection.page + ':' + selection.text} clip={selection} send={onClip} close={closeSelection} />
+          <ClipBar
+            key={selection.page + ':' + selection.text + ':' + selection.rects?.[0]?.join('/')}
+            paper={paper}
+            clip={selection}
+            send={onClip}
+            close={closeSelection}
+          />
         )}
       </div>
       <div className="study-reader-status">

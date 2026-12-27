@@ -16,9 +16,10 @@ import { searchStudyStructure, type StudyChapter, type StudyHit, type StudyUnit 
 import { ReferenceDesk } from './reference-view.js'
 import { GlossaryDesk, TrackingDesk } from './research-tools.js'
 import type { StudyAsk, StudyMark, StudyPaper } from './types.js'
+import { DistillDesk } from './distill-desk.js'
 import './research.css'
 
-export type ResearchTab = 'search' | 'network' | 'questions' | 'tracking' | 'terms'
+export type ResearchTab = 'digest' | 'search' | 'network' | 'questions' | 'tracking' | 'terms'
 export interface ResearchProps {
   papers: StudyPaper[]
   all: StudyPaper[]
@@ -27,6 +28,7 @@ export interface ResearchProps {
   selected: number
   clear: () => void
   ledger: ResearchAccess
+  digestSession: import('./distill-desk.js').DigestSession
   tab: ResearchTab
   switchTab: (value: ResearchTab) => void
   open: (id: string, page?: number, text?: string) => void
@@ -44,6 +46,7 @@ export interface ResearchProps {
 }
 const titles: Record<ResearchTab, string[]> = {
   search: ['跨篇检索', 'Passages'],
+  digest: ['证据凝练', 'Synthesis'],
   network: ['引文网络', 'References'],
   questions: ['研究问题', 'Questions'],
   tracking: ['课题跟踪', 'Tracking'],
@@ -113,6 +116,8 @@ export function Research(props: ResearchProps) {
         ledger.error ? null : (
           <Loader label={x('正在读取研究记录…', 'Reading research notes…')} />
         )
+      ) : tab === 'digest' ? (
+        <DistillDesk {...props} create={create} />
       ) : tab === 'network' ? (
         <ReferenceDesk {...opts} />
       ) : tab === 'questions' ? (

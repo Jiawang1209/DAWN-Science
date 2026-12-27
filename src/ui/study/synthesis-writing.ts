@@ -54,7 +54,13 @@ export function manuscript(ledger: Ledger, sources: Map<string, Source>, en: boo
               .filter(Boolean)
               .join(' · ')
           })
-          return { status, text: claim.text.trim(), citation: refs.citation(claim), evidence }
+          return {
+            status,
+            text: claim.text.trim(),
+            citation: refs.citation(claim),
+            citedIds: refs.citedIds(claim),
+            evidence,
+          }
         })
       return { name: s.name, paragraphs }
     })

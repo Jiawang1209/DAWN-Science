@@ -83,6 +83,8 @@
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/headless": "6.0.0",
     "better-sqlite3": "^13.0.3",
+    "citeproc-locales": "1.0.2",
+    "citeproc-ts": "0.2.5",
     "diff": "^8.0.4",
     "docx": "^9.7.1",
     "enchannel-zmq-backend": "^10.0.0",

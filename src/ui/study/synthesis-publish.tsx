@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useCitationStyle } from './style-loader.js'
+import { applyStyle } from './style-data.js'
+import { wordSources } from './word-sources.js'
+import { useMemo, useState } from 'react'
 import { Button } from '../primitives.js'
 import { downloadResult } from '../result-check.js'
 import { Modal } from './common.js'
@@ -24,7 +27,13 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
   const [selected, set] = useState<string[]>([])
   const [busy, working] = useState(false)
   const [error, warn] = useState('')
-  const draft = manuscript(ledger, sources, english, { supportedOnly, excerpts })
+  const [fields, dynamic] = useState(false)
+  const plain = useMemo(
+    () => manuscript(ledger, sources, english, { supportedOnly, excerpts }),
+    [ledger, sources, english, supportedOnly, excerpts],
+  )
+  const style = useCitationStyle(plain)
+  const draft = style.current ? applyStyle(plain, style.current) : plain
   const incomplete = draft.entries.filter((r) => r.incomplete)
   const options = marks.flatMap((m) => {
     const figure = figureFor(m, draft)
@@ -35,7 +44,7 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
     working(true)
     warn('')
     try {
-      const blob = type === 'docx' ? await wordDocument(draft, figures) : await meetingSlides(draft, figures)
+      const blob = type === 'docx' ? await wordDocument(draft, figures, fields) : await meetingSlides(draft, figures)
       downloadResult(blob, 'DAWN-review-' + new Date().toISOString().slice(0, 10) + '.' + type)
     } catch (err) {
       warn(String(err))
@@ -52,7 +61,7 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
             <select
               className="control"
               aria-label={l('引文样式', 'Citation style')}
-              disabled={busy}
+              disabled={busy || style.active}
               value={ledger.citationStyle ?? 'numeric'}
               onChange={(e) => {
                 const citationStyle = e.target.value as CitationStyle
@@ -72,6 +81,33 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
             {l('附原句到文末及讲稿', 'Add excerpts to appendix and speaker notes')}
           </label>
         </div>
+        {style.control}
+        {style.pending && <small>{l('正在本地排版…', 'Formatting locally…')}</small>}
+        {style.invalid && (
+          <small role="alert" className="syn-danger">
+            {l(
+              '无法排版，请换用带参考文献的独立 CSL 文中样式，或恢复内置样式。',
+              'Cannot format. Use an independent in-text CSL with bibliography or reset the style.',
+            )}
+          </small>
+        )}
+        <label className="study-check">
+          <input
+            type="checkbox"
+            checked={fields}
+            disabled={busy || !draft.entries.length}
+            onChange={(e) => dynamic(e.target.checked)}
+          />
+          {l('Word 动态引文与参考文献域', 'Word citation and bibliography fields')}
+        </label>
+        {fields && (
+          <small>
+            {l(
+              '嵌入已引题录。在 Word 中通过「引用」管理，更新域会改用 Word 自己的样式。需保留 CSL 排版时请关闭此项。另存的题录 XML 可在 Word 管理源中选择。',
+              'Embeds cited sources. Refresh in Word using References. Word applies its own style on refresh. Leave unchecked to preserve CSL formatting. Choose exported XML in Word’s Source Manager.',
+            )}
+          </small>
+        )}
         <p>
           {draft.scope} · {l('略去论断', 'Omitted claims')} {draft.omitted}
         </p>
@@ -156,16 +192,30 @@ function PublishModal({ ledger, edit, sources, marks, english, close }: Synthesi
           <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             {l('返回修改', 'Edit draft')}
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !draft.entries.length}
+            onClick={() =>
+              downloadResult(new Blob([wordSources(draft.entries)], { type: 'application/xml' }), 'DAWN-Sources.xml')
+            }
+          >
+            {l('Word 题录 XML', 'Word sources XML')}
+          </Button>
           <span className="syn-expand">{busy ? l('正在导出…', 'Exporting…') : ''}</span>
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || !draft.sections.length}
+            disabled={busy || style.pending || style.invalid || !draft.sections.length}
             onClick={() => void save('pptx')}
           >
             {l('组会 PPTX', 'Meeting PPTX')}
           </Button>
-          <Button size="sm" disabled={busy || !draft.sections.length} onClick={() => void save('docx')}>
+          <Button
+            size="sm"
+            disabled={busy || style.pending || style.invalid || !draft.sections.length}
+            onClick={() => void save('docx')}
+          >
             {l('论文 Word', 'Manuscript Word')}
           </Button>
         </div>

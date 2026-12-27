@@ -6,7 +6,11 @@ import PdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?worker'
  * signal closes it even while PDF.js is still streaming the first page.
  * Blob.arrayBuffer() returns a private copy that PDF.js can transfer.
  */
-export async function openStudyDocument(blob: Blob, signal: AbortSignal): Promise<PDFDocumentProxy> {
+export async function openStudyDocument(
+  blob: Blob,
+  signal: AbortSignal,
+  fontExtraProperties = false,
+): Promise<PDFDocumentProxy> {
   signal.throwIfAborted()
   const bytes = await blob.arrayBuffer()
   signal.throwIfAborted()
@@ -34,6 +38,7 @@ export async function openStudyDocument(blob: Blob, signal: AbortSignal): Promis
     worker = PDFWorker.create({ port })
     task = getDocument({
       worker,
+      fontExtraProperties,
       data: new Uint8Array(bytes),
       useWasm: false,
       useWorkerFetch: false,

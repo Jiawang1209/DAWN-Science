@@ -135,3 +135,65 @@ test('local OCR and subsequent manual correction refresh the section and sentenc
   await expect(panel.locator('article')).toHaveCount(0)
   expect(dawn.requests).toHaveLength(0)
 })
+
+test('calibrated plot coordinates are manual estimates and never enter a conversation without review', async ({
+  dawn,
+}, info) => {
+  const doc = await PDFDocument.create()
+  const sheet = doc.addPage([520, 680])
+  sheet.drawText('Plot calibration example', { x: 70, y: 591, size: 18 })
+  for (const [x, y] of [
+    [92, 380],
+    [430, 380],
+    [92, 286],
+  ] as const)
+    sheet.drawLine({ start: { x: 92, y: 473 }, end: { x, y }, thickness: 1 })
+  sheet.drawLine({ start: { x: 92, y: 286 }, end: { x: 430, y: 286 } })
+  sheet.drawLine({ start: { x: 92, y: 286 }, end: { x: 430, y: 473 } })
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  await study
+    .getByTestId('study-import')
+    .setInputFiles({ name: 'chart.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) })
+  const reader = study.locator('.study-reader')
+  const button = (name: string) => reader.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
+  const page = reader.locator('.pdf-page[data-page="1"]')
+  await expect(page.locator('canvas[data-rendered=true]')).toBeVisible()
+  await button('截取图表').click()
+  const box = await page.locator('.pdf-region-selector').boundingBox()
+  expect(box).toBeTruthy()
+  await study.mouse.move(box!.x + box!.width * 0.08, box!.y + box!.height * 0.25)
+  await study.mouse.down()
+  await study.mouse.move(box!.x + box!.width * 0.92, box!.y + box!.height * 0.63, { steps: 5 })
+  await study.mouse.up()
+  await reader.getByRole('textbox', { name: '图号与图注' }).fill('图 1 · 样地')
+  await button('曲线取点').click()
+  const dialog = study.getByRole('dialog', { name: '曲线取点' })
+  for (const [k, v] of [
+    ['X₁', '0'],
+    ['X₂', '100'],
+    ['Y₁', '1'],
+    ['Y₂', '100'],
+  ] as const)
+    await dialog.getByLabel(k, { exact: true }).fill(v)
+  await dialog.getByLabel('Y 轴类型').selectOption('log')
+  const crop = dialog.getByRole('button', { name: '图中标点' })
+  const area = await crop.boundingBox()
+  for (const [x, y] of [
+    [0.12, 0.86],
+    [0.88, 0.86],
+    [0.12, 0.86],
+    [0.12, 0.14],
+    [0.5, 0.5],
+  ] as const)
+    await crop.click({ position: { x: area!.width * x, y: area!.height * y } })
+  await expect(dialog.locator('tbody tr')).toHaveCount(1)
+  const save = button('将估读值写入批注')
+  await expect(save).toBeDisabled()
+  await dialog.getByRole('checkbox').check()
+  await study.screenshot({ path: info.outputPath('study-plot.png') })
+  await save.click()
+  await expect(reader.getByLabel('选区批注')).toHaveValue(/图中估读[\s\S]*"ticks"/)
+  expect(dawn.requests).toHaveLength(0)
+})

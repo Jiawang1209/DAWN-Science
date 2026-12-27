@@ -1,3 +1,4 @@
+import { wordKey, embedSources } from './word-sources.js'
 import { paragraphText, xmlText, type Manuscript } from './synthesis-writing.js'
 import type { StudyMark } from './types.js'
 
@@ -21,9 +22,24 @@ function fit(figure: Figure, w: number, h: number) {
   const scale = Math.min(w / figure.width, h / figure.height)
   return { width: figure.width * scale, height: figure.height * scale }
 }
-export async function wordDocument(draft: Manuscript, figures: Figure[] = []) {
-  const { Document, Paragraph, TextRun, ImageRun, Packer, Footer, PageNumber, HeadingLevel } = await import('docx')
+export async function wordDocument(draft: Manuscript, figures: Figure[] = [], fields = false) {
+  const { Document, Paragraph, TextRun, ImageRun, Packer, Footer, PageNumber, HeadingLevel, ImportedXmlComponent } =
+    await import('docx')
   const { en } = draft
+  const keys = new Map(draft.entries.map((entry, i) => [entry.id, wordKey(i)]))
+  class FieldRun extends TextRun {
+    constructor(kind: 'begin' | 'separate' | 'end' | 'code', instruction = '') {
+      super({})
+      const element =
+        kind === 'code'
+          ? new ImportedXmlComponent('w:instrText', { 'xml:space': 'preserve' })
+          : new ImportedXmlComponent('w:fldChar', { 'w:fldCharType': kind })
+      if (kind === 'code') element.push(' ' + instruction + ' ')
+      this.root.push(element)
+    }
+  }
+  const start = (code: string) => [new FieldRun('begin'), new FieldRun('code', code), new FieldRun('separate')]
+  const end = () => new FieldRun('end')
   const body: InstanceType<typeof Paragraph>[] = []
   const heading = (text: string) =>
     body.push(new Paragraph({ heading: HeadingLevel.HEADING_1, keepNext: true, text: xmlText(text) }))
@@ -42,7 +58,14 @@ export async function wordDocument(draft: Manuscript, figures: Figure[] = []) {
           children: [
             ...(p.status ? [new TextRun({ text: '[' + p.status + '] ', bold: true, color: '9B490D' })] : []),
             new TextRun(xmlText(p.text)),
-            new TextRun({ text: p.citation ? ' ' + xmlText(p.citation) : '', color: '18645C' }),
+            ...(fields && p.citedIds.length
+              ? [
+                  new TextRun(' '),
+                  ...start('CITATION ' + p.citedIds.map((id) => keys.get(id)!).join(' \\m ')),
+                  new TextRun({ text: xmlText(p.citation), color: '18645C' }),
+                  end(),
+                ]
+              : [new TextRun({ text: p.citation ? ' ' + xmlText(p.citation) : '', color: '18645C' })]),
           ],
           spacing: { after: 160, line: 360 },
           widowControl: true,
@@ -80,9 +103,17 @@ export async function wordDocument(draft: Manuscript, figures: Figure[] = []) {
   }
   if (draft.entries.length) {
     heading(en ? 'References' : '参考文献')
-    for (const entry of draft.entries)
+    for (const [i, entry] of draft.entries.entries())
       body.push(
-        new Paragraph({ text: xmlText(entry.reference), indent: { left: 360, hanging: 360 }, spacing: { after: 120 } }),
+        new Paragraph({
+          children: [
+            ...(fields && i === 0 ? start('BIBLIOGRAPHY') : []),
+            new TextRun(xmlText(entry.reference)),
+            ...(fields && i === draft.entries.length - 1 ? [end()] : []),
+          ],
+          indent: { left: 360, hanging: 360 },
+          spacing: { after: 120 },
+        }),
       )
   }
   if (appendix.length) {
@@ -104,6 +135,7 @@ export async function wordDocument(draft: Manuscript, figures: Figure[] = []) {
     sections: [{ footers: { default: footer }, children: body }],
     styles: { default: { document: { run: { font: 'Calibri', size: 23, color: '1D3337' } } } },
   })
+  if (fields && draft.entries.length) return embedSources(await Packer.toArrayBuffer(file), draft.entries)
   return Packer.toBlob(file)
 }
 

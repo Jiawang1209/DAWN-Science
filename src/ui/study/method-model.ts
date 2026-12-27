@@ -1,7 +1,15 @@
 import type { StudyDataset } from '../../protocol/literature-window.js'
+import {
+  defaultSettings,
+  geographicCoordinates,
+  isAdvanced,
+  type AdvancedMode,
+  type MethodSettings,
+} from './method-presets.js'
+import { advancedScript } from './method-scripts.js'
 
 export type MethodPair = { variable: string; column: string }
-export type DraftMode = 'audit' | 'group' | 'linear' | 'plot'
+export type DraftMode = 'audit' | 'group' | 'linear' | 'plot' | AdvancedMode
 export type DraftLanguage = 'R' | 'Python'
 const key = (name: string) =>
   name
@@ -86,17 +94,48 @@ function scopedDraft(language: DraftLanguage, hint: string, body: string[]) {
   ].join('\n')
 }
 
+/** Reject explicit contradictions only. Unknown units remain visible for review. */
+export function methodConflict(mode: DraftMode, pairs: MethodPair[], settings: MethodSettings) {
+  const [first, second, third] = pairs
+  if (!first || !second || !third) return
+  if (mode === 'spatial') {
+    if (
+      geographicCoordinates(pairs) ||
+      unitStatus(second.column, third.column) === 'conflict' ||
+      unitStatus(second.variable, third.variable) === 'conflict'
+    )
+      return 'coordinates'
+  }
+  if (mode !== 'meta') return
+  for (const item of [second.column, second.variable]) {
+    const label = parse(item)
+      .name.replace(/[_.\s-]+/g, ' ')
+      .replace(/\bstd (err|error)\b/gi, 'standard error')
+    if (/\b(sd|std|standard deviation|std dev)\b|标准差|标准偏差/i.test(label)) return 'precision'
+    if (settings.precision === 'se' && /\b(vi|variance|var)\b|方差/i.test(label)) return 'precision'
+    if (settings.precision === 'variance' && /\b(se|sei|standard error)\b|标准误/i.test(label)) return 'precision'
+  }
+  if (
+    settings.precision === 'se' &&
+    (unitStatus(first.column, second.column) === 'conflict' ||
+      unitStatus(first.variable, second.variable) === 'conflict')
+  )
+    return 'precision'
+}
+
 export function draftScript(
   data: StudyDataset,
   pairs: MethodPair[],
   mode: DraftMode,
   language: DraftLanguage,
   destination: 'cli' | 'project' = 'cli',
+  settings: MethodSettings = defaultSettings,
 ): string {
   const project = destination === 'project'
   if (
     project &&
     (!data.name ||
+      data.name.startsWith('~') ||
       /[\\:\x00-\x1f]/.test(data.name) ||
       data.name.split('/').some((part) => !part || part.startsWith('.')))
   )
@@ -117,6 +156,20 @@ export function draftScript(
   )
     return ''
   if (mode !== 'audit' && fields.length < 2) return ''
+  if (isAdvanced(mode) && (fields.length !== 3 || methodConflict(mode, pairs, settings))) return ''
+  if (
+    mode === 'spatial' &&
+    (!Number.isInteger(settings.neighbors) || settings.neighbors < 1 || settings.neighbors > 12)
+  )
+    return ''
+  if (mode === 'meta' && settings.precision !== 'se' && settings.precision !== 'variance') return ''
+  const labels = mode === 'mixed' || mode === 'meta'
+  // Retain ID strings such as 01 and 1 as separate labels when loading text files.
+  const pyId = labels ? ', dtype={' + literal(fields[2]!) + ': str}' : ''
+  const rId = labels ? ', colClasses = stats::setNames("character", ' + literal(fields[2]!) + ')' : ''
+  const excelTypes = labels
+    ? ', col_types = c(' + data.columns.map((c) => (c.name === fields[2] ? '"text"' : '"guess"')).join(', ') + ')'
+    : ''
   const names = fields.map(literal).join(', ')
   const excel = data.delimiter === 'xlsx'
   const na = '"", "NA", "N/A", "NaN", "null", "NULL", "None"'
@@ -129,51 +182,63 @@ export function draftScript(
       'if hashlib.sha256(path.read_bytes()).hexdigest() != ' + literal(data.fingerprint) + ':',
       '    raise ValueError("File differs from reviewed version")',
       excel
-        ? 'df = pd.read_excel(path, sheet_name=0, engine="openpyxl", keep_default_na=False, na_values=[' + na + '])'
+        ? 'df = pd.read_excel(path, sheet_name=0, engine="openpyxl"' +
+          pyId +
+          ', keep_default_na=False, na_values=[' +
+          na +
+          '])'
         : 'df = pd.read_csv(path, sep=' +
           literal(data.delimiter) +
-          ', encoding="utf-8-sig", keep_default_na=False, na_values=[' +
+          ', encoding="utf-8-sig"' +
+          pyId +
+          ', keep_default_na=False, na_values=[' +
           na +
           '])',
       'cols = [' + names + ']',
       'chosen = df.loc[:, cols]',
       'print(chosen.isna().sum())',
       'print(chosen.describe(include="all"))',
-      ...(mode === 'audit'
-        ? []
-        : [
-            'y, x = cols[:2]',
-            'pairs = chosen[[y, x]].dropna().copy()',
-            'print("Complete pairs:", len(pairs), "/", len(chosen))',
-            'pairs[y] = pd.to_numeric(pairs[y], errors="raise")',
-            ...(mode === 'group'
-              ? ['print(pairs.groupby(x, observed=True)[y].agg(["count", "mean", "std"]))']
-              : [
-                  'pairs[x] = pd.to_numeric(pairs[x], errors="raise")',
-                  ...(mode === 'plot'
-                    ? ['import matplotlib.pyplot as plt', 'pairs.plot.scatter(x=x, y=y)', 'plt.show()']
-                    : [
-                        '# Exploratory OLS. Verify sampling independence and residuals before inference.',
-                        'import numpy as np',
-                        'if len(pairs) < 3 or pairs[x].nunique() < 2: raise ValueError("Insufficient variation")',
-                        'design = np.column_stack((np.ones(len(pairs)), pairs[x].to_numpy(dtype=float)))',
-                        'coef, _, rank, _ = np.linalg.lstsq(design, pairs[y].to_numpy(dtype=float), rcond=None)',
-                        'if rank < 2: raise ValueError("Singular design")',
-                        'print("Intercept and slope:", *coef)',
-                      ]),
-                ]),
-          ]),
+      ...(isAdvanced(mode)
+        ? advancedScript(mode, true, settings)
+        : mode === 'audit'
+          ? []
+          : [
+              'y, x = cols[:2]',
+              'pairs = chosen[[y, x]].dropna().copy()',
+              'print("Complete pairs:", len(pairs), "/", len(chosen))',
+              'pairs[y] = pd.to_numeric(pairs[y], errors="raise")',
+              ...(mode === 'group'
+                ? ['print(pairs.groupby(x, observed=True)[y].agg(["count", "mean", "std"]))']
+                : [
+                    'pairs[x] = pd.to_numeric(pairs[x], errors="raise")',
+                    ...(mode === 'plot'
+                      ? ['import matplotlib.pyplot as plt', 'pairs.plot.scatter(x=x, y=y)', 'plt.show()']
+                      : [
+                          '# Exploratory OLS. Verify sampling independence and residuals before inference.',
+                          'import numpy as np',
+                          'if len(pairs) < 3 or pairs[x].nunique() < 2: raise ValueError("Insufficient variation")',
+                          'design = np.column_stack((np.ones(len(pairs)), pairs[x].to_numpy(dtype=float)))',
+                          'coef, _, rank, _ = np.linalg.lstsq(design, pairs[y].to_numpy(dtype=float), rcond=None)',
+                          'if rank < 2: raise ValueError("Singular design")',
+                          'print("Intercept and slope:", *coef)',
+                        ]),
+                  ]),
+            ]),
     ])
   return scopedDraft(language, hint, [
     project ? 'path <- ' + literal(data.name) : 'path <- commandArgs(trailingOnly = TRUE)[[1]]',
     'stopifnot(digest::digest(file = path, algo = "sha256") == ' + literal(data.fingerprint) + ')',
     excel
-      ? 'df <- as.data.frame(readxl::read_excel(path, sheet = 1, trim_ws = FALSE, .name_repair = "minimal", na = c(' +
+      ? 'df <- as.data.frame(readxl::read_excel(path, sheet = 1' +
+        excelTypes +
+        ', trim_ws = FALSE, .name_repair = "minimal", na = c(' +
         na +
         ')))'
       : 'df <- read.csv(path, sep = ' +
         literal(data.delimiter) +
-        ', fileEncoding = "UTF-8-BOM", check.names = FALSE, na.strings = c(' +
+        ', fileEncoding = "UTF-8-BOM"' +
+        rId +
+        ', check.names = FALSE, na.strings = c(' +
         na +
         '))',
     'cols <- c(' + names + ')',
@@ -181,24 +246,26 @@ export function draftScript(
     'chosen <- df[, cols, drop = FALSE]',
     'print(colSums(is.na(chosen)))',
     'print(summary(chosen))',
-    ...(mode === 'audit'
-      ? []
-      : [
-          'pairs <- na.omit(data.frame(y = chosen[[1]], x = chosen[[2]]))',
-          'cat("Complete pairs:", nrow(pairs), "/", nrow(chosen), "\\n")',
-          'stopifnot(is.numeric(pairs$y), nrow(pairs) > 0)',
-          ...(mode === 'group'
-            ? ['print(aggregate(y ~ x, pairs, function(v) c(n=length(v), mean=mean(v), sd=sd(v))))']
-            : [
-                'stopifnot(is.numeric(pairs$x))',
-                ...(mode === 'plot'
-                  ? ['plot(pairs$x, pairs$y, xlab = cols[2], ylab = cols[1])']
-                  : [
-                      '# Exploratory OLS. Verify sampling independence and residuals before inference.',
-                      'stopifnot(nrow(pairs) >= 3, length(unique(pairs$x)) >= 2)',
-                      'print(summary(lm(y ~ x, data = pairs)))',
-                    ]),
-              ]),
-        ]),
+    ...(isAdvanced(mode)
+      ? advancedScript(mode, false, settings)
+      : mode === 'audit'
+        ? []
+        : [
+            'pairs <- na.omit(data.frame(y = chosen[[1]], x = chosen[[2]]))',
+            'cat("Complete pairs:", nrow(pairs), "/", nrow(chosen), "\\n")',
+            'stopifnot(is.numeric(pairs$y), nrow(pairs) > 0)',
+            ...(mode === 'group'
+              ? ['print(aggregate(y ~ x, pairs, function(v) c(n=length(v), mean=mean(v), sd=sd(v))))']
+              : [
+                  'stopifnot(is.numeric(pairs$x))',
+                  ...(mode === 'plot'
+                    ? ['plot(pairs$x, pairs$y, xlab = cols[2], ylab = cols[1])']
+                    : [
+                        '# Exploratory OLS. Verify sampling independence and residuals before inference.',
+                        'stopifnot(nrow(pairs) >= 3, length(unique(pairs$x)) >= 2)',
+                        'print(summary(lm(y ~ x, data = pairs)))',
+                      ]),
+                ]),
+          ]),
   ])
 }

@@ -45,7 +45,7 @@ const sections: [StudyChapter, RegExp][] = [
 const prefix =
   /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?[、\s]+|[一二三四五六七八九十]+、|第[一二三四五六七八九十\d]+[章节]\s*|[IVX]+\.\s+)/i
 export function structureChapter(line: string): StudyChapter | undefined {
-  if (line.length > 150) return
+  if (line.length > 150 || /^[a-z]+\.$/.test(line.trim())) return
   const name = line
     .trim()
     .replace(prefix, '')
@@ -60,6 +60,8 @@ export function structureHeading(line: string) {
     line.length <= 130 &&
     (structureChapter(line) !== undefined ||
       (prefix.test(line) &&
+        !/^\d{1,3}(?:\.\d+)?\s+(?:years?|days?|months?|cm|mm|m|km|kg|g|ns|ha|plots?|samples?)\b/i.test(line) &&
+        !/^\d+\.\d+\s+(?:[a-z]{1,3}\b|[-+−]?\d)/.test(line) &&
         !/[。.!?！？,，;；]$/.test(line) &&
         /[\p{L}]{2}/u.test(line) &&
         !/\t/.test(line) &&
@@ -70,6 +72,8 @@ export function structureHeading(line: string) {
 export function structureFormula(line: string) {
   if (line.length > 600 || !line.trim() || /[。！？]/.test(line)) return false
   const value = line.replace(/^\s*(?:eq(?:uation)?\.?|公式)\s*\(?\d+\)?[:：]?\s*/i, '').trim()
+  if (value.includes('\u2028') && value.includes('=') && /[（(]\d+[a-z]?[)）]$/i.test(value)) return true
+  if ((/^[−\-+<≥>≤]?\d/.test(value) || !/[\d]/.test(value)) && !/[=∑∫√∂∇∞≈∝∈∏^_]/.test(value)) return false
   return isPdfFormula(value) || /^(?:\$\$.+\$\$|\\\[.+\\\]|\\(?:frac|sum|int|sqrt)[_{^].*)$/.test(value)
 }
 
@@ -121,7 +125,7 @@ export function structureTable(text: string) {
 }
 const caption = /^(?:(?:fig(?:ure)?|table)\.?|图|表)\s*[sS]?\d+/i
 const inline =
-  /^(?:【|\[)?(abstract|introduction|materials and methods|methods|results|discussion|conclusions?|摘\s*要|引言|方法|结果|讨论|结论)(?:】|\]|[:：])\s*/i
+  /^(?:【|\[)?(abstract|introduction|materials and methods|methods|results|discussion|conclusions?|摘\s*要|引言|方法|结果|讨论|结论)(?:】|\]|[:：]|[.]\s)\s*/i
 type Block = { unit: Exclude<StudyUnit, 'sentence'>; text: string; start: number }
 function* pageBlocks(page: StudyPage): Generator<Block> {
   const headings = page.origin === 'native' ? new Set(page.layout?.headings) : undefined
@@ -189,6 +193,7 @@ function normal(text: string) {
   return text
     .normalize('NFKC')
     .toLowerCase()
+    .replace(/(?<=\p{Ll})-\n(?=\p{Ll})/gu, '')
     .replace(/\s+/g, ' ')
     .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, '')
 }
@@ -217,7 +222,9 @@ export function searchStudyStructure(
     const wanted = (page: StudyPage) =>
       (options.page === undefined || page.page === options.page) &&
       (!needle ||
-        (token ? page.text.normalize('NFKC').toLowerCase().includes(token) : normal(page.text).includes(needle)))
+        (token && !page.text.includes('-\n')
+          ? page.text.normalize('NFKC').toLowerCase().includes(token)
+          : normal(page.text).includes(needle)))
     const last = needle || options.page !== undefined ? pages.findLastIndex(wanted) : pages.length - 1
     for (let i = 0; i <= last; i++) {
       const page = pages[i]!
@@ -225,8 +232,12 @@ export function searchStudyStructure(
       const regions = page.origin === 'native' ? page.layout?.regions : undefined
       for (const block of indexedBlocks(page, prose && eligible)) {
         if (block.unit === 'heading') {
+          const next = structureChapter(block.text)
+          // A citation ending in “English abstract.” often wraps the final
+          // word onto a separate line. Do not re-open the paper's abstract.
+          if (chapter === 'references' && next !== 'references' && next !== 'other') continue
           heading = block.text
-          chapter = structureChapter(heading) ?? chapter
+          chapter = next ?? chapter
         }
         if (!eligible) continue
         if (options.chapter && options.chapter !== chapter) continue

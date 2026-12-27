@@ -65,6 +65,7 @@ export interface LinkedEvidence extends AnalysisExcerpt {
   fingerprint: string
 }
 export interface LiteratureBridge {
+  zotero(request: import('./study-zotero.js').ZoteroRequest): Promise<import('./study-zotero.js').ZoteroResult>
   columns(target: LiteratureTarget): Promise<StudyDataset | null>
   onEvidence(callback: (excerpt: LinkedEvidence) => void): () => void
   catalog(source: 'library' | 'zotero'): Promise<LiteratureCatalogEntry[]>
@@ -102,6 +103,7 @@ export const literatureChannels = {
   columns: 'dawn:literature:columns',
   evidence: 'dawn:literature:evidence',
   catalog: 'dawn:literature:catalog',
+  zotero: 'dawn:literature:zotero',
   attachment: 'dawn:literature:attachment',
   search: 'dawn:literature:search',
   active: 'dawn:literature:active',

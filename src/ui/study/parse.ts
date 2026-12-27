@@ -1,5 +1,6 @@
 import type { PdfTextItem } from '../../protocol/pdf-layout.js'
-import { frontMatterDoi } from './reference-index.js'
+import { decodeStudyGlyphs } from './structure-fonts.js'
+import { studyFrontMatter } from './structure-front.js'
 import { emptyPaper } from './model.js'
 import { assembleStudyPages, extractStudySheet, structuredOcrText, type ExtractedSheet } from './structure-layout.js'
 import type { StudyPage, StudyPaper } from './types.js'
@@ -18,11 +19,13 @@ export async function parsePDF(
   name: string,
   tick: Tick,
   signal: AbortSignal,
+  open: typeof openStudyDocument = openStudyDocument,
 ): Promise<StudyPaper> {
   const controller = new AbortController()
   const job = AbortSignal.any([controller.signal, signal])
   try {
-    const pdf = await openStudyDocument(file, job)
+    const pdf = await open(file, job, true)
+    const fonts = new Map<string, string>()
     if (pdf.numPages > 5000) throw Error('PDF > 5000 pages')
     const meta = await pdf.getMetadata().catch(() => null)
     const info = meta?.info as { Title?: unknown; Author?: unknown; CreationDate?: unknown } | undefined
@@ -37,7 +40,8 @@ export async function parsePDF(
         const items = content.items.filter((i): i is typeof i & { str: string } => 'str' in i) as PdfTextItem[]
         if (items.length > 100000 || items.reduce((acc, i) => acc + i.str.length, 0) > 1_000_000)
           throw Error('PDF page exceeds text budget')
-        const sheet = extractStudySheet(n, items, page.getViewport({ scale: 1 }))
+        const decoded = await decodeStudyGlyphs(page, items, fonts)
+        const sheet = extractStudySheet(n, decoded, page.getViewport({ scale: 1 }))
         chars += sheet.blocks.reduce((size, block) => size + block.text.length + 2, 0)
         if (chars > 8_000_000) throw Error('PDF > 8M characters')
         sheets.push(sheet)
@@ -47,30 +51,8 @@ export async function parsePDF(
     }
     job.throwIfAborted()
     const pages = assembleStudyPages(sheets)
-    const title =
-      typeof info?.Title === 'string' && info.Title.trim() && info.Title.toLowerCase() !== 'untitled'
-        ? info.Title.trim()
-        : name.replace(/\.pdf$/i, '')
-    const first = pages
-      .slice(0, 2)
-      .map((p) => p.text)
-      .join('\n')
-    const doi = frontMatterDoi(first)
-    const abstract =
-      first
-        .match(
-          /(?:^|\n)\s*(?:abstract\b|摘要)\s*[:：]?\s*([\s\S]{45,4000}?)(?=\n\s*(?:key\s*words|introduction|关键词|引言|1\.?\s+[A-Z]))/i,
-        )?.[1]
-        ?.trim() ?? ''
-    return {
-      ...emptyPaper(id, title.slice(0, 1000)),
-      fingerprint: id,
-      pages,
-      doi,
-      abstract,
-      hasPdf: true,
-      authors: typeof info?.Author === 'string' ? info.Author.slice(0, 600) : '',
-    }
+    const front = studyFrontMatter(sheets[0], pages, name, info)
+    return { ...emptyPaper(id, front.title), ...front, fingerprint: id, pages, hasPdf: true }
   } finally {
     controller.abort()
   }

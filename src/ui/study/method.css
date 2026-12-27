@@ -51,3 +51,23 @@
 .study-linked-result summary {
   cursor: pointer;
 }
+
+.study-method .study-field-role {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.study-method .study-method-options select {
+  min-width: 0;
+  max-width: 100%;
+}
+.study-method-assumptions {
+  display: grid;
+  gap: 6px;
+  border-inline-start: 2px solid var(--dawn-accent-ink);
+  padding-inline-start: 12px;
+  font-size: 13px;
+  min-width: 0;
+}
+.study-method-assumptions label {
+  justify-self: start;
+}

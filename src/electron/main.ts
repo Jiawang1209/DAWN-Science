@@ -295,6 +295,7 @@ function createWindow(): void {
   主窗口 = win
   win.once("closed", () => { if (主窗口 === win) 主窗口 = undefined })
   attachLiteratureWindow(win, {
+    canSyncZotero: write => workbench?.canSyncZotero(write) ?? false,
     devURL: DEV_URL, hidden: 隐藏窗口, catalogRoot: dirname(CONFIG),
     localWorkspace: sessionId => {
       const session = workbench?.sessions.get(sessionId)

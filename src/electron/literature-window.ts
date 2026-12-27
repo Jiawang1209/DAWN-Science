@@ -17,7 +17,10 @@ import {
 import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 import { LiteratureSources } from './literature-sources.js'
 
+import { ZoteroSession, readZoteroCredential } from './literature-zotero.js'
+
 interface Options {
+  canSyncZotero(write:boolean):boolean
   localWorkspace(sessionId: string): string | undefined
   catalogRoot: string
   search(source: LiteratureSource, query: string, doi: boolean, signal: AbortSignal): Promise<LiteratureReport>
@@ -75,7 +78,26 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     let sources = newSources()
     let searching: AbortSignal | undefined
     let request: AbortController | undefined
+    const zotero=new ZoteroSession({
+      access:options.canSyncZotero,
+      pick:async()=>{
+        const result=await dialog.showOpenDialog(win,{
+          title:'读取 Zotero 个人题录，选择仅含 Zotero API 密钥的文本，将用于 api.zotero.org',
+          properties:['openFile','noResolveAliases'],filters:[{name:'Zotero API key',extensions:['txt']}]
+        })
+        const path=result.filePaths[0]
+        if(result.canceled||!path)return
+        return readZoteroCredential(path)
+      },
+      confirm:async({message,detail})=>{
+        const result=await dialog.showMessageBox(win,{
+          type:'warning',message,detail,buttons:['取消','确认写入 Zotero'],defaultId:0,cancelId:0,noLink:true
+        })
+        return result.response===1
+      }
+    })
     const cancelPage = () => {
+      zotero.disconnect()
       jobs.abort()
       request?.abort()
       request = undefined
@@ -191,6 +213,10 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         'system',
         jobs.signal,
       )
+    })
+    contents.ipc.handle(channels.zotero,(event,input:unknown)=>{
+      check(event)
+      return zotero.run(input)
     })
     contents.ipc.handle(channels.catalog, (event, source: unknown) => {
       check(event)

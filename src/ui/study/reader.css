@@ -342,3 +342,82 @@
   outline: 1px solid var(--dawn-accent-ink);
   outline-offset: -1px;
 }
+
+.study-dialog:has(.study-plot) {
+  max-width: min(1040px, 94vw);
+}
+.study-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(235px, 31%);
+  gap: var(--dawn-space-4);
+}
+.study-plot-image {
+  padding: 0;
+  border: 0;
+  background: none;
+  position: relative;
+  display: block;
+  margin: 18px auto;
+  cursor: crosshair;
+  max-width: 100%;
+}
+.study-plot-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 49vh;
+  pointer-events: none;
+}
+.study-plot-dot,
+.study-plot-cursor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid white;
+  box-shadow: 0 0 1px var(--dawn-ink);
+  background: var(--dawn-accent-ink);
+  pointer-events: none;
+}
+.study-plot-dot b {
+  position: absolute;
+  bottom: 110%;
+  left: 50%;
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--dawn-surface-panel);
+  color: var(--dawn-text-1);
+}
+.study-plot-cursor {
+  visibility: hidden;
+  outline: 1px solid var(--dawn-ink);
+  background: transparent;
+}
+.study-plot-image:focus-visible .study-plot-cursor {
+  visibility: visible;
+}
+.study-plot-axis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--dawn-space-2);
+  margin-bottom: var(--dawn-space-3);
+}
+.study-plot-axis .control {
+  min-width: 0;
+  width: 100%;
+}
+.study-plot-rows {
+  max-height: 24vh;
+  overflow: auto;
+}
+.study-plot-rows table {
+  font-size: var(--dawn-fs-meta);
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  text-align: right;
+}
+@media (max-width: 740px) {
+  .study-plot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

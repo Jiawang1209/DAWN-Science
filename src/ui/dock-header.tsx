@@ -9,24 +9,20 @@ import { Button } from "./primitives.js"
 import { $artifacts, $cellCount } from "./state/catalog.js"
 import { ButtonHintLayer } from "./topbar.js"
 
-/** 按钮按 DOM 顺序排列，分类网格上下跨两格，方向键只移动焦点。 */
+/** 每组单独起行。某组最后一行只有一个入口时，上下键仍应沿同一列移动。 */
 function moveFocus(e: KeyboardEvent<HTMLDivElement>, grid: boolean) {
-  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")]
+  const vertical = e.key === "ArrowUp" || e.key === "ArrowDown"
+  if (vertical && !grid) return
+  const column = document.activeElement?.matches(":nth-of-type(odd)") ? "odd" : "even"
+  const selector = vertical ? `button:nth-of-type(${column})` : "button"
+  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(selector)]
   const i = items.indexOf(document.activeElement as HTMLButtonElement)
   let next: number
   switch (e.key) {
-    case "ArrowLeft": next = i - 1; break
-    case "ArrowRight": next = i + 1; break
     case "ArrowUp":
-    case "ArrowDown": {
-      if (!grid) return
-      const col = i % 2
-      const last = items.length - 1
-      next = i + (e.key === "ArrowUp" ? -2 : 2)
-      if (next < 0) next = last % 2 === col ? last : last - 1
-      if (next > last) next = col
-      break
-    }
+    case "ArrowLeft": next = i - 1; break
+    case "ArrowDown":
+    case "ArrowRight": next = i + 1; break
     case "Home": next = 0; break
     case "End": next = items.length - 1; break
     default: return

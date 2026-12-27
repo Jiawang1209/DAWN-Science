@@ -9,7 +9,7 @@ const glyphs: Record<string, Record<string, [string, ...number[]]>> = {
   AdvP7DB7: { ',': ['~', 833] },
   AdvP44E6F4: { u: ['°', 385] },
   AdvPi1: { '6': ['×', 1000], '+': ['±', 1000] },
-  AdvP4C4E51: { ':': ['.', 270] },
+  AdvP4C4E51: { ':': ['.', 270], '=': ['/', 500] },
   AdvP3D3256: { '6': ['±', 833] },
   AdvT377: { ß: ['©', 822] },
   AdvP40798: { '~': ['=', 1000], '~{': ['=−', 2000], '|': ['×', 1000], '{': ['−', 1000], z: ['+', 1000] },
@@ -33,7 +33,7 @@ export async function decodeStudyGlyphs(page: PDFPageProxy, items: readonly PdfT
   for (const item of items) {
     if (!item.fontName || fonts.has(item.fontName) || !possible.has(item.str.trim()) || !item.height) continue
     const width = Math.round((item.width * 1000) / item.height)
-    if ([833, 937, 333, 385, 1000, 822, 2000, 1052, 1437, 270].includes(width)) wanted.add(item.fontName)
+    if ([833, 937, 333, 385, 1000, 822, 2000, 1052, 1437, 270, 500].includes(width)) wanted.add(item.fontName)
   }
   if (wanted.size) {
     // PDF.js populates font names only while building the operator list.
@@ -54,4 +54,18 @@ export async function decodeStudyGlyphs(page: PDFPageProxy, items: readonly PdfT
     const str = glyphText(item, name)
     return str === item.str ? item : { ...item, str }
   })
+}
+
+// Correct the selectable layer with the exact same font checks as the
+// parser. The original page raster and normal file preview stay untouched.
+export async function studyTextLayer(page: PDFPageProxy) {
+  const content = await page.getTextContent()
+  const runs = content.items.filter((item) => 'str' in item)
+  if (!runs.some(item => possible.has(item.str.trim()))) return content
+  const decoded = await decodeStudyGlyphs(page, runs, new Map())
+  let i = 0
+  for (const item of content.items) {
+    if ('str' in item) item.str = decoded[i++]!.str
+  }
+  return content
 }

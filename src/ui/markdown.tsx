@@ -1,7 +1,9 @@
+import { mathDelimiters } from './math-delimiters.js'
 import { BlockRun } from './chat-block.js'
 import { CodeLines, useScriptHighlight } from "./code-lines.js"
 import {parsePdfReference} from './pdf-reading-model.js'
-import {requestPdfJump} from './pdf-reading-context.js'
+import {fail as reportStudyError} from './state/sync.js'
+import {requestPdfJump,useJumpDockSource} from './pdf-reading-context.js'
 /**
  * agent 发言的 markdown 渲染。
  *
@@ -204,6 +206,11 @@ function ChatImage({src,alt}:{src:string;alt:string}) {
     <span className="hint">{alt} · {t("预览不可用")}</span>
 }
 
+function StudyLink({link,children}:{link:string;children:import('react').ReactNode}){
+  const jump=useJumpDockSource()
+  return <a href={'#dawn-ref-'+link} className="study-source-link" onClick={e=>{e.preventDefault();void jump(link).catch(reportStudyError)}}>{children}</a>
+}
+
 function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileContext): Components {
   const components: Components = {
     // Streamdown 的自定义语言映射跳过无语言的围栏。按块和行内语义区分，未知语言也能逐行复制。
@@ -232,6 +239,9 @@ function 造组件(onOpenLocal?: (url: string) => void, file?: MarkdownFileConte
      * 各写一份的话，一条链接会在「界面说能开」与「主进程说不能」之间打架。
      */
     a: ({ href, children }) => {
+      if (!file && href?.startsWith('#dawn-ref-')) {
+        return /^#dawn-ref-[a-f0-9]{12}$/.test(href) ? <StudyLink link={href.slice(10)}>{children}</StudyLink> : <span>{children}</span>
+      }
       const pdf = parsePdfReference(href)
       if (pdf) return <a href={href} onClick={event => { event.preventDefault(); requestPdfJump(pdf) }}>{children}</a>
       const path = file ? markdownFilePath(href) : undefined
@@ -369,7 +379,7 @@ export function AgentMarkdown({
             {...(remarkPlugins ? { remarkPlugins } : {})}
             plugins={MARKDOWN_PLUGINS}
           >
-            {text}
+            {!file && text.includes('#dawn-ref-') ? mathDelimiters(text) : text}
           </Streamdown>
         </MarkdownCodeSourceContext.Provider>
         </MarkdownStreamingContext.Provider>

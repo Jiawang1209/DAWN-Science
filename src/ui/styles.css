@@ -6604,6 +6604,7 @@ pre[data-wrap="true"] .dawn-code-line::before {
 /* 四宫格和关闭始终占位，只有中间的图标数量随可用宽度变化。 */
 .right-dock .dock-head {
   --dock-hit: 32px;
+  --dock-tab-min: 30px;
   --dock-head-h: calc(var(--dawn-space-10) + var(--dawn-space-4));
   display: flex;
   flex: 0 0 var(--dock-head-h);
@@ -6651,6 +6652,8 @@ pre[data-wrap="true"] .dawn-code-line::before {
 [data-dock-group] { --dock-icon-ink: color-mix(in srgb, var(--dock-category) 78%, var(--dawn-muted)); }
 .right-dock .dock-head .dock-tab-btn {
   position: relative;
+  flex-shrink: 1;
+  min-width: var(--dock-tab-min);
   color: var(--dock-icon-ink);
 }
 .right-dock .dock-head .dock-tab-btn:not(.current):is(:hover, :focus-visible) {
@@ -6760,7 +6763,7 @@ pre[data-wrap="true"] .dawn-code-line::before {
   .dock-menu-check { width: 12px; height: 12px; }
 }
 @media (pointer: coarse) {
-  .right-dock .dock-head { --dock-hit: 44px; }
+  .right-dock .dock-head { --dock-hit: 44px; --dock-tab-min: var(--dock-hit); }
   .right-dock .dock-head .btn-icon { height: var(--dock-hit); }
 }
 .right-dock .dock-title {
@@ -13205,4 +13208,11 @@ dialog.history-files { width: min(880px, 90vw); max-width: 90vw; }
 @container (max-width: 255px) {
   .dock-feedback.btn { padding-inline: 10px; }
   .dock-feedback strong { font-size: var(--dawn-fs-badge); }
+}
+
+/* Literature links use the same accent as the chat selection controls. */
+a.study-source-link {
+  color: var(--dawn-accent-ink);
+  font-variant-numeric: tabular-nums;
+  text-underline-offset: .18em;
 }

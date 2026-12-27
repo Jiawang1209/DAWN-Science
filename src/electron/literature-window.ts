@@ -9,6 +9,8 @@ import {
   analysisExcerpt,
   checkLiteraturePrompt,
   literatureCrops,
+  literatureDock,
+  dockPaperId,
   literatureOpen,
   literaturePreferences,
   literatureReference,
@@ -38,6 +40,8 @@ interface Options {
  * workbench event subscriptions or shell preload in the study window. */
 export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   const ipc = host.webContents.ipc
+  let dockJobs = new AbortController()
+  let dockOcr: PdfOcrService | undefined
   let study: BrowserWindow | undefined
   let loading: Promise<void> | undefined
   let target: LiteratureTarget | null = null
@@ -112,7 +116,10 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         return result.response===1
       }
     })
+    const imports = new Set<string>()
     const cancelPage = () => {
+      if (imports.size && !contents.isDestroyed()) contents.setBackgroundThrottling(!options.hidden)
+      imports.clear()
       zotero.disconnect()
       jobs.abort()
       request?.abort()
@@ -193,6 +200,22 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
         picking = false
       }
     }
+    // A hidden browser can clamp a zero-delay timer to one second per PDF
+    // page. Keep cooperative yields responsive during an explicit import, and
+    // restore idle throttling on completion, cancellation or a reload.
+    contents.ipc.on(channels.dockImport, (event, id: unknown, busy: unknown) => {
+      if (options.hidden || win.isDestroyed() || study !== win || event.senderFrame !== contents.mainFrame) return
+      if (typeof id !== 'string' || typeof busy !== 'boolean') return
+      if (busy && !win.isVisible()) {
+        if (!imports.size) contents.setBackgroundThrottling(false)
+        imports.add(id)
+      } else if (imports.delete(id) && !imports.size) contents.setBackgroundThrottling(true)
+    })
+    contents.ipc.on(channels.dockChanged, (event, raw: unknown) => {
+      if (win.isDestroyed() || host.isDestroyed() || study !== win || event.senderFrame !== contents.mainFrame) return
+      const id = dockPaperId.safeParse(raw)
+      if (id.success) host.webContents.send(channels.dockChanged, id.data)
+    })
     contents.ipc.handle(channels.columns, (event, id: unknown) => {
       check(event)
       return pickColumns!(win, id)
@@ -343,6 +366,36 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     analysisBusy = busy
     if (study && !study.isDestroyed()) study.webContents.send(channels.analysisBusy, busy)
   })
+  // Workbench OCR is local-only and separately cancellable. It doesn't wake
+  // the library or give the host any of the study window's other IPC routes.
+  ipc.handle(channels.ocr, (event, png: unknown) => {
+    checkHost(event)
+    if (typeof png !== 'string') throw Error('请提供 PNG 页面')
+    dockOcr ??= new PdfOcrService(undefined, () => undefined)
+    return dockOcr.recognise(
+      { scope: 'literature', path: 'page.png', fingerprint: '0'.repeat(64) },
+      1, png, 'system', dockJobs.signal,
+    )
+  })
+  // The same partition owns all PDF records, even when reading in a dock.
+  // Forward a validated request and reply port without showing, focusing
+  // or navigating the library. PDF bytes never pass through the main loop.
+  ipc.on(channels.dock, async (event, packet: unknown) => {
+    try {
+      if (host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame) throw Error()
+      const { request, preferences } = packet as { request: unknown; preferences: unknown }
+      const parsed = literatureDock.parse(request)
+      if (event.ports.length !== (parsed.op === 'project' ? 2 : 1)) throw Error()
+      const win = study ?? open(preferences)
+      await loading
+      if (win.isDestroyed() || study !== win || host.isDestroyed() || event.senderFrame !== host.webContents.mainFrame)
+        throw Error()
+      win.webContents.postMessage(channels.dock, parsed, event.ports)
+    } catch {
+      event.ports[0]?.postMessage({ error: '请检查文献、页码与标注内容，或重新打开文献坞' })
+      for (const port of event.ports) port.close()
+    }
+  })
   // Hand off a fresh, renderer-to-renderer port. No PDF bytes, paths or
   // workbench commands are ever routed through this handler.
   ipc.on(channels.project, async (event, packet: unknown) => {
@@ -406,15 +459,23 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
   // A separate IDE review never appends to an analysis session. Bind
   // cancellation to its own request so it cannot stop research chat or a run.
   let review: { id: string; controller: AbortController } | undefined
-  ipc.handle(channels.reviewModel, async event => {
+  // Explicit dock translations may follow the conversation. Script review
+  // remains opt-in to an independent route. Re-check after asynchronous lookups.
+  const readerSession = (reader: unknown) => {
+    if (reader !== true) return null
+    if (!modelSession || !study || study.isDestroyed()) throw Error('请先在当前会话打开文献')
+    return modelSession
+  }
+  ipc.handle(channels.reviewModel, async (event, reader?: unknown) => {
     checkHost(event)
-    const state = await options.models(null)
+    const session = readerSession(reader)
+    const state = await options.models(session)
     checkHost(event)
-    return state.selected && state.effective
+    return (state.selected || session) && session === readerSession(reader) && state.effective
       ? { name: modelLabel(state.effective), revision: state.revision }
       : null
   })
-  ipc.handle(channels.requestReview, async (event, value: unknown) => {
+  ipc.handle(channels.requestReview, async (event, value: unknown, reader?: unknown) => {
     checkHost(event)
     if (review) throw Error('请先完成或停止当前文献审阅')
     const item = literatureReview.safeParse(value)
@@ -423,10 +484,12 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     const controller = new AbortController()
     review = { id, controller }
     try {
-      const state = await options.models(null)
+      const session = readerSession(reader)
+      const state = await options.models(session)
       checkHost(event)
       controller.signal.throwIfAborted()
-      if (!state.selected) throw Error('请先单独选择文献模型')
+      if (session !== readerSession(reader)) throw Error('会话已变化，请重试')
+      if (!session && !state.selected) throw Error('请先单独选择文献模型')
       const model = approvedLiteratureModel(state, name, revision)
       const answer = await options.ask(prompt, model, controller.signal, images)
       controller.signal.throwIfAborted()
@@ -460,6 +523,8 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (event.senderFrame === host.webContents.mainFrame) receipts.get(token)?.(error)
   })
   host.webContents.on('did-start-loading', () => {
+    dockJobs.abort()
+    dockJobs = new AbortController()
     review?.controller.abort()
     target = null
     localSession = undefined
@@ -476,6 +541,7 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     if (study && !study.isDestroyed()) host.webContents.send(channels.active, true)
   })
   host.once('closed', () => {
+    dockJobs.abort()
     review?.controller.abort()
     if (study && !study.isDestroyed()) study.destroy()
   })

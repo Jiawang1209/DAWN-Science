@@ -2,7 +2,8 @@ import type {PdfRange} from '../protocol/pdf-range.js'
 import {researchRequest} from './pdf-research-client.js'
 import type {PdfOcrResult} from '../protocol/pdf-ocr.js'
 import {renderPdfPageImage} from './pdf-crop.js'
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
+import {ProjectPreviewDock} from './project-literature.js'
+import {useContext,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {useStore} from '@nanostores/react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import type {PdfRegion} from './pdf-region-selector.js'
@@ -39,7 +40,7 @@ type ReaderPanel =
  | {kind:'manager'|'library'}
 /** The reader owns navigation; page canvases do not subscribe to chat or annotations. */
 export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContainer=false,onExpandReading}:{base64:string;path:string;range?:PdfRange|undefined;expanded?:boolean;fitContainer?:boolean;onExpandReading?:(()=>void)|undefined}){
- const context=usePdfReadingContext(),jump=useStore($pdfJump)
+ const context=usePdfReadingContext(),jump=useStore($pdfJump),papers=useContext(ProjectPreviewDock)
  const [panel,setPanel]=useState<ReaderPanel>()
  const [showTranslation,setShowTranslation]=useState(false),[exporting,setExporting]=useState(false)
  const commitCount=useRef(0)
@@ -275,6 +276,7 @@ export function PdfReader({base64,path,range:pdfRange,expanded=false,fitContaine
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc} aria-pressed={panel?.kind==='references'} onClick={()=>setPanel({kind:'references'})}>{t("参考文献导航")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={showTranslation} onClick={()=>{if(!showTranslation&&!expanded)onExpandReading?.();setShowTranslation(value=>!value)}}>{t("全文对照翻译")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!document||!context?.sessionId} aria-pressed={panel?.kind==='gallery'} onClick={()=>setPanel(panel?.kind==='gallery'?undefined:{kind:'gallery'})}>{t("自动图库")}</Button>
+   {papers?.openDock&&papers.allows(path)?<Button role="menuitem" variant="ghost" size="sm" disabled={!doc||!!papers.progress} onClick={()=>void papers.openDock?.([path],page)}>{t("在文献坞精读")}</Button>:null}
    {window.literatureHost?<Button role="menuitem" variant="ghost" size="sm" disabled={!doc} onClick={()=>void openInLiterature()}>{t("在文献窗口精读")}</Button>:null}
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='manager'} onClick={()=>setPanel(panel?.kind==='manager'?undefined:{kind:'manager'})}>{t("文献库管理")}</Button>
    <Button role="menuitem" variant="ghost" size="sm" disabled={!document||!context?.sessionId} aria-pressed={panel?.kind==='library'} onClick={()=>setPanel(panel?.kind==='library'?undefined:{kind:'library'})}>{t("项目阅读资料库")}</Button>

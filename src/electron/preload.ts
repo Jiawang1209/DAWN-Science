@@ -140,6 +140,8 @@ contextBridge.exposeInMainWorld("dawn", {
 })
 
 import { sendProject } from './literature-stream.js'
+import { callDock } from './literature-dock.js'
+import type { DockDocument, DockRequest } from '../protocol/literature-window.js'
 import { literatureChannels as literature, type LiteratureHost, type LiteratureReference } from '../protocol/literature-window.js'
 
 function literaturePreferences() {
@@ -154,9 +156,39 @@ function literaturePreferences() {
 
 let project: { id: string; cancel(): void } | undefined
 window.addEventListener('pagehide', () => project?.cancel())
+function postDock(request: DockRequest, ports: MessagePort[]) {
+  ipcRenderer.postMessage(literature.dock, { request, preferences: literaturePreferences() }, ports)
+}
+
 const literatureHost: LiteratureHost = {
-  reviewModel: () => ipcRenderer.invoke(literature.reviewModel),
-  requestReview: request => ipcRenderer.invoke(literature.requestReview, request),
+  async openDockProject(source, pull) {
+    if (project) throw Error('请等待当前项目文献传输完成')
+    const { port1, port2 } = new MessageChannel()
+    const stream = sendProject(port1, source.projectPapers.files.length, pull)
+    const reply = callDock<string[]>(postDock, { op: 'project', source }, port2)
+    const cancel = () => { reply.cancel(); stream.cancel() }
+    project = { id: source.projectPapers.id, cancel }
+    try {
+      const [ids] = await Promise.all([reply.done, stream.done])
+      return ids
+    } finally {
+      cancel()
+      project = undefined
+    }
+  },
+  dockRead: (paperId, textOnly = false, marks) =>
+    callDock<DockDocument>(postDock, { op: 'read', paperId, textOnly, omitMarks: marks === 'omit' }).done,
+  dockSave: mark => callDock<void>(postDock, { op: 'save', mark }).done,
+  dockText: (paperId, page, text, origin, ocr, before) =>
+    callDock<void>(postDock, { op: 'text', paperId, page, text, origin, ocr, before }).done,
+  dockOcr: png => ipcRenderer.invoke(literature.ocr, png),
+  onDockChanged(callback) {
+    const listener = (_event: IpcRendererEvent, paperId: string) => callback(paperId)
+    ipcRenderer.on(literature.dockChanged, listener)
+    return () => { ipcRenderer.removeListener(literature.dockChanged, listener) }
+  },
+  reviewModel: reader => ipcRenderer.invoke(literature.reviewModel, reader),
+  requestReview: (request, reader) => ipcRenderer.invoke(literature.requestReview, request, reader),
   cancelReview: id => ipcRenderer.invoke(literature.cancelReview, id),
   onModelsChanged: callback => {
     const listener = () => callback()

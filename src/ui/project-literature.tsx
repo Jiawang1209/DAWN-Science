@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react"
+import { createContext, useLayoutEffect, useMemo, useState } from "react"
 import { useStore } from "@nanostores/react"
 import { projectPaperBlock, projectPaperBytes, projectPaperLimit, type ProjectChunk, type ProjectPapers } from "../protocol/literature-window.js"
 import { 扫引用, 护住粘贴的艾特 } from "../files/mentions.js"
@@ -134,8 +134,9 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
     else if (selection.length >= projectPaperLimit) note(t("请在当前项目内选择 1 到 20 篇 PDF"))
     else select([...selection, path])
   }
-  async function open(batch: string[]) {
+  async function open(batch: string[], target: "window" | "dock" = "window", page?: number) {
     if (transfer.get() || !host || !read) return
+    if (target === "dock" && !context?.sessionId) return
     const controller = new AbortController()
     const inform = (progress: string) => {
       if (!controller.signal.aborted) transfer.set({ owner, controller, progress })
@@ -152,10 +153,16 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
         (name, i) => inform(tf("准备文献 {0}/{1} · {2}", i, batch.length, name)),
       )
       const cancel = () => host.cancelProject(source.projectPapers.id)
-      controller.signal.addEventListener("abort", cancel, { once: true })
+      if (target === "window") controller.signal.addEventListener("abort", cancel, { once: true })
       try {
         controller.signal.throwIfAborted()
-        await host.openProject({ projectPapers: source.projectPapers, origin: context?.origin }, source.pull)
+        if (target === "dock" && context) {
+          const { openDockProject } = await import("./study-dock-state.js")
+          controller.signal.throwIfAborted()
+          await openDockProject(context, source, controller.signal, page)
+        } else {
+          await host.openProject({ projectPapers: source.projectPapers, origin: context?.origin }, source.pull)
+        }
         if (!controller.signal.aborted && batch === selection) select([])
       } finally {
         controller.signal.removeEventListener("abort", cancel)
@@ -173,6 +180,7 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
     selection,
     toggle,
     open,
+    openDock: context?.sessionId ? (batch: string[], page?: number) => open(batch, "dock", page) : undefined,
     progress,
     allows: (path: string) => projectPdf(root, path),
     clear: () => {
@@ -195,6 +203,8 @@ export function useProjectLiterature({ identity, root, read, paths, insert, note
 }
 export type ProjectLiterature = NonNullable<ReturnType<typeof useProjectLiterature>>
 
+export const ProjectPreviewDock = createContext<ProjectLiterature | undefined>(undefined)
+
 export function ProjectPaperMenu({ data, path, close }: { data: ProjectLiterature; path: string; close: () => void }) {
   return (
     <>
@@ -210,6 +220,20 @@ export function ProjectPaperMenu({ data, path, close }: { data: ProjectLiteratur
       >
         {t("作为项目文献打开")}
       </Button>
+      {data.openDock && (
+        <Button
+          variant="ghost"
+          size="inline"
+          role="menuitem"
+          disabled={!!data.progress}
+          onClick={() => {
+            close()
+            void data.openDock?.([path])
+          }}
+        >
+          {t("在文献坞精读")}
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="inline"
@@ -239,6 +263,11 @@ export function ProjectPaperActions({ data }: { data: ProjectLiterature }) {
           <Button variant="outline" size="xs" onClick={() => void data.open(data.selection)}>
             {t("打开所选文献")}
           </Button>
+          {data.openDock && (
+            <Button variant="outline" size="xs" onClick={() => void data.openDock?.(data.selection)}>
+              {t("在文献坞精读")}
+            </Button>
+          )}
           {data.insert && (
             <Button size="xs" variant="ghost" onClick={data.insert}>
               {t("引用路径到会话")}

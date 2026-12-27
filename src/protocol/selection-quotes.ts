@@ -7,7 +7,7 @@ export const SelectionQuoteSchema = z.object({
   source: z.object({
     kind: z.enum(['conversation', 'terminal', 'pdf', 'literature']), label: z.string().min(1).max(200),
     pdf: PdfLocationSchema.optional(),
-    literature: z.object({ paperId: z.string().min(1).max(512), page: z.number().int().nonnegative().max(100_000) }).strict().optional(),
+    literature: z.object({ dockKey: z.string().regex(/^[a-f0-9]{12}$/).optional(), paperId: z.string().min(1).max(512), page: z.number().int().nonnegative().max(100_000) }).strict().optional(),
     sessionId: z.string().min(1).optional(), itemId: z.string().min(1).optional(), terminalId: z.string().min(1).optional(),
   }).strict().refine(source => (source.kind === 'pdf') === !!source.pdf && (source.kind === 'literature') === !!source.literature),
 }).strict()

@@ -234,6 +234,7 @@ export const 坞面板 = {
   笔记本: { id: "notebook", name: "笔记本" },
   路线: { id: "route", name: "分析路线" },
   分析结果: { id: "artifacts", name: "分析结果" },
+  文献: { id: "literature", name: "文献精读" },
   对话: { id: "chat", name: "对话" },
   团队: { id: "team", name: "团队协作" },
   "子 agent": { id: "subagent", name: "子任务" },

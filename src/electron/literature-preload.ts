@@ -1,7 +1,9 @@
 import { receiveProject } from './literature-stream.js'
+import { dockInbox } from './literature-dock.js'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   literatureChannels as channels,
+  type DockRequest,
   type LinkedEvidence,
   type LiteratureBridge,
   type LiteratureOpen,
@@ -33,6 +35,27 @@ const targets = new Set<(t: LiteratureTarget | null) => void>()
 const transfers = new Map<string, ReturnType<typeof receiveProject>>()
 window.addEventListener('pagehide', () => {
   for (const stream of transfers.values()) stream.cancel()
+})
+const inbox = dockInbox()
+ipcRenderer.on(channels.dock, (event: IpcRendererEvent, request: DockRequest) => {
+  const [reply, stream] = event.ports
+  if (!reply) return
+  if (request.op === 'project') {
+    const { id, files } = request.source.projectPapers
+    if (!stream || transfers.has(id) || transfers.size >= 2) {
+      reply.postMessage({ error: '请等待当前项目文献传输完成' })
+      reply.close()
+      stream?.close()
+      return
+    }
+    const reader = receiveProject(stream, files.length, () => transfers.delete(id))
+    transfers.set(id, reader)
+    ipcRenderer.send(channels.dockImport, id, true)
+    inbox.receive(reply, request, () => {
+      reader.cancel()
+      ipcRenderer.send(channels.dockImport, id, false)
+    })
+  } else inbox.receive(reply, request)
 })
 ipcRenderer.on(channels.open, (event: IpcRendererEvent, source: LiteratureOpen) => {
   if (source.projectPapers) {
@@ -68,6 +91,10 @@ ipcRenderer.on(channels.analysisBusy, (_: IpcRendererEvent, busy: boolean) => {
 })
 
 const api: LiteratureBridge = {
+  onDock: inbox.bind,
+  dockChanged(paperId) {
+    if (inbox.watched.has(paperId)) ipcRenderer.send(channels.dockChanged, paperId)
+  },
   onAnalysisBusy(callback) {
     analysisListeners.add(callback)
     callback(analysisBusy)

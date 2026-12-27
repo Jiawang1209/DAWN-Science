@@ -149,8 +149,8 @@ test("坞开得起来也收得回去，**对话全程都在**；那颗按钮两�
   const trigger = page.getByRole("button", { name: "全部面板", exact: true })
   await trigger.click()
   const menu = page.getByRole("menu", { name: "全部面板", exact: true })
-  await expect(menu.getByRole("menuitem")).toHaveCount(11)
-  for (const 名 of ["文件", "对话", "笔记本", "分析结果", "文件变更", "项目概览", "网页"]) {
+  await expect(menu.getByRole("menuitem")).toHaveCount(12)
+  for (const 名 of ["文件", "对话", "笔记本", "分析结果", "文献精读", "文件变更", "项目概览", "网页"]) {
     await expect(menu.getByRole("menuitem", { name: 名, exact: true })).toBeVisible()
   }
   await page.keyboard.press("Escape")

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '@nanostores/react'
+import { useJumpDockSource } from './pdf-reading-context.js'
 import { analysisOptions, ReviewAnalysis } from './literature-evidence.js'
 import type {Cell} from '../protocol/notebook-cells.js'
 import { atom } from 'nanostores'
@@ -36,6 +37,7 @@ interface Entry {
   scope: string
   script?: string | undefined
   item: LiteratureReference
+  dockKey?: string
 }
 
 export function incomingReference(
@@ -64,7 +66,7 @@ export function incomingReference(
 
 /** Keep navigation and drafts untouched on receipt. Only the explicit
  * accept action stages a quote using the existing reversible selection UI. */
-export function acceptLiterature(sessionId: string, item: LiteratureReference) {
+export function acceptLiterature(sessionId: string, item: LiteratureReference, dockKey?: string) {
   if (sessionId !== $activeSessionId.get()) throw Error(t("目标会话已变化，请重新确认"))
   const label = item.title.slice(0, 160) + ' · ' + (item.page ? tf("第 {0} 页", item.page) : t("文献摘要"))
   const image = item.image?.startsWith('data:image/png;base64,')
@@ -74,8 +76,12 @@ export function acceptLiterature(sessionId: string, item: LiteratureReference) {
     sessionId,
     {
       id: crypto.randomUUID(),
-      text: item.text,
-      source: { kind: 'literature', label, literature: { paperId: item.paperId, page: item.page } },
+      text: dockKey ? `[S1 · p.${item.page}](#dawn-ref-${dockKey})\n${item.text}` : item.text,
+      source: {
+        kind: 'literature', label,
+        ...(dockKey ? { sessionId } : {}),
+        literature: { paperId: item.paperId, page: item.page, ...(dockKey ? { dockKey } : {}) },
+      },
     },
     undefined,
     image,
@@ -176,7 +182,7 @@ export function useLiteratureHandoff(
   const accept = (row: Entry) => {
     if (!sessionId) return
     try {
-      acceptLiterature(sessionId, row.item)
+      acceptLiterature(sessionId, row.item, row.dockKey)
       if (row.item.kind === 'quote') remove(row)
       close()
     } catch (error) {
@@ -245,6 +251,22 @@ export function useLiteratureHandoff(
   )
   return {
     origin,
+    fromDock(item: LiteratureReference, dockKey: string) {
+      if (!sessionId || !key || sessionId !== $activeSessionId.get()) throw Error(t("目标会话已变化，请重新确认"))
+      const doc = editor.current(key)
+      const next = incomingReference(inbox.current, key, doc?.id, item)
+      const row = next[0]!
+      row.dockKey = dockKey
+      update(next)
+      if (!doc) {
+        setExpanded(row.id)
+        return false
+      }
+      setPins(old => ({ ...old, [JSON.stringify([key, doc.id])]:row.id }))
+      close()
+      showEditor()
+      return true
+    },
     inbox: current.length ? (
       <>
         <Button
@@ -301,6 +323,7 @@ function ReferencePanel({
   onRemove: () => void
   onClose: () => void
 }) {
+  const jump = useJumpDockSource()
   const place = list.indexOf(row)
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -370,7 +393,7 @@ function ReferencePanel({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => void window.literatureHost?.open({ paperId: item.paperId, page: item.page }).catch(fail)}
+          onClick={() => row.dockKey ? void jump(row.dockKey).then(() => { if (!beside) onClose() }).catch(fail) : void window.literatureHost?.open({ paperId: item.paperId, page: item.page }).catch(fail)}
         >
           {t("回文献原页")}
         </Button>

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { projectPaperLimit } from '../protocol/literature-window.js'
+import { PdfRectSchema } from '../protocol/pdf-reading.js'
+import { PdfOcrResultSchema } from '../protocol/pdf-ocr.js'
 
 const page = z.number().int().nonnegative().max(100_000)
 const paperId = z.string().min(1).max(512)
@@ -45,6 +47,33 @@ export const literatureOpen = z
       ? Object.keys(value).every((key) => key === 'projectPapers' || key === 'origin')
       : value.paperId || (value.base64 && value.page !== 0),
   )
+// Imported PDFs use their SHA-256 fingerprint, PDFs attached to existing
+// bibliography entries keep that record's UUID. Neither form conveys a path.
+export const dockPaperId = z.union([z.uuid(), z.string().regex(/^[a-f0-9]{64}$/)])
+const dockMark = z.object({
+  id: z.uuid(),
+  paperId: dockPaperId,
+  createdAt: z.number().int().nonnegative(),
+  page: page.positive(),
+  kind: z.enum(['note','method','figure','result','highlight','intro','question','translation']),
+  text: z.string().max(1_000_000),
+  note: z.string().max(150_000).optional(),
+  image: z.string().max(6_000_000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/).optional(),
+  rects: z.array(PdfRectSchema).max(1000).optional(),
+}).strict().refine(m => m.text.trim() || m.note?.trim() || m.image)
+export const literatureDock = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('project'),
+    source: z.object({projectPapers, origin:z.uuid().optional()}).strict(),
+  }).strict(),
+  z.object({op:z.literal('read'), paperId:dockPaperId, textOnly:z.boolean(), omitMarks:z.boolean().optional()}).strict(),
+  z.object({op:z.literal('save'), mark:dockMark}).strict(),
+  z.object({
+    op:z.literal('text'), paperId:dockPaperId, page:page.positive(),
+    text:z.string().min(1).max(1_000_000), origin:z.enum(['edited','ocr']),
+    ocr:PdfOcrResultSchema.optional(), before:z.string().max(1_000_000).optional(),
+  }).strict(),
+])
 export const literatureTarget = z
   .object({
     id: z.uuid(),

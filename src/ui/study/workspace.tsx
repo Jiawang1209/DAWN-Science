@@ -7,6 +7,9 @@ import { glossaryPrompt } from './glossary.js'
 import { Citations } from './citations.js'
 import { Discover } from './discover.js'
 import type {
+  DockProject,
+  DockRequest,
+  DockResult,
   LiteratureCatalogEntry,
   LiteratureOpen,
   LiteratureTarget,
@@ -28,7 +31,7 @@ import { StudyLayout } from './layout.js'
 import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
 import { catalogRow, pageCount } from './catalog.js'
 import { useContent } from './use-content.js'
-import { readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
+import { applyDockChange, readDockDocument, readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
 import { buildMaterials, emptyPaper, indexText, studyBibliography } from './model.js'
 import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps, StudyVisual } from './types.js'
 
@@ -82,7 +85,12 @@ export function StudyWorkspace() {
 function Desk({ initial, active }: { initial: Directory; active: () => boolean }) {
   const [rows, list] = useState(initial.papers)
   const catalog = useRef(rows)
-  const [owners, updateMarks] = useState(initial.owners)
+  const [owners, setOwners] = useState(initial.owners)
+  const ownerIndex = useRef(initial.owners)
+  const updateMarks = (change: (rows: Directory['owners']) => Directory['owners']) => {
+    ownerIndex.current = change(ownerIndex.current)
+    setOwners(ownerIndex.current)
+  }
   const received = useRef(initial)
   const indexing = initial.papers.length + initial.owners.length < initial.total || received.current !== initial
   const indexingRef = useRef(indexing)
@@ -138,6 +146,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
   const [returnMark, restore] = useState<StudyMark>()
   const ai = useStudyAI()
   const processing = useRef<Job | null>(null)
+  const dockProject = useRef<string | undefined>(undefined)
   // A single waiting transfer preserves successive explicit project opens
   // while keeping the budget bounded even during a long, paused import.
   const waiting = useRef<LiteratureOpen | null>(null)
@@ -237,17 +246,23 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     put(changes)
     void writeRecords(changes.map((p) => ['papers', p.id, p])).catch(handleError)
   }
+  function changed(id: string) {
+    window.literature?.dockChanged?.(id)
+  }
   function update(p: StudyPaper) {
     const row = { ...p, modified: Date.now() }
     put([row])
-    void writeRecords([['papers', row.id, row]]).catch(handleError)
+    void writeRecords([['papers', row.id, row]]).then(() => changed(row.id)).catch(handleError)
   }
-  function editMark(m: StudyMark, remove = false) {
+  function publishMark(m: StudyMark, remove = false) {
     const owner = { id: m.id, paperId: m.paperId }
     if (!remove) content.rememberMark(owner, m)
     updateMarks((prev) => [...(remove ? [] : [owner]), ...prev.filter((item) => item.id !== m.id)])
+  }
+  function editMark(m: StudyMark, remove = false) {
+    publishMark(m, remove)
     restore(remove ? m : undefined)
-    void writeRecords([['marks', m.id, remove ? null : m]]).catch(handleError)
+    void writeRecords([['marks', m.id, remove ? null : m]]).then(() => changed(m.paperId)).catch(handleError)
   }
   function remember(paperId: string, clip: StudyClip) {
     editMark({ ...clip, id: crypto.randomUUID(), createdAt: Date.now(), paperId })
@@ -337,14 +352,16 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     if (directory) el.setAttribute('webkitdirectory', '')
     el.click()
   }
-  async function runJob(action: (tick: (part: string, firstProjectPaper?: boolean) => Promise<void>, signal: AbortSignal) => Promise<void>) {
+  async function runJob(action: (tick: (part: string, firstProjectPaper?: boolean) => Promise<void>, signal: AbortSignal) => Promise<void>, dockId?: string) {
     if (processing.current) {
+      if (dockId) throw Error(x('请等待文献窗口当前任务结束后重试', 'Wait for the active import'))
       notify(x('请等待当前解析结束后重试', 'Wait for the active import'))
       return
     }
     const job: Job = { abort: new AbortController(), label: '', paused: false }
     const signal = job.abort.signal
     processing.current = job
+    dockProject.current = dockId
     const tick = async (label: string, firstProjectPaper = false) => {
       job.label = label
       setBusy({ label, paused: job.paused })
@@ -364,10 +381,12 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
       signal.throwIfAborted()
       await action(tick, signal)
     } catch (e) {
+      if (dockId) throw e
       if (signal.aborted) notify(x('已停止，已保存完成的内容', 'Stopped, completed items retained'))
       else handleError(e)
     } finally {
       processing.current = null
+      dockProject.current = undefined
       setBusy(undefined)
       const next = waiting.current
       waiting.current = null
@@ -394,7 +413,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     files: (File | { name: string })[],
     link = '',
     n?: number,
-    incoming?: { origin: string | undefined; project?: { group: string; key: string; id: string } },
+    incoming?: { origin: string | undefined; project?: { group: string; key: string; id: string; dock: boolean } },
   ) {
     const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json)$/i.test(f.name))
     if (!choices.length) {
@@ -404,20 +423,21 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
     const project = incoming?.project
     const topic = incoming ? (project?.group ?? '') : nav.topic
     const release = () => { if (project) window.literature?.cancelProject(project.id) }
-    void runJob(async (tick, signal) => {
+    const incomingIds = new Set<string>()
+    const failures: string[] = []
+    return runJob(async (tick, signal) => {
       if (project) signal.addEventListener('abort', release, { once: true })
       const { parsePDF, fingerprint } = await import('./parse.js')
-      const incomingIds = new Set<string>()
       // Open the first usable paper immediately. Completing a long batch must
       // not navigate a second time or reset the reader's page, selection or topic.
       let firstSelection: string[] | undefined
       const include = (id: string) => {
-        if (!firstSelection) setFocus(id)
+        if (!firstSelection && !project?.dock) setFocus(id)
         if (!incoming) {
           if (choices.length === 1) open(id, n)
           return
         }
-        if (incoming.origin) origins.current.set(id, incoming.origin)
+        if (incoming.origin && (!project?.dock || !origins.current.has(id))) origins.current.set(id, incoming.origin)
         if (project && !incomingIds.size) {
           projectTopics.current = { ...projectTopics.current, [project.key]: topic }
           const groups = projectTopics.current
@@ -428,6 +448,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
           }))
         }
         incomingIds.add(id)
+        if (project?.dock) return
         if (project && choices.length > 1 && !firstSelection) {
           firstSelection = [id]
           navigate(v => ({ ...v, topic }))
@@ -468,7 +489,12 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
             if (link && link !== old.id)
               throw Error(x('已有同版 PDF，请核对原题录', 'PDF already linked to another record'))
             const restored = topicRow({ ...old, archived: false })
-            update(restored)
+            if (project?.dock) {
+              if (old.archived || !old.topics?.includes(topic)) {
+                await writeRecords([['papers', old.id, restored]])
+                if (catalog.current.find((p) => p.id === old.id) === old) put([restored])
+              }
+            } else update(restored)
             skipped++
             include(old.id)
             continue
@@ -488,8 +514,15 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
           include(record.id)
         } catch (error) {
           signal.throwIfAborted()
-          handleError(choice.name + ' · ' + message(error))
+          const failure = choice.name + ' · ' + message(error)
+          if (project?.dock) failures.push(failure)
+          else handleError(failure)
         }
+      }
+      if (project?.dock) {
+        if (!incomingIds.size) throw Error(failures[0] || x('未能解析文献', 'No papers could be parsed'))
+        if (failures.length) problem((prev) => [...prev, ...failures])
+        return
       }
       if (firstSelection && incomingIds.size > 1) {
         const ids = [...incomingIds]
@@ -507,7 +540,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
       }
       if (count + skipped)
         notify(x('已导入 ' + count + ' 篇，复用 ' + skipped + ' 篇', 'Imported ' + count + ' · reused ' + skipped))
-    }).finally(release)
+    }, project?.dock ? project.id : undefined).finally(release).then(() => [...incomingIds])
   }
   function receiveCatalog(rows: LiteratureCatalogEntry[]) {
     discover(undefined)
@@ -613,11 +646,35 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
           const next = indexText(original, pg.page, pg.text, 'ocr', pg.ocr)
           put([next])
           await writeRecords([['papers', id, next]])
+          changed(id)
         },
       )
       notify(x('本机识别已完成', 'Local OCR complete'))
     })
   }
+  function importProject({ projectPapers: { label, key, files, id }, origin }: DockProject, dock: boolean) {
+    const base = x('项目 · ', 'Project · ') + label
+    const existing = projectTopics.current[key]
+    const used = new Set([...nav.topics, ...Object.values(projectTopics.current)])
+    let group = existing ?? base
+    for (let n = 2; !existing && used.has(group); n++) group = base + ' (' + n + ')'
+    return ingest(files, '', undefined, { origin, project: { group, key, id, dock } })
+  }
+  const onDock = useRef<(request: DockRequest) => Promise<DockResult>>(async () => {})
+  onDock.current = async (request) => {
+    if (request.op === 'project') return importProject(request.source, true)
+    if (request.op === 'read') return readDockDocument(request.paperId, request.omitMarks ? undefined : ownerIndex.current, request.textOnly)
+    const updated = await applyDockChange(request)
+    if (request.op === 'save') publishMark(request.mark)
+    else if (updated) put([updated])
+  }
+  useEffect(() => {
+    if (indexing) return
+    return window.literature?.onDock?.(
+      (request) => onDock.current(request),
+      (id) => { if (dockProject.current === id) processing.current?.abort.abort() },
+    )
+  }, [indexing])
   const onOpen = useRef<(item: LiteratureOpen) => void>(() => {})
   onOpen.current = (item) => {
     if (processing.current && (item.base64 || item.projectPapers)) {
@@ -631,13 +688,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
       return
     }
     if (item.projectPapers) {
-      const { label, key, files } = item.projectPapers
-      const base = x('项目 · ', 'Project · ') + label
-      const existing = projectTopics.current[key]
-      const used = new Set([...nav.topics, ...Object.values(projectTopics.current)])
-      let group = existing ?? base
-      for (let n = 2; !existing && used.has(group); n++) group = base + ' (' + n + ')'
-      ingest(files, '', undefined, { origin: item.origin, project: { group, key, id: item.projectPapers.id } })
+      void importProject({ projectPapers: item.projectPapers, origin: item.origin }, false)
     } else if (item.base64) {
       const filename = (item.path ?? '').split(/[/\\]/).pop() || 'paper.pdf'
       ingest(
@@ -699,7 +750,12 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
         }
       },
       onText: (n, text, origin, result) => {
-        update(indexText(p, n, text, origin, result))
+        void applyDockChange({
+          op: 'text', paperId: p.id, page: n, text, origin, ocr: result, before: p.pages[n - 1]?.text,
+        }).then((updated) => {
+          if (updated) put([updated])
+          changed(p.id)
+        }).catch(handleError)
       },
       onApply: (clip, plan, procedure) => {
         stage({
@@ -1145,6 +1201,7 @@ function Desk({ initial, active }: { initial: Directory; active: () => boolean }
               if (expected) {
                 const updated = updatedVersion(preview.source, preview, fields)
                 await writeRecords([['papers', updated.id, updated]])
+                changed(updated.id)
                 if (catalog.current.find((p) => p.id === updated.id) === expected) put([updated])
                 else
                   notify(

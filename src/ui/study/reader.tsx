@@ -20,6 +20,7 @@ import { PdfOutline } from '../pdf-outline.js'
 import { PdfPage } from '../pdf-page.js'
 import { pageLayout, visiblePages } from '../pdf-reading-model.js'
 import { readPdfSelection } from '../pdf-selection.js'
+import { studyTextLayer } from './structure-fonts.js'
 import { tableSegments } from './visual-tables.js'
 import { visualName } from './visual-sources.js'
 import { citationSpan, locateStudyCitation } from './pdf-locator.js'
@@ -48,7 +49,7 @@ type Panel =
   | 'graphics'
   | 'structure'
 type Visual = NonNullable<StudyReaderProps['focus']>['visual']
-type Location = { page: number; offset: number; quote?: string | undefined; citation?: boolean; visual?: Visual }
+type Location = { page: number; offset: number; quote?: string | undefined; citation?: boolean; visual?: Visual; region?: import('../../protocol/pdf-reading.js').PdfRect | undefined }
 type CitationState =
   | ReturnType<typeof locateStudyCitation>['state']
   | 'abstract'
@@ -102,7 +103,7 @@ function useReaderDocument(pdf: Blob | undefined) {
     setError('')
     if (pdf)
       void import('./reader-document.js')
-        .then(({ openStudyDocument }) => openStudyDocument(pdf, controller.signal))
+        .then(({ openStudyDocument }) => openStudyDocument(pdf, controller.signal, true))
         .then((next) => {
           if (!controller.signal.aborted) setDoc(next)
         })
@@ -118,6 +119,8 @@ function ClipBar({
   clip,
   send,
   apply,
+  onImageQuestion,
+  onExcerpt,
   close,
   paper,
 }: {
@@ -125,6 +128,8 @@ function ClipBar({
   clip: StudyClip
   send: StudyReaderProps['onClip']
   apply: StudyReaderProps['onApply']
+  onImageQuestion: StudyReaderProps['onImageQuestion']
+  onExcerpt: StudyReaderProps['onExcerpt']
   close: () => void
 }) {
   const [note, setNote] = useState(clip.note ?? '')
@@ -195,6 +200,13 @@ function ClipBar({
           <Button size="sm" variant="ghost" disabled={!!clip.image && !caption.trim()} onClick={() => submit('ask')}>
             {clip.image ? l('问图注', 'Ask about caption') : l('提问', 'Ask')}
           </Button>
+          {clip.image && onImageQuestion && [false,true].map(formula=>
+            <Button key={String(formula)} size="sm" variant="ghost" onClick={()=>{
+              onImageQuestion({...clip,text:caption.trim()||(formula?l('公式截图','Equation crop'):l('图表截图','Figure crop'))},formula)
+              close()
+            }}>{formula?l('识别公式','Read equation'):l('带图提问','Ask with image')}</Button>
+          )}
+          {!clip.image && onExcerpt && <Button size="sm" variant="ghost" onClick={()=>{onExcerpt(clip);close()}}>{l('摘录','Excerpt')}</Button>}
           {clip.image && (
             <Button size="sm" variant="ghost" onClick={() => showPlot(true)}>
               {l('曲线取点', 'Read plotted values')}
@@ -293,7 +305,7 @@ export function StudyReader(props: StudyReaderProps) {
   return <ReaderPane key={props.paper.id} {...props} />
 }
 
-function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus }: StudyReaderProps) {
+function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask, focus, onImageQuestion, onExcerpt }: StudyReaderProps) {
   const { doc, error } = useReaderDocument(pdf)
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
@@ -356,7 +368,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     const selection = window.getSelection()
     if (selection?.anchorNode && viewport.current?.contains(selection.anchorNode)) selection.removeAllRanges()
   }
-  const go = (n: number, quote?: string, offset = 0, record = true, citation = false, visual?: Visual) => {
+  const go = (n: number, quote?: string, offset = 0, record = true, citation = false, visual?: Visual, region?: Location['region']) => {
     const next = pageNumber(n, current, count)
     if (record) {
       history.current.updateCurrent(active.current, position.current)
@@ -364,7 +376,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
     }
     active.current = next
     position.current = offset
-    const location = { page: next, quote, offset, citation, visual }
+    const location = { page: next, quote, offset, citation, visual, region }
     setCitation(undefined)
     pending.current = location
     setTarget(location)
@@ -405,7 +417,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
         setSearch(false)
         // Keep editing panels mounted, but dismiss overlays obscuring the PDF.
         setPanel((p) => (p && ['outline', 'pages', 'figures', 'references', 'graphics'].includes(p) ? undefined : p))
-        go(focus.page, focus.text, 0, true, true, focus.visual)
+        go(focus.page, focus.text, 0, true, true, focus.visual, focus.region)
         return
       }
       const figure = marks.find(
@@ -471,7 +483,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
         ? locatedVisual?.result
         : undefined
     : undefined
-  const region = match?.rect
+  const region = match?.rect ?? target?.region
   const switchPart = (delta: number) => {
     const part = parts[partIndex + delta]
     if (!part || !visual) return
@@ -512,7 +524,8 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
       const result = locateStudyCitation(layer, onCaptionPage ? (target.quote ?? '') : '', rows.get(target.page))
       // Re-mounting an overscan page must not pull the reader back to a past citation.
       if (active.current !== target.page) return result.rects
-      if (visual && region) setCitation(visual.kind === 'figure' ? 'figure-body' : 'table-body')
+      if (target.region && !visual) setCitation('region')
+      else if (visual && region) setCitation(visual.kind === 'figure' ? 'figure-body' : 'table-body')
       else if (visual && verified && locatedVisual?.target !== target) setCitation('locating')
       else if (visual && !visual.row && visual.page === target.page && result.rects.length) setCitation('caption')
       else setCitation(result.kind ?? result.state)
@@ -1024,6 +1037,7 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
                 const ocrLayer = parsed?.origin === 'ocr' ? parsed.ocr : undefined
                 return (
                   <PdfPage
+                    textSource={studyTextLayer}
                     key={n}
                     page={n}
                     doc={doc}
@@ -1154,6 +1168,8 @@ function ReaderPane({ paper, pdf, page, marks, onPage, onApply, onClip, onText, 
             paper={paper}
             clip={selection}
             apply={onApply}
+            onImageQuestion={onImageQuestion}
+            onExcerpt={onExcerpt}
             send={onClip}
             close={closeSelection}
           />

@@ -145,6 +145,7 @@ export async function previewCrops(
   sources: Material[],
   signal: AbortSignal,
   papers: StudyPaper[] = [],
+  loadFile: (id: string) => Promise<Blob | undefined> = id => readOne('files', id),
 ): Promise<PaperCrop[]> {
   const targets = sources.filter((s) => s.visual).slice(0, 2)
   if (!targets.length) return []
@@ -159,7 +160,7 @@ export async function previewCrops(
     const scoped = new AbortController()
     const current = AbortSignal.any([signal, scoped.signal, AbortSignal.timeout(12000)])
     try {
-      const blob = await readOne('files', id)
+      const blob = await loadFile(id)
       if (!blob) continue
       const doc = await openStudyDocument(blob, current)
       const paper = papers.find((p) => p.id === id)

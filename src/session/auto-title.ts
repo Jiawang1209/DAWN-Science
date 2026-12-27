@@ -1,3 +1,4 @@
+import { splitStudyQuestion } from "../protocol/study-question.js"
 import { arrangementRequestContent } from "../protocol/task-arrangement.js"
 import { deriveSessionTitle } from "./title.js"
 
@@ -44,7 +45,9 @@ export class AutoSessionTitles {
 
   start(id: string, text: string): void {
     if (this.disposed) return
-    text = arrangementRequestContent(text) ?? text
+    const paper = splitStudyQuestion(text)
+    // No excerpts, model instructions or opaque link IDs in the title request.
+    text = paper ? paper.question.trim() || "文献参考" : arrangementRequestContent(text) ?? text
     const r = this.ports.get(id)
     if (!r || r.title || this.pending.has(id) || !text.trim()) return
     const summarize = !!this.ports.ask && (this.ports.canSummarize?.(id) ?? true)

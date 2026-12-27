@@ -23,6 +23,15 @@ describe('workbench study references', () => {
     expect(draftOf('A')).toBe('my unsent text')
     expect($selectionQuotes.get()).toEqual({})
   })
+  it('keeps a paper link when quoting an IDE pin from the conversation dock', () => {
+    $activeSessionId.set('A')
+    const dockKey = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+    acceptLiterature('A', excerpt, dockKey)
+    const quote = $selectionQuotes.get().A![0]!
+    expect(quote.source.literature).toEqual({ paperId: 'p1', page: 7, dockKey })
+    expect(quote.source.sessionId).toBe('A')
+    expect(quote.text).toBe(`[S1 · p.7](#dawn-ref-${dockKey})\n` + excerpt.text)
+  })
   it('distinguishes an abstract from any physical page', () => {
     $activeSessionId.set('A')
     acceptLiterature('A', {...excerpt, page:0})

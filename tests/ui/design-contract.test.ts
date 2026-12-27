@@ -25,7 +25,9 @@ const UI_DIR = join(import.meta.dirname, "../../src/ui")
 
 const source = (f: string) => readFileSync(join(UI_DIR, f), "utf8")
 // 按实际入口顺序检查所有全局样式，新增的分区文件也必须遵守相同的颜色和类名约束。
-const styleFiles = [...source("main.tsx").matchAll(/^import "\.\/([^"]+\.css)"/gm)].map(match => match[1]!)
+const styleFiles = ["main.tsx", "study-dock.tsx"].flatMap(entry =>
+  [...source(entry).matchAll(/^import ["']\.\/([^"']+\.css)["']/gm)].map(match => match[1]!)
+)
 const styles = styleFiles.map(source).join("\n")
 const read = (f: string) => f === "styles.css" ? styles : source(f)
 const tsxFiles = () => readdirSync(UI_DIR).filter((f) => f.endsWith(".tsx"))

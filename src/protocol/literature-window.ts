@@ -1,6 +1,7 @@
 import type { LiteratureReport, LiteratureSource } from '../literature/model.js'
 export type { LiteratureReport } from '../literature/model.js'
 import type { PdfOcrResult } from './pdf-ocr.js'
+import type { StudyMark, StudyPaper } from './study-document.js'
 
 /** Only the displayed label and a short-lived opaque token cross the window
  * boundary. Never expose session ids, credentials, paths or live editor state. */
@@ -96,7 +97,27 @@ export type LiteratureModels = {
   effective: LiteratureModel | null
   revision: string
 }
+export type DockProject = { projectPapers: ProjectPapers; origin?: string | undefined }
+export type DockDocument = { paper: StudyPaper; marks: StudyMark[]; pdf: Uint8Array<ArrayBuffer> }
+/** Each operation has a fresh, single-use reply port. No library enumeration,
+ * file paths or active session identifiers cross the partition boundary. */
+export type DockRequest =
+  | { op: 'project'; source: DockProject }
+  | { op: 'read'; paperId: string; textOnly: boolean; omitMarks?: boolean | undefined }
+  | { op: 'save'; mark: StudyMark }
+  | {
+      op: 'text'
+      paperId: string
+      page: number
+      text: string
+      origin: 'ocr' | 'edited'
+      ocr?: PdfOcrResult | undefined
+      before?: string | undefined
+    }
+export type DockResult = string[] | DockDocument | void
 export interface LiteratureBridge {
+  onDock(handle: (request: DockRequest) => Promise<DockResult>, stop: (id: string) => void): () => void
+  dockChanged(paperId: string): void
   onAnalysisBusy(callback: (busy: boolean) => void): () => void
   readProject(id: string): Promise<ProjectChunk>
   cancelProject(id: string): void
@@ -128,8 +149,14 @@ export type LiteratureReviewRequest = LiteratureReviewRoute & {
   images: { data: string; mimeType: string }[]
 }
 export interface LiteratureHost {
-  reviewModel(): Promise<LiteratureReviewRoute | null>
-  requestReview(request: LiteratureReviewRequest): Promise<string>
+  openDockProject(source: DockProject, pull: () => Promise<ProjectChunk>): Promise<string[]>
+  dockRead(paperId: string, textOnly?: boolean, marks?: 'omit'): Promise<DockDocument>
+  dockSave(mark: StudyMark): Promise<void>
+  dockText(paperId: string, page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult, before?: string): Promise<void>
+  dockOcr(pngBase64: string): Promise<PdfOcrResult>
+  onDockChanged(callback: (paperId: string) => void): () => void
+  reviewModel(reader?: true): Promise<LiteratureReviewRoute | null>
+  requestReview(request: LiteratureReviewRequest, reader?: true): Promise<string>
   cancelReview(id: string): Promise<void>
   onModelsChanged(callback: () => void): () => void
   setModelContext(sessionId: string | null): Promise<void>
@@ -154,6 +181,9 @@ declare global {
 export const literatureChannels = {
   open: 'dawn:literature:open',
   project: 'dawn:literature:project',
+  dock: 'dawn:literature:dock',
+  dockChanged: 'dawn:literature:dockChanged',
+  dockImport: 'dawn:literature:dockImport',
   columns: 'dawn:literature:columns',
   evidence: 'dawn:literature:evidence',
   catalog: 'dawn:literature:catalog',

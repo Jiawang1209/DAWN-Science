@@ -8,7 +8,7 @@ import {PdfRegionSelector,type PdfRegion} from './pdf-region-selector.js'
 import {locatePdfText} from './pdf-selection.js'
 import {t,tf} from './i18n/index.js'
 
-type PageProps={locateEvidence?:((layer:HTMLElement)=>PdfRect[])|undefined;onTextNavigate?:((text:string,offset:number)=>void)|undefined;ocr?:PdfOcrResult|undefined;crop?:boolean;region?:PdfRect|undefined;onRegion?:(region:PdfRegion)=>void;onRegionError?:(error:string)=>void;doc:PDFDocumentProxy;page:number;scale:number;width:number;height:number;annotations:readonly PdfAnnotation[];query?:string|undefined;querySequence?:number|undefined;onLocated?:(state:'found'|'partial'|'missing')=>void;onSize:(page:number,width:number,height:number)=>void}
+type PageProps={textSource?: (page:PDFPageProxy)=>ReturnType<PDFPageProxy['getTextContent']>;locateEvidence?:((layer:HTMLElement)=>PdfRect[])|undefined;onTextNavigate?:((text:string,offset:number)=>void)|undefined;ocr?:PdfOcrResult|undefined;crop?:boolean;region?:PdfRect|undefined;onRegion?:(region:PdfRegion)=>void;onRegionError?:(error:string)=>void;doc:PDFDocumentProxy;page:number;scale:number;width:number;height:number;annotations:readonly PdfAnnotation[];query?:string|undefined;querySequence?:number|undefined;onLocated?:(state:'found'|'partial'|'missing')=>void;onSize:(page:number,width:number,height:number)=>void}
 const activePages=new WeakMap<PDFDocumentProxy,Set<number>>()
 const pageCaches=new WeakMap<PDFDocumentProxy,Map<number,PDFPageProxy>>()
 function keepPage(doc:PDFDocumentProxy,page:PDFPageProxy){
@@ -18,7 +18,7 @@ function keepPage(doc:PDFDocumentProxy,page:PDFPageProxy){
  return cache.size
 }
 const NO_ANNOTATIONS:readonly PdfAnnotation[]=[]
-export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotations=NO_ANNOTATIONS,crop,region,ocr,onRegion,onRegionError,query,querySequence,onLocated,onSize,onTextNavigate,locateEvidence}:PageProps){
+export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotations=NO_ANNOTATIONS,crop,region,ocr,onRegion,onRegionError,query,querySequence,onLocated,onSize,onTextNavigate,locateEvidence,textSource}:PageProps){
  const canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null)
  const [paintedAt,setPaintedAt]=useState<{doc:PDFDocumentProxy;page:number;scale:number}>(),[error,setError]=useState(''),[located,setLocated]=useState<PdfRect[]>([]),[textReady,setTextReady]=useState(0)
  const painted=paintedAt?.doc===doc&&paintedAt.page===page&&paintedAt.scale===scale
@@ -50,7 +50,9 @@ export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotati
    container.style.setProperty('--total-scale-factor',String(scale));container.style.setProperty('--scale-factor',String(scale))
    const {TextLayer}=await import('pdfjs-dist')
    if(!alive)return
-   layer=new TextLayer({textContentSource:pdfPage.streamTextContent(),container,viewport})
+   const textContentSource=textSource?await textSource(pdfPage):pdfPage.streamTextContent()
+   if(!alive)return
+   layer=new TextLayer({textContentSource,container,viewport})
    await Promise.all([rendered,layer.render()])
    if(!alive)return
    const range=document.createRange()
@@ -65,7 +67,7 @@ export const PdfPage=memo(function PdfPage({doc,page,scale,width,height,annotati
    if(!alive&&!activePages.get(doc)?.has(page))loaded?.cleanup()
   })
   return()=>{alive=false;draw?.cancel();layer?.cancel()}
- },[doc,page,scale,onSize])
+ },[doc,page,scale,onSize,textSource])
  useEffect(()=>{
   if(!painted||!text.current)return
   if(!query&&!locateEvidence){setLocated([]);return}

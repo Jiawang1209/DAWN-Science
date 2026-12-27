@@ -251,6 +251,10 @@ it('applies library filters before the requested result cap', () => {
 it('repairs legacy mathematical glyphs only under matching font and advance, keeping real digits unchanged', async () => {
   const minus = { ...span('2', 60, 610, 10), width: 8.33, fontName: 'symbol' }
   expect(glyphText(minus, 'XYZABC+AdvP7DA6')).toBe('−')
+  const division = { ...minus, str: '=', width: 5, height: 10 }
+  expect(glyphText(division, 'NGAECN+AdvP4C4E51')).toBe('/')
+  expect(glyphText({ ...division, width: 6 }, 'AdvP4C4E51')).toBe('=')
+  expect(glyphText(division, 'Times')).toBe('=')
   expect(glyphText(minus, 'AdvP40319B')).toBe('2')
   expect(glyphText({ ...minus, width: 5 }, 'AdvP7DA6')).toBe('2')
   expect(glyphText({ ...minus, str: '6' }, 'AdvP3D3256')).toBe('±')

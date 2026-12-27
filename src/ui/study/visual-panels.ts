@@ -126,6 +126,42 @@ function layout(labels: Map<string, Point | null>, caption: string, xs: number[]
   return answer
 }
 
+// A small "(f)" can be read as "(1)" or a second "(D)". The brackets
+// still locate a printed marker, but never assign that cell a letter.
+// Require an explicit, complete caption and a matching grid of markers.
+function verifiedSibling(lines: Line[], bounds: PdfRect, caption: string, index: number, xs: number[], ys: number[]) {
+  const keys = new Set(
+    Array.from(
+      caption
+        .normalize('NFKC')
+        .toLowerCase()
+        .matchAll(/\(([a-z])\)/g),
+      (m) => m[1]!,
+    ),
+  )
+  if (keys.size < 4 || index >= keys.size || [...alphabet.slice(0, keys.size)].some((k) => !keys.has(k))) return
+  // A short axis stroke can precede a label on the same OCR line.
+  const labels = lines.flatMap((line) => {
+    if ((line.confidence ?? 1) < 0.65) return []
+    const value = line.text.trim().normalize('NFKC')
+    const tag = /^(?:[_−–-]\s*)?(\([a-z0-9]\))$/i.exec(value)?.[1]
+    return tag ? [{ ...line, text: tag }] : []
+  })
+  if (labels.length !== keys.size) return
+  const known = markers(labels, bounds)
+  const target = known.get(alphabet[index]!)
+  if (!target || [...keys].filter((k) => !known.get(k)).length > 2) return
+  // Use temporary IDs only to verify positions, preserving repeated
+  // symbols as separate cells. The requested label itself must be unique.
+  const numbered = markers(
+    labels.map((l, i) => ({ ...l, text: '(' + alphabet[i] + ')' })),
+    bounds,
+  )
+  const grid = layout(numbered, caption, xs, ys)
+  if (grid?.length !== keys.size) return
+  return grid.find((cell) => inside(cell, target.x, target.y))
+}
+
 // The local OCR bridge may still be busy after navigation. Release the
 // temporary canvas immediately; a late result must never update the reader.
 async function readLabels(pending: Promise<PdfOcrResult>, signal: AbortSignal) {
@@ -218,7 +254,9 @@ export async function locateVisualPanel(
         boxes = layout(markers(lines, rect), caption, xs, ys)
       }
     }
-    if (!boxes && typeof window !== 'undefined' && window.literature?.ocr) {
+    const recognise = typeof window !== 'undefined' && (window.literature?.ocr ?? window.literatureHost?.dockOcr)
+    let verified: PdfRect | undefined
+    if (!boxes && recognise) {
       // Raster labels never appear in getTextContent(). Only the user's
       // requested figure goes to DAWN's on-device OCR, never to a provider.
       ctx.fillStyle = 'white'
@@ -228,22 +266,23 @@ export async function locateVisualPanel(
       ctx.fillRect(W + pad, 0, pad, canvas.height)
       const png = canvas.toDataURL('image/png').split(',')[1]
       if (png && png.length <= 6_000_000) {
-        const result = await readLabels(window.literature.ocr(png), signal)
+        const result = await readLabels(recognise(png), signal)
         signal.throwIfAborted()
         const dx = pad / canvas.width,
           dy = pad / canvas.height
-        boxes = layout(markers(result.lines, [dx, dy, 1 - dx, 1 - dy]), caption, xs, ys)
+        const bounds: PdfRect = [dx, dy, 1 - dx, 1 - dy]
+        boxes = layout(markers(result.lines, bounds), caption, xs, ys)
+        if (!boxes) verified = verifiedSibling(result.lines, bounds, caption, index, xs, ys)
       }
     }
-    if (!boxes) return
-    const absolute = boxes.map(
-      ([a, b, c, d]): PdfRect => [
-        rect[0] + a * width(rect),
-        rect[1] + b * height(rect),
-        rect[0] + c * width(rect),
-        rect[1] + d * height(rect),
-      ],
-    )
+    const toPage = ([a, b, c, d]: PdfRect): PdfRect => [
+      rect[0] + a * width(rect),
+      rect[1] + b * height(rect),
+      rect[0] + c * width(rect),
+      rect[1] + d * height(rect),
+    ]
+    if (!boxes) return verified && toPage(verified)
+    const absolute = boxes.map(toPage)
     if (!ocr) last.set(doc, { key, boxes: absolute })
     return absolute[index]?.slice() as PdfRect | undefined
   } catch {

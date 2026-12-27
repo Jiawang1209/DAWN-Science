@@ -162,7 +162,7 @@ test.describe("子 agent 看得见", () => {
     const trigger = 坞(page).getByRole("button", { name: "全部面板", exact: true })
     await trigger.click()
     const menu = 坞(page).getByRole("menu", { name: "全部面板", exact: true })
-    await expect(menu.getByRole("menuitem")).toHaveCount(11)
+    await expect(menu.getByRole("menuitem")).toHaveCount(Object.keys(坞面板).length)
     for (const { name } of Object.values(坞面板)) {
       await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible()
     }

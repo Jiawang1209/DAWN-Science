@@ -1,4 +1,4 @@
-import { ProjectPaperActions, ProjectPaperMenu, useProjectLiterature, type ProjectLiterature } from "./project-literature.js"
+import { ProjectPreviewDock, ProjectPaperActions, ProjectPaperMenu, useProjectLiterature, type ProjectLiterature } from "./project-literature.js"
 import { useDockActions, type ManageEntry } from "./file-dock-actions.js"
 import { ButtonHintLayer } from "./topbar.js"
 import { DockIcon } from "./dock-icons.js"
@@ -1523,6 +1523,7 @@ export function FilesView({
         /> : null}
       </div>
       {previewOpen ? <section className="file-preview">
+        <ProjectPreviewDock.Provider value={papers}>
         <FilePreview
           reportAction={readingExpanded && previewingReport && report ? <PublishAnalysis key={report.scope} {...report} /> : null}
           path={selected}
@@ -1542,6 +1543,7 @@ export function FilesView({
           {...(onDelete && (!selected || canModifyPath?.(selected) !== false) ? { onDelete } : {})}
           {...(进废纸篓 === undefined ? {} : { 进废纸篓 })}
         />
+        </ProjectPreviewDock.Provider>
       </section> : null}
       {/** 传输固定在面板底部并独立于预览；没有选中文件、收起预览时也能查看任务。 */}
       {directoryTransfers ? <div className="files-transfers">{directoryTransfers}</div> : null}

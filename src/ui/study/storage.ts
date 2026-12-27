@@ -1,4 +1,6 @@
-import { catalogRow, withStoredText, yieldToAnalysis } from './catalog.js'
+import { catalogRow, pageCount, withStoredText, yieldToAnalysis } from './catalog.js'
+import type { DockDocument, DockRequest } from '../../protocol/literature-window.js'
+import { indexText } from './model.js'
 import type { StudyMark, StudyPaper } from './types.js'
 import type { Material } from './model.js'
 
@@ -149,6 +151,68 @@ export async function readOne<K extends keyof Tables>(key: K, id: string) {
     query.onsuccess = () => resolve(query.result)
   })
 }
+/** Read only this paper and its marks. The directory already knows the
+ * owner of every mark. Queries, crop previews and citation jumps omit the
+ * owner list so they never read or transfer the reader's image notes. */
+export async function readDockDocument(paperId: string, owners: MarkOwner[] | undefined, textOnly: boolean): Promise<DockDocument> {
+  const db = await database()
+  const stores = ['papers']
+  if (owners) stores.push('marks')
+  if (!textOnly) stores.push('files')
+  const tx = db.transaction(stores)
+  const marks = owners && tx.objectStore('marks')
+  const [record, saved, blob] = await Promise.all([
+    result<StudyPaper | undefined>(tx.objectStore('papers').get(paperId)),
+    marks && owners
+      ? Promise.all(owners.filter(m => m.paperId === paperId).map(m => result<StudyMark | undefined>(marks.get(m.id))))
+      : Promise.resolve<(StudyMark | undefined)[]>([]),
+    textOnly ? undefined : result<Blob | undefined>(tx.objectStore('files').get(paperId)),
+  ])
+  if (!record?.hasPdf || (!textOnly && !blob)) throw Error('本地文献库中未找到该版本的 PDF')
+  // Do not copy other sessions' handoffs or prior parsing revisions.
+  const { priorLayout, edits, transfers, ...paper } = record
+  return {
+    paper,
+    marks: saved.filter((m): m is StudyMark => m?.paperId === paperId).sort((a,b) => b.createdAt - a.createdAt),
+    pdf: blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array(0),
+  }
+}
+
+/** Commit against the current IDB version in a single transaction. A second
+ * window cannot overwrite an existing mark, or an intervening correction. */
+export async function applyDockChange(request: Extract<DockRequest, {op:'save'|'text'}>) {
+  const db = await database()
+  return new Promise<StudyPaper | undefined>((resolve, reject) => {
+    let updated: StudyPaper | undefined
+    const adding = request.op === 'save'
+    const tx = db.transaction(adding ? ['catalog','marks','owners'] : ['papers','catalog'], 'readwrite')
+    tx.oncomplete = () => resolve(updated)
+    tx.onabort = () => reject(tx.error ?? Error('保存文献标注失败'))
+    const id = adding ? request.mark.paperId : request.paperId
+    const get = tx.objectStore(adding ? 'catalog' : 'papers').get(id)
+    get.onsuccess = () => {
+      try {
+        const paper: StudyPaper | undefined = get.result
+        const page = adding ? request.mark.page : request.page
+        if (!paper?.hasPdf || page < 1 || page > pageCount(paper)) throw Error('未找到文献原页')
+        if (adding) {
+          tx.objectStore('marks').add(request.mark, request.mark.id)
+          tx.objectStore('owners').add(markOwner(request.mark), request.mark.id)
+        } else {
+          if (request.before !== undefined && paper.pages[page - 1]?.text !== request.before)
+            throw Error('本页文字已经变化，请刷新后再校正')
+          updated = indexText(paper, page, request.text, request.origin, request.ocr)
+          tx.objectStore('papers').put(updated, id)
+          tx.objectStore('catalog').put(catalogRow(updated), id)
+        }
+      } catch (error) {
+        tx.abort()
+        reject(error)
+      }
+    }
+  })
+}
+
 type Entry = { [K in keyof Tables]: [K, string, Tables[K] | null] }[keyof Tables]
 /** PDF and its catalog record are one atomic operation. All writes originate in the sole study window. */
 export async function writeRecords(entries: Entry[]) {

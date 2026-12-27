@@ -10,6 +10,8 @@ it("分类导航覆盖所有可切换面板，保留显示顺序并排除独立�
 it("收窄时优先保留各组入口，切换到隐藏项只替换同组的低优先级项", () => {
   expect(fitDockTabs(5, "files")).toEqual(["files", "notebook", "artifacts", "team", "overview"])
   expect(fitDockTabs(5, "route")).toEqual(["files", "notebook", "route", "team", "overview"])
+  expect(fitDockTabs(5, "literature")).toEqual(["files", "notebook", "literature", "team", "overview"])
+  expect(fitDockTabs(11, "files")).toEqual(dockTabOrder.filter(tab => tab !== "literature"))
   expect(fitDockTabs(5, "chat")).toEqual(["files", "notebook", "artifacts", "chat", "overview"])
   expect(fitDockTabs(3, "web")).toEqual(["files", "team", "web"])
 })

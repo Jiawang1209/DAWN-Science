@@ -6,7 +6,7 @@ test("浅色和深色下工具栏与菜单同组同色，切换面板时只有�
   await 在项目里开会话(page)
   await 进坞(page, "文件")
   const header = page.locator(".right-dock .dock-head")
-  await expect(header.getByRole("tab")).toHaveCount(11)
+  await expect(header.getByRole("tab")).toHaveCount(Object.keys(坞面板).length)
   for (const theme of ["light", "dark"]) {
     await page.evaluate(theme => {
       document.documentElement.classList.remove("dawn-light", "dawn-dark")
@@ -56,9 +56,9 @@ test("全部面板按用途分组，切换后高亮对应图标，关闭重开�
   await expect(trigger).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByRole("tooltip").filter({ hasText: "团队协作" })).toHaveCount(0)
   await expect(menu.getByRole("group")).toHaveCount(3)
-  await expect(menu.getByRole("menuitem")).toHaveCount(11)
+  await expect(menu.getByRole("menuitem")).toHaveCount(Object.keys(坞面板).length)
   const groups = {
-    研究工作: ["文件", "笔记本", "路线", "分析结果"],
+    研究工作: ["文件", "笔记本", "路线", "分析结果", "文献"],
     对话与协作: ["对话", "团队", "子 agent", "Bot"],
     项目与参考: ["概览", "审阅", "网页"],
   } as const
@@ -76,7 +76,7 @@ test("全部面板按用途分组，切换后高亮对应图标，关闭重开�
   await expect(menu).toHaveCount(0)
   await expect(trigger).toBeFocused()
   await expect(trigger).toHaveAttribute("aria-expanded", "false")
-  for (const label of ["分析结果", "审阅", "概览", "网页", "子 agent", "团队", "对话"] as const) {
+  for (const label of ["分析结果", "文献", "审阅", "概览", "网页", "子 agent", "团队", "对话"] as const) {
     await trigger.click()
     await menu.getByRole("menuitem", { name: 坞面板[label].name, exact: true }).click()
     await expect(menu).toHaveCount(0)

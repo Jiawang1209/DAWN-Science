@@ -24,6 +24,13 @@ function setup() {
 const prompt = "现在500米8月的数据偏差比较大，请帮我检查输入数据、过滤规则，并进行校正。".repeat(3)
 
 describe("自动概括会话标题", () => {
+  it("用文献问题命名，生成标题时不附论文材料", () => {
+    const c = setup()
+    c.titles.start("a", "<!-- dawn-study-sources -->\n> [S1](#dawn-ref-123456789abc) sensitive paper\n<!-- /dawn-study-sources -->\n\n比较碳储量")
+    expect(c.get("a")?.title).toBe("比较碳储量")
+    expect(JSON.stringify(c.ask.mock.calls)).not.toContain("sensitive paper")
+    c.titles.dispose()
+  })
   it("用任务目标命名四角色会话，隐藏自动安排的系统说明", () => {
     const c = setup()
     c.titles.start("a", autoArrangementPrompt("样方生物量均值", "", "four-role"))

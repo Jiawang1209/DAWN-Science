@@ -1,3 +1,4 @@
+import { mathDelimiters } from '../math-delimiters.js'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Element, Root } from 'hast'
 import {
@@ -125,20 +126,6 @@ function InlineCitation({ node }: ExtraProps & Record<string, unknown>) {
 // Only the local KaTeX renderer (trust=false) may generate math markup.
 const rehype = [defaultRehypePlugins.sanitize!, defaultRehypePlugins.harden!, studyCitationPlugin]
 const plugins = { math: createMathPlugin({ singleDollarTextMath: true, errorColor: 'var(--dawn-danger)' }) }
-
-// Some providers return LaTeX delimiters even for a Markdown answer. Preserve
-// fenced scripts and code spans literally. Never change the saved reply.
-function mathDelimiters(text: string) {
-  if (!text.includes('\\[') && !text.includes('\\(')) return text
-  return text.replace(
-    /^( {0,3})(~{3,}|`{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[ \t]*$|(?![\s\S]))|(`+)[^`\n]*?\3|\\\[([\s\S]*?)\\\]|\\\(([^\n]*?)\\\)/gm,
-    (original, _indent, _fence, _ticks, block, inline) => {
-      if (block !== undefined) return '\n$$\n' + block.trim() + '\n$$\n'
-      if (inline !== undefined) return '$' + inline + '$'
-      return original
-    },
-  )
-}
 
 function StudyCode({ code, language }: { code: string; language: string }) {
   const element = useRef<HTMLDivElement>(null)

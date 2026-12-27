@@ -13,7 +13,7 @@ it("图标栏保留可访问名称，四宫格始终包含所有面板，切换�
   }
   const trigger = screen.getByRole("button", { name: "全部面板" })
   fireEvent.click(trigger)
-  expect(screen.getAllByRole("menuitem")).toHaveLength(11)
+  expect(screen.getAllByRole("menuitem")).toHaveLength(12)
   expect(screen.getAllByRole("group")).toHaveLength(3)
   expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "文件" }))
   fireEvent.click(screen.getByRole("menuitem", { name: "文件变更" }))
@@ -21,6 +21,25 @@ it("图标栏保留可访问名称，四宫格始终包含所有面板，切换�
   expect(onClose).not.toHaveBeenCalled()
   expect(screen.queryByRole("menu")).toBeNull()
   expect(document.activeElement).toBe(trigger)
+})
+
+it("文献在研究工作组，末行落单时上下键仍能沿各自列导航", () => {
+  const onPick = vi.fn()
+  render(<RightDock tenant="artifacts" width={480} onWidth={vi.fn()} onPick={onPick} onClose={vi.fn()}><div /></RightDock>)
+  expect(screen.getByRole("tab", { name: "文献" }).dataset.dockGroup).toBe("research")
+  fireEvent.click(screen.getByRole("button", { name: "全部面板" }))
+  const results = screen.getByRole("menuitem", { name: "分析结果" })
+  fireEvent.keyDown(results, { key: "ArrowDown" })
+  const team = screen.getByRole("menuitem", { name: "团队协作" })
+  expect(document.activeElement).toBe(team)
+  fireEvent.keyDown(team, { key: "ArrowLeft" })
+  const chat = screen.getByRole("menuitem", { name: "对话" })
+  expect(document.activeElement).toBe(chat)
+  fireEvent.keyDown(chat, { key: "ArrowUp" })
+  const literature = screen.getByRole("menuitem", { name: "文献精读" })
+  expect(document.activeElement).toBe(literature)
+  fireEvent.click(literature)
+  expect(onPick).toHaveBeenCalledWith("literature")
 })
 
 it("浮动坞中方向键只移动焦点，Esc 先退回四宫格，再关闭坞", () => {

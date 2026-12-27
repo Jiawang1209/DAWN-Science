@@ -93,6 +93,23 @@ it('recognises local raster labels joined to ticks and splits a two-row mirrored
   expect(ocr).toHaveBeenCalledExactlyOnceWith('ZGF3bg==')
 })
 
+it('locates only unambiguous bracketed panels when a sibling is misread on the same raster grid', async () => {
+  const text = 'Figure 5. pH (a), biomass (b), enzymes (c), carbon (d), soil (e), stock (f).'
+  for (const last of ['(D)', '(1)', '(t)']) {
+    const { doc, ocr } = setup([1 / 3, 2 / 3], [0.5])
+    vi.stubGlobal('window', { literatureHost: { dockOcr: ocr } })
+    const lines = ['(a)', '(b)', '_ (c)', '(d)', '(e)', last].map((s, i) =>
+      line(s, 0.08 + (i % 3) * 0.31, i < 3 ? 0.1 : 0.55),
+    )
+    ocr.mockResolvedValue({ engine: 'system', lines })
+    expect(await locateVisualPanel(doc, 1, frame, 'b', text, signal)).toEqual([0.375, 0.25, 0.625, 0.5])
+    expect(await locateVisualPanel(doc, 1, frame, 'f', text, signal)).toBeUndefined()
+    if (last === '(D)') expect(await locateVisualPanel(doc, 1, frame, 'd', text, signal)).toBeUndefined()
+    ocr.mockResolvedValue({ engine: 'system', lines: lines.slice(0, -1) })
+    expect(await locateVisualPanel(doc, 1, frame, 'b', text, signal)).toBeUndefined()
+  }
+})
+
 it('never subdivides a connected plot, an unlabeled split or a partial or ambiguous sequence', async () => {
   const a = native('(a)', 30, 55),
     b = native('(b)', 105, 55)

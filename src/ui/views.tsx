@@ -4,7 +4,7 @@ import { 安全文件名 as 可令牌名 } from '../files/attachment-names.js'
 import { SelectionActions } from './selection-actions.js'
 import { SelectionQuoteCards } from './selection-quote-cards.js'
 import { type SelectionQuote } from '../protocol/selection-quotes.js'
-import {formatConversationSelectionQuotes} from './selection-quote-prompt.js'
+import {formatConversationSelectionQuotes, splitStudyQuestion} from './selection-quote-prompt.js'
 import { $selectionQuotes, $selectionQuoteJump, duplicateStudyImage, selectionQuoteSourceHandled, acknowledgeSelectionQuoteSource, addSelectionQuote, removeSelectionQuote, takeSelectionQuotes, restoreSelectionQuotes, finishSelectionQuotes } from './state/selection-quotes.js'
 import { $plotAttachments, setPlotAttachment, withPlot, splitPlot } from './plot-attachment.js'
 import { originalQuestion } from "./research-rules.js"
@@ -1197,7 +1197,7 @@ export function 房客快捷键(who: 坞房客): string {
   if (who === 'code') return 是Mac ? '⌘⇧L' : 'Ctrl+Shift+L'
   if (who === "review") return 是Mac ? "⌃⇧G" : "Ctrl+Shift+G"
   // **网页、概览、产物、笔记本、对话暂时不给快捷键**：给一个记不住的组合键，等于多一条没人走的路
-  if (who === "route" || who === "bot" || who === "web" || who === "overview" || who === "artifacts" || who === "notebook" || who === "chat" || who === "subagent") return ""
+  if (who === "route" || who === "bot" || who === "web" || who === "overview" || who === "artifacts" || who === "notebook" || who === "chat" || who === "subagent" || who === "literature") return ""
   return 是Mac ? "⌘P" : "Ctrl+P"
 }
 
@@ -6344,6 +6344,7 @@ function TranscriptRowImpl({
   const original = mine ? originalQuestion(item.text) : item.text
   const arranged = mine ? arrangementRequestContent(original) : undefined
   const question = arranged ?? original
+  const studyQuestion = mine ? splitStudyQuestion(original) : undefined
   const linkedPrompt = mine ? splitPlot(item.text) ?? splitLinkedScriptPrompt(item.text) : undefined
 
   /**
@@ -6540,13 +6541,17 @@ function TranscriptRowImpl({
         <AgentMarkdown
           executable={!mine && item.final}
           sourceId={item.id}
-          text={arranged ? `**${isFourRoleRequest(original) ? t("四角色科研协作") : t("自动安排")}**\n\n${arranged}`
+          text={studyQuestion ? studyQuestion.question || t("文献参考") : arranged ? `**${isFourRoleRequest(original) ? t("四角色科研协作") : t("自动安排")}**\n\n${arranged}`
             : mine ? linkedPrompt ? displayRouteMessage(linkedPrompt.instruction) : originalQuestion(displayRouteMessage(item.text)) : item.text}
           streaming={!mine && !item.final}
           {...(mine ? { className: "text" } : {})}
           {...(onOpenWeb ? { onOpenLocal: onOpenWeb } : {})}
         />
         </ChatResultImages.Provider>
+        {studyQuestion && <details className="linked-script-snapshot">
+          <summary>{t("文献参考")}</summary>
+          <AgentMarkdown text={studyQuestion.materials} streaming={false} />
+        </details>}
         {linkedPrompt ? <details className="linked-script-snapshot">
           <summary aria-label={tf("本轮脚本快照：{0}", linkedPrompt.label)}>{tf("本轮脚本快照：{0}", linkedPrompt.label.split(/[\\/]/).pop() || linkedPrompt.label)}</summary>
           <ScriptSnapshot text={linkedPrompt.context} />

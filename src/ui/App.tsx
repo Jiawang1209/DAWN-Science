@@ -301,6 +301,7 @@ type 撤回的话 = { text: string; images?: 退回的图[] }
  *   **那条生产环境唯一走的默认路径从来没被跑过**。见 tests/ui/app-default-client.test.tsx。
  */
 const CodeEditorPanel = lazy(() => import('./code-editor.js').then(module => ({ default: module.CodeEditorPanel })))
+const StudyDock = lazy(() => import('./study-dock.js'))
 
 // A new conversation on the same server starts in the selected project, even after cd.
 // Native context branches inherit both paths on the host instead.
@@ -5932,7 +5933,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     )
   })() : null
   const relocationServer=connections.find(c=>c.id===relocating?.connectionId)
-  return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider client={client} origin={literature.origin} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
+  return (<FolderIssues.Provider value={folderState.issues}><RecoverFolder.Provider value={issue=>{void recoverFolder(issue).catch(fail)}}><PdfReadingProvider onStudyReference={literature.fromDock} client={client} origin={literature.origin} scope={pdfReadingScope} root={ownerWorkspacePath} sessionId={sessionId} onMainAsk={askPdfInMain} onSideAsk={askSelectionInSide} onOpen={path => { if (selectedBrowserPath === path && fileContent?.kind === "pdf") { 点开文件面板(); setFilePreviewOpen(true) } else openBrowserFile(path) }} onError={fail}><>
     {appPage === 'home'  ? <div className="app-shell app-home-shell" inert={向导中 && !跳过向导}>
       <AppHome client={client} projects={projects} connections={connections} onProjectsLoaded={setProjects} ready={ready}
         workspaceMode={dockOpen ? 'terminal' : 'conversation'}
@@ -6952,7 +6953,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onClose={() => floatingTool ? setRightDockTenant("code") : setRightDockOpen(false)}
             onPick={setRightDockTenant}
           >
-            {rightDockTenant === "review" ? (
+            {rightDockTenant === "literature" ? (
+              <Suspense fallback={<Loader label={t("正在打开文献坞")} />}>
+                <StudyDock />
+              </Suspense>
+            ) : rightDockTenant === "review" ? (
               <div className="dock-review">
                 {/**
                   * **「跟 git HEAD 比，改了什么」**（2026-08-18）。

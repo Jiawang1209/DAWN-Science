@@ -6,7 +6,7 @@ export type DockPanel = Exclude<坞房客, "code">
 
 /** 标签、分类菜单共用展示顺序。与偏好存储使用的面板 ID 分开。 */
 export const dockGroups: readonly { id: string; label: string; panels: readonly DockPanel[] }[] = [
-  { id: "research", label: msgid("研究工作"), panels: ["files", "notebook", "route", "artifacts"] },
+  { id: "research", label: msgid("研究工作"), panels: ["files", "notebook", "route", "artifacts", "literature"] },
   { id: "collaboration", label: msgid("对话与协作"), panels: ["chat", "team", "subagent", "bot"] },
   { id: "reference", label: msgid("项目与参考"), panels: ["overview", "review", "web"] },
 ]
@@ -18,6 +18,7 @@ export const dockPanels: Record<DockPanel, { name: string; full?: string; detail
   notebook: { name: msgid("笔记本"), detail: msgid("运行 R 与 Python") },
   route: { name: msgid("路线"), full: msgid("分析路线"), detail: msgid("查看步骤与依赖") },
   artifacts: { name: msgid("分析结果"), detail: msgid("图表、脚本与文档") },
+  literature: { name: msgid("文献"), full: msgid("文献精读"), detail: msgid("阅读、标注并引用到会话") },
   chat: { name: msgid("对话"), detail: msgid("打开侧边会话") },
   team: { name: msgid("团队"), full: msgid("团队协作"), detail: msgid("多智能体编排与复审") },
   subagent: { name: msgid("子 agent"), full: msgid("子任务"), detail: msgid("跟踪已委派的任务") },
@@ -39,7 +40,7 @@ export function dockLabel(who: DockPanel): string {
 // 窄坞先保证每组有一个入口。选择收起的项时，只替换同组最低优先级的图标。
 const priority: readonly DockPanel[] = [
   "files", "team", "overview", "notebook", "artifacts", "chat",
-  "route", "review", "bot", "subagent", "web",
+  "route", "review", "bot", "subagent", "web", "literature",
 ]
 
 export function fitDockTabs(capacity: number, current: DockPanel): DockPanel[] {
@@ -65,9 +66,15 @@ export function useDockTabs(current: DockPanel, head: RefObject<HTMLElement | nu
       const width = row.getBoundingClientRect().width
       const icon = tool.getBoundingClientRect().width
       if (!width || !icon) return
-      const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      const style = getComputedStyle(row)
+      const gap = parseFloat(style.columnGap) || 0
       const separators = (dockGroups.length - 1) * (divider.getBoundingClientRect().width + gap)
-      const count = Math.floor((width + gap - separators) / (icon + gap))
+      // 只在能显示整组时收一点按钮留白，窄坞仍按原尺寸和优先级折叠。
+      const minimum = parseFloat(style.getPropertyValue("--dock-tab-min")) || icon
+      const available = width + gap - separators
+      const count = available >= dockTabOrder.length * (minimum + gap)
+        ? dockTabOrder.length
+        : Math.floor(available / (icon + gap))
       const focused = document.activeElement as HTMLElement | null
       const tab = focused?.dataset.dockTab as DockPanel | undefined
       if (tab && row.contains(focused) && !fitDockTabs(count, current).includes(tab)) {

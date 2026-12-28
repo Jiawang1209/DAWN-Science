@@ -972,3 +972,34 @@ export function LiteratureIcon({ className }: 图标属性 = {}) {
     <path d="M8 4C6 2.7 3.8 2.5 1.5 3v9.5C3.8 12 6 12.2 8 13.5c2-1.3 4.2-1.5 6.5-1V3C12.2 2.5 10 2.7 8 4Zm0 0v9.5" />
   </描边壳>
 }
+
+export function LiteratureFilledIcon({ className }: 图标属性 = {}) {
+  return <壳 {...(className ? { className } : {})}>
+    <path d="M7.35 3.6C5.6 2.6 3.4 2.3 1 2.9v10c2.4-.6 4.6-.3 6.35.7Zm1.3 0C10.4 2.6 12.6 2.3 15 2.9v10c-2.4-.6-4.6-.3-6.35.7Z" />
+  </壳>
+}
+
+export function 概览描边图标({ className }: 图标属性 = {}) {
+  return <描边壳 {...(className ? { className } : {})}>
+    <rect x="1.8" y="8" width="2.4" height="5" rx=".5" />
+    <rect x="6.8" y="2.8" width="2.4" height="10.2" rx=".5" />
+    <rect x="11.8" y="5.5" width="2.4" height="7.5" rx=".5" />
+  </描边壳>
+}
+
+function 分类方格() {
+  return <>
+    <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
+    <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
+    <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
+    <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
+  </>
+}
+
+export function 分类图标(props: 图标属性 = {}) {
+  return <壳 {...props}><分类方格 /></壳>
+}
+
+export function 分类描边图标(props: 图标属性 = {}) {
+  return <描边壳 {...props}><分类方格 /></描边壳>
+}

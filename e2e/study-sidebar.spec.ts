@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import type { Locator } from '@playwright/test'
 import { expect, test, type DawnFixture } from './fixtures.js'
 
 test.use({ dawnOptions: { showHome: true, firstChunkDelayMs: 1800, reply: 'Selected sites [S1].' } })
@@ -46,12 +47,14 @@ test('文献侧栏保留文件导入，合并来源菜单和范围，紧凑布�
   expect(await file.element().evaluate((el: HTMLInputElement) => el.webkitdirectory)).toBe(false)
   await file.setFiles(catalog)
   await expect(study.locator('.study-row-paper')).toHaveCount(3)
-  await expect(side.locator('.side-section-icon')).toHaveCount(0)
+  await expect(side.locator('.side-section-icon')).toHaveCount(3)
+  await expect(side.getByText('还没有专题')).toBeVisible()
   await expect(side.locator('.side-section').getByRole('button', { name: '新建专题' })).toBeVisible()
   await study.getByRole('checkbox', { name: '选择 Meadow' }).check()
   await nav('新建专题').click()
   await study.getByLabel('专题名称').fill('Grass')
   await study.getByRole('button', { name: '创建专题' }).click()
+  await expect(side.getByText('还没有专题')).toHaveCount(0)
   await expect(study.locator('.study-row-paper')).toHaveCount(1)
   await nav('综述').click()
   await nav('文献库').click()
@@ -63,6 +66,12 @@ test('文献侧栏保留文件导入，合并来源菜单和范围，紧凑布�
   await expect(study.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await study.setViewportSize({ width: 800, height: 580 })
   await study.getByRole('button', { name: '展开侧边栏' }).click()
+  const categories = nav('文献分类')
+  await categories.press('Space')
+  await expect(categories).toHaveAttribute('aria-expanded', 'false')
+  await expect(side).toBeVisible()
+  await categories.press('Enter')
+  await expect(categories).toHaveAttribute('aria-expanded', 'true')
   await more.click()
   await expect(menu).toBeInViewport({ ratio: 1 })
   await study.keyboard.press('Escape')
@@ -71,6 +80,54 @@ test('文献侧栏保留文件导入，合并来源菜单和范围，紧凑布�
   await menu.getByRole('menuitem', { name: '手动录入题录' }).click()
   await expect(study.getByRole('dialog')).toBeVisible()
   await expect(side).toBeHidden()
+  expect(dawn.requests).toHaveLength(0)
+})
+
+test('文献分组与会话侧栏对齐，折叠后图标切换，重开窗口单独记住状态', async ({ dawn }) => {
+  const { study, side } = await openStudy(dawn)
+  const { page, app } = dawn
+  await page.setViewportSize({ width: 1420, height: 880 })
+  await page.locator('.app-home').getByRole('button', { name: '新建对话', exact: true }).click()
+  const chat = page.locator('.sidebar .server-navigation .side-section-toggle')
+  await expect(chat).toBeVisible()
+  const saved = () => page.evaluate(() => localStorage.getItem('dawn.global.sidebar-folded'))
+  const before = await saved()
+  const columns = (toggle: Locator) => toggle.evaluate(el =>
+    ['.twisty', '.side-section-icon', '.side-section-title'].map(selector => {
+      const item = el.querySelector(selector)!
+      const box = item.getBoundingClientRect()
+      return [box.left, box.height, selector === '.side-section-title' ? null : box.width]
+    }))
+  const expected = await columns(chat)
+  const accent = await chat.locator('.side-section-icon').evaluate(icon => getComputedStyle(icon).color)
+  await study.getByTestId('study-import').setInputFiles(resolve('website/examples/biomass/Grassland-biomass.pdf'))
+  await expect(study.locator('.study-reader canvas[data-rendered=true]').first()).toBeVisible()
+  const draft = study.getByLabel('文献提问', { exact: true })
+  await draft.fill('保留文献草稿')
+  const titles = ['正在阅读', '我的专题', '研究成果', '文献分类']
+  for (const title of titles) {
+    const toggle = side.locator('.side-section-toggle').filter({ hasText: title })
+    const icon = toggle.locator('.side-section-icon')
+    await expect(icon).toHaveAttribute('fill', 'none')
+    await expect(icon).toHaveCSS('color', accent)
+    expect(await columns(toggle)).toEqual(expected)
+    await toggle.press('Enter')
+    await expect(icon).toHaveAttribute('fill', 'currentColor')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(await columns(toggle)).toEqual(expected)
+  }
+  await expect(draft).toHaveValue('保留文献草稿')
+  await expect(side.getByRole('button', { name: '综述', exact: true })).toHaveCount(0)
+  await study.close()
+  const opened = app.waitForEvent('window')
+  await page.evaluate(() => window.literatureHost!.open())
+  const again = await opened
+  const sidebar = again.locator('.study-sidebar')
+  await expect(sidebar.locator('.side-section-toggle[aria-expanded=false]')).toHaveCount(4)
+  await sidebar.getByRole('button', { name: '研究成果' }).click()
+  await expect(sidebar.getByRole('button', { name: '综述', exact: true })).toBeVisible()
+  await expect(sidebar.locator('.side-section-toggle[aria-expanded=false]')).toHaveCount(3)
+  expect(await saved()).toEqual(before)
   expect(dawn.requests).toHaveLength(0)
 })
 

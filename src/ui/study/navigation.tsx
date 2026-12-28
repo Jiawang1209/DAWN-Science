@@ -3,6 +3,9 @@ import { SessionMenu } from '../session-menu-items.js'
 import { Button, Row } from '../primitives.js'
 import {
   三角图标,
+  分类图标,
+  分类描边图标,
+  文件夹图标,
   文件夹描边图标,
   下拉图标,
   勾图标,
@@ -11,6 +14,9 @@ import {
   数据集图标,
   记忆图标,
   LiteratureIcon,
+  LiteratureFilledIcon,
+  概览图标,
+  概览描边图标,
   圆加号图标,
   时钟图标,
   文本文件图标,
@@ -92,31 +98,54 @@ export function useLibraryIndex(
   return { all, categories, section, duplicates, topicCounts: counts.topics }
 }
 
+const sections = {
+  reading: { open: LiteratureIcon, closed: LiteratureFilledIcon, level: 'primary' },
+  topics: { open: 文件夹描边图标, closed: 文件夹图标, level: 'primary' },
+  results: { open: 概览描边图标, closed: 概览图标, level: 'secondary' },
+  categories: { open: 分类描边图标, closed: 分类图标, level: 'secondary' },
+} as const
+
 function Section({
+  id,
   title,
   count,
   children,
   action,
 }: {
+  id: keyof typeof sections
   title: string
   count?: number
   children: ReactNode
   action?: ReactNode
 }) {
-  const [expanded, expand] = useState(true)
+  // Match the workbench's disclosure behavior while keeping its preferences independent.
+  const key = 'study.nav.folded.' + id
+  const [expanded, expand] = useState(() => localStorage.getItem(key) !== '1')
+  const { open, closed, level } = sections[id]
+  const Icon = expanded ? open : closed
+  const toggle = () => {
+    expand(!expanded)
+    try {
+      if (expanded) localStorage.setItem(key, '1')
+      else localStorage.removeItem(key)
+    } catch (error) {
+      console.warn('[study] Could not save sidebar preferences', error)
+    }
+  }
   return (
     <>
-      <p className="side-section side-section-primary">
+      <p className={'side-section side-section-' + level} data-section={id}>
         <Button
           variant="text"
           size="inline"
           className="side-section-toggle"
           aria-expanded={expanded}
-          onClick={() => expand(!expanded)}
+          onClick={toggle}
         >
           <三角图标 className={expanded ? 'twisty open' : 'twisty'} />
+          <Icon className="side-section-icon" />
           <span className="side-section-title">{title}</span>
-          {count !== undefined && <span className="side-count side-section-count">{count}</span>}
+          {!!count && <span className="side-count side-section-count">{count}</span>}
         </Button>
         {action}
       </p>
@@ -259,7 +288,7 @@ export function StudySidebar(props: NavigationProps) {
             </li>
           </ul>
           {!!props.tabs.length && (
-            <Section title={x('正在阅读', 'Open papers')} count={props.tabs.length}>
+            <Section id="reading" title={x('正在阅读', 'Open papers')} count={props.tabs.length}>
               {props.tabs.map((p) => (
                 <li key={p.id}>
                   <Row
@@ -277,6 +306,7 @@ export function StudySidebar(props: NavigationProps) {
             </Section>
           )}
           <Section
+            id="topics"
             title={x('我的专题', 'Collections')}
             count={props.topics.length}
             action={
@@ -286,6 +316,7 @@ export function StudySidebar(props: NavigationProps) {
               </Button>
             }
           >
+            {!props.topics.length && <li className="study-empty-topics">{x('还没有专题', 'No collections yet')}</li>}
             {props.topics.map((t) => (
               <li key={t}>
                 <Row className="study-topic" aria-pressed={topic === t} data-tooltip={t} onClick={() => scope('all', t)}>
@@ -297,7 +328,7 @@ export function StudySidebar(props: NavigationProps) {
               </li>
             ))}
           </Section>
-          <Section title={x('研究成果', 'Research outputs')}>
+          <Section id="results" title={x('研究成果', 'Research outputs')}>
             {results.map(({ id, icon }) => (
               <li key={id}>
                 <Row active={view === id} aria-current={view === id ? 'page' : undefined} onClick={() => props.go(id)}>
@@ -307,7 +338,7 @@ export function StudySidebar(props: NavigationProps) {
               </li>
             ))}
           </Section>
-          <Section title={x('文献分类', 'Browse')}>
+          <Section id="categories" title={x('文献分类', 'Browse')}>
             {index.categories.map((item) => {
               const active = view === 'library' && !topic && filter === item.id
               return (

@@ -222,8 +222,10 @@
   color: var(--dawn-on-accent);
   filter: brightness(1.08);
 }
-.study-sidebar .side-section-toggle {
-  grid-template-columns: 16px var(--dawn-sidebar-label-w) max-content;
+.study-sidebar .study-empty-topics {
+  margin: var(--dawn-space-2) var(--dawn-space-3);
+  color: var(--dawn-text-3);
+  font-size: var(--dawn-fs-meta);
 }
 .study-sidebar .study-create-topic {
   margin-left: auto;

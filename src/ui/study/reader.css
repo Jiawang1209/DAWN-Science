@@ -83,6 +83,13 @@
 .study-reader .pdf-reader-actions {
   margin-left: auto;
 }
+.study-reader .study-method-shortcut {
+  color: var(--dawn-accent-ink);
+  white-space: nowrap;
+}
+@container study-reader (width < 530px) {
+  .study-reader .pdf-reader-actions .study-method-shortcut { display: none; }
+}
 .study-reader[data-standalone='true'] .study-reader-toolbar {
   padding-inline: var(--dawn-space-3);
 }

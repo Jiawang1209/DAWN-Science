@@ -81,6 +81,7 @@ export const literatureTarget = z
     title: z.string().max(200),
     project: z.string().max(200),
     remote: z.boolean(),
+    canReviewScript: z.boolean().optional(),
   })
   .strict()
 export const literatureReference = z
@@ -90,6 +91,7 @@ export const literatureReference = z
     page,
     text: z.string().min(1).max(20_000),
     kind: z.enum(['pin', 'quote']),
+    reviewScript: z.enum(['method', 'figure']).optional(),
     draft: z
       .object({ language: z.enum(['R', 'Python']), code: z.string().min(1).max(16000) })
       .strict()
@@ -102,6 +104,7 @@ export const literatureReference = z
   })
   .strict()
   .refine((item) => !item.draft || item.text.includes(item.draft.code), '代码必须在预览文本中完整显示')
+  .refine((item) => !item.reviewScript || item.kind === 'pin', '脚本对照需要原文参考')
 export const literaturePreferences = z
   .object({
     theme: z.enum(['light', 'dark', 'system']).nullable(),

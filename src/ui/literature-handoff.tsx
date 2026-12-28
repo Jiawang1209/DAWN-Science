@@ -100,7 +100,18 @@ export function useLiteratureHandoff(
   const scripts = useStore(active || entries.length ? editor.$active : noScripts)
   const script = key && editing ? scripts[key] : undefined
   const pinScope = JSON.stringify([key, script])
-  useEffect(() => { setReview(undefined); revise(undefined) }, [pinScope])
+  useEffect(() => {
+    setReview(undefined)
+    revise(previous => previous?.owner === pinScope ? previous : undefined)
+  }, [pinScope])
+  const local = scope?.kind === 'native' && !remote && !scope.owner.connectionId
+  function reviewDocument(expected: string | undefined) {
+    const doc = key ? editor.current(key) : undefined
+    if (!local || !doc || doc.id !== expected || doc.scope.key !== key || !sessionId || sessionId !== $activeSessionId.get() ||
+        !['python','R'].includes(doc.language) || !doc.text.trim())
+      throw Error(t("请在 IDE 中打开要对照的 R 或 Python 脚本"))
+    return doc
+  }
   const pinned = pins[pinScope]
   const setPinned = (id?: string) =>
     setPins((old) => {
@@ -145,10 +156,14 @@ export function useLiteratureHandoff(
           origin,
           project: project.slice(0, 200),
           remote,
+          ...(local && script ? { canReviewScript: true } : {}),
           title: (title || t("新会话")).slice(0, 200),
         }
       : null
     void bridge.setTarget(destination, remote || scope?.owner.connectionId ? undefined : sessionId).catch(fail)
+  }, [bridge, active, token, origin, title, project, remote, local, script, scope?.owner.connectionId, sessionId])
+  useLayoutEffect(() => {
+    if (!bridge || !active) return
     return bridge.onReceive((id, item) => {
       if (
         !key ||
@@ -159,11 +174,20 @@ export function useLiteratureHandoff(
         (editing && editor.$active.get()[key] !== script)
       )
         throw Error(t("目标会话已变化，请重新确认"))
+      // Resolve only on an explicit user action, against the still-active editor.
+      const doc = item.reviewScript ? reviewDocument(script) : undefined
       const next = incomingReference(inbox.current, key, script, item)
+      // A second window must not replace an open comparison or deduplicate its source away.
+      if (revision?.owner === pinScope && (doc || !next.includes(revision.entry)))
+        throw Error(t("请先关闭主窗口中的脚本对照"))
       update(next)
       if (item.kind === 'pin') setPinned(next[0]!.id)
+      if (doc) {
+        setExpanded(undefined)
+        revise({ entry: next[0]!, doc, owner: pinScope })
+      }
     })
-  }, [bridge, active, token, origin, title, project, remote, key, sessionId, editing, editor, script])
+  }, [bridge, active, token, key, sessionId, editing, editor, script, local, pinScope, revision])
   const selected = current.find((entry) => entry.id === pinned)
   const entry = current.find((row) => row.id === expanded)
   const close = () => setExpanded(undefined)
@@ -213,15 +237,11 @@ export function useLiteratureHandoff(
         close()
         showEditor()
       } : undefined}
-      onRevise={scope?.kind === 'native' && !remote && !scope.owner.connectionId ? () => {
-        const doc = key && editor.current(key)
-        if (!doc || !editing || doc.id !== script || !sessionId || sessionId !== $activeSessionId.get() ||
-            !['python','R'].includes(doc.language) || !doc.text.trim()) {
-          fail(Error(t("请在 IDE 中打开要对照的 R 或 Python 脚本")))
-          return
-        }
-        revise({entry:row,doc,owner:pinScope})
-        close()
+      onRevise={local ? () => {
+        try {
+          revise({entry:row,doc:reviewDocument(script),owner:pinScope})
+          close()
+        } catch (error) { fail(error) }
       } : undefined}
       onEvidence={() => {
         if (!sessionId || !key || sessionId !== $activeSessionId.get()) return
@@ -247,6 +267,7 @@ export function useLiteratureHandoff(
     fromDock(item: LiteratureReference, dockKey: string) {
       if (!sessionId || !key || sessionId !== $activeSessionId.get()) throw Error(t("目标会话已变化，请重新确认"))
       const doc = editor.current(key)
+      if (item.reviewScript) reviewDocument(doc?.id)
       const next = incomingReference(inbox.current, key, doc?.id, item)
       const row = next[0]!
       row.dockKey = dockKey
@@ -255,7 +276,9 @@ export function useLiteratureHandoff(
         setExpanded(row.id)
         return false
       }
-      setPins(old => ({ ...old, [JSON.stringify([key, doc.id])]:row.id }))
+      const owner = JSON.stringify([key, doc.id])
+      setPins(old => ({ ...old, [owner]:row.id }))
+      if (item.reviewScript) revise({ entry: row, doc, owner })
       close()
       showEditor()
       return true

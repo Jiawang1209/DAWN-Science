@@ -1808,6 +1808,7 @@ export const EN: Readonly<Record<string, string>> = {
   "移除文献附件": "Remove literature attachment",
   "请在 IDE 中打开要对照的 R 或 Python 脚本": "Open an R or Python script in the IDE to compare it.",
   "对照当前脚本": "Compare with current script",
+  "请先关闭主窗口中的脚本对照": "Close the script comparison in the main window first.",
   "执行 {0} · 图 {1}": "Run {0} · Plot {1}",
   "只比较论文与当前脚本的方法、参数、数据要求和局限，标明页码及待确认项，不改代码。": "Compare the methods, parameters, data requirements and limitations. Cite pages and list uncertainties. Leave the code unchanged.",
   "参照文献图形修改当前脚本的绘图部分。保留数据来源和统计口径，核对轴、单位、分组和误差定义。不要照抄论文中的数据、统计量或显著性。": "Revise the plotting code using the paper’s design. Preserve the data source and statistical definitions. Check axes, units, groups and error bars. Never copy the paper’s observations, statistics or significance marks.",

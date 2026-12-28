@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../primitives.js'
 import {
   PDF文件图标,
@@ -9,6 +9,7 @@ import {
   铅笔图标,
   网页图标,
   下载图标,
+  对话描边图标,
 } from '../icons.js'
 import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
 import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
@@ -424,6 +425,9 @@ export function StudyCollection(props: CollectionProps) {
   const [reasons, rememberReason] = useState<Record<string, string>>({})
   const { view, screen, setScreen, advanced, expand, notes, searchNotes, facets, refine } = props.browser
   const { sort } = view
+  const [intent, guide] = useState<'discuss' | 'screen'>()
+  const list = useRef<HTMLElement>(null)
+  useLayoutEffect(() => guide(undefined), [props.browser.scopeRevision, topic, filter])
   const count = Object.values(facets).filter(v => v.trim()).length
   const archive = filter === 'archive'
   const notebook = filter === 'notes'
@@ -460,13 +464,28 @@ export function StudyCollection(props: CollectionProps) {
   }
   const markIds = new Set(filtered.map((p) => p.id))
   const hiddenCount = selected.filter(id => !markIds.has(id)).length
+  const askLabel = x('跨篇提问', 'Ask selected')
+  const screenLabel = x('专题筛选', 'Screen')
+  function start(action: 'discuss' | 'screen') {
+    if (selected.length >= (action === 'discuss' ? 2 : 1)) {
+      guide(undefined)
+      if (action === 'discuss') props.discuss()
+      else props.screening()
+      return
+    }
+    guide(action)
+    list.current?.querySelector<HTMLInputElement>(
+      '.study-row-paper[data-current=true] input:not(:checked)',
+    )?.focus({ preventScroll: true })
+  }
+  const needsSelection = intent && selected.length < (intent === 'discuss' ? 2 : 1)
   const searchPages =
     current && query.trim()
       ? current.pages.filter((pg) => pg.text.toLowerCase().includes(query.trim().toLowerCase()))
       : []
   return (
     <div className="study-library">
-      <main className="study-table">
+      <main className="study-table" ref={list}>
         <div className="study-head">
           <h2>
             {topic || section?.title} <small>{filtered.length}</small>
@@ -516,7 +535,20 @@ export function StudyCollection(props: CollectionProps) {
               <Button variant="ghost" size="sm" aria-expanded={advanced} onClick={() => expand(!advanced)}>
                 {x('更多筛选', 'Filters')}{count ? ' · ' + count : ''}
               </Button>
-              <ReferenceOptions view={view} hasRows={!!filtered.length} />
+              <ReferenceOptions view={view} hasRows={!!filtered.length}>
+                {!archive && (filtered.length > 0 || selected.length > 0) && (
+                  <div className="study-selection-tools">
+                    <Button size="sm" variant={intent === 'screen' ? 'secondary' : 'ghost'} onClick={() => start('screen')}
+                      data-tooltip={x('按纳入和排除标准核对勾选的论文', 'Check the selected papers against your eligibility criteria')}>
+                      {screenLabel}
+                    </Button>
+                    <Button size="sm" variant={intent === 'discuss' ? 'secondary' : 'ghost'} onClick={() => start('discuss')}
+                      data-tooltip={x('勾选至少两篇，一起讨论', 'Check at least two papers to discuss them together')}>
+                      <对话描边图标 />{askLabel}
+                    </Button>
+                  </div>
+                )}
+              </ReferenceOptions>
             </div>
             {advanced && (
               <div className="study-refine">
@@ -541,6 +573,23 @@ export function StudyCollection(props: CollectionProps) {
                 <Button variant="text" size="sm" onClick={() => refine(emptyFacets)}>{x('清空条件', 'Reset filters')}</Button>
                 {facets.from && facets.to && Number(facets.from) > Number(facets.to) &&
                   <small role="alert">{x('起始年份晚于截止年份', 'Start year exceeds end year')}</small>}
+              </div>
+            )}
+            {intent && !archive && (
+              <div className="study-selection-guide" role="status">
+                <span>{intent === 'discuss'
+                  ? needsSelection
+                    ? x('勾选至少两篇论文，再点「跨篇提问」。', 'Check at least two papers, then choose Ask selected.')
+                    : x('已选 ' + selected.length + ' 篇，点「跨篇提问」开始讨论。', selected.length + ' selected. Choose Ask selected to start.')
+                  : needsSelection
+                    ? x('勾选要核对的论文，再点「专题筛选」。', 'Check papers, then choose Screen.')
+                    : x('点「专题筛选」填写纳入与排除标准。', 'Choose Screen to define eligibility criteria.')}</span>
+                {!partial && needsSelection && filtered.length > selected.length - hiddenCount && (
+                  <Button variant="text" size="xs" onClick={() => select([...new Set([...selected, ...markIds])])}>
+                    {x('勾选当前结果', 'Check results')} · {filtered.length}
+                  </Button>
+                )}
+                <Button variant="text" size="xs" onClick={() => guide(undefined)}>{x('收起提示', 'Dismiss')}</Button>
               </div>
             )}
             {selected.length > 0 && (
@@ -574,16 +623,6 @@ export function StudyCollection(props: CollectionProps) {
                 {selected.length === 2 && selected.every((id) => papers.find((p) => p.id === id)?.hasPdf) && (
                   <Button size="sm" onClick={() => props.compare(selected)}>
                     {x('双篇对照', 'Compare')}
-                  </Button>
-                )}
-                {!archive && (
-                  <Button size="sm" variant="outline" onClick={props.screening}>
-                    {x('专题筛选', 'Screen')}
-                  </Button>
-                )}
-                {!archive && selected.length > 1 && (
-                  <Button size="sm" variant="outline" onClick={props.discuss}>
-                    {x('跨篇提问', 'Ask selected')}
                   </Button>
                 )}
                 {!archive && (

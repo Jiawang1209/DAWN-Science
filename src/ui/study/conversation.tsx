@@ -139,10 +139,10 @@ export function StudyWelcome({
             {upload
               ? x('从右侧选择文献，也可以一次勾选多篇。', 'Select one or more papers on the right.')
               : view === 'read' && prepare
-                ? x('选择一个起点，修改问题后再发送。', 'Choose a prompt, then edit it before sending.')
+                ? x('回答可整理到综述，也能带着原文回项目。', 'Save answers to a review or bring cited passages into your project.')
               : activity
                 ? x('讨论后，点「整理回答」把内容放到右侧。', 'Use “Use answer” to add results on the right.')
-                : x('直接输入问题，或选择下方问题开始。', 'Type a question or select a prompt below.')}
+                : x('提问后，用「整理回答」保存观点与证据。', 'Use “Use answer” after a reply to save findings and evidence.')}
           </p>
           {upload ? (
             <Button variant="outline" onClick={upload}>

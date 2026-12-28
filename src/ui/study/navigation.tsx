@@ -32,7 +32,7 @@ import {
   PDF文件图标,
 } from '../icons.js'
 import { $lang } from '../i18n/index.js'
-import { x } from './common.js'
+import { Modal, x } from './common.js'
 import { duplicateIndex } from './duplicates.js'
 import { incomplete } from './catalog.js'
 import type { StudyPaper } from './types.js'
@@ -170,15 +170,42 @@ interface NavigationProps {
   discover: () => void
   add: () => void
   archive: () => void
+  guide: () => void
   busy: boolean
   search: () => void
 }
 
 const results = [
-  { id: 'extract', icon: <表格文件图标 /> },
-  { id: 'review', icon: <研究文稿图标 /> },
-  { id: 'explore', icon: <导航图标 /> },
+  { id: 'extract', icon: <表格文件图标 />, hint: () =>
+    x('逐篇提取数据，核对原文和共享对照，导出分析表。', 'Extract values, check sources and shared controls, then export a table.') },
+  { id: 'review', icon: <研究文稿图标 />, hint: () =>
+    x('把已核数据或原文写入章节，逐句核对引用。', 'Build a chapter from verified data or passages and check each claim.') },
+  { id: 'explore', icon: <导航图标 />, hint: () =>
+    x('从不同结论中提出问题，查找证据并跟踪新论文。', 'Turn disagreements into questions, look up evidence and track new papers.') },
 ] as const
+
+export function ResearchGuide({ topic, count, manual, go, close }: {
+  topic: string
+  count: number
+  manual: boolean
+  go: (view: View) => void
+  close: () => void
+}) {
+  return (
+    <Modal title={x('如何使用研究成果', 'Working with research outputs')} close={close}>
+      <div className="study-research-guide">
+        <p>{topic || x('全部文献', 'All papers')} · {manual ? x('已勾选', 'Selected') : x('未排除', 'Not excluded')} {count} {x('篇', 'papers')}</p>
+        {results.map(({ id, icon, hint }) => (
+          <Button key={id} variant="ghost" aria-label={studyViewLabel(id)} onClick={() => { close(); go(id) }}>
+            {icon}<span><strong>{studyViewLabel(id)}</strong><small>{hint()}</small></span>
+          </Button>
+        ))}
+        <p>{x('可任选一项开始。在会话里点「整理回答」，也能把证据或想法带到这里。',
+          'Start anywhere, or choose Use answer in the discussion to bring evidence or ideas here.')}</p>
+      </div>
+    </Modal>
+  )
+}
 
 export function studyViewLabel(view: View) {
   switch (view) {
@@ -328,10 +355,14 @@ export function StudySidebar(props: NavigationProps) {
               </li>
             ))}
           </Section>
-          <Section id="results" title={x('研究成果', 'Research outputs')}>
-            {results.map(({ id, icon }) => (
+          <Section id="results" title={x('研究成果', 'Research outputs')} action={
+            <Button variant="text" size="xs" className="study-guide-trigger" onClick={props.guide}>
+              {x('怎么用', 'Guide')}
+            </Button>
+          }>
+            {results.map(({ id, icon, hint }) => (
               <li key={id}>
-                <Row active={view === id} aria-current={view === id ? 'page' : undefined} onClick={() => props.go(id)}>
+                <Row active={view === id} aria-current={view === id ? 'page' : undefined} data-tooltip={hint()} onClick={() => props.go(id)}>
                   {icon}
                   <span className="name">{studyViewLabel(id)}</span>
                 </Row>

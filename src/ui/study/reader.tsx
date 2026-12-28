@@ -907,6 +907,14 @@ function ReaderPane({
           </Button>
         </div>
         <div className="pdf-reader-actions">
+          {!inDock && hasPages && onApply && (
+            <Button variant="ghost" size="sm" className="study-method-shortcut"
+              aria-pressed={panel === 'procedure'}
+              data-tooltip={l('查找算法、变量和原文，用于项目分析', 'Find methods and source passages for your project')}
+              onClick={() => panel === 'procedure' ? dismiss() : openPanel('procedure')}>
+              <研究文稿图标 />{methodsLabel}
+            </Button>
+          )}
           {hasPages && (
             <Button
               variant="ghost"

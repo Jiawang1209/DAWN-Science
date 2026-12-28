@@ -1,3 +1,19 @@
+.study-transfer-actions {
+  position: sticky;
+  bottom: 0;
+  border-top: 1px solid var(--dawn-stroke-2);
+  background: var(--dawn-surface-elevated);
+  padding-top: var(--dawn-space-3);
+  box-shadow: 0 22px var(--dawn-surface-elevated);
+}
+.study-transfer-actions > span {
+  flex: 1 1 155px;
+  min-width: 0;
+  max-height: 3em;
+  overflow: auto;
+  color: var(--dawn-text-2);
+  font-size: var(--dawn-fs-meta);
+}
 .study-method,
 .study-linked-result {
   display: grid;

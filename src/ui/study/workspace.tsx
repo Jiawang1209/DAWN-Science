@@ -34,7 +34,7 @@ import { importReferences } from './duplicates.js'
 import { commonPaper, type StudyDoc } from './workspace-helpers.js'
 import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook, useLibraryBrowser } from './collection.js'
-import { StudySidebar, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
+import { StudySidebar, ResearchGuide, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
 import { DiscussionTools } from './discussion-tools.js'
 import { AnswerRoute, type Destination, type AnswerDraft } from './discussion-results.js'
 import { StudyLayout } from './layout.js'
@@ -161,6 +161,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [citations, linkPapers] = useState<StudyPaper>()
   const [doi, prepare] = useState('')
   const [screen, screening] = useState(false)
+  const [guide, showGuide] = useState(false)
   const [group, discuss] = useState(false)
   const [preview, propose] = useState<ReparsePreview & { source: StudyPaper; summary: StudyPaper }>()
   const [metadata, edit] = useState<StudyPaper>()
@@ -1029,7 +1030,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           <StudySidebar view={view} go={go} index={libraryIndex} tabs={chronological}
             current={nav.active} open={open} topic={nav.topic} topics={nav.topics} filter={filter}
             scope={setScope} upload={upload} discover={() => discover(lastSource.current)} busy={!!busy}
-            archive={() => showCorpus(true)} create={() => topicInput('')}
+            archive={() => showCorpus(true)} create={() => topicInput('')} guide={() => showGuide(true)}
             add={() => edit(emptyPaper(crypto.randomUUID(), ''))}
             search={() => {
               if (filter === 'notes') setScope('all')
@@ -1322,10 +1323,16 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           {x('本机文献库', 'Local library')} · {visible.length}
         </span>
         {main && viewerOpen && <span>{coverage(main)}</span>}
-        <span title={target?.title}>
-          {x('分析会话', 'Analysis')} ·{' '}
-          {target ? [target.project, target.title].join(' / ') : x('未关联', 'Not connected')}
-        </span>
+        <Button variant="text" size="xs" className="study-project-link"
+          data-tooltip={target
+            ? x('回到主窗口查看项目与文献参考', 'Return to the project and its references')
+            : x('在主窗口打开项目会话，再回到这里引用文献', 'Open a project session in the main window, then return to use a paper')}
+          onClick={() => void window.literature?.returnToMain().catch(handleError)}>
+          <span>
+            {x('分析会话', 'Analysis')} ·{' '}
+            {target ? [target.project, target.title].join(' / ') : x('去关联', 'Connect')}
+          </span>
+        </Button>
       </footer>
       {preview && (
         <UpgradePreview
@@ -1472,6 +1479,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           </form>
         </Modal>
       )}
+      {guide && <ResearchGuide topic={nav.topic} count={pool.length} manual={!!selected.length} go={go} close={() => showGuide(false)} />}
       {handoff && (
         <AnalysisTransfer
           ask={ai.ask}
@@ -1481,6 +1489,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           confirm={async (destination, reference) => {
             try {
               await window.literature!.send(destination, reference)
+              stage(undefined)
               const source = catalog.current.find((p) => p.id === reference.paperId)
               if (source)
                 update({
@@ -1496,11 +1505,10 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                     },
                   ],
                 })
-              notify(x('已交给目标会话，尚未发送', 'Staged in analysis, not sent'))
+              if (reference.reviewScript) await window.literature!.returnToMain()
+              else notify(x('已交给目标会话，尚未发送', 'Staged in analysis, not sent'))
             } catch (e) {
               handleError(e)
-            } finally {
-              stage(undefined)
             }
           }}
         />

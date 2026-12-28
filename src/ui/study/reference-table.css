@@ -4,6 +4,21 @@
   gap: 4px;
 }
 .study-columns { margin-left: auto; }
+.study-selection-tools, .study-selection-guide {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.study-selection-tools .btn:last-child { color: var(--dawn-accent-ink); }
+.study-selection-guide {
+  padding: 6px 14px;
+  flex-wrap: wrap;
+  column-gap: var(--dawn-space-3);
+  font-size: var(--dawn-fs-meta);
+  color: var(--dawn-text-2);
+  background: var(--dawn-tint);
+}
+.study-selection-guide span { margin-right: auto; }
 .study-sort .btn { color: var(--dawn-text-2); }
 .study-detail-toggle svg { transform: scaleX(-1); }
 .study-detail-toggle[aria-expanded="true"] { color: var(--dawn-accent-ink); }

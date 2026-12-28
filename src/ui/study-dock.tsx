@@ -252,7 +252,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
       abort.removeEventListener('abort', cancel)
     }
   }
-  const pin = (clip: StudyClip, p: QuotedPaper = paper) => {
+  const pin = (clip: StudyClip, p: QuotedPaper = paper, reviewScript?: 'method' | 'figure') => {
     try {
       verify()
       const selected = excerpt(p, clip)
@@ -265,6 +265,7 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
           page: clip.page,
           text: clip.text,
           kind: 'pin',
+          ...(reviewScript && { reviewScript }),
           ...(clip.image ? { image: clip.image } : {}),
         },
         source.key,
@@ -419,6 +420,10 @@ function ActivePaper({ owner, tab, tabs, library }: { owner: Owner; tab: Tab; ta
           {drawer.clip.image && <img src={drawer.clip.image} alt={drawer.clip.text} />}
           <p>{drawer.clip.text}</p>
           <div className="dock-reading-actions">
+            <Button variant="outline" size="sm" onClick={() => pin(drawer.clip, paper, drawer.plan)}
+              data-tooltip={x('打开当前 R 或 Python 脚本的对照预览', 'Preview a comparison with the current R or Python script')}>
+              {drawer.plan === 'figure' ? x('参考文献改图', 'Adapt plot from paper') : x('参考文献改代码', 'Adapt code from paper')}
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => pin(drawer.clip)}>
               {x('在 IDE 旁看', 'Pin to IDE')}
             </Button>

@@ -12,6 +12,8 @@ export interface LiteratureTarget {
   title: string
   project: string
   remote: boolean
+  /** Only advertises whether the host offers review, never document contents or paths. */
+  canReviewScript?: boolean | undefined
 }
 // Keep profiling and all generated readers aligned. "None" is a valid treatment level (e.g. no shrubs).
 export const studyMissing = ['', 'NA', 'N/A', 'NaN', 'null', 'NULL'] as const
@@ -44,6 +46,8 @@ export interface LiteratureReference {
   page: number
   text: string
   kind: 'pin' | 'quote'
+  /** Explicit request to open the local review dialog. Does not send or apply anything. */
+  reviewScript?: 'method' | 'figure' | undefined
   image?: string
   /** Contains only the code already present in the reviewed message. Never run automatically. */
   draft?: { language: 'R' | 'Python'; code:string } | undefined

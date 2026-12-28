@@ -226,6 +226,25 @@ function TransferForm({
         ...columns.map((label, i) => label + ' · ' + (fields[i]?.trim() || x('尚未核对', 'Not verified'))),
         ...lines,
       ].join('\n')
+  const canReview = source.kind === 'pin' && current && !target?.remote && target?.canReviewScript
+  const reviewMode = figure || (!method && source.image) ? 'figure' : 'method'
+  const disabled = !current || sending || reading || text.length > 20000 || !text.trim()
+  async function submit(review = false) {
+    if (disabled || !target || !window.literature || (review && !canReview)) return
+    start(true)
+    try {
+      await confirm(target, {
+        ...source,
+        text,
+        ...(review ? { reviewScript: reviewMode } : {}),
+        ...(method && include && draft && destination === 'project'
+          ? { draft: { language, code: draft } }
+          : {}),
+      })
+    } finally {
+      start(false)
+    }
+  }
   return (
     <Modal
       title={source.kind === 'pin' ? x('在 IDE 旁看', 'Pin by IDE') : x('带入分析', 'Use in analysis')}
@@ -688,45 +707,30 @@ function TransferForm({
         </section>
       )}
       <p>
-        {target
-          ? [target.project, target.title, target.remote ? x('远程会话', 'Remote session') : x('本机', 'Local')].join(
-              ' · ',
-            )
-          : x('请在主窗口选择分析会话。', 'Select an analysis session in the main window.')}
-      </p>
-      <p>
-        {x(
-          '只添加待接收的文献参考。不会直接发送给模型、服务器或运行代码。',
-          'Stages a reference only. No model request, remote transfer or code execution.',
-        )}
+        {source.kind === 'pin' && !target?.remote && (canReview
+          ? x('可在主窗口预览脚本对照。', 'You can preview a script comparison in the main window. ')
+          : x('如需改代码或图，请先在本机项目的 IDE 打开 R 或 Python 脚本。', 'To adapt code or plots, open an R or Python script in a local IDE session. '))}
+        {x('添加参考不会发送问题、改写脚本或运行代码。', 'Adding a reference does not send a prompt, edit a script, or run code.')}
       </p>
       {text.length > 20000 && (
         <p role="alert">{x('请将材料缩减到 20000 字符以内。', 'Select at most 20,000 characters.')}</p>
       )}
-      <div className="study-actions">
+      <div className="study-actions study-transfer-actions">
+        <span>
+          {target
+            ? [target.project, target.title, target.remote ? x('远程会话', 'Remote session') : x('本机', 'Local')].join(' · ')
+            : x('请在主窗口选择分析会话。', 'Select an analysis session in the main window.')}
+        </span>
         <Button onClick={() => void window.literature?.returnToMain()}>{x('查看主窗口', 'View main window')}</Button>
+        {canReview && (
+          <Button variant="outline" disabled={disabled} onClick={() => void submit(true)}>
+            {reviewMode === 'figure' ? x('参考文献改图', 'Adapt plot from paper') : x('参考文献改代码', 'Adapt code from paper')}
+          </Button>
+        )}
         {target && pending.target?.id !== target.id ? (
           <Button onClick={() => stage({ ...pending, target })}>{x('确认已变更的目标', 'Review new target')}</Button>
         ) : (
-          <Button
-            variant="primary"
-            disabled={!target || sending || reading || text.length > 20000 || !text.trim()}
-            onClick={async () => {
-              if (!target || !window.literature) return
-              start(true)
-              try {
-                await confirm(target, {
-                  ...source,
-                  text,
-                  ...(method && include && draft && destination === 'project'
-                    ? { draft: { language, code: draft } }
-                    : {}),
-                })
-              } finally {
-                start(false)
-              }
-            }}
-          >
+          <Button variant="primary" disabled={disabled} onClick={() => void submit()}>
             {x('添加文献参考', 'Stage reference')}
           </Button>
         )}

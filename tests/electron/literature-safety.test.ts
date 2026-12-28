@@ -17,6 +17,9 @@ describe('study window IPC payloads', () => {
     expect(literaturePreferences.safeParse({...info,path:'hidden'}).success).toBe(false)
     const reference = {kind:'quote',paperId:'a',title:'Paper A',page:1,text:'Mean'}
     expect(literatureReference.safeParse(reference).success).toBe(true)
+    expect(literatureReference.safeParse({...reference, reviewScript:'method'}).success).toBe(false)
+    expect(literatureReference.safeParse({...reference, kind:'pin', reviewScript:'figure'}).success).toBe(true)
+    expect(literatureReference.safeParse({...reference, kind:'pin', reviewScript:'apply'}).success).toBe(false)
     expect(literatureReference.safeParse({...reference,image:'https://untrusted.invalid'}).success).toBe(false)
     expect(literatureReference.safeParse({...reference,image:'data:image/svg+xml;base64,AAAA'}).success).toBe(false)
     expect(literatureReference.safeParse({...reference,kind:'execute'}).success).toBe(false)

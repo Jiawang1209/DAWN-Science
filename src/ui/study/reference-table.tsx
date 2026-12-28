@@ -80,7 +80,7 @@ export function compareReferences({ column, descending }: Sort, topic: string) {
   }
 }
 
-export function ReferenceOptions({ view, hasRows }: { view: View; hasRows: boolean }) {
+export function ReferenceOptions({ view, hasRows, children }: { view: View; hasRows: boolean; children: React.ReactNode }) {
   const [open, show] = useState(false)
   const { prefs, sort, apply, details, showDetails } = view
   const names = labels()
@@ -98,6 +98,7 @@ export function ReferenceOptions({ view, hasRows }: { view: View; hasRows: boole
         {sort.descending ? <下箭头图标 /> : <上箭头图标 />}
       </Button>
     </div>
+    {children}
     <div className="study-columns">
       <Button variant="ghost" size="sm" onClick={() => show(true)}>{x('显示列', 'Columns')}</Button>
       <Button variant="ghost" size="icon" className="study-detail-toggle" disabled={!hasRows} aria-label={action}

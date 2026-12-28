@@ -246,7 +246,7 @@ export default function LiteratureRevision({
 }) {
   const [figures] = useState(() => referenceFigures(doc, cells))
   const dialog = useRef<HTMLDialogElement>(null)
-  const [mode, change] = useState<Mode>(figures.length && initial.item.image ? "figure" : "method")
+  const [mode, change] = useState<Mode>(initial.item.reviewScript ?? (figures.length && initial.item.image ? "figure" : "method"))
   const [ids, pick] = useState([initial.id])
   const [selected, select] = useState(!!doc.selection?.text)
   const [images, attach] = useState(false)

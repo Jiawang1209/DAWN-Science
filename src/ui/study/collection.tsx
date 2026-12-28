@@ -938,7 +938,10 @@ export function StudyCollection(props: CollectionProps) {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => update({ ...current, topics: current.topics?.filter((t) => t !== topic) ?? [] })}
+                onClick={() => {
+                  select(selected.filter(id => id !== current.id))
+                  update({ ...current, topics: current.topics?.filter(t => t !== topic) ?? [] })
+                }}
               >
                 {x('移出专题', 'Remove from collection')}
               </Button>

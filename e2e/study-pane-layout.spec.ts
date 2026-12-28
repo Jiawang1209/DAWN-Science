@@ -11,6 +11,7 @@ const go = async (reader: Locator, page: string) => {
   await number(reader).fill(page)
   await number(reader).press('Enter')
   await expect(reader.locator('.pdf-page[data-page="' + page + '"] canvas[data-rendered=true]').first()).toBeInViewport()
+  await expect(number(reader)).toHaveValue(page)
 }
 const select = async (reader: Locator, text: string) => {
   const span = reader.locator('.pdf-text-layer span').filter({ hasText: text }).first()
@@ -114,6 +115,7 @@ test('独立文献窗口可在空库配置，打开论文后自由换位、缩�
     await expect(draft).toBeInViewport()
     await expect(button(study,'发送问题')).toBeInViewport({ratio:.99})
     await expect(library.locator('.study-row-paper')).toBeInViewport()
+    await expect(number(reader)).toHaveValue('2')
     await expect(reader.locator('canvas[data-rendered=true]').last()).toBeInViewport()
   }
   await layout.click()

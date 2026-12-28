@@ -434,7 +434,9 @@ function ReaderPane({
   const [more, setMore] = useState<{ left: number; top: number; dialog: HTMLDialogElement | null; page?: boolean }>()
   const [zoom, setZoom] = useState(1)
   const [wholePage, setWholePage] = useState(false)
-  const [pageDraft, setPageDraft] = useState(String(page))
+  // Until blur, the user's typed number wins over a late PDF load or focus
+  // request. Outside editing the control follows the reader's current page.
+  const [pageDraft, setPageDraft] = useState<string>()
   const [crop, setCrop] = useState(false)
   const [selection, setSelection] = useState<StudyClip>()
   const [notice, setNotice] = useState('')
@@ -519,7 +521,6 @@ function ReaderPane({
     pending.current = location
     setTarget(location)
     setTurn((t) => t + 1)
-    setPageDraft(String(next))
     closeSelection()
     setCrop(false)
     setNotice('')
@@ -530,9 +531,6 @@ function ReaderPane({
     const n = history.current[direction]()
     if (n) go(n, undefined, history.current.offset, false)
   }
-  useEffect(() => {
-    setPageDraft(String(current))
-  }, [current])
   useLayoutEffect(() => {
     const element = viewport.current
     if (!element) return
@@ -844,7 +842,7 @@ function ReaderPane({
               type="number"
               min={1}
               max={count}
-              value={pageDraft}
+              value={pageDraft ?? String(current)}
               className="control pdf-page-input"
               aria-label={l('PDF 页码', 'PDF page')}
               onFocus={(e) => e.target.select()}
@@ -853,14 +851,14 @@ function ReaderPane({
                 if (在组词(e)) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  go(pageNumber(pageDraft, current, count))
+                  go(pageNumber(e.currentTarget.value, current, count))
                   e.currentTarget.blur()
                 } else if (e.key === 'Escape') {
                   e.stopPropagation()
                   e.currentTarget.blur()
                 }
               }}
-              onBlur={() => setPageDraft(String(active.current))}
+              onBlur={() => setPageDraft(undefined)}
             />
             <span className="hint">/ {count}</span>
             <Button

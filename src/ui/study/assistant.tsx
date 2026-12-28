@@ -30,7 +30,7 @@ function payloadWithImages(prompt: string, crops: PaperCrop[]) {
   )
 }
 
-export function useStudyAI() {
+export function useStudyAI(hideComposer = false) {
   const [approval, show] = useState<{
     prompt: string
     model: string
@@ -226,7 +226,7 @@ export function useStudyAI() {
     cancel,
     dialog,
     mountModel,
-    picker: <StudyModelPicker target={modelSlot} busy={busy} onRevision={onRevision} />,
+    picker: <StudyModelPicker target={hideComposer ? null : modelSlot} busy={busy} onRevision={onRevision} />,
   }
 }
 

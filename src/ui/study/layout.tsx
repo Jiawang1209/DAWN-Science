@@ -31,12 +31,13 @@ type Props = {
   navigation: ReactNode
   actions: ReactNode
   rail: ReactNode
+  railHidden: boolean
   children: ReactNode
   title: string
   onBack: () => void
   onHome: () => void
 }
-export function StudyLayout({ navigation, actions, rail, children, title, onBack, onHome }: Props) {
+export function StudyLayout({ navigation, actions, rail, railHidden, children, title, onBack, onHome }: Props) {
   const [viewport, resize] = useState(window.innerWidth)
   const compact = viewport < 1040
   const [collapsed, collapse] = useState(() => localStorage.getItem('study.nav.collapsed') === '1')
@@ -140,7 +141,7 @@ export function StudyLayout({ navigation, actions, rail, children, title, onBack
         className="study-body"
         data-compact={compact}
         onKeyDown={(event) => {
-          if (compact && drawer && event.key === 'Escape') {
+          if (compact && drawer && event.key === 'Escape' && !(event.target as Element).closest('[role="menu"]')) {
             event.preventDefault()
             close()
           }
@@ -161,7 +162,7 @@ export function StudyLayout({ navigation, actions, rail, children, title, onBack
           {!compact && <SideSash attach="edge" {...side} />}
         </div>
         {rail && (
-          <div className="study-middle" style={{ width: middle.width }} inert={compact && drawer}>
+          <div id="study-discussion" className="study-middle" hidden={railHidden} style={{ width: middle.width }} inert={compact && drawer}>
             {rail}
             <SideSash attach="edge" label={x('调整文献会话宽度', 'Resize literature chat')} {...middle} />
           </div>

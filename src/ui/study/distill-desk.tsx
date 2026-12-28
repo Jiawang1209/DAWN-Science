@@ -709,7 +709,7 @@ export function DistillDesk(props: Props) {
           ) : (
             <p className="ex-empty">
               {x(
-                '从左侧勾选依据。可以直接建立研究问题或导出原句，使用模型时请再次核实结论。',
+                '先勾选原文依据。可以直接建立研究问题或导出原句，使用模型时请再次核实结论。',
                 'Choose evidence. Create a question or export excerpts locally, or request a draft for review.',
               )}
             </p>

@@ -369,7 +369,7 @@ export function StudyCollection(props: CollectionProps) {
   const [sort, order] = useState('recent')
   const archive = filter === 'archive'
   const notebook = filter === 'notes'
-  const { duplicates, items } = props.index
+  const { duplicates, section } = props.index
   const { onCurrent, scopeRevision } = props
   useLayoutEffect(() => {
     setScreen('')
@@ -427,7 +427,7 @@ export function StudyCollection(props: CollectionProps) {
       <main className="study-table">
         <div className="study-head">
           <h2>
-            {topic || items.find((i) => i.id === filter)?.title} <small>{filtered.length}</small>
+            {topic || section?.title} <small>{filtered.length}</small>
           </h2>
           {!notebook && (
             <label className="study-search">

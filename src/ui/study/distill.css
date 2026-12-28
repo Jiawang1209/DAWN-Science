@@ -42,9 +42,10 @@
   padding-left: 8px;
   font-size: 13px;
 }
-@media (max-width: 780px) {
+@container study-content (max-width: 780px) {
   .study-explore .digest-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: none;
     overflow: auto;
     grid-auto-rows: minmax(430px, 65vh);
   }

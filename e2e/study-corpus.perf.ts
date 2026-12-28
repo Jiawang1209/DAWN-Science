@@ -8,7 +8,7 @@ test('searches an archive of distinct multipage PDFs after closing the literatur
     const event = app.waitForEvent('window')
     await page.getByRole('button', { name: '文献模式', exact: true }).click()
     const study = await event
-    await study.getByRole('button', { name: '批量全文库' }).click()
+    await study.getByRole('button', { name: '批量全文索引' }).click()
     return study
   }
   const study = await open()

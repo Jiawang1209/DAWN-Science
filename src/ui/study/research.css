@@ -206,7 +206,7 @@
   color: var(--dawn-accent-ink);
   font-weight: 500;
 }
-@media (max-width: 990px) {
+@container study-content (max-width: 990px) {
   .ex-nav nav button {
     padding: 6px 8px;
   }
@@ -220,8 +220,11 @@
     grid-template-columns: minmax(215px, 30%) minmax(0, 1fr);
   }
 }
-@media (max-width: 720px) {
+@container study-content (max-width: 720px) {
   .ex-nav {
+    flex-wrap: wrap;
+  }
+  .ex-nav nav {
     flex-wrap: wrap;
   }
   .ex-split {

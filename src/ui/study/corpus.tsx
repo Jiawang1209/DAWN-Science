@@ -158,7 +158,7 @@ export default function Corpus({
       close={() => {
         if (!busy) close()
       }}
-      title={x('批量全文库', 'Full-text archive')}
+      title={x('批量全文索引', 'Full-text index')}
     >
       <div
         className="study-corpus"

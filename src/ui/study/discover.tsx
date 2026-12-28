@@ -8,7 +8,7 @@ import { cleanDoi } from '../../literature/bibliography-text.js'
 import { ZoteroSync, type SyncProps } from './zotero-sync.js'
 import type { StudyPaper } from './types.js'
 
-type Source = 'library' | 'zotero' | 'OpenAlex' | 'Crossref'
+export type DiscoverySource = 'library' | 'zotero' | 'OpenAlex' | 'Crossref'
 export function entries(report: LiteratureReport): LiteratureCatalogEntry[] {
   return report.records.map((r) => ({
     id: r.id,
@@ -25,13 +25,15 @@ export function entries(report: LiteratureReport): LiteratureCatalogEntry[] {
 }
 export function Discover({
   initial,
+  onSource,
   doi,
   papers,
   accept,
   commit,
   close,
 }: {
-  initial: Source
+  initial: DiscoverySource
+  onSource?: (source: DiscoverySource) => void
   doi: string
   papers: StudyPaper[]
   accept: (rows: LiteratureCatalogEntry[]) => void
@@ -39,7 +41,7 @@ export function Discover({
   close: () => void
 }) {
   const [sync, setSync] = useState(false)
-  const [source, setSource] = useState<Source>(initial)
+  const [source, setSource] = useState<DiscoverySource>(initial)
   const [rows, results] = useState<LiteratureCatalogEntry[]>([])
   const [checked, select] = useState<string[]>([])
   const [filter, narrow] = useState(''),
@@ -89,11 +91,12 @@ export function Discover({
     }
   }
   useEffect(() => {
-    if (!init.current && initial === 'library') {
+    if (source !== 'library') init.current = false
+    else if (!init.current) {
       init.current = true
       void load()
     }
-  }, [])
+  }, [source])
   return (
     <Modal title={x('查找与导入文献', 'Find and import')} close={close}>
       <div className="study-actions">
@@ -104,8 +107,10 @@ export function Discover({
             size="sm"
             disabled={busy}
             onClick={() => {
+              if (key === source) return
               setSync(false)
               setSource(key)
+              onSource?.(key)
               choose('')
               notice('')
               results([])

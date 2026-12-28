@@ -1,12 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { SessionMenu } from '../session-menu-items.js'
 import { Button, Row } from '../primitives.js'
 import {
   三角图标,
   文件夹描边图标,
-  文件夹图标,
+  下拉图标,
+  勾图标,
+  复制图标,
+  导航图标,
+  数据集图标,
+  记忆图标,
+  LiteratureIcon,
   圆加号图标,
   时钟图标,
-  时钟描边图标,
   文本文件图标,
   研究文稿图标,
   搜索图标,
@@ -17,9 +23,7 @@ import {
   上传图标,
   铅笔图标,
   表格文件图标,
-  概览图标,
   PDF文件图标,
-  下载图标,
 } from '../icons.js'
 import { $lang } from '../i18n/index.js'
 import { x } from './common.js'
@@ -51,8 +55,8 @@ export function useLibraryIndex(
   }, [active])
   const markCount = useMemo(() => owners.filter((m) => counts.ids.has(m.paperId)).length, [owners, counts])
   const duplicates = useMemo(() => duplicateIndex(papers), [papers])
-  const items = [
-    { id: 'all', icon: <文件夹描边图标 />, title: x('全部文献', 'All papers'), count: active.length },
+  const all = { id: 'all', title: x('全部文献', 'All papers'), count: active.length }
+  const categories = [
     {
       id: 'recent',
       icon: <时钟图标 />,
@@ -68,7 +72,7 @@ export function useLibraryIndex(
     },
     {
       id: 'notes',
-      icon: <研究文稿图标 />,
+      icon: <铅笔图标 />,
       title: x('摘录与笔记', 'Notebook'),
       count: markCount,
     },
@@ -76,7 +80,7 @@ export function useLibraryIndex(
       ? [
           {
             id: 'duplicates',
-            icon: <搜索图标 />,
+            icon: <复制图标 />,
             title: x('疑似重复', 'Possible duplicates'),
             count: duplicates.ids.size,
           },
@@ -84,25 +88,25 @@ export function useLibraryIndex(
       : []),
     { id: 'archive', icon: <归档描边图标 />, title: x('已归档', 'Archived'), count: papers.length - active.length },
   ]
-  return { items, duplicates, topicCounts: counts.topics }
+  const section = filter === 'all' ? all : categories.find(item => item.id === filter)
+  return { all, categories, section, duplicates, topicCounts: counts.topics }
 }
 
 function Section({
   title,
   count,
   children,
-  recent = false,
+  action,
 }: {
   title: string
   count?: number
   children: ReactNode
-  recent?: boolean
+  action?: ReactNode
 }) {
   const [expanded, expand] = useState(true)
-  const Mark = recent ? (expanded ? 时钟描边图标 : 时钟图标) : expanded ? 文件夹描边图标 : 文件夹图标
   return (
     <>
-      <p className="side-section side-section-primary" data-section={recent ? 'recent' : 'projects'}>
+      <p className="side-section side-section-primary">
         <Button
           variant="text"
           size="inline"
@@ -111,10 +115,10 @@ function Section({
           onClick={() => expand(!expanded)}
         >
           <三角图标 className={expanded ? 'twisty open' : 'twisty'} />
-          <Mark className="side-section-icon" />
           <span className="side-section-title">{title}</span>
           {count !== undefined && <span className="side-count side-section-count">{count}</span>}
         </Button>
+        {action}
       </p>
       {expanded && <ul className="session-list loose-list study-navlist">{children}</ul>}
     </>
@@ -134,7 +138,7 @@ interface NavigationProps {
   open: (id: string) => void
   upload: (directory?: boolean) => void
   create: () => void
-  discover: (source: 'library' | 'OpenAlex') => void
+  discover: () => void
   add: () => void
   archive: () => void
   busy: boolean
@@ -142,11 +146,11 @@ interface NavigationProps {
 }
 
 const pages = [
-  { id: 'library', icon: <文件夹描边图标 /> },
-  { id: 'read', icon: <研究文稿图标 /> },
+  { id: 'library', icon: <记忆图标 /> },
+  { id: 'read', icon: <LiteratureIcon /> },
   { id: 'extract', icon: <表格文件图标 /> },
-  { id: 'review', icon: <概览图标 /> },
-  { id: 'explore', icon: <搜索图标 /> },
+  { id: 'review', icon: <研究文稿图标 /> },
+  { id: 'explore', icon: <导航图标 /> },
 ] as const
 
 export function studyViewLabel(view: View) {
@@ -159,16 +163,66 @@ export function studyViewLabel(view: View) {
   }
 }
 
+function ImportActions({ upload, discover, add }: Pick<NavigationProps, 'upload' | 'discover' | 'add'>) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [menu, setMenu] = useState<{ left: number; top: number; width: number }>()
+  const label = x('其他导入方式', 'More import options')
+  const close = () => {
+    setMenu(undefined)
+    trigger.current?.focus()
+  }
+  const actions = [
+    { title: x('导入文件夹', 'Import folder'), icon: <上传图标 />, run: () => upload(true) },
+    { title: x('检索与馆藏（含 Zotero）', 'Search & libraries (incl. Zotero)'), icon: <网页图标 />, run: discover },
+    { title: x('手动录入题录', 'Add reference'), icon: <铅笔图标 />, run: add },
+  ]
+  return (
+    <div className="side-actions study-import-actions">
+      <Row className="side-action" onClick={() => upload()}>
+        <圆加号图标 className="row-icon" />
+        <span className="name">{x('导入文献', 'Import papers')}</span>
+      </Row>
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        data-tooltip={label}
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        onClick={(e) => {
+          const { left, bottom, width } = e.currentTarget.parentElement!.getBoundingClientRect()
+          setMenu({ left, top: bottom, width })
+        }}
+      >
+        <下拉图标 />
+      </Button>
+      {menu && (
+        <SessionMenu label={label} position={menu} onClose={() => setMenu(undefined)}
+          restoreFocus={() => trigger.current?.focus()}>
+          <div className="study-import-menu" style={{ width: menu.width - 12 }}
+            onKeyDown={e => { if (e.key === 'Tab') close() }}>
+            {actions.map(({ title, icon, run }) => (
+              <Button key={title} variant="ghost" size="menu-row" role="menuitem"
+                onClick={() => { close(); run() }}>
+                {icon}
+                {title}
+              </Button>
+            ))}
+          </div>
+        </SessionMenu>
+      )}
+    </div>
+  )
+}
+
 export function StudySidebar(props: NavigationProps) {
   const { view, index, topic, filter, scope } = props
+  const { all } = index
+  const createLabel = x('新建专题', 'New collection')
   return (
     <aside className="sidebar study-sidebar" lang={$lang.get()}>
-      <div className="side-actions">
-        <Row className="side-action" onClick={() => props.upload()}>
-          <圆加号图标 className="row-icon" />
-          <span className="name">{x('导入文献', 'Import papers')}</span>
-        </Row>
-      </div>
+      <ImportActions upload={props.upload} discover={props.discover} add={props.add} />
       <hr className="side-divider" />
       <div className="workspace-header">
         <span className="workspace-title">{x('工作区', 'Workspace')}</span>
@@ -183,22 +237,13 @@ export function StudySidebar(props: NavigationProps) {
           >
             <搜索图标 />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={x('新建专题', 'New collection')}
-            data-tooltip={x('新建专题', 'New collection')}
-            onClick={props.create}
-          >
-            <新增文件夹图标 />
-          </Button>
         </div>
       </div>
       <div className="side-scroll">
         <nav aria-label={x('文献导航', 'Literature navigation')} className="study-modes">
           <ul className="session-list loose-list">
             {pages.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} className={item.id === 'library' ? 'study-library-entry' : undefined}>
                 <Row
                   active={view === item.id}
                   aria-current={view === item.id ? 'page' : undefined}
@@ -207,12 +252,24 @@ export function StudySidebar(props: NavigationProps) {
                   {item.icon}
                   <span className="name">{studyViewLabel(item.id)}</span>
                 </Row>
+                {item.id === 'library' && (
+                  <Button
+                    className="study-all"
+                    variant="ghost"
+                    size="xs"
+                    aria-label={all.title + ' · ' + all.count}
+                    data-tooltip={x('全部文献 · 清除专题、筛选和勾选', 'All papers · Clear collection, filters and selection')}
+                    onClick={() => scope('all')}
+                  >
+                    {x('全部', 'All')} {all.count}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         </nav>
         {!!props.tabs.length && (
-          <Section title={x('正在阅读', 'Open papers')} count={props.tabs.length} recent>
+          <Section title={x('正在阅读', 'Open papers')} count={props.tabs.length}>
             {props.tabs.map((p) => (
               <li key={p.id}>
                 <Row
@@ -228,21 +285,29 @@ export function StudySidebar(props: NavigationProps) {
             ))}
           </Section>
         )}
-        {!!props.topics.length && (
-          <Section title={x('我的专题', 'Collections')} count={props.topics.length}>
-            {props.topics.map((t) => (
-              <li key={t}>
-                <Row active={topic === t} aria-pressed={topic === t} data-tooltip={t} onClick={() => scope('all', t)}>
-                  <文件夹描边图标 />
-                  <span className="name">{t}</span>
-                  <span className="side-count">{index.topicCounts.get(t) ?? 0}</span>
-                </Row>
-              </li>
-            ))}
-          </Section>
-        )}
+        <Section
+          title={x('我的专题', 'Collections')}
+          count={props.topics.length}
+          action={
+            <Button variant="ghost" size="icon" className="study-create-topic"
+              aria-label={createLabel} data-tooltip={createLabel} onClick={props.create}>
+              <新增文件夹图标 />
+            </Button>
+          }
+        >
+          {props.topics.map((t) => (
+            <li key={t}>
+              <Row className="study-topic" aria-pressed={topic === t} data-tooltip={t} onClick={() => scope('all', t)}>
+                <文件夹描边图标 />
+                <span className="name">{t}</span>
+                <span className="side-count">{index.topicCounts.get(t) ?? 0}</span>
+                {topic === t && <勾图标 />}
+              </Row>
+            </li>
+          ))}
+        </Section>
         <Section title={x('文献分类', 'Browse')}>
-          {index.items.map((item) => {
+          {index.categories.map((item) => {
             const active = view === 'library' && !topic && filter === item.id
             return (
               <li key={item.id}>
@@ -255,37 +320,11 @@ export function StudySidebar(props: NavigationProps) {
             )
           })}
         </Section>
-        <Section title={x('添加文献', 'Add papers')}>
-          <li>
-            <Row onClick={() => props.discover('OpenAlex')}>
-              <网页图标 />
-              <span className="name">{x('在线检索', 'Online search')}</span>
-            </Row>
-          </li>
-          <li>
-            <Row onClick={() => props.discover('library')}>
-              <文件夹描边图标 />
-              <span className="name">{x('馆藏与 Zotero', 'Libraries & Zotero')}</span>
-            </Row>
-          </li>
-          <li>
-            <Row onClick={() => props.upload(true)}>
-              <上传图标 />
-              <span className="name">{x('导入文件夹', 'Import folder')}</span>
-            </Row>
-          </li>
-          <li>
-            <Row onClick={props.add}>
-              <铅笔图标 />
-              <span className="name">{x('手动录入题录', 'Add reference')}</span>
-            </Row>
-          </li>
-        </Section>
       </div>
       <div className="side-bottom">
         <Row className="side-action panel-entry" disabled={props.busy} onClick={props.archive}>
-          <下载图标 className="row-icon" />
-          <span className="name">{x('批量全文库', 'Full-text archive')}</span>
+          <数据集图标 />
+          <span className="name">{x('批量全文索引', 'Full-text index')}</span>
         </Row>
       </div>
     </aside>

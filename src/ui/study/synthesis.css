@@ -79,9 +79,8 @@
 .syn-title > .control {
   flex: 1;
 }
-.syn-title > span {
-  color: var(--dawn-text-3);
-  font-size: var(--dawn-fs-meta);
+.syn-title > small {
+  flex: none;
 }
 .syn-actions {
   padding-top: 0;
@@ -322,9 +321,6 @@
   .syn-grid,
   .syn-body {
     min-height: 175px;
-  }
-  .syn-title > small {
-    display: none;
   }
 }
 .syn-editor {

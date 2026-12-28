@@ -603,7 +603,12 @@ export function ReviewPage(props: SynthesisPageProps) {
         <aside className="syn-side syn-column">
           <strong>{label('当前论断的依据', 'Evidence for this claim')}</strong>
           {!claim ? (
-            <span className="syn-muted">{label('先在左侧添加论断。', 'Add a claim to start.')}</span>
+            <span className="syn-muted">
+              {label(
+                '点击「添加论断」写下一句话，再在这里关联原文，核对证据是否支持这句话。',
+                'Use “Add claim” to write a sentence, then link sources here and check whether they support it.',
+              )}
+            </span>
           ) : (
             <>
               <p className="syn-muted">{claim.text || label('请填写论断正文。', 'Enter your claim.')}</p>

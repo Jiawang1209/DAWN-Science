@@ -302,12 +302,14 @@
   border: 1px solid var(--dawn-stroke-1);
   background: var(--dawn-surface-panel);
 }
-.study-library {
-  flex-direction: column;
-}
+/* Give the library a full-height list. In a narrow split the inspector
+   moves below the list and can still be collapsed independently. */
 .study-library .study-detail {
-  flex: none;
-  max-height: 39%;
+  flex: 0 0 clamp(270px, 26%, 360px);
+}
+@container study-content (max-width: 940px) {
+  .study-library { flex-direction: column; }
+  .study-library .study-detail { flex: 0 0 32%; }
 }
 .study-reading[data-comparing='true'] {
   gap: 8px;
@@ -318,9 +320,6 @@
   }
 }
 @container study-content (max-width: 570px) {
-  .study-row-paper {
-    padding: 10px;
-  }
   .study-head {
     padding: 12px;
   }
@@ -377,9 +376,6 @@
 .study-bulk > select {
   width: auto;
 }
-.study-filters .btn:last-child {
-  margin-left: auto;
-}
 .study-refine {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
@@ -405,51 +401,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-.study-row-paper {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--dawn-stroke-1);
-}
-.study-row-paper:hover {
-  background: var(--dawn-row-hover);
-}
-.study-row-paper[data-current='true'] {
-  background: var(--dawn-tint);
-  box-shadow: inset 3px 0 var(--dawn-accent);
-}
-.study-row-paper > .study-paper-select {
-  min-width: 0;
-  text-align: left;
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  background: transparent;
-}
-.study-row-paper > .study-paper-select:hover:not(:disabled) {
-  background: transparent;
-}
-.study-row-paper span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--dawn-text-2);
-}
-.study-row-paper .study-row-title {
-  white-space: normal;
-  font-size: 15px;
-  font-weight: 560;
-  overflow-wrap: anywhere;
-  color: var(--dawn-text-1);
-}
-.study-row-title svg {
-  color: var(--dawn-accent-ink);
-  vertical-align: middle;
-  margin-right: 5px;
 }
 .study-welcome {
   height: 100%;

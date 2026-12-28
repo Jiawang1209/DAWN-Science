@@ -164,6 +164,7 @@ test('对照提取、综述和研究探索保留会话，收起不打断回复�
   const draft = chat.getByLabel('文献提问')
   const toggle = study.locator('.study-top').getByRole('button', { name: '切换文献问答' })
   await study.getByTestId('study-import').setInputFiles(catalog)
+  await toggle.click()
   for (const title of ['Coast', 'Meadow']) await study.getByRole('checkbox', { name: '选择 ' + title }).check()
   await chat.getByLabel('材料范围', { exact: true }).selectOption('multi')
   await draft.fill('未发送的草稿')
@@ -227,6 +228,7 @@ test('回答转为成果时原文、解读和已核记录分开，项目操作�
   const errors: string[] = []
   study.on('pageerror', error => errors.push(error.message))
   await study.getByTestId('study-import').setInputFiles(catalog)
+  await study.getByRole('button', { name: '切换文献问答' }).click()
   for (const title of ['Coast', 'Meadow']) await study.getByRole('checkbox', { name: '选择 ' + title }).check()
   await chat.getByLabel('材料范围', { exact: true }).selectOption('multi')
   await draft.fill('Which sites were surveyed?')

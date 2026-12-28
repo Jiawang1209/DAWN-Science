@@ -127,6 +127,10 @@ test('literature navigation, discussion and paper share the window without losin
     }).toPass({ timeout: 5000 })
   }
 
+  const libraryChat = study.getByRole('button', { name: '切换文献问答' })
+  await expect(chat).toBeHidden()
+  await expect(libraryChat).toHaveAttribute('aria-expanded', 'false')
+  await libraryChat.click()
   await checkColumns(library)
   await shot('01-library-empty.png')
   const source = resolve(process.env.DAWN_STUDY_LAYOUT_PDF || 'website/examples/biomass/Grassland-biomass.pdf')
@@ -267,6 +271,7 @@ test.describe('questions from the library', () => {
     const grass = rows.filter({ hasText: 'Biomass across' })
     const forest = rows.filter({ hasText: 'Rainfall in forests' })
     await expect(rows).toHaveCount(2)
+    await study.getByRole('button', { name: '切换文献问答' }).click()
     await grass.locator('.study-row-title').click()
     await forest.getByRole('checkbox').check()
     await expect(chat.locator('.study-chat-title')).toHaveText('Rainfall in forests')
@@ -351,6 +356,7 @@ test.describe('reading during a literature reply', () => {
     const canvas = study.locator('.study-reader canvas[data-rendered=true]').first()
     await expect(canvas).toBeInViewport()
     await nav.getByRole('button', { name: '文献库', exact: true }).click()
+    await study.getByRole('button', { name: '切换文献问答' }).click()
     await question.fill('暂时不发送')
     await question.press('Enter')
     const approval = study.getByRole('dialog', { name: '确认文献模型' })

@@ -15,6 +15,7 @@ import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
 import type { useLibraryIndex } from './navigation.js'
 import { downloadText, readOne, type MarkOwner } from './storage.js'
 import { incomplete, sparseNative, textCount } from './catalog.js'
+import { ReferenceOptions, ReferenceTable, compareReferences, useReferenceView } from './reference-table.js'
 import { useTextSearch } from './use-text-search.js'
 import type { StudyPaper, StudyMark } from './types.js'
 
@@ -359,7 +360,7 @@ export interface CollectionProps extends MarksProps {
   owners: MarkOwner[]
   index: ReturnType<typeof useLibraryIndex>
   onCurrent: (id: string) => void
-  scopeRevision: number
+  browser: ReturnType<typeof useLibraryBrowser>
   setScope: (value: string) => void
   active: () => boolean
   pending: boolean
@@ -387,6 +388,22 @@ export interface CollectionProps extends MarksProps {
   search: (v: string) => void
   filter: string
 }
+export function useLibraryBrowser(scopeRevision: number, topic: string, filter: string) {
+  const view = useReferenceView()
+  const [screen, setScreen] = useState('')
+  const [advanced, expand] = useState(false)
+  const [notes, searchNotes] = useState(false)
+  const [facets, refine] = useState(emptyFacets)
+  useLayoutEffect(() => {
+    setScreen('')
+    expand(false)
+    searchNotes(false)
+    refine(emptyFacets)
+    view.position.current = { x: 0, y: 0, resultKey: '' }
+  }, [scopeRevision, topic, filter])
+  return { scopeRevision, view, screen, setScreen, advanced, expand, notes, searchNotes, facets, refine }
+}
+
 export function StudyCollection(props: CollectionProps) {
   const {
     papers,
@@ -405,24 +422,13 @@ export function StudyCollection(props: CollectionProps) {
   } = props
   const [editing, edit] = useState<StudyPaper>()
   const [reasons, rememberReason] = useState<Record<string, string>>({})
-  const [screen, setScreen] = useState('')
-  const [advanced, expand] = useState(false)
-  const [notes, searchNotes] = useState(false)
-  const [facets, refine] = useState(emptyFacets)
+  const { view, screen, setScreen, advanced, expand, notes, searchNotes, facets, refine } = props.browser
+  const { sort } = view
   const count = Object.values(facets).filter(v => v.trim()).length
-  const [visible, more] = useState(80)
-  const [sort, order] = useState('recent')
   const archive = filter === 'archive'
   const notebook = filter === 'notes'
   const { duplicates, section } = props.index
-  const { onCurrent, scopeRevision } = props
-  useLayoutEffect(() => {
-    setScreen('')
-    expand(false)
-    searchNotes(false)
-    refine(emptyFacets)
-    more(80)
-  }, [scopeRevision])
+  const { onCurrent } = props
   const { hits, pending, scan } = useTextSearch(papers, query, props.active, notes ? props.owners : undefined)
   const partial = props.pending || pending
   const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
@@ -441,13 +447,7 @@ export function StudyCollection(props: CollectionProps) {
             (!screen || (p.decisions?.findLast((d) => d.topic === topic)?.status ?? 'new') === screen) &&
             (hits?.has(p.id) || matches(p, query)),
         )
-        .sort((a, b) =>
-          sort === 'year'
-            ? b.year.localeCompare(a.year)
-            : sort === 'title'
-              ? a.title.localeCompare(b.title)
-              : b.modified - a.modified,
-        ),
+        .sort(compareReferences(sort, topic)),
     [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates, hits, facets],
   )
   const current = filtered.find((p) => p.id === focus) ?? filtered[0]
@@ -460,14 +460,6 @@ export function StudyCollection(props: CollectionProps) {
   }
   const markIds = new Set(filtered.map((p) => p.id))
   const hiddenCount = selected.filter(id => !markIds.has(id)).length
-  const toggle = (id: string) => {
-    const next = selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id]
-    if (next.length && !next.includes(currentId)) {
-      const first = next.find(key => markIds.has(key))
-      if (first) setFocus(first)
-    }
-    select(next)
-  }
   const searchPages =
     current && query.trim()
       ? current.pages.filter((pg) => pg.text.toLowerCase().includes(query.trim().toLowerCase()))
@@ -521,28 +513,10 @@ export function StudyCollection(props: CollectionProps) {
                 <option value="unsure">{x('待定', 'Pending')}</option>
                 <option value="exclude">{x('已排除', 'Excluded')}</option>
               </select>
-              <select
-                className="control"
-                value={sort}
-                aria-label={x('排序', 'Sort')}
-                onChange={(e) => order(e.target.value)}
-              >
-                <option value="recent">{x('最近更新', 'Recently updated')}</option>
-                <option value="year">{x('发表年份', 'Year')}</option>
-                <option value="title">{x('标题', 'Title')}</option>
-              </select>
               <Button variant="ghost" size="sm" aria-expanded={advanced} onClick={() => expand(!advanced)}>
                 {x('更多筛选', 'Filters')}{count ? ' · ' + count : ''}
               </Button>
-              {!partial && (filtered.length > 0 || selected.length > 0) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => select(selected.length ? [] : filtered.map((p) => p.id))}
-                >
-                  {selected.length ? x('清除选择', 'Clear selection') : x('选择全部', 'Select all')}
-                </Button>
-              )}
+              <ReferenceOptions view={view} hasRows={!!filtered.length} />
             </div>
             {advanced && (
               <div className="study-refine">
@@ -574,6 +548,7 @@ export function StudyCollection(props: CollectionProps) {
                 <strong>
                   {x('已选', 'Selected')} {selected.length}
                 </strong>
+                <Button variant="text" size="sm" onClick={() => select([])}>{x('清除选择', 'Clear selection')}</Button>
                 {!partial && hiddenCount > 0 && <>
                   <small>{hiddenCount} {x('篇不在当前结果中', 'outside these results')}</small>
                   {filtered.length > 0 && <Button size="sm" variant="text" onClick={() => select([...markIds])}>
@@ -618,54 +593,12 @@ export function StudyCollection(props: CollectionProps) {
                 )}
               </div>
             )}
-            <div className="study-list">
-              {filtered.slice(0, visible).map((p) => {
-                const d = decision(p)
-                return (
-                  <div key={p.id} className="study-row-paper" data-current={current?.id === p.id}>
-                    <input
-                      aria-label={x('选择 ', 'Select ') + p.title}
-                      type="checkbox"
-                      checked={selected.includes(p.id)}
-                      onChange={() => toggle(p.id)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="inline"
-                      className="study-paper-select"
-                      aria-pressed={current?.id === p.id}
-                      onClick={() => setFocus(p.id)}
-                      onDoubleClick={() => go(p.id, props.pages[p.id] ?? 1)}
-                    >
-                      <span className="study-row-title">
-                        {p.starred && <星图标 />}
-                        {p.title}
-                      </span>
-                      <span>
-                        {[p.authors, p.year, p.journal].filter(Boolean).join(' · ') ||
-                          x('作者与年份待补充', 'No author or year yet')}
-                      </span>
-                      <small>
-                        {coverage(p)} {p.tags.map((t) => ' · ' + t)}{' '}
-                        {d &&
-                          ' · ' +
-                            (d.status === 'include'
-                              ? x('纳入', 'Included')
-                              : d.status === 'exclude'
-                                ? x('排除', 'Excluded')
-                                : x('待定', 'Pending'))}
-                      </small>
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => go(p.id, props.pages[p.id] ?? 1)}>
-                      {p.hasPdf ? x('精读', 'Read') : x('查看', 'View')}
-                    </Button>
-                  </div>
-                )
-              })}
-              {filtered.length > visible && (
-                <Button onClick={() => more(visible + 80)}>{x('显示更多', 'Show more')}</Button>
-              )}
-              {!partial && !filtered.length && (
+            {filtered.length > 0 ? (
+              <ReferenceTable papers={filtered} topic={topic} current={currentId} selected={selected}
+                resultKey={JSON.stringify([props.browser.scopeRevision, filter, topic, query, facets, screen, notes, sort])}
+                view={view} partial={partial} focus={setFocus} open={id => go(id, props.pages[id] ?? 1)} select={select} />
+            ) : !partial && (
+              <div className="study-list">
                 <div className="study-welcome">
                   <div className="study-motif">
                     <研究文稿图标 />
@@ -693,12 +626,12 @@ export function StudyCollection(props: CollectionProps) {
                   </div>
                   <small>PDF · BibTeX · RIS · CSL JSON · Zotero JSON · EndNote XML/ENW · PubMed NBIB · WoS</small>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </>
         )}
       </main>
-      {!notebook && current && (
+      {!notebook && current && view.details && (
         <aside key={current.id} className="study-detail">
           <div className="study-row">
             <strong>{x('文献详情', 'Reference details')}</strong>
@@ -754,7 +687,11 @@ export function StudyCollection(props: CollectionProps) {
                 ))}
             </section>
           )}
-          <p>{[current.authors, current.year, current.journal, current.doi].filter(Boolean).join(' · ')}</p>
+          <dl className="study-reference-info">
+            {[[x('作者', 'Author'), current.authors], [x('年份', 'Year'), current.year], [x('期刊', 'Journal'), current.journal],
+              ['DOI', current.doi], [x('标签', 'Tags'), current.tags.join(' · ')]].map(([label, value]) =>
+                value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
           <div className="study-actions">
             <Button size="sm" variant="primary" onClick={() => go(current.id, props.pages[current.id] ?? 1)}>
               <PDF文件图标 />
@@ -773,6 +710,12 @@ export function StudyCollection(props: CollectionProps) {
               </Button>
             )}
           </div>
+          {current.abstract && (
+            <section>
+              <strong>{x('摘要', 'Abstract')}</strong>
+              <p>{current.abstract}</p>
+            </section>
+          )}
           <section>
             <strong>{x('解析情况', 'Parsing')}</strong>
             <p>
@@ -904,12 +847,6 @@ export function StudyCollection(props: CollectionProps) {
                 ))}
               <small>{x('仅表示已传到工作台，不代表采用或执行。', 'Staged only, not evidence of execution.')}</small>
             </details>
-          )}
-          {current.abstract && (
-            <section>
-              <strong>{x('摘要', 'Abstract')}</strong>
-              <p>{current.abstract}</p>
-            </section>
           )}
           {current.hasPdf && (
             <section>

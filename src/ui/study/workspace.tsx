@@ -33,7 +33,7 @@ import { decodePdfBytes } from '../pdf-bytes.js'
 import { importReferences } from './duplicates.js'
 import { commonPaper, type StudyDoc } from './workspace-helpers.js'
 import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
-import { StudyCollection, EditPaper, Notebook } from './collection.js'
+import { StudyCollection, EditPaper, Notebook, useLibraryBrowser } from './collection.js'
 import { StudySidebar, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
 import { DiscussionTools } from './discussion-tools.js'
 import { AnswerRoute, type Destination, type AnswerDraft } from './discussion-results.js'
@@ -133,6 +133,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [focus, setFocus] = useState('')
   const [discussionId, highlight] = useState('')
   const [scopeRevision, changeScope] = useState(0)
+  const libraryBrowser = useLibraryBrowser(scopeRevision, nav.topic, filter)
   const libraryIndex = useLibraryIndex(rows, owners, nav.pages, filter)
   const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
@@ -150,7 +151,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   }>()
   const [toolsSlot, mountTools] = useState<HTMLDivElement | null>(null)
   const tool = view === 'extract' || view === 'review' || view === 'explore' ? view : undefined
-  const [collapsed, collapse] = useState({ library: false, read: false, extract: false, review: false, explore: false })
+  const [collapsed, collapse] = useState({ library: true, read: false, extract: false, review: false, explore: false })
   const railHidden = collapsed[view]
   const expandReader = () => collapse(prev => prev.read ? { ...prev, read: false } : prev)
   const [seed, selectQuote] = useState<QuestionSeed>()
@@ -1052,14 +1053,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             )}
             <Button
               variant="ghost"
-              size="icon"
+              size={view === 'library' ? 'sm' : 'icon'}
               aria-label={x('切换文献问答', 'Toggle assistant')}
               data-tooltip={railHidden ? x('展开文献问答', 'Show discussion') : x('收起文献问答', 'Hide discussion')}
               aria-expanded={!railHidden}
               aria-controls="study-discussion"
               onClick={() => collapse(prev => ({ ...prev, [view]: !prev[view] }))}
             >
-              <对话图标 />
+              <对话图标 />{view === 'library' && x('文献问答', 'Discuss')}
             </Button>
           </div>
         }
@@ -1116,7 +1117,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             owners={owners}
             index={libraryIndex}
             onCurrent={highlight}
-            scopeRevision={scopeRevision}
+            browser={libraryBrowser}
             setScope={setScope}
             pending={indexing || waitingForText}
             active={active}

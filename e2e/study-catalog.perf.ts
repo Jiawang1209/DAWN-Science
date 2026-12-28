@@ -39,6 +39,9 @@ test('10,000 synthetic bibliographic records with abstracts, reopening and exact
     observations.push({ rows: offset + batch, bytes: buffer.length, importMs: Date.now() - before })
   }
   expect(await study.locator('.study-row-paper').count()).toBeLessThanOrEqual(80)
+  await study.locator('.study-list').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(study.locator('.study-row-paper[aria-rowindex="10001"]')).toBeInViewport()
+  expect(await study.locator('.study-row-paper').count()).toBeLessThanOrEqual(80)
   const before = Date.now()
   await study.getByRole('searchbox').fill('#9634-EXACT')
   await expect(header).toHaveText('1')

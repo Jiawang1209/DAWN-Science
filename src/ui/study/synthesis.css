@@ -466,3 +466,14 @@
 .syn-manuscript p {
   margin-block: 8px;
 }
+.syn-find-list {
+  max-height: 36vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.syn-find-list article {
+  padding: 12px 4px;
+  border-top: 1px solid var(--dawn-rule);
+}
+.syn-find .control { min-width: 100px; width: auto; }
+.syn-find-list blockquote { user-select: text; }

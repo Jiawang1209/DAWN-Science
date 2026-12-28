@@ -42,6 +42,7 @@ export interface StudyReaderProps {
   focus?: { page: number; text: string; serial: number; citation?: boolean; visual?: StudyVisual; region?: import("../../protocol/pdf-reading.js").PdfRect } | undefined
 }
 export interface StudySynthesisProps {
+  active?: () => boolean
   mode: 'extract' | 'review'
   papers: StudyPaper[]
   topic: string

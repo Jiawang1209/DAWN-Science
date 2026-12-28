@@ -32,7 +32,7 @@ import { downloadText, type Discussion } from './storage.js'
 const StudyAnswer = lazy(() => import('./answer.js'))
 
 type Exchange = Discussion['turns'][number]
-export type PendingQuestion = Pick<Exchange, 'question' | 'askedAt'>
+export type PendingQuestion = Pick<Exchange, 'question' | 'askedAt'> & { scanned?: number }
 
 export function StudyWelcome({
   view,
@@ -308,6 +308,15 @@ function Evidence({ turn, chip, follow }: Pick<EvidenceProps, 'chip' | 'follow'>
           {x('查看本轮材料', 'Review excerpts')} · {x('引用 ', 'Cited ')}
           {cited.length} / {turn.sources.length}
         </summary>
+        {turn.coverage && (
+          <p>
+            {x('本机检索 ', 'Searched locally ')}{turn.coverage.searched}{x(' 篇', ' papers')}
+            {' · '}{x('可读 ', 'Readable ')}{turn.coverage.readable}
+            {' · '}{x('关键词或图表命中 ', 'Keyword or visual matches ')}{turn.coverage.matched}
+            {' · '}{x('本轮提供 ', 'Supplied ')}{new Set(turn.sources.map(s => s.id)).size}{x(' 篇', ' papers')}
+            <br />{x('只提供节选。未命中时按原顺序补充，不代表已通读全文。', 'Excerpts only. Ties use library order. This is not a full-text review.')}
+          </p>
+        )}
         {ordered.slice(0, limit).map((s) => (
           <section key={s.label}>
             {button(s)}{' '}
@@ -505,7 +514,9 @@ export const StudyTranscript = memo(function StudyTranscript({
               <article>
                 <Question id="pending" turn={pending} edit={edit} notify={notify} />
                 <div className="turn agent" role="status">
-                  <Loader inline label={x('正在阅读所选材料…', 'Reading selected sources…')} />
+                  <Loader inline label={pending.scanned != null && pending.scanned < count
+                    ? x('本机检索 ', 'Searching locally ') + pending.scanned + ' / ' + count
+                    : x('正在阅读所选材料…', 'Reading selected sources…')} />
                 </div>
               </article>
             )}

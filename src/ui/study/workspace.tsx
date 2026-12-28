@@ -43,6 +43,7 @@ import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.j
 import { catalogRow, pageCount } from './catalog.js'
 import { useContent } from './use-content.js'
 import { applyDockChange, readDockDocument, readDirectory, readOne, writeRecords, downloadText, type Directory } from './storage.js'
+import { referenceText } from './reference-files.js'
 import { buildMaterials, emptyPaper, indexText, studyBibliography } from './model.js'
 import type { StudyPaper, StudyClip, StudyMark, StudyReaderProps, StudyVisual } from './types.js'
 
@@ -409,7 +410,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     attach.current = id
     const el = (directory ? folder : input).current!
     el.multiple = !id
-    el.accept = id ? '.pdf' : '.pdf,.bib,.bibtex,.ris,.json'
+    el.accept = id ? '.pdf' : '.pdf,.bib,.bibtex,.ris,.json,.xml,.enw,.nbib,.ciw,.txt'
     if (directory) el.setAttribute('webkitdirectory', '')
     el.click()
   }
@@ -481,9 +482,9 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     n?: number,
     incoming?: { origin: string | undefined; project?: { group: string; key: string; id: string; dock: boolean } },
   ) {
-    const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json)$/i.test(f.name))
+    const choices = files.filter((f) => /\.(pdf|bib|bibtex|ris|json|xml|enw|nbib|ciw|txt)$/i.test(f.name))
     if (!choices.length) {
-      notify(x('请选择 PDF、BibTeX、RIS 或 JSON 文件', 'Choose PDF, BibTeX, RIS or JSON'))
+      notify(x('请选择 PDF 或题录文件（BibTeX、RIS、JSON、EndNote、PubMed、WoS）', 'Choose a PDF or a bibliography (BibTeX, RIS, JSON, EndNote, PubMed, WoS)'))
       return
     }
     const project = incoming?.project
@@ -538,7 +539,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           const topicRow = (p: StudyPaper) => (topic ? { ...p, topics: [...new Set([...(p.topics ?? []), topic])] } : p)
           if (!/\.pdf$/i.test(file.name)) {
             if (file.size > 8_000_000) throw Error('Bibliography > 8 MB')
-            const list = studyBibliography(await file.text())
+            const list = studyBibliography(await referenceText(file))
             signal.throwIfAborted()
             const { rows: records, reused } = importReferences(catalog.current, list.map(topicRow))
             await writeRecords(records.map((p) => ['papers', p.id, p]))
@@ -821,8 +822,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     collapse(prev => prev[to] ? { ...prev, [to]: false } : prev)
     go(to)
   }
-  function handMark(m: StudyMark, kind: 'quote' | 'pin') {
-    hand(m.paperId, m.page, m.text + (m.note ? '\n\n' + x('笔记／解释', 'Notes') + '\n' + m.note : ''), kind, m.image)
+  function handMark(m: StudyMark, kind: 'quote' | 'pin', plan?: 'method' | 'figure') {
+    hand(m.paperId, m.page, m.text + (m.note ? '\n\n' + x('笔记／解释', 'Notes') + '\n' + m.note : ''), kind, m.image, plan)
   }
   const noteProps = { papers, marks, edit: editMark, hand: handMark, go: open }
   function propsFor(p: StudyPaper, secondary: boolean): Omit<StudyReaderProps, 'pdf'> {
@@ -1112,6 +1113,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         )}
         {view === 'library' && (
           <StudyCollection
+            owners={owners}
             index={libraryIndex}
             onCurrent={highlight}
             scopeRevision={scopeRevision}
@@ -1299,6 +1301,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             <div>
               <Suspense fallback={loading()}>
                 <Synthesis
+                  active={active}
                   key={nav.topic}
                   mode={view}
                   papers={pool}
@@ -1357,6 +1360,10 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             papers={chosen}
             ask={ai.ask}
             update={update}
+            published={items => {
+              put(items)
+              for (const item of items) changed(item.id)
+            }}
             go={open}
             close={() => screening(false)}
           />

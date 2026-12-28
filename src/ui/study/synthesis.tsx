@@ -16,8 +16,9 @@ function TopicSynthesis(props: StudySynthesisProps) {
   const { ledger, edit, problem, saving } = useLedger(props.topic)
   const { papers, mode } = props
   const sources = useMemo(
-    () => (ledger ? visibleSources(ledger, papers) : new Map()),
-    [ledger?.cells, ledger?.rows, ledger?.units, ledger?.fields, ledger?.hidden, papers],
+    () => (ledger ? visibleSources(ledger, papers, mode === 'review') : new Map()),
+    [ledger?.cells, ledger?.rows, ledger?.units, ledger?.fields, ledger?.hidden, ledger?.passages,
+      ledger?.passages && ledger.sections, papers, mode],
   )
   if (!ledger) return <div className="syn-muted">{label('载入专题…', 'Loading topic…')}</div>
   const Page = mode === 'extract' ? ExtractPage : ReviewPage

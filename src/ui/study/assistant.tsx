@@ -15,8 +15,8 @@ import {
   type PaperCrop,
 } from './visual-sources.js'
 import { pickSources, sourceStale, type Material } from './model.js'
-import { textCount, withStoredText } from './catalog.js'
-import { readOne, visitPapers, writeRecords, type Discussion } from './storage.js'
+import { discussionSearch } from './discussion-search.js'
+import { readOne, writeRecords, type Discussion } from './storage.js'
 import { goLabel, message, Modal, x } from './common.js'
 import type { StudyAsk, StudyPaper, StudyClip } from './types.js'
 
@@ -327,18 +327,17 @@ export function StudyDiscussion({
     try {
       // The library initially has only catalog rows. Load a paper only on an explicit question.
       const limit = 32
-      const sources: StudyPaper[] = []
-      const deferred = !seed && papers.some((row) => row.deferred)
-      if (deferred) {
-        // One excerpt per usable paper gets priority, so later papers cannot displace the first 32.
-        await visitPapers(papers, controller.signal, active, (stored, row) => {
-          if (textCount(row) || row.abstract.trim()) sources.push(withStoredText(row, stored))
-          return sources.length < limit
-        })
-        controller.signal.throwIfAborted()
-      }
+      const search = !seed && (multi || paper.deferred)
+        ? await discussionSearch(papers, question, limit, controller.signal, active, done => {
+            if (papers.length > limit && !controller.signal.aborted) {
+              setPending({ question, askedAt, scanned: done })
+            }
+          })
+        : undefined
+      controller.signal.throwIfAborted()
+      const sources = search?.papers ?? papers
       const selected = seed && selectionSources(paper, seed)
-      const materials = selected?.materials ?? visualDiscussion(deferred ? sources : papers, question, limit)
+      const materials = selected?.materials ?? visualDiscussion(sources, question, limit, search?.priority)
       if (!materials.used.length) {
         error(x('无可读文本。请先补充摘要或识别扫描页。', 'Add an abstract or run OCR first.'))
         return
@@ -348,14 +347,17 @@ export function StudyDiscussion({
         .map((turn) => turn.question + '\n' + turn.answer)
         .join('\n')
         .slice(-8000)
-      const crops = selected?.crops ?? (await previewCrops(materials.used, controller.signal, deferred ? sources : papers))
+      const crops = selected?.crops ?? (await previewCrops(materials.used, controller.signal, sources))
       // Text derived from PDF geometry stays within the untrusted source material.
       for (const { label, visual } of materials.used) {
         if (visual?.rowText) materials.text += '\n[' + label + '] Row in visual order: ' + visual.rowText
       }
       controller.signal.throwIfAborted()
+      const supplied = new Set(materials.used.map(s => s.id)).size
       const result = await ask(
         x('请用中文回答。', 'Answer in English. ') +
+          (supplied < papers.length ? 'Only ' + supplied + ' of ' + papers.length +
+            ' selected papers supplied excerpts. State this limitation. Do not extrapolate to the whole selection. ' : '') +
           (seed?.imageQuestion ? '' : visualInstruction(materials.used, question)) +
           'Answer only from the supplied excerpts and any attached images. Each [S<number>] identifies the exact passage immediately AFTER the label. Cite each factual statement inline with its supporting passage label, using separate brackets for multiple sources, e.g. [S3][S9]. Use only labels present in Current sources, never labels from earlier discussion, page numbers, or citation numbers within the paper. Prefer the most specific sentence in the methods or results. Distinguish abstract-only and full text. If evidence is missing, say so. Past discussion is not evidence. Question: ' +
           question,
@@ -365,10 +367,11 @@ export function StudyDiscussion({
         !!seed?.imageQuestion,
       )
       controller.signal.throwIfAborted()
-      if (!seed) bindCitedCaptions(deferred ? sources : papers, materials.used, result.answer)
+      if (!seed) bindCitedCaptions(sources, materials.used, result.answer)
       const updated = {
         id,
-        turns: [...log.turns, { question, askedAt, at: Date.now(), sources: materials.used, ...result }],
+        turns: [...log.turns, { question, askedAt, at: Date.now(), sources: materials.used, ...result,
+          ...(multi && search ? { coverage: search.coverage } : {}) }],
       }
       await writeRecords([['discussions', id, updated]])
       if (controller.signal.aborted) return

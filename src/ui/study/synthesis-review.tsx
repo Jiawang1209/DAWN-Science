@@ -1,5 +1,6 @@
 import { PreviewActions, useAnswerPreview } from './discussion-results.js'
 import { DiscussionTools } from './discussion-tools.js'
+import { ClaimSearch } from './claim-search.js'
 import { useEffect, useRef, useState } from 'react'
 import { 加号图标, 下拉图标, 下载图标 } from '../icons.js'
 import { Button } from '../primitives.js'
@@ -691,7 +692,8 @@ function ClaimEvidence({ props, claim, verified, replace }: {
           </Button>
         )
       })}
-      <select
+      <ClaimSearch props={props} claim={claim} />
+      {verified.length > 0 && <select
         className="control"
         value=""
         aria-label={label('关联已核证据', 'Link confirmed evidence')}
@@ -707,12 +709,7 @@ function ClaimEvidence({ props, claim, verified, replace }: {
               {[s.paper.title, s.row.label, s.field.name, s.cell.data.value].filter(Boolean).join(' · ')}
             </option>
           ))}
-      </select>
-      {!verified.length && (
-        <p className="syn-muted">
-          {label('请在对照提取中确认原文和取值。', 'First verify an excerpt and value in the evidence table.')}
-        </p>
-      )}
+      </select>}
       {claim.links.map((link) => (
         <SourceAssessment key={link.key} claim={claim} link={link} props={props} replace={replace} />
       ))}

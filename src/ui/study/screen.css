@@ -74,3 +74,37 @@
 .study-screen .study-screen-errors p {
   color: var(--dawn-danger);
 }
+
+.study-screen-batch {
+  max-height: 48vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.study-screen-insights {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--dawn-radius-md);
+  background: var(--dawn-surface-sidebar);
+  max-height: 24vh;
+  overflow: auto;
+}
+.study-screen-insights .btn { white-space: normal; overflow-wrap: anywhere; height: auto; }
+.study-screen-batch article {
+  display: grid;
+  gap: 6px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--dawn-rule);
+}
+.study-screen-batch label { font-weight: 600; }
+.study-screen-batch blockquote {
+  margin: 0;
+  padding-left: 12px;
+  color: var(--dawn-text-2);
+  border-left: 2px solid var(--dawn-accent);
+  user-select: text;
+}
+.study-screen .study-screen-batch input.control {
+  max-width: none;
+  flex: 1 1 180px;
+}

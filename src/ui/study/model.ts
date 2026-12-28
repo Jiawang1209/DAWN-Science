@@ -1,3 +1,4 @@
+import { normalizeReferences } from './reference-files.js'
 import { parseBibliographyText } from '../../literature/bibliography-text.js'
 import { pdfText } from '../pdf-reading-model.js'
 import type { StudyPaper, StudyPage } from './types.js'
@@ -16,7 +17,8 @@ export const emptyPaper = (id: string, title: string): StudyPaper => ({
   createdAt: Date.now(),
   modified: Date.now(),
 })
-export function studyBibliography(text: string) {
+export function studyBibliography(input: string) {
+  let text = normalizeReferences(input)
   if (/^\s*\{/.test(text)) {
     const data = JSON.parse(text)
     if (data.format === 'dawn-literature-v1' && Array.isArray(data.records)) {
@@ -135,7 +137,7 @@ export function buildMaterials(
       const lower = item.text.toLowerCase()
       const anchor = priority?.(item.id, item.page)
       const position = anchor
-        ? Math.max(0, item.text.indexOf(anchor))
+        ? Math.max(0, lower.indexOf(anchor.toLowerCase()))
         : (keywords.map((w) => lower.indexOf(w)).find((i) => i >= 0) ?? 0)
       const start = Math.max(0, Math.min(position - Math.floor(remaining / 3), item.text.length - remaining))
       const snippet = item.text.slice(start, start + remaining)

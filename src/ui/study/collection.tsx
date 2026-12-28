@@ -13,10 +13,29 @@ import {
 import { x, coverage, goLabel, kindLabel, Modal } from './common.js'
 import { matches, reviewDecision, chapterOf, sourceStale } from './model.js'
 import type { useLibraryIndex } from './navigation.js'
-import { downloadText, readOne } from './storage.js'
-import { incomplete, sparseNative } from './catalog.js'
+import { downloadText, readOne, type MarkOwner } from './storage.js'
+import { incomplete, sparseNative, textCount } from './catalog.js'
 import { useTextSearch } from './use-text-search.js'
 import type { StudyPaper, StudyMark } from './types.js'
+
+const emptyFacets = { from: '', to: '', author: '', journal: '', tag: '', material: '' }
+function matchesFacets(p: StudyPaper, f: typeof emptyFacets) {
+  if (f === emptyFacets) return true
+  const year = Number(/\b\d{4}\b/.exec(p.year)?.[0])
+  if (f.from && !(year >= Number(f.from))) return false
+  if (f.to && !(year <= Number(f.to))) return false
+  if (f.author && !p.authors.toLowerCase().includes(f.author.trim().toLowerCase())) return false
+  if (f.journal && !p.journal?.toLowerCase().includes(f.journal.trim().toLowerCase())) return false
+  if (f.tag.trim() && !p.tags.some(t => t.toLowerCase() === f.tag.trim().toLowerCase())) return false
+  switch (f.material) {
+    case 'pdf': return p.hasPdf
+    case 'text': return p.hasPdf && textCount(p) > 0
+    case 'ocr': return p.deferred ? p.deferred.ocr > 0 : p.pages.some(page => page.origin === 'ocr')
+    case 'abstract': return !p.hasPdf && !!p.abstract.trim()
+    case 'metadata': return !p.hasPdf && !p.abstract.trim()
+    default: return true
+  }
+}
 
 export function EditPaper({
   original,
@@ -118,21 +137,25 @@ interface MarksProps {
   papers: StudyPaper[]
   go: (id: string, page: number, text?: string) => void
   edit: (m: StudyMark, remove?: boolean) => void
-  hand: (m: StudyMark, kind: 'pin' | 'quote') => void
+  hand: (m: StudyMark, kind: 'pin' | 'quote', plan?: 'method' | 'figure') => void
 }
 export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
   const [q, search] = useState(''),
     [kind, filter] = useState('')
   const [current, change] = useState<StudyMark>()
+  const [picture, enlarge] = useState<StudyMark>()
+  const byId = useMemo(() => new Map(papers.map(p => [p.id, p])), [papers])
+  const counts = new Map<StudyMark['kind'], number>()
+  for (const mark of marks) counts.set(mark.kind, (counts.get(mark.kind) ?? 0) + 1)
   const items = marks.filter(
     (m) =>
       (!kind || m.kind === kind) &&
-      [m.text, m.note, papers.find((p) => p.id === m.paperId)?.title].some((t) =>
+      [m.text, m.note, byId.get(m.paperId)?.title].some((t) =>
         t?.toLowerCase().includes(q.toLowerCase()),
       ),
   )
   return (
-    <section className="study-book">
+    <section className="study-book" data-gallery={kind === 'figure' && items.length > 1}>
       <div className="study-row">
         <input
           className="control"
@@ -145,9 +168,9 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
           <option value="">
             {x('全部', 'All')} · {marks.length}
           </option>
-          {[...new Set(marks.map((m) => m.kind))].map((k) => (
+          {[...counts.keys()].map((k) => (
             <option value={k} key={k}>
-              {kindLabel(k)}
+              {kindLabel(k)} · {counts.get(k)}
             </option>
           ))}
         </select>
@@ -161,7 +184,7 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
         </p>
       )}
       {items.map((m) => {
-        const paper = papers.find((p) => p.id === m.paperId)
+        const paper = byId.get(m.paperId)
         if (!paper) return null
         const stale = m.kind !== 'figure' && sourceStale(paper, m.page, m.text)
         return (
@@ -177,7 +200,10 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
               {goLabel(m.page)} · {paper.title}
             </Button>
             {stale && <small className="study-warn">{x('原句未匹配，请复核', 'Quote changed. Check source.')}</small>}
-            {m.image && <img src={m.image} alt={m.text} />}
+            {m.image && <Button variant="ghost" size="inline" type="button" className="study-figure-preview"
+              aria-label={x('放大图表', 'Enlarge figure') + ' · ' + m.text} onClick={() => enlarge(m)}>
+              <img loading="lazy" decoding="async" src={m.image} alt={m.text} />
+            </Button>}
             <blockquote>{m.text}</blockquote>
             {m.note && <p>{m.note}</p>}
             {marks
@@ -193,6 +219,12 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
                 </Button>
               ))}
             <div className="study-actions">
+              {(m.kind === 'method' || m.kind === 'figure') && (
+                <Button variant="outline" size="sm" disabled={stale}
+                  onClick={() => hand(m, 'pin', m.kind === 'method' ? 'method' : 'figure')}>
+                  {m.kind === 'method' ? x('用我的数据分析', 'Apply to my data') : x('用我的数据绘图', 'Plot my data')}
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => hand(m, 'pin')}>
                 {x('在 IDE 旁看', 'Pin by IDE')}
               </Button>
@@ -203,6 +235,14 @@ export function Notebook({ marks, papers, go, edit, hand }: MarksProps) {
           </article>
         )
       })}
+      {picture?.image && (
+        <Modal title={picture.text || x('图表', 'Figure')} close={() => enlarge(undefined)}>
+          <img className="study-enlarged" src={picture.image} alt={picture.text} />
+          <Button variant="text" size="sm" onClick={() => { enlarge(undefined); go(picture.paperId, picture.page) }}>
+            {goLabel(picture.page)} · {byId.get(picture.paperId)?.title}
+          </Button>
+        </Modal>
+      )}
       {current && (
         <Modal title={x('编辑摘录', 'Edit note')} close={() => change(undefined)}>
           <blockquote>{current.text}</blockquote>
@@ -316,6 +356,7 @@ function Revisions({ paper }: { paper: StudyPaper }) {
 }
 
 export interface CollectionProps extends MarksProps {
+  owners: MarkOwner[]
   index: ReturnType<typeof useLibraryIndex>
   onCurrent: (id: string) => void
   scopeRevision: number
@@ -365,6 +406,10 @@ export function StudyCollection(props: CollectionProps) {
   const [editing, edit] = useState<StudyPaper>()
   const [reasons, rememberReason] = useState<Record<string, string>>({})
   const [screen, setScreen] = useState('')
+  const [advanced, expand] = useState(false)
+  const [notes, searchNotes] = useState(false)
+  const [facets, refine] = useState(emptyFacets)
+  const count = Object.values(facets).filter(v => v.trim()).length
   const [visible, more] = useState(80)
   const [sort, order] = useState('recent')
   const archive = filter === 'archive'
@@ -373,9 +418,12 @@ export function StudyCollection(props: CollectionProps) {
   const { onCurrent, scopeRevision } = props
   useLayoutEffect(() => {
     setScreen('')
+    expand(false)
+    searchNotes(false)
+    refine(emptyFacets)
     more(80)
   }, [scopeRevision])
-  const { hits, pending, scan } = useTextSearch(papers, query, props.active)
+  const { hits, pending, scan } = useTextSearch(papers, query, props.active, notes ? props.owners : undefined)
   const partial = props.pending || pending
   const decision = (p: StudyPaper) => p.decisions?.findLast((d) => d.topic === topic)
   const filtered = useMemo(
@@ -389,6 +437,7 @@ export function StudyCollection(props: CollectionProps) {
             (filter !== 'duplicates' || duplicates.ids.has(p.id)) &&
             (filter !== 'recent' || props.pages[p.id]) &&
             (filter !== 'incomplete' || incomplete(p)) &&
+            matchesFacets(p, facets) &&
             (!screen || (p.decisions?.findLast((d) => d.topic === topic)?.status ?? 'new') === screen) &&
             (hits?.has(p.id) || matches(p, query)),
         )
@@ -399,7 +448,7 @@ export function StudyCollection(props: CollectionProps) {
               ? a.title.localeCompare(b.title)
               : b.modified - a.modified,
         ),
-    [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates, hits],
+    [papers, filter, topic, archive, query, sort, screen, props.pages, duplicates, hits, facets],
   )
   const current = filtered.find((p) => p.id === focus) ?? filtered[0]
   // The middle conversation must follow the row actually visible after filtering.
@@ -410,6 +459,7 @@ export function StudyCollection(props: CollectionProps) {
     if (current) rememberReason((prev) => ({ ...prev, [current.id]: v }))
   }
   const markIds = new Set(filtered.map((p) => p.id))
+  const hiddenCount = selected.filter(id => !markIds.has(id)).length
   const toggle = (id: string) => {
     const next = selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id]
     if (next.length && !next.includes(currentId)) {
@@ -443,7 +493,13 @@ export function StudyCollection(props: CollectionProps) {
             </label>
           )}
         </div>
-        {pending && (
+        {!notebook && !!query.trim() && props.owners.length > 0 && (
+          <label className="study-actions study-search-notes">
+            <input type="checkbox" checked={notes} onChange={e => searchNotes(e.target.checked)} />
+            {x('同时查找摘录和笔记', 'Include excerpts and notes')}
+          </label>
+        )}
+        {(pending || scan?.error) && (
           <small role={scan?.error ? 'alert' : 'status'}>
             {scan?.error ?? x('正在检索全文…', 'Searching full text…')} {scan ? scan.done + ' / ' + scan.total : ''}
           </small>
@@ -475,7 +531,10 @@ export function StudyCollection(props: CollectionProps) {
                 <option value="year">{x('发表年份', 'Year')}</option>
                 <option value="title">{x('标题', 'Title')}</option>
               </select>
-              {!partial && filtered.length > 0 && (
+              <Button variant="ghost" size="sm" aria-expanded={advanced} onClick={() => expand(!advanced)}>
+                {x('更多筛选', 'Filters')}{count ? ' · ' + count : ''}
+              </Button>
+              {!partial && (filtered.length > 0 || selected.length > 0) && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -485,11 +544,42 @@ export function StudyCollection(props: CollectionProps) {
                 </Button>
               )}
             </div>
+            {advanced && (
+              <div className="study-refine">
+                {([['from', x('起始年份', 'From year')], ['to', x('截止年份', 'To year')],
+                  ['author', x('作者', 'Author')], ['journal', x('期刊', 'Journal')],
+                  ['tag', x('标签', 'Tag')]] as const).map(([id, label]) =>
+                  <label key={id}>{label}
+                    <input className="control" value={facets[id]} {...(id === 'from' || id === 'to'
+                      ? { inputMode: 'numeric', maxLength: 4 } as const : {})}
+                      onChange={e => refine({ ...facets, [id]: e.target.value })} />
+                  </label>)}
+                <label>{x('材料', 'Material')}
+                  <select className="control" value={facets.material} onChange={e => refine({ ...facets, material: e.target.value })}>
+                    <option value="">{x('不限', 'All')}</option>
+                    <option value="pdf">{x('有 PDF', 'With PDF')}</option>
+                    <option value="text">{x('PDF 有可检索文本', 'Searchable PDF text')}</option>
+                    <option value="ocr">{x('含 OCR 页', 'With OCR pages')}</option>
+                    <option value="abstract">{x('只有摘要', 'Abstract only')}</option>
+                    <option value="metadata">{x('仅题录', 'Metadata only')}</option>
+                  </select>
+                </label>
+                <Button variant="text" size="sm" onClick={() => refine(emptyFacets)}>{x('清空条件', 'Reset filters')}</Button>
+                {facets.from && facets.to && Number(facets.from) > Number(facets.to) &&
+                  <small role="alert">{x('起始年份晚于截止年份', 'Start year exceeds end year')}</small>}
+              </div>
+            )}
             {selected.length > 0 && (
               <div className="study-bulk">
                 <strong>
                   {x('已选', 'Selected')} {selected.length}
                 </strong>
+                {!partial && hiddenCount > 0 && <>
+                  <small>{hiddenCount} {x('篇不在当前结果中', 'outside these results')}</small>
+                  {filtered.length > 0 && <Button size="sm" variant="text" onClick={() => select([...markIds])}>
+                    {x('只选当前结果', 'Select these results only')} · {filtered.length}
+                  </Button>}
+                </>}
                 <select
                   className="control"
                   value=""
@@ -601,7 +691,7 @@ export function StudyCollection(props: CollectionProps) {
                       {x('检索题名或 DOI', 'Search title or DOI')}
                     </Button>
                   </div>
-                  <small>PDF · BibTeX · RIS · CSL JSON · Zotero JSON</small>
+                  <small>PDF · BibTeX · RIS · CSL JSON · Zotero JSON · EndNote XML/ENW · PubMed NBIB · WoS</small>
                 </div>
               )}
             </div>
@@ -724,10 +814,10 @@ export function StudyCollection(props: CollectionProps) {
                 variant="ghost"
                 size="sm"
                 className="study-hit"
-                key={hit.page}
-                onClick={() => go(current.id, hit.page, query.trim())}
+                key={hit.note?.id ?? hit.page}
+                onClick={() => go(current.id, hit.page, hit.note ? hit.note.anchor : query.trim())}
               >
-                <strong>{goLabel(hit.page)}</strong> {hit.snippet}
+                <strong>{hit.note && x('摘录与笔记 · ', 'Note · ')}{goLabel(hit.page)}</strong> {hit.snippet}
               </Button>
             ))}
             {searchPages.slice(0, 12).map((pg) => {

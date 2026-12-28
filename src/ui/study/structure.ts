@@ -92,6 +92,9 @@ export function* studySentences(text: string) {
     if (
       m[0][0] === '.' &&
       end < text.length &&
+      // "at site A. The next ..." ends a sentence, unlike an author's initial.
+      !(/\b(?:sites?|groups?|plots?|treatments?|stations?|panels?)\s+[A-Z]$/i.test(text.slice(Math.max(start, m.index - 23), m.index))
+        && /^\s+[A-Z][a-z]/.test(text.slice(end, end + 16))) &&
       /(?:^|\s|\()(?:figs?|eqs?|nos?|refs?|dr|mr|ms|prof|vs|approx|supp?l?|spp?|var|tabs?|vol|cf|ca|i\.e|e\.g|et al|[a-z]|[a-z](?:\.[a-z])+)$/.test(
         text.slice(Math.max(start, m.index - 20), m.index).toLowerCase(),
       )

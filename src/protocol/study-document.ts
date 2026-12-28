@@ -44,7 +44,13 @@ export interface StudyPaper {
   topics?: string[]
   starred?: boolean
   archived?: boolean
-  decisions?: { topic: string; status: 'include' | 'exclude' | 'unsure'; reason: string; at: number }[]
+  decisions?: {
+    topic: string
+    status: 'include' | 'exclude' | 'unsure'
+    reason: string
+    at: number
+    batch?: { id: string; size: number }
+  }[]
   edits?: { page: number; before: string; after: string; at: number }[]
   fingerprint?: string
   progress?: 'unread' | 'reading' | 'read'

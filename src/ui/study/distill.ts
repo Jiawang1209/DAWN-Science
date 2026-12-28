@@ -1,3 +1,4 @@
+import { fieldTerms } from './evidence-terms.js'
 import { termsFor, wordingRisks } from './distill-terms.js'
 import { searchStudyStructure, type StudyHit } from './structure.js'
 import type { StudyPaper } from './types.js'
@@ -34,22 +35,6 @@ const response =
   /\b(?:we (?:found|observed|showed|demonstrated)|our (?:results|findings) (?:show|indicat|reveal)|showed (?:a |an )?(?:strong|weak|significant)|significantly (?:affected|altered|varied|changed|improved)|was (?:strongly |positively |negatively )?associated with|did not (?:differ|affect|change)|had (?:a |an )?(?:significant|positive|negative|no) (?:effect|impact))|研究(?:发现|结果)|结果(?:显示|表明)/i
 const limits =
   /\b(?:a limitation|limitations? (?:of|include)|limited by|remains? (?:uncertain|unclear|unknown)|further (?:studies|research|investigation|work|measurements)|future (?:experiments|research|studies|work)|more (?:research|studies|measurements) (?:is|are)|caution|uncertaint(?:y|ies) (?:in|of|due)|will be (?:needed|necessary)|cannot (?:exclude|determine|be generalized|rule out)|should (?:be interpreted|be considered|investigate))\b|局限|尚需|仍需|仍不清楚|未来研究|有待|不确定性|尚不明确/i
-const fieldTerms: Record<string, string[]> = {
-  生物量: ['biomass', 'agb', 'bgb'],
-  地上生物量: ['aboveground biomass', 'above-ground biomass', 'agb'],
-  放牧: ['grazing', 'grazed', 'herbivory'],
-  干旱: ['drought', 'aridity', 'water deficit', 'water stress'],
-  多样性: ['biodiversity', 'diversity', 'richness'],
-  生态系统功能: ['ecosystem function', 'multifunctionality'],
-  生产力: ['productivity', 'primary production', 'gpp', 'npp'],
-  物候: ['phenology', 'green-up', 'leaf onset'],
-  物种丰富度: ['species richness'],
-  物种多样性: ['species diversity', 'species richness'],
-  碳通量: ['carbon flux', 'exchange', 'nee', 'carbon sink', 'carbon source', 'co2 source', 'co2 flux'],
-  降水: ['precipitation', 'rainfall'],
-  碳储量: ['carbon stock', 'carbon storage', 'soc'],
-  土壤水分: ['soil moisture', 'soil water'],
-}
 export function topicTerms(topic: string) {
   return [
     ...new Set(

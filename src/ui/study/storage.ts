@@ -13,6 +13,7 @@ export interface Discussion {
     // Existing records only contain the reply time and the full route label.
     askedAt?: number
     sources: Material[]
+    coverage?: { searched: number; readable: number; matched: number }
     /** Only keep source identifiers, never a second copy of PDF image data. */
     imageLabels?: string[]
     model: string
@@ -208,6 +209,36 @@ export async function applyDockChange(request: Extract<DockRequest, {op:'save'|'
       } catch (error) {
         tx.abort()
         reject(error)
+      }
+    }
+  })
+}
+
+/** Recheck each paper in the write transaction. A concurrent dock correction
+ * invalidates the entire preview, including rows already queued for writing. */
+export async function writeScreening(rows: StudyPaper[], revise: (current: StudyPaper) => StudyPaper) {
+  const db = await database()
+  return new Promise<StudyPaper[]>((resolve, reject) => {
+    const tx = db.transaction(['papers', 'catalog'], 'readwrite')
+    const changed: StudyPaper[] = []
+    tx.onabort = () => reject(tx.error ?? Error('Screening aborted'))
+    tx.oncomplete = () => resolve(changed)
+    const papers = tx.objectStore('papers')
+    for (const row of rows) {
+      const query = papers.get(row.id)
+      query.onsuccess = () => {
+        try {
+          const current = query.result as StudyPaper | undefined
+          if (!current || current.modified !== row.modified ||
+            JSON.stringify(row.decisions) !== JSON.stringify(current.decisions)) throw Error('Paper changed')
+          const next = revise(current)
+          changed.push(next)
+          papers.put(next, row.id)
+          tx.objectStore('catalog').put(catalogRow(next), row.id)
+        } catch (cause) {
+          tx.abort()
+          reject(cause)
+        }
       }
     }
   })

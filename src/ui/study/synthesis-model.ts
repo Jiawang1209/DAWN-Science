@@ -94,6 +94,8 @@ export interface Section {
 }
 export type CitationStyle = 'numeric' | 'author-year'
 export interface Ledger {
+  /** Verbatim manuscript sources have no outcome, sample or comparison row. */
+  passages?: Record<string, { paperId: string; field: Field; cell: Cell }>
   units?: Record<string, StudyUnit>
   citationStyle?: CitationStyle
   plan?: { requirements: string; framework: string; checks: string; accepted: string; reviewed: string }
@@ -174,7 +176,7 @@ export function updateCell(ledger: Ledger, key: string, data: Evidence): Ledger 
   }
   return { ...ledger, cells: { ...ledger.cells, [key]: cell } }
 }
-export function visibleSources(ledger: Ledger, papers: StudyPaper[]) {
+export function visibleSources(ledger: Ledger, papers: StudyPaper[], includePassages = true) {
   const sources = new Map<string, Source>(),
     byId = new Map(papers.map((p) => [p.id, p]))
   for (const row of rowsFor(ledger, papers)) {
@@ -183,6 +185,16 @@ export function visibleSources(ledger: Ledger, papers: StudyPaper[]) {
       const key = cellKey(row.id, field.id),
         cell = ledger.cells[key]
       if (cell) sources.set(key, { key, row, paper, field, cell, state: evidenceState(cell.data, paper) })
+    }
+  }
+  if (includePassages && ledger.passages) {
+    const linked = new Set(ledger.sections.flatMap(s => s.claims.flatMap(c => c.links.map(l => l.key))))
+    for (const [key, { paperId, field, cell }] of Object.entries(ledger.passages)) {
+      if (!linked.has(key)) continue
+      const paper = byId.get(paperId)
+      if (!paper) continue
+      const row = { id: paperId, paperId, label: '' }
+      sources.set(key, { key, row, paper, field, cell, state: evidenceState(cell.data, paper) })
     }
   }
   return sources

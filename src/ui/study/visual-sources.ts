@@ -18,9 +18,10 @@ const key = (t: Pick<VisualTarget, 'kind' | 'number'>) => t.kind + t.number
 
 // Build only on an explicit literature question. Prefer the caption page over
 // an early mention in prose, even when it falls outside the usual page budget.
-export function visualDiscussion(papers: StudyPaper[], question: string, limit: number) {
+export function visualDiscussion(papers: StudyPaper[], question: string, limit: number,
+  relevant?: (id: string, page: number) => string | undefined) {
   const requested = visualRequests(question)
-  if (!requested.length) return labelDiscussionSources(buildMaterials(papers, question, limit).used)
+  if (!requested.length) return labelDiscussionSources(buildMaterials(papers, question, limit, 60000, relevant).used)
   const anchors: Material[] = []
   const indices = papers.map((p) => new Map(visualIndex(p).map((target) => [key(target), target])))
   let budget = 20000

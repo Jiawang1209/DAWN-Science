@@ -39,6 +39,11 @@ for (const name of [
   "delivery",
   "roles",
   "reader",
+  "library",
+  "literature",
+  "literature-methods",
+  "literature-revision",
+  "literature-project",
 ]) {
   const image = "assets/" + name + ".png";
   copyFileSync(resolve(root, image), resolve(dist, image));
@@ -53,6 +58,8 @@ const exercises = {
     "mean.py",
     "mean.R",
     "compare.py",
+    "figure1.py",
+    "reading-list.bib",
     "reference/a.csv",
     "reference/b.csv",
   ],
@@ -184,7 +191,7 @@ put(
   "index.html",
   frame({
     title: "面向科研的开源桌面工作台",
-    description: "在同一个项目里阅读文献、编写和运行 R 与 Python 脚本，安排团队协作，追溯每份结果的来源。",
+    description: "在本地文献库中解析 PDF、跨篇比较研究方法，边读论文边用 R 和 Python 分析自己的数据，协作核对图表和来源。",
     version,
     content: home(version, read),
   }),

@@ -24,6 +24,7 @@ const paths = {
   biomass: "M4 3v17h17M7 16l4-6 4 3 6-8M17 5h4v4",
   team: "M10 4h4v4h-4z M12 8v4 M5 16v-4h14v4 M12 12v4 M3 16h4v4H3z M10 16h4v4h-4z M17 16h4v4h-4z",
   reading: "M12 6C9 4 5 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-2-10 1v13",
+  literature: "M3 4h4v16H3zM7 4h4v16H7zM13 5l4-1 4 15-4 1zM3 8h8M3 16h8",
   results: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4M12 11v10M7 5l9 4",
   faq: "M21.5 12a9.5 9.5 0 1 0-19 0 9.5 9.5 0 1 0 19 0M9 9a3 3 0 1 1 4 3q-1 .35-1 2M12 17h.01",
   arrow: "M4 12h16m-6-6 6 6-6 6",

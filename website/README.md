@@ -4,6 +4,10 @@
 
 官网和手册按 [VERSION](VERSION) 中指定的桌面版本编写，可以在发布前预览。网站独立构建，只需要 Node.js 22.22.2 或兼容的较新版本及 npm。阅读网站无需启动 Electron，也不需要模型密钥。
 
+[文献库与深度解析](guide/literature.md)使用[样地练习包](examples/biomass/)中的教学简报、两份 CSV 和 11 条模拟题录。先运行 `compare.py`，对照原文改图，再用 `figure1.py` 核对 6 个观测点和两条均值线。
+
+首页的「文献模式」展示 `literature.png` 中的预设问答和原文定位。「对照论文，画自己的图」依次使用 `library.png`、`literature-methods.png`、`literature-revision.png` 和 `literature-project.png`，分别展示建库、核对方法、对照已有脚本和实际运行结果。更新时用同一版应用重拍，检查题录、图注、脚本文件名和图上的样方数是否与练习包一致。
+
 ## 在本机预览
 
 在仓库根目录运行以下命令。

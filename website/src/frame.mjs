@@ -9,6 +9,7 @@ export function frame({ title, description, version, inside = false, en = false,
   const t = (zh, eng) => (en ? eng : zh);
   const nav = [
     ["index.html#workbench", "工作台", "Workbench"],
+    ["index.html#literature", "文献库", "Library"],
     ["index.html#team", "团队协作", "Teams"],
     ["index.html#example", "科研实例", "Examples"],
     ["guide/index.html", "使用手册", "Handbook"],

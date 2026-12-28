@@ -9,7 +9,7 @@ Run a small analysis with a known answer before you bring your own data. This ex
 3. Choose the Python and R installations you want to use. For notebooks and the editor’s Run commands, the selected environments need `ipykernel` and `IRkernel` respectively. You can configure them later.
 4. Check tool permissions before running commands. External providers may receive messages, attachment contents and tool results. Keep credentials and restricted data out of the project.
 
-The v1.1.20 build configuration uses ad hoc signing without Apple notarization on macOS and produces unsigned Windows x64 packages. Check the download source and follow your institution’s installation requirements. The portable Windows and Linux deb packages need manual updates.
+The v1.2.0 build configuration uses ad hoc signing without Apple notarization on macOS and produces unsigned Windows x64 packages. Check the download source and follow your institution’s installation requirements. The portable Windows and Linux deb packages need manual updates.
 
 ## Open a sample project
 
@@ -39,6 +39,42 @@ Rscript --vanilla mean.R
 | B | 12, 14, NA, 28, 30 | 4 | 1 | 21 g/m² |
 
 A result of 10 for A warrants a closer look at the denominator. You cannot tell from the number alone whether the code replaced NA with zero or counted all three rows. Check the actual script.
+
+## From the paper library to your project
+
+Why are there only two points for Site A in Figure 1? In **Literature mode**, import the [field notes PDF](../examples/biomass/Grassland-biomass.pdf). Return to the library to see the table. Click a title to inspect its details, double-click to read, or choose **Discuss** at the top right to show the conversation beside the table.
+
+To practice with a collection, import [reading-list.bib](../examples/biomass/reading-list.bib). These 11 fictional records have abstracts only. Select two or more papers, choose **Ask selected** and check the scope above the input. Compare sampling units and missing-data rules before deciding which studies belong together.
+
+![A table of papers with three records selected for comparison](../assets/library.png)
+
+Open the PDF and ask how the sites were sampled. Follow a source number such as `[S1]` back to the page. The caption explains what each point and line represents. **Methods** helps you find the sampling description. Read the sentence beginning “Only plots with observed biomass” to verify the denominator. If the highlight covers only a caption, inspect the figure itself.
+
+![A sample answer in the center and the highlighted caption on the original page](../assets/literature.png)
+
+*Screenshots show the Chinese interface with a teaching PDF, sample records and scripted responses. The plots come from the actual Python scripts.*
+
+**If you start from an answer**, open the intended project conversation in the main window. Check the destination at the bottom right of Literature mode, choose **Use in project** under the answer and select a source passage. Map its variables to your data or pin the passage beside the IDE.
+
+**If you start from a script**, open a fresh copy of the entire [exercise folder](../examples/biomass/) as a local project. The plotting steps require Matplotlib 3.6 or later and `ipykernel` in the selected Python environment.
+
+1. Open [compare.py](../examples/biomass/compare.py) from Files, choose **Modify script** and run it to see what happens when missing plots count as zero.
+2. Right-click the PDF and choose **Read in the paper dock**. Capture Figure 1 and its caption, then choose **Pin to IDE**.
+3. Choose **Compare with current script** → **Adapt plot from paper**. Check the reference, your script and the data columns. Choose **Stage in chat for review**. Read the draft before sending it and review the changes before applying or running them.
+
+```text
+Adapt the plot in compare.py to match Figure 1. Use the biomass column in both CSV files.
+Skip NA, keep true zeros, plot one point per measured plot and draw a mean line for each site.
+Label the sample sizes and units. Show the changes first and keep the input files intact.
+```
+
+Run [figure1.py](../examples/biomass/figure1.py) to check the result independently. The six measured plots should give horizontal lines at **15 and 21 g/m²**.
+
+![The Python plot, the code that produced it and Figure 1 pinned beside the IDE](../assets/literature-project.png)
+
+For a review, associate each claim with a passage you have checked. For a meta-analysis, use **Extract** to verify sample sizes, effect measures and units. A CSV row can represent a single piece of evidence. Group related reports, repeated measurements and shared controls before counting independent studies.
+
+Reading and annotating work locally. For questions, follow the session’s API model or select another configured model. Before using an external provider, check the selected passages, images, field summaries and script, including unsaved edits.
 
 ## Run a script in the IDE
 

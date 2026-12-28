@@ -79,9 +79,26 @@ test("the workbench gallery labels match the screenshots in order", () => {
     ["workbench", "工作台"],
     ["r-network", "R 脚本"],
     ["python-ml", "Python 脚本"],
-    ["reader", "PDF 阅读器"],
+    ["literature", "文献模式"],
     ["workbench-dark", "深色模式"],
   ]);
+});
+test("the homepage and both READMEs lead to the paper library tutorial", () => {
+  for (const page of ["index.html", "readme-zh.html", "readme-en.html"]) {
+    assert.ok(read(page).includes('href="guide/literature.html"'), page);
+  }
+  const tutorial = read("guide/literature.html");
+  for (const file of ["biomass.zip", "biomass/Grassland-biomass.pdf", "biomass/reading-list.bib", "biomass/figure1.py"]) {
+    assert.ok(tutorial.includes(`href="../examples/${file}"`), file);
+  }
+  for (const file of ["library", "literature-methods", "literature-revision", "literature-project"]) {
+    assert.ok(tutorial.includes(`src="../assets/${file}.png"`), file);
+    assert.ok(read("index.html").includes(`data-image="${file}"`), file);
+  }
+  for (const page of ["readme-zh.html", "readme-en.html", "guide/quickstart-en.html"]) {
+    assert.match(read(page), /src="(?:\.\.\/)?assets\/literature-project\.png"/, page);
+    assert.match(read(page), /href="(?:\.\.\/)?examples\/biomass\/figure1\.py"/, page);
+  }
 });
 test("the research examples lead to the fitting and PCA guides and include their plots", () => {
   const home = read("index.html");
@@ -134,6 +151,8 @@ const exercises = {
     "mean.py",
     "mean.R",
     "compare.py",
+    "figure1.py",
+    "reading-list.bib",
     "reference/a.csv",
     "reference/b.csv",
   ],

@@ -309,21 +309,24 @@ dd {
   margin-top: 18px;
   font-size: 13px;
 }
-#team .switch {
+.split figure .switch {
   margin-bottom: 18px;
 }
 #team .frame img {
-  aspect-ratio: 1.793;
+  aspect-ratio: 1.52;
 }
-#team figcaption {
+.split figcaption {
   margin-top: 18px;
   color: var(--mute);
   font-size: 12px;
 }
-#team figcaption p {
+.split figcaption p {
   font-size: 14px;
   color: #344f4b;
   margin-bottom: 5px;
+}
+#team {
+  border-bottom: 1px solid var(--line);
 }
 #example {
   padding-top: clamp(40px, 5vw, 72px);

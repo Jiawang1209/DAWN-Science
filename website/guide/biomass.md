@@ -52,4 +52,4 @@ Rscript --vanilla mean.R
 
 [Python 参考脚本](../examples/biomass/mean.py) · [R 参考脚本](../examples/biomass/mean.R) · [A 组参考表](../examples/biomass/reference/a.csv) · [B 组参考表](../examples/biomass/reference/b.csv)
 
-确认两份结果后，按[整理交付](results.md)保存核对过的版本。
+确认两份结果后，按[整理交付](results.md)保存核对过的版本。想查看分母选择的原文依据，可以用练习包里的简报[对照图 1 复画自己的结果](literature.md)。

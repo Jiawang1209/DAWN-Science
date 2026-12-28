@@ -26,11 +26,17 @@ const examples = [
   },
 ];
 const screens = [
-  ["workbench", "工作台", "项目、会话和土壤 pH 结果图", "workbench", "认识工作台"],
+  ["workbench", "工作台", "在项目会话里核对有效样方数和均值，右侧预览 Python 结果图", "workbench", "认识工作台"],
   ["r-network", "R 脚本", "在 R 编辑器里用 ggNetView 构建微生物关联网络", "network", "网络分析教程"],
   ["python-ml", "Python 脚本", "在 Python IDE 中用五折交叉验证筛选 15 个鸢尾花分类模型", "iris", "多模型筛选教程"],
-  ["reader", "PDF 阅读器", "选中方法原文，带着页码核对结论", "reading", "练习核对引文"],
+  ["literature", "文献模式", "在中间讨论样方数，点回答中的引用回到右侧 PDF 图注", "literature", "文献精读教程"],
   ["workbench-dark", "深色模式", "深色工作台中的图表预览", "results", "追溯分析结果"],
+];
+const papers = [
+  ["library", "文献库", "在全部文献中勾选简报和两条相关题录，对照采样方法和缺测处理。"],
+  ["literature-methods", "深度解析", "从回答回到原页。图注说明点和横线的含义，方法段说明均值只计入实测样方。"],
+  ["literature-revision", "对照改图", "左边是论文图 1，右边是已有脚本的柱状图。核对项目字段，再把修改要求放进会话草稿。"],
+  ["literature-project", "运行核对", "用项目里的两份 CSV 复画图 1。核对 6 个观测点和 15、21 g/m² 两条均值线。"],
 ];
 const steps = [
   ["team", "并行执行", "批准分工后，两个分支分别核查样地数据。随后，Python 处理 A 组，R 处理 B 组。"],
@@ -43,7 +49,7 @@ const switcher = (items, aria) =>
   `<div class="switch" role="group" aria-label="${aria}">${items.map(([file, title, desc], i) => `<button data-image="${file}" data-caption="${desc}" aria-pressed="${i === 0}">${title}</button>`).join("")}</div>`;
 const next = (url, label) => `<a class="more" href="guide/${url}.html">${label} ${icon("arrow")}</a>`;
 const paths = [
-  ["reading", "读文献，核对引文", "把 PDF 选文、页码和图表一起带进对话，随时回到原页。"],
+  ["literature", "整理文献，比较方法", "按专题建库，跨篇提问，从回答中的引用回到原文。"],
   ["ide", "改脚本，运行选区", "对照代码和输出，继续在笔记本里检查变量。"],
   ["remote", "就地分析远端数据", "打开 SSH 项目，使用服务器上的解释器和文件。"],
   ["results", "追溯结果的来源", "查看执行记录，保留脚本和已核对的文件版本。"],
@@ -88,7 +94,7 @@ export function home(version, read) {
  <div class="intro">
  <a class="version" href="${releases}"><span>v${version}</span> 开源科研工作台 ${icon("external")}</a>
  <h1>从一张数据表，<br><span>到可复查的分析。</span></h1>
- <p>在同一个项目里读论文、写代码、运行 R 和 Python。<br class="desktop-break">让 AI 协助分析，随时核对图表背后的脚本与数据。</p>
+ <p>读论文，核对方法和图表。<br class="desktop-break">用 R 和 Python 分析自己的数据，追溯结果的来源。</p>
  <div class="buttons"><a class="btn" href="#download">${icon("download")}下载 DAWN Science</a>
  <a class="btn light" href="guide/start.html">快速开始 ${icon("arrow")}</a></div>
  <small>macOS <b>·</b> Windows <b>·</b> Linux</small>
@@ -103,7 +109,26 @@ export function home(version, read) {
  <div class="section-title"><h2>在工作台里做研究</h2>${next("index", "查看使用手册")}</div>
  <div class="route-list">${paths.map(([id, title, desc]) => `<a href="guide/${id}.html" class="route"><i>${icon(id)}</i><div><h3>${title}</h3><p>${desc}</p></div>${icon("arrow")}</a>`).join("")}</div>
  </section>
- <section id="team" class="tint">
+ <section id="literature" class="tint">
+ <div class="wrap split">
+ <div class="story"><div class="kicker">文献库与深度解析</div>
+ <h2>对照论文，画自己的图</h2>
+ <p>样地 A 布设了 3 个样方，图 1 为什么只有 2 个点？从原文找出计算规则，再用自己的数据和脚本复画这张图。</p>
+ <dl>
+ <dt>专题建库</dt><dd>导入 PDF 和题录，按专题筛选。点击回答中的引用，回到原页核对。</dd>
+ <dt>跨篇比较</dt><dd>对照研究设计、样本和单位，把分歧整理成研究问题，为综述和 Meta 分析提取证据。</dd>
+ <dt>用于项目</dt><dd>从文献问答带回一段方法，或在项目中把原图固定到 IDE 旁，审阅脚本差异后再运行。</dd>
+ </dl>
+ <div class="buttons">${next("literature", "跟着简报复画图 1")}
+ <a href="examples/biomass.zip" download aria-label="下载文献与绘图练习包">${icon("download")}下载练习包</a></div>
+ </div>
+ <figure data-gallery>
+ ${switcher(papers, "从文献库到项目绘图")}
+ ${shot(papers[0][0], papers[0][2])}
+ <figcaption aria-live="polite"><p data-note>${papers[0][2]}</p>实机截图 · 教学简报、模拟题录与预设问答 · Python 实际绘图</figcaption>
+ </figure>
+ </div></section>
+ <section id="team">
  <div class="wrap split">
  <div class="story"><div class="kicker">团队协作</div>
  <h2>分开执行，逐项复审</h2>

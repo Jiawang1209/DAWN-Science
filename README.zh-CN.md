@@ -2,11 +2,11 @@
 
 <img src="packaging/icon.png" width="82" alt="DAWN Science">
 
-# DAWN Science v1.1.20
+# DAWN Science v1.2.0
 
 **面向科研的开源桌面工作台，支持 R、Python 和多智能体协作。**
 
-在同一个项目中阅读论文、运行脚本、审阅结果，从一张图追溯到生成它的代码与数据。
+把论文收进文献库，核对原文里的方法和图表，再用自己的数据做分析。从一张结果图，可以追溯到生成它的脚本与数据。
 
 [English](README.md) · [官方网站](https://jiawang1209.github.io/DAWN-Science/) · [下载桌面版](https://github.com/Jiawang1209/DAWN-Science/releases) · [快速开始](https://jiawang1209.github.io/DAWN-Science/guide/start.html) · [使用手册](https://jiawang1209.github.io/DAWN-Science/guide/index.html) · [科研示例](https://jiawang1209.github.io/DAWN-Science/guide/biomass.html)
 
@@ -14,7 +14,7 @@
 
 ![DAWN Science 实机界面，左侧为项目，中间为研究会话，右侧为文件和图表预览](website/assets/workbench.png)
 
-*工作台实机截图。土壤 pH 与微生物多样性图使用模拟数据。*
+*实机界面。示例使用模拟样地数据和预设问答，图形由 Python 实际生成。*
 
 ## 第一次使用，先核对一个算得清的结果
 
@@ -25,6 +25,25 @@
 > 用 Python 读取 plots-a.csv，用 R 读取 plots-b.csv。分别统计 biomass 列的有效数、缺失数和平均生物量，单位为 g/m²。跳过 NA，保留真实零值。原表保持不变，另存两份脚本和结果表。
 
 A 组有 2 条有效记录，均值为 **15 g/m²**。B 组有 4 条，均值为 **21 g/m²**。如果 A 组算出 10，先看缺失值有没有计入分母。[查看计算过程和参考脚本](website/guide/biomass.md)
+
+## 文献库与深度解析
+
+**图 1 中，为什么 A 组只有两个点？** [草地样地简报](website/examples/biomass/Grassland-biomass.pdf)写着 A 组布设了 3 个样方。第 1 页的方法段说明，缺测的样方不参与均值计算。脚本中 A 组的分母应当是 2。
+
+![DAWN Science 文献模式，左侧按专题找论文，中间对照有效样方数，右侧高亮图 1 的图注](website/assets/literature.png)
+
+| 你正在做什么 | 从哪里开始 |
+| --- | --- |
+| 整理课题文献 | 首页 → **文献模式**。导入 PDF、BibTeX 或 RIS，在[全部文献](website/assets/library.png)按列排序，查看摘要和全文状态，勾选论文加入专题。 |
+| 精读一篇论文 | 双击题名，在中间提问。点击回答中的来源编号回到 PDF，用[深度解析](website/assets/literature-methods.png)找方法、参数和原句，核对页码后保存摘录。 |
+| 准备综述或 Meta 分析 | 勾选多篇后点「跨篇提问」，比较设计和结论。用「对照提取」核对样本量、单位和误差类型，按研究分组后导出数据。 |
+| 参考论文改自己的图 | 在项目「文件」中右键 PDF → **在文献坞精读**。框选图表，放在 IDE 旁，[对照当前脚本](website/assets/literature-revision.png)。先审阅 R 或 Python 代码的差异，再决定是否应用和运行。 |
+
+![会话中的 Python 结果、绘图脚本和固定在 IDE 旁的原文图 1](website/assets/literature-project.png)
+
+在[样地练习](website/examples/biomass/)中，先运行 [compare.py](website/examples/biomass/compare.py) 查看两种分母的影响，再用 [figure1.py](website/examples/biomass/figure1.py) 复画散点与均值线。用同一份 CSV，应该得到 **6 个点、两条均值线**。文献问答可跟随会话模型，也可单独选模型。建库、阅读、标注和运行参考脚本均可在本机完成。
+
+[从建库到对照改图的完整练习](website/guide/literature.md) · [PDF 选文、翻译与标注](website/guide/reading.md)
 
 ## 按研究任务使用 DAWN
 

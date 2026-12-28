@@ -35,7 +35,13 @@ try {
   });
   assert.equal((await fetch(url + "..%2Fpackage.json")).status, 404);
   assert.equal((await fetch(url + "assets/missing.png")).status, 404);
-  for (const width of [1440, 1180, 1024, 768, 390, 320]) {
+  for (const name of ["reading-list.bib", "figure1.py"]) {
+    const file = "examples/biomass/" + name;
+    const response = await fetch(url + file);
+    assert.equal(response.status, 200, name);
+    assert.equal(await response.text(), readFileSync(resolve(root, file), "utf8"), name);
+  }
+  for (const width of [1440, 1261, 1180, 1031, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const name of pages) {
       await page.goto(url + name);
@@ -75,6 +81,22 @@ try {
       assert.equal(await shot.getAttribute("src"), "assets/" + image + ".png");
       assert.equal(await tab.getAttribute("aria-pressed"), "true");
     }
+    await page.locator('.hero [data-image="literature"]').click();
+    await page.locator(".hero figcaption a:visible").click();
+    await verifyTutorial("literature", "library", "biomass");
+    const papers = page.locator("#literature");
+    const steps = ["library", "literature-methods", "literature-revision", "literature-project"];
+    assert.deepEqual(await papers.locator("[data-image]").evaluateAll((tabs) => tabs.map((t) => t.dataset.image)), steps);
+    for (const image of steps) {
+      const tab = papers.locator(`[data-image="${image}"]`);
+      await tab.click();
+      assert.equal(await papers.locator("[aria-pressed=true]").getAttribute("data-image"), image);
+      assert.equal(await papers.locator("[data-note]").textContent(), await tab.getAttribute("data-caption"));
+      await papers.locator(".zoom").click();
+      assert.equal(await page.locator("#viewer img").getAttribute("src"), base + `assets/${image}.png`);
+      await page.keyboard.press("Escape");
+    }
+    await download(papers.locator("a[download]"), "biomass");
     for (const [image, id] of [["r-network", "network"], ["python-ml", "iris"]]) {
       await page.locator(`[data-image="${image}"]`).click();
       const tutorial = page.locator(".hero figcaption a:visible");
@@ -104,11 +126,11 @@ try {
       await example.locator(".more").click();
       await verifyTutorial(id, image + "-ide");
     }
-    async function verifyTutorial(id, screenshotName) {
+    async function verifyTutorial(id, screenshotName, exercise = id) {
       await page.waitForURL(base + `guide/${id}.html`);
       const screenshot = page.locator("article .zoom img").first();
       assert.equal(await screenshot.getAttribute("src"), `../assets/${screenshotName}.png`);
-      await download(page.locator("article a[download]"), id);
+      await download(page.locator("article a[download]"), exercise);
       await page.goto(base + "index.html");
     }
     for (const [id, query] of [
@@ -116,6 +138,7 @@ try {
       ["iris", "五折交叉验证"],
       ["fit", "线性拟合"],
       ["pca", "主成分分析"],
+      ["literature", "证据凝练"],
     ]) {
       await page.locator("#search").click();
       await page.locator("#finder input").fill(query);

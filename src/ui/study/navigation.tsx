@@ -140,15 +140,27 @@ interface NavigationProps {
   busy: boolean
   search: () => void
 }
+
+const pages = [
+  { id: 'library', icon: <文件夹描边图标 /> },
+  { id: 'read', icon: <研究文稿图标 /> },
+  { id: 'extract', icon: <表格文件图标 /> },
+  { id: 'review', icon: <概览图标 /> },
+  { id: 'explore', icon: <搜索图标 /> },
+] as const
+
+export function studyViewLabel(view: View) {
+  switch (view) {
+    case 'library': return x('文献库', 'Library')
+    case 'read': return x('精读', 'Read')
+    case 'extract': return x('对照提取', 'Extract')
+    case 'review': return x('综述', 'Review')
+    case 'explore': return x('研究探索', 'Explore')
+  }
+}
+
 export function StudySidebar(props: NavigationProps) {
   const { view, index, topic, filter, scope } = props
-  const pages = [
-    { id: 'library', title: x('文献库', 'Library'), icon: <文件夹描边图标 /> },
-    { id: 'read', title: x('精读', 'Read'), icon: <研究文稿图标 /> },
-    { id: 'extract', title: x('对照提取', 'Extract'), icon: <表格文件图标 /> },
-    { id: 'review', title: x('综述', 'Review'), icon: <概览图标 /> },
-    { id: 'explore', title: x('研究探索', 'Explore'), icon: <搜索图标 /> },
-  ] as const
   return (
     <aside className="sidebar study-sidebar" lang={$lang.get()}>
       <div className="side-actions">
@@ -193,7 +205,7 @@ export function StudySidebar(props: NavigationProps) {
                   onClick={() => props.go(item.id)}
                 >
                   {item.icon}
-                  <span className="name">{item.title}</span>
+                  <span className="name">{studyViewLabel(item.id)}</span>
                 </Row>
               </li>
             ))}

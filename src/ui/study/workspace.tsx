@@ -30,7 +30,7 @@ import { importReferences } from './duplicates.js'
 import { commonPaper, type StudyDoc } from './workspace-helpers.js'
 import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook } from './collection.js'
-import { StudySidebar, useLibraryIndex, type View } from './navigation.js'
+import { StudySidebar, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
 import { StudyLayout } from './layout.js'
 import { PaperTabs } from './paper-tabs.js'
 import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
@@ -833,6 +833,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       ask: ai.ask,
     }
   }
+  let windowTitle = studyViewLabel(view)
+  if (view === 'read' && main) windowTitle = main.title
+  if (view === 'library') {
+    const section = libraryIndex.items.find(item => item.id === filter)
+    const count = nav.topic ? ordered.length : section?.count
+    windowTitle = nav.topic || (filter !== 'all' && section?.title) || windowTitle
+    if (count) windowTitle += ' · ' + count
+  }
   const libraryPaper = view === 'library' ? papers.find((p) => p.id === libraryId) : undefined
   const reading = viewerOpen && (!waitingForText || keepReader)
   // Keep the same conversation mounted while its PDF is being opened.
@@ -931,6 +939,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       />
       <StudyLayout
         rail={rail}
+        title={windowTitle}
+        onBack={() => void window.literature?.returnToMain().catch(handleError)}
         onHome={() => go('library')}
         navigation={
           <StudySidebar view={view} go={go} index={libraryIndex} tabs={chronological}
@@ -953,10 +963,6 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                 {x('停止 AI', 'Stop AI')}
               </Button>
             )}
-            <Button variant="ghost" size="sm" onClick={() => void window.literature?.returnToMain().catch(handleError)}>
-              <返回图标 />
-              {x('返回主窗口', 'Main window')}
-            </Button>
           </div>
         }
       >

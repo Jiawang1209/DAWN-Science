@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import rpIcon from '../../../packaging/icon.svg'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button } from '../primitives.js'
-import { 侧栏图标 } from '../icons.js'
+import { LiteratureIcon, 返回图标 } from '../icons.js'
+import { TopbarNavigation } from '../topbar-navigation.js'
+import { ShortcutPanel } from '../shortcut-panel.js'
+import { resolveWorkbenchLayout } from '../workbench-layout.js'
 import { SideSash } from '../sash.js'
 import { ButtonHintLayer } from '../topbar.js'
 import { x } from './common.js'
@@ -30,22 +32,27 @@ type Props = {
   actions: ReactNode
   rail: ReactNode
   children: ReactNode
+  title: string
+  onBack: () => void
   onHome: () => void
 }
-export function StudyLayout({ navigation, actions, rail, children, onHome }: Props) {
+export function StudyLayout({ navigation, actions, rail, children, title, onBack, onHome }: Props) {
   const [viewport, resize] = useState(window.innerWidth)
   const compact = viewport < 1040
   const [collapsed, collapse] = useState(() => localStorage.getItem('study.nav.collapsed') === '1')
   const [drawer, reveal] = useState(false)
   // This standalone window also hosts menus rendered through portals.
   const hintRoot = useRef<HTMLElement>(document.body)
+  const [shortcutsOpen, showShortcuts] = useState(false)
+  const shortcuts = useRef<HTMLButtonElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const navigationRef = useRef<HTMLDivElement>(null)
   const shown = compact ? drawer : !collapsed
-  const label = shown ? x('收起侧边栏', 'Collapse sidebar') : x('展开侧边栏', 'Expand sidebar')
+  const backLabel = x('返回主窗口', 'Back to main window')
+  const mode = x('文献模式', 'Literature mode')
   const side = useWidth(
     'study.nav.width',
-    Math.min(300, Math.round(viewport * 0.21)),
+    resolveWorkbenchLayout({ viewportWidth: viewport }).sidebarWidth,
     222,
     compact ? 380 : Math.min(420, viewport - 770),
   )
@@ -69,35 +76,66 @@ export function StudyLayout({ navigation, actions, rail, children, onHome }: Pro
   return (
     <>
       <ButtonHintLayer root={hintRoot} className="study" />
-      <header className="topbar study-top">
-        <div className="brand-stack">
-          <Button variant="text" size="inline" className="brand" onClick={onHome}>
-            <img className="brand-mark" src={rpIcon} alt="" />
-            <span className="brand-name">DAWN Science</span>
-          </Button>
-          <Button
-            ref={toggle}
-            variant="ghost"
-            size="icon"
-            className="side-toggle"
-            aria-expanded={shown}
-            aria-label={label}
-            data-tooltip={label}
-            aria-controls="study-navigation"
-            onClick={() => {
-              if (compact) reveal(!drawer)
-              else {
-                localStorage.setItem('study.nav.collapsed', collapsed ? '0' : '1')
-                collapse(!collapsed)
-              }
-            }}
-          >
-            <侧栏图标 />
-          </Button>
+      <header
+        className="topbar study-top"
+        data-sidebar-collapsed={!shown}
+        style={{ '--dawn-sidebar-content-w': side.width + 'px' } as CSSProperties}
+      >
+        <TopbarNavigation
+          back={
+            <Button variant="ghost" size="icon" className="home-button" aria-label={backLabel} data-tooltip={backLabel}
+              onClick={onBack}>
+              <返回图标 />
+            </Button>
+          }
+          brandHint={x('返回文献库', 'Back to library')}
+          onBrand={() => { reveal(false); onHome() }}
+          sidebarWidth={side.width}
+          sidebarOpen={shown}
+          sidebarId="study-navigation"
+          sidebarRef={toggle}
+          onToggleSidebar={() => {
+            if (compact) reveal(!drawer)
+            else {
+              localStorage.setItem('study.nav.collapsed', collapsed ? '0' : '1')
+              collapse(!collapsed)
+            }
+          }}
+          shortcutsRef={shortcuts}
+          shortcutsOpen={shortcutsOpen}
+          onShortcuts={() => { reveal(false); showShortcuts(true) }}
+        />
+        <div className="topbar-conversation">
+          <span className="study-mode-icon" role="img" aria-label={mode} data-hint-anchor data-tooltip={mode}>
+            <LiteratureIcon className="conv-title-icon" />
+          </span>
+          <h1 className="conv-title" data-hint-anchor data-tooltip={title}>{title}</h1>
         </div>
-        <span className="study-mode-name">{x('文献模式', 'Literature')}</span>
         {actions}
       </header>
+      {shortcutsOpen && (
+        <ShortcutPanel
+          onClose={() => showShortcuts(false)}
+          returnFocusRef={shortcuts}
+          guide={{
+            groups: mod => [
+              { title: x('文献问答', 'Paper discussion'), rows: [
+                { title: x('发送问题', 'Send question'), keys: 'Enter' },
+                { title: x('输入换行', 'New line'), keys: 'Shift Enter' },
+              ] },
+              { title: x('精读', 'Reader'), rows: [
+                { title: x('查找原文', 'Find in paper'), keys: mod + ' F', hint: x('焦点在阅读器内', 'With focus in the reader') },
+                { title: x('上一页或下一页', 'Previous or next page'), keys: '← →', hint: x('焦点在 PDF 页面区域', 'With focus on the PDF viewport') },
+              ] },
+              { title: x('分栏布局', 'Layout'), rows: [
+                { title: x('调整分栏宽度', 'Resize column'), keys: '← →' },
+                { title: x('恢复默认宽度', 'Reset width'), keys: 'Enter' },
+              ] },
+            ],
+            note: x('调整分栏前，先按 Tab 将焦点移到分隔线上。', 'Tab to a divider before resizing a column.'),
+          }}
+        />
+      )}
       <div
         className="study-body"
         data-compact={compact}

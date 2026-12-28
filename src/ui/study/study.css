@@ -122,10 +122,16 @@
   gap: 6px;
 }
 .study-top {
-  height: 54px;
+  height: var(--dawn-topbar-h);
+  line-height: var(--dawn-ui-leading);
   flex: none;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--dawn-stroke-1);
+}
+.study-top[data-sidebar-collapsed='true'] .topbar-navigation {
+  border-right-color: transparent;
+}
+.study-mode-icon {
+  display: inline-flex;
+  flex: none;
 }
 .study-top > .study-actions {
   flex-wrap: nowrap;
@@ -135,23 +141,6 @@
 }
 .study-top > .study-actions > :not(.study-model-pill) {
   flex: none;
-}
-.study-mode-name {
-  margin-right: auto;
-  color: var(--dawn-text-2);
-  font-weight: var(--dawn-weight-medium);
-  padding-left: var(--dawn-space-4);
-  border-left: 1px solid var(--dawn-stroke-3);
-  white-space: nowrap;
-}
-.study-top.topbar .brand-stack {
-  flex: none;
-  gap: var(--dawn-space-3);
-  max-width: none;
-}
-.study-top .brand-mark {
-  width: var(--dawn-space-8);
-  height: var(--dawn-space-8);
 }
 .study-body {
   display: flex;

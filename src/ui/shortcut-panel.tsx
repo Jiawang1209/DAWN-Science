@@ -7,9 +7,13 @@ import { 在组词 } from "./ime.js"
 import { t } from "./i18n/index.js"
 
 /** 只展示已有绑定及生效范围，不接入业务动作或新增键位。 */
-export function ShortcutPanel({ onClose, returnFocusRef }: {
+export function ShortcutPanel({ onClose, returnFocusRef, guide }: {
   onClose: () => void
   returnFocusRef?: RefObject<HTMLButtonElement | null>
+  guide?: {
+    groups: (modifier: string) => { title: string; rows: { title: string; keys: string; hint?: string }[] }[]
+    note: string
+  }
 }) {
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -24,7 +28,7 @@ export function ShortcutPanel({ onClose, returnFocusRef }: {
   const mod = mac ? "⌘" : "Ctrl"
   const keyParts = (keys: string) => keys.replace(/([⌘⌃⌥⇧])/g, '$1 ').split(/[+\s]+/).filter(Boolean)
   const keyLabel = (key: string) => mac ? ({ Ctrl: '⌃', Shift: '⇧', Alt: '⌥' } as Record<string, string>)[key] ?? key : key
-  const groups = [
+  const groups = guide?.groups(mod) ?? [
     { title: t("通用导航"), rows: [
       { title: t("命令面板"), keys: `${mod} K` },
       { title: t("切换 IDE"), keys: mac ? "⌘ ⇧ L" : "Ctrl Shift L" },
@@ -66,13 +70,13 @@ export function ShortcutPanel({ onClose, returnFocusRef }: {
               <dt>{row.title}{"hint" in row ? <small>{row.hint}</small> : null}</dt>
               <dd><span className="shortcut-keys" role="group" aria-label={row.keys}>
                 {keyParts(row.keys).map((key, i) => <Fragment key={`${key}-${i}`}>
-                  {row.keys === '↑ ↓' && i > 0 ? <span className="shortcut-key-separator" aria-hidden="true">/</span> : null}
+                  {(row.keys === '↑ ↓' || row.keys === '← →') && i > 0 ? <span className="shortcut-key-separator" aria-hidden="true">/</span> : null}
                   <kbd aria-hidden="true">{keyLabel(key)}</kbd>
                 </Fragment>)}
               </span></dd>
             </div>)}</dl>
           </section>)}
-          <p className="shortcut-panel-note">{t("焦点在终端时，命令面板和文件快捷键交给终端。")}</p>
+          <p className="shortcut-panel-note">{guide?.note ?? t("焦点在终端时，命令面板和文件快捷键交给终端。")}</p>
         </div>
       </div>
     </div>, document.body)

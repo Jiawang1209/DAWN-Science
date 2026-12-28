@@ -67,7 +67,7 @@ import { AppStatusBar } from "./app-statusbar.js"
 import { 拆模型名 } from "./format.js"
 /** First-run guide → project/session home → conversation-first workbench. */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import rpIcon from "../../packaging/icon.svg"
+import { TopbarNavigation } from './topbar-navigation.js'
 import { 图廊根 } from "./case-cards.js"
 import { useStore } from "@nanostores/react"
 import type { ProjectSummary, ResponseOf, SessionSummary, SessionUpdate } from "../protocol/index.js"
@@ -116,7 +116,7 @@ import { AtFilePanel, type 艾特设置 } from "./at-settings.js"
 import { 更新侧栏行, 关于一格 } from "./update-panel.js"
 import { SessionTabs } from "./session-tabs.js"
 import { 编文件规则, 剥掉粘贴标记 } from "../files/mentions.js"
-import { 概览图标, 外观图标, 文件夹图标, 文件夹描边图标, 新增文件夹图标, 文件图标, 模型图标, 终端图标, 侧栏图标, 搜索图标, 键盘图标, 设置图标, 用量图标, 技能图标, 对话图标, 插件图标, 手机图标, 记忆图标, 铃图标 } from "./icons.js"
+import { 概览图标, 外观图标, 文件夹图标, 文件夹描边图标, 新增文件夹图标, 文件图标, 模型图标, 终端图标, 搜索图标, 设置图标, 用量图标, 技能图标, 对话图标, 插件图标, 手机图标, 记忆图标, 铃图标 } from "./icons.js"
 import { Button, EmptyState, Loader } from "./primitives.js"
 import { ReviewPanel, type 审阅数据 } from "./review.js"
 import { FilesView, 拖进来的本机路径, type FileContent, type Listing, type SearchResult } from "./files.js"
@@ -5970,35 +5970,16 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     </div> : null}
     <div className="app-shell" hidden={appPage === 'home'} inert={appPage === 'home' || (向导中 && !跳过向导)} data-sidebar-collapsed={sidebarCollapsed} style={{ "--dawn-sidebar-content-w": `${sidebarWidth}px` } as React.CSSProperties}>
       <Topbar active={appPage !== 'home' && !(向导中 && !跳过向导)}>
-        <div className="topbar-navigation">
-        {/* 返回与品牌紧邻；右侧两颗图标贴齐侧栏边界。 */}
-        <div className="brand-stack">
-          <HomeButton onClick={() => { 设快捷键开着(false); 设搜索开着(false); closePalette(); showHome() }} />
-          <Button variant="text" size="inline" className="brand" aria-label="DAWN Science" data-tooltip={t("新建任务")} aria-haspopup="dialog" onClick={() => openTaskDialog()}>
-            <img className="brand-mark" src={rpIcon} alt="" aria-hidden="true" /><span className="brand-name">{sidebarWidth < 300 ? 'DAWN' : 'DAWN Science'}</span>
-          </Button>
-
-        </div>
-        {/* 完整名称始终一行，折叠后也保留。 */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="side-toggle"
-          ref={侧栏按钮}
-          aria-label={sidebarCollapsed ? t("展开侧边栏") : t("收起侧边栏")}
-          data-tooltip={sidebarCollapsed ? t("展开侧边栏") : t("收起侧边栏")}
-          aria-expanded={!sidebarCollapsed}
-          onClick={toggleSidebar}
-        >
-          <侧栏图标 />
-        </Button>
-        <Button ref={快捷键按钮} variant="ghost" size="icon" className="shortcut-toggle"
-          aria-label={t("快捷键速查")} data-tooltip={t("快捷键速查")} aria-haspopup="dialog" aria-expanded={快捷键开着}
-          onClick={() => {
+        <TopbarNavigation
+          back={<HomeButton onClick={() => { 设快捷键开着(false); 设搜索开着(false); closePalette(); showHome() }} />}
+          brandHint={t("新建任务")} brandOpensDialog onBrand={() => openTaskDialog()}
+          sidebarWidth={sidebarWidth} sidebarOpen={!sidebarCollapsed} sidebarRef={侧栏按钮}
+          onToggleSidebar={toggleSidebar}
+          shortcutsOpen={快捷键开着} shortcutsRef={快捷键按钮}
+          onShortcuts={() => {
             设搜索开着(false); 设搜索词(""); 设搜索模式("名字"); closePalette(); 设快捷键开着(true)
           }}
-        ><键盘图标 /></Button>
-        </div>
+        />
         <div className="topbar-conversation" data-tabs={Boolean(会话页签)}>
           {会话页签 ? <div className="topbar-session-group"><文件夹描边图标 className="conv-title-icon" />{会话页签}</div> : null}
           <div className="topbar-conversation-slot" ref={setConversationHeaderTarget} />

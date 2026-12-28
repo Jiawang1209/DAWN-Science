@@ -966,3 +966,9 @@ export function 新增文件夹图标({ className }: 图标属性 = {}) {
     <path d="M12 2v5M9.5 4.5h5" />
   </描边壳>
 }
+
+export function LiteratureIcon({ className }: 图标属性 = {}) {
+  return <描边壳 {...(className ? { className } : {})}>
+    <path d="M8 4C6 2.7 3.8 2.5 1.5 3v9.5C3.8 12 6 12.2 8 13.5c2-1.3 4.2-1.5 6.5-1V3C12.2 2.5 10 2.7 8 4Zm0 0v9.5" />
+  </描边壳>
+}

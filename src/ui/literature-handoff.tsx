@@ -13,24 +13,7 @@ import { stageSelectionQuestion } from './state/selection-quotes.js'
 import { fail } from './state/sync.js'
 import { Button } from './primitives.js'
 import { t, tf } from './i18n/index.js'
-
-export function LiteratureIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      width="17"
-      height="17"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 6C9 4 5.5 3.8 2 4.5V19c3.5-.7 7-.5 10 1.5 3-2 6.5-2.2 10-1.5V4.5c-3.5-.7-7-.5-10 1.5Zm0 0v14" />
-    </svg>
-  )
-}
+import { LiteratureIcon } from './icons.js'
 
 interface Entry {
   id: string

@@ -5,6 +5,71 @@ import { expect, test } from './fixtures.js'
 
 test.use({ dawnOptions: { showHome: true } })
 
+test('文献和会话共用顶栏布局，分栏、快捷键和当前标题按窗口独立', async ({ dawn }) => {
+  const { page, app } = dawn
+  const size = { width: 1420, height: 900 }
+  await page.setViewportSize(size)
+  const opened = app.waitForEvent('window')
+  await page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  await study.setViewportSize(size)
+  await page.locator('.app-home').getByRole('button', { name: '新建对话', exact: true }).click()
+  const chatHeader = page.locator('.topbar:visible')
+  const header = study.locator('.study-top')
+  const geometry = (bar: Locator) => bar.evaluate(el =>
+    ['.home-button', '.brand-mark', '.brand-name', '.side-toggle', '.shortcut-toggle', '.topbar-navigation']
+      .map(selector => {
+        const { x, y, width, height } = el.querySelector(selector)!.getBoundingClientRect()
+        return [x, y, width, height]
+      }))
+  await expect(header).toBeVisible()
+  await expect(chatHeader).toBeVisible()
+  const chatGeometry = await geometry(chatHeader)
+  await expect.poll(() => geometry(header)).toEqual(chatGeometry)
+  await expect(header).toHaveCSS('height', await chatHeader.evaluate(el => getComputedStyle(el).height))
+  await expect(header.getByRole('button', { name: '返回主窗口' })).toHaveClass(/home-button/)
+  await expect(header).not.toContainText('文献模式')
+  const icon = header.getByRole('img', { name: '文献模式' })
+  await icon.hover()
+  await expect(study.getByRole('tooltip')).toHaveText('文献模式')
+  const keyboard = header.getByRole('button', { name: '快捷键速查' })
+  await keyboard.click()
+  const help = study.getByRole('dialog', { name: '快捷键速查' })
+  await expect(help).toContainText('查找原文')
+  await expect(help).not.toContainText('切换 IDE')
+  await study.keyboard.press('Escape')
+  await expect(help).toHaveCount(0)
+  await expect(keyboard).toBeFocused()
+
+  const divider = study.getByRole('separator', { name: '调整侧栏宽度' })
+  await divider.press('ArrowRight')
+  await expect.poll(() => geometry(header)).not.toEqual(chatGeometry)
+  const right = (el: Locator) => el.evaluate(node => node.getBoundingClientRect().right)
+  expect(await right(header.locator('.topbar-navigation'))).toBe(await right(study.locator('.study-navigation')))
+  expect(await geometry(chatHeader)).toEqual(chatGeometry)
+  await divider.press('Enter')
+  await expect.poll(() => geometry(header)).toEqual(chatGeometry)
+
+  const title = '草地长期观测与不同放牧处理下的植物群落组成和生产力变化'.repeat(3)
+  await study.getByTestId('study-import').setInputFiles({
+    name: 'paper.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ title, abstract: 'Methods.' }])),
+  })
+  await study.locator('.study-row-paper').getByRole('checkbox').check()
+  await study.getByRole('button', { name: '新建专题' }).click()
+  await study.getByLabel('专题名称').fill('草地生物量')
+  await study.getByRole('button', { name: '创建专题' }).click()
+  await expect(header.getByRole('heading')).toHaveText('草地生物量 · 1')
+  await study.locator('.study-paper-select').dblclick()
+  await expect(header.getByRole('heading')).toHaveText(title)
+  await study.setViewportSize({ width: 800, height: 580 })
+  await expect(header.locator('.shortcut-toggle')).toBeInViewport({ ratio: 1 })
+  await expect(icon).toBeInViewport()
+  expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await header.getByRole('button', { name: 'DAWN Science' }).click()
+  await expect(study.locator('.study-library')).toBeVisible()
+  expect(dawn.requests).toHaveLength(0)
+})
+
 test('literature navigation, discussion and paper share the window without losing the draft', async ({
   dawn,
 }, info) => {

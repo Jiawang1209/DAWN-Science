@@ -76,6 +76,22 @@ test.describe('study excerpt handoff', () => {
     await study.close()
     await expect(aside).toContainText('Biomass')
     await page.screenshot({path:info.outputPath('editor-study.png')})
+    // An editor restored at its target width must still share the dock with a pinned paper.
+    for (const width of [2400, 1000]) {
+      await page.setViewportSize({ width, height: 850 })
+      await expect.poll(() => aside.evaluate(el => {
+        const dock = el.parentElement!
+        const panel = dock.querySelector('.code-editor-panel')!.getBoundingClientRect()
+        const paper = el.getBoundingClientRect()
+        if (dock.scrollWidth > dock.clientWidth + 1 || !panel.width || !paper.height) return 'clipped'
+        if (Math.abs(panel.right - paper.left) < 2) return 'beside'
+        if (Math.abs(panel.bottom - paper.top) < 2) return 'below'
+        return 'overlapping'
+      })).toBe(width === 2400 ? 'beside' : 'below')
+      await expect(editor).toContainText('print(422)')
+      await expect(chat).toHaveValue('正在分析的未发送内容')
+      await page.screenshot({ path: info.outputPath('editor-study-' + width + '.png') })
+    }
     await aside.getByRole('button',{name:'加入会话草稿'}).click()
     await expect(page.locator('.selection-quote-card')).toContainText('only valid plots')
     await page.getByRole('button',{name:'移除引用 1'}).click()

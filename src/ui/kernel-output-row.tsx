@@ -9,6 +9,15 @@ import { stripAnsi } from "./ansi.js"
 import { KernelPlotImage } from "./kernel-plot-image.js"
 import { isKernelPlotMediaType } from "./kernel-plot-model.js"
 
+/** Only the standalone library notice is informational. A mixed stderr
+ * chunk may also contain actionable diagnostics and must stay visible. */
+export function isFontCacheNotice(item: Extract<TranscriptItem, { type: "kernelOutput" }>) {
+  const o = item.output
+  return item.language === "python" && o.kind === "stream" && o.stream === "stderr" &&
+    !o.truncated && o.text.length < 256 &&
+    stripAnsi(o.text).trim() === "Matplotlib is building the font cache; this may take a moment."
+}
+
 /**
  * 内核的一条输出（②-A · K4 · S11）。
  *
@@ -22,10 +31,12 @@ export function KernelOutputRow({
   currentKernel,
   currentKernels,
   showSource = false,
+  reveal = false,
   interrupted,
 }: {
   item: Extract<TranscriptItem, { type: "kernelOutput" }>
   showSource?: boolean
+  reveal?: boolean
   currentKernel?: string | undefined
   currentKernels?: readonly KernelState[] | undefined
   /**
@@ -70,6 +81,15 @@ export function KernelOutputRow({
   )
 
   if (o.kind === "stream") {
+    if (!reveal && isFontCacheNotice(item)) {
+      return <div className={`kout${stale ? " kout-is-stale" : ""}`}>
+        {mark}
+        <details className="kout-font-cache">
+          <summary>{t("Matplotlib 字体缓存 · 首次绘图可能需要几十秒")}</summary>
+          <pre className="kout-text"><AnsiText text={o.text} /></pre>
+        </details>
+      </div>
+    }
     return (
       <div className={`kout kout-${o.stream}${stale ? " kout-is-stale" : ""}`}>
         {mark}

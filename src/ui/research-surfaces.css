@@ -317,6 +317,7 @@
 .lit-quote img { display: block; max-width: 100%; }
 @container lit-dock (min-width: 880px) {
   .right-dock .dock-body:has(> .lit-sidecar) { flex-direction: row; }
+  .right-dock .dock-body:has(> .lit-sidecar) > .code-editor-panel { min-width: 0; }
   .lit-sidecar {
     border: 0;
     border-left: var(--dawn-hairline) solid var(--dawn-stroke-3);

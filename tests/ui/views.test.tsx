@@ -359,6 +359,16 @@ describe("空对话态", () => {
 })
 
 describe("对话视图", () => {
+  it("手动中断和脚本报错分别显示", () => {
+    const failed = { type: "cell", language: "python", status: "error", startedAt: 1 } as const
+    const { container } = render(<ConversationView session={session()} onSend={noop} items={[
+      { ...failed, id: "stopped", code: "slow()", interrupted: true },
+      { ...failed, id: "failed", code: "raise KeyboardInterrupt" },
+    ]} />)
+    expect(container.querySelector('[data-cell-id="stopped"]')?.textContent).toContain("已中断")
+    expect(container.querySelector('[data-cell-id="failed"]')?.textContent).toContain("报错")
+  })
+
   it("空对话如实说没有", () => {
     render(<ConversationView session={session()} items={[]} onSend={noop} />)
     expect(screen.getByText(/还没有对话/)).toBeDefined()

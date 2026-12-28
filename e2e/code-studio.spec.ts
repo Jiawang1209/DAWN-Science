@@ -95,6 +95,41 @@ test.describe('workspace', () => {
     await expect.poll(()=>content(editor)).toBe(initial)
     await page.screenshot({path:info.outputPath('workspace.png')})
   })
+  test('reopening a wrapped script restores the tail without unstable viewport measurements', async ({ dawn }) => {
+    const { page } = dawn
+    const warnings: string[] = []
+    page.on('console', message => {
+      if (/Viewport failed to stabilize|Measure loop restarted/.test(message.text())) warnings.push(message.text())
+    })
+    await page.setViewportSize({ width: 1560, height: 1010 })
+    const { pane, editor } = await open(dawn)
+    const ide = page.getByRole('button', { name: '切换 IDE' })
+    const source = Array.from({ length: 320 }, (_, i) => 'obs_' + i + ' = sqrt(' + i + ')').join('\n') + '\n# tail ' + 'x'.repeat(48)
+    const scroll = () => pane.locator('.cm-scroller').evaluate(el => el.scrollTop)
+    const settled = () => page.locator('.body').evaluate(async el => {
+      await Promise.allSettled(el.getAnimations().map(a => a.finished))
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    })
+    await settled()
+    await editor.press(mod + '+a')
+    await page.keyboard.insertText(source)
+    await editor.press('Shift+ArrowLeft')
+    await expect.poll(scroll).toBeGreaterThan(500)
+    await settled()
+    const before = await scroll()
+    for (let i = 0; i < 3; i++) {
+      await ide.click()
+      await expect(editor).toBeHidden()
+      await settled()
+      await page.keyboard.press(mod + '+Shift+l')
+      await expect(editor).toBeVisible()
+      await settled()
+      expect(await content(editor)).toBe(source)
+      expect(Math.abs(await scroll() - before)).toBeLessThan(30)
+      await expect(pane.getByRole('button', { name: '运行选区', exact: true })).toBeVisible()
+    }
+    expect(warnings).toEqual([])
+  })
   test('keeps grouped tools reachable by keyboard in a narrow window', async ({dawn},info) => {
     const {pane} = await open(dawn)
     await dawn.page.setViewportSize({width:1000,height:700})
@@ -581,6 +616,19 @@ for (const language of ['python', 'R'] as const) test.describe(language + ' live
     expect((await dawn.page.evaluate(req => window.dawn!.invoke('setInterpreter', req), { language, path })).ok).toBe(true)
     return workspace
   }
+  if (language === 'python') test('the chat script distinguishes a user interrupt from a Python exception', async ({ dawn }) => {
+    const { editor, click } = await openLive(dawn)
+    const chat = dawn.page.locator('.conversation')
+    await editor.fill('import time\nprint("READY", flush=True)\ntime.sleep(30)')
+    await click('运行脚本')
+    await expect(chat.locator('.kout-text').last()).toContainText('READY', { timeout: 30000 })
+    await click('中断')
+    const last = chat.locator('.conversation-script-head').last()
+    await expect(last).toContainText('已中断', { timeout: 10000 })
+    await editor.fill('raise ValueError("invalid sample")')
+    await click('运行脚本')
+    await expect(last).toContainText('运行失败')
+  })
   test('prepares independent verification from tools only for a saved draft', async ({ dawn }, info) => {
     const { pane, click } = await openLive(dawn)
     await click('编程工具')

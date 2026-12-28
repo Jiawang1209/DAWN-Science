@@ -6892,6 +6892,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             onClose={closeCodeEditor} onPick={setRightDockTenant}>
               <Suspense fallback={<Loader label={t("正在打开代码编辑器")} />}>
               <CodeEditorPanel key={editorScope?.key} results={results} revealOutput={id=>{if(sessionId)设跳到({sessionId,itemId:id,nth:0,词们:[],起:Date.now()})}} onVerify={prepareAnalysisDelivery && (paths=>prepareAnalysisDelivery(paths,true))} store={codeEditor} scopeKey={editorScope?.key ?? ''} cells={笔记本cells} onClose={closeCodeEditor}
+                pythonInstance={对话内核?.find(k => k.language === 'python')?.kernelInstanceId}
                 scriptContext={session?.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="menu" onOpen={showCodeEditor} onEnd={closeCodeEditor} /> : undefined}
                 chatDraft={() => sessionId ? draftOf(sessionId) : ""}
                 hasReference={() => !!sessionId && !!$plotAttachments.get()[sessionId]}

@@ -109,7 +109,8 @@ function ScriptRow({step,cell}: {step?:AnalysisStep | undefined;cell?:Cell | und
   const language = step?.script ? (/\.r$/i.test(step.script)?"R":"python") : cell?.language
   if (!editing || !language || (!step?.script && !cell?.code)) return null
   const title = step?.script?.split("/").pop() ?? (step?.title || cell?.code.split("\n").find(line=>line.trim())?.slice(0,75))
-  const label = step?.stale ? t("待更新") : (step ? step.failed : cell?.status==="error") ? t("运行失败") :
+  const label = step?.stale ? t("待更新") : cell?.interrupted ? t("已中断") :
+    (step ? step.failed : cell?.status==="error") ? t("运行失败") :
     cell?.status==="running" ? t("运行中") : t("已运行")
   function open() {
     if (step?.script) editing?.openFile(step.script)

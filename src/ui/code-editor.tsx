@@ -26,9 +26,9 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { selectNextOccurrence, gotoLine, highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { codeHighlighting, codeLanguage, tidyCodeIndentation } from './code-editor-extensions.js'
 import { codeCompletion } from './code-editor-completion.js'
-import { Button, EmptyState } from './primitives.js'
+import { Button, EmptyState, Loader } from './primitives.js'
 import { 下拉图标, 关闭图标, 代码文件图标 } from './icons.js'
-import { KernelOutputRow } from './views.js'
+import { isFontCacheNotice, KernelOutputRow } from './kernel-output-row.js'
 import { contextDraft } from './science-context.js'
 import { KernelPlotGallery } from './kernel-plot-gallery.js'
 import { isKernelPlotOutput } from './kernel-plot-model.js'
@@ -226,12 +226,43 @@ function RunTimer() {
   return elapsed ? <span>{elapsed} s</span> : null
 }
 
-export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, onClose, onAsk, onVerify, chatDraft, hasReference, onInterrupt, scriptContext }: {
+function runStatus(run: CodeDocument['lastRun'], remote: boolean, cells: readonly Cell[], pythonInstance?: string):
+  { remoteCell?: Cell | undefined; plotWait?: 'possible' | 'confirmed' } {
+  if (!run || (!remote && run.language !== 'python')) return {}
+  const pending = cells.findLast(c => c.who === 'you' && c.status === 'running' &&
+    c.language === run.language && c.code === run.code)
+  if (remote) return { remoteCell: pending }
+
+  // Only this execution's stderr confirms a rebuild. Stop guessing as soon as it emits anything else.
+  const latest = pending?.outputs.at(-1)
+  if (latest) return isFontCacheNotice(latest) ? { plotWait: 'confirmed' } : {}
+  if (!/^[ \t]*(?:from|import)[ \t]+(?:matplotlib|seaborn)\b/m.test(run.code)) return {}
+  // A long calculation after a previous plot in this kernel is no longer a first plot.
+  if (pythonInstance && cells.findLast(c => c.language === 'python' &&
+    c.outputs.some(o => o.kernelInstanceId === pythonInstance && isKernelPlotOutput(o)))) return {}
+  return { plotWait: 'possible' }
+}
+
+function PlotWait({ confirmed }: { confirmed: boolean }) {
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (confirmed) return
+    const timer = setTimeout(() => setWaiting(true), 1200)
+    return () => clearTimeout(timer)
+  }, [confirmed])
+  if (!waiting && !confirmed) return null
+  return <Loader inline label={confirmed
+    ? t("Matplotlib 正在构建字体缓存…")
+    : t("首次绘图可能需要准备字体，请稍候…")} />
+}
+
+export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells, pythonInstance, onClose, onAsk, onVerify, chatDraft, hasReference, onInterrupt, scriptContext }: {
   store: CodeEditorStore
   results?: import('./science-results.js').ResultLinks | undefined
   revealOutput?: (id:string)=>void
   scopeKey: string
   cells: readonly Cell[]
+  pythonInstance?: string | undefined
   onClose: () => void
   scriptContext?: ReactNode
   onVerify?: ((paths:string[])=>void)|undefined
@@ -247,6 +278,10 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const runs=useStore(store.$runs)
   const editPreview = useStore(store.$editPreview)
   const doc = docs[active[scopeKey] ?? '']
+  const activeRun = doc?.running ? doc.lastRun : undefined
+  const remote = !!doc?.scope.owner.connectionId
+  const { remoteCell, plotWait } = useMemo(() => runStatus(activeRun, remote, cells, pythonInstance),
+    [activeRun, remote, cells, pythonInstance])
   const currentId = useRef(doc?.id); currentId.current = doc?.id
   const selectionCommands = useRef<SelectionCommands|null>(null)
   const leftView = useRef<EditorView | null>(null)
@@ -335,11 +370,8 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const step = doc.path ? results?.conversation?.steps.find(s => matchesScript(doc, s.script)) : undefined
   const stale = step && (step.stale || doc.text!==doc.savedText || (step.version && step.version!==doc.version))
   const savingRun = preparing?.id===doc.id ? preparing : undefined
-  const inFlight = doc.running && doc.scope.owner.connectionId
-    ? cells.findLast(c=>c.who==='you' && c.status==='running' && c.language===doc.lastRun?.language && c.code===doc.lastRun?.code)
-    : undefined
-  const progress = inFlight?.progress
-  const cell = doc.running ? inFlight : doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
+  const progress = remoteCell?.progress
+  const cell = doc.running ? remoteCell : doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
     step?.latestRun ? cells.find(c=>c.runId===step.latestRun) : step?.tool ? results?.cellIndex?.get(step.tool) : undefined
   const kernelOutput = cell?.outputs.filter(output => !isKernelPlotOutput(output)).map(output =>
     <KernelOutputRow key={output.id} item={output} interrupted={cell.interrupted === true} />)
@@ -368,9 +400,11 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     setLocalError(undefined); setNotice(undefined)
     try { await store.save(doc.id, path); if (currentId.current === doc.id) setNotice(t("已保存脚本")) } catch (error) { if (currentId.current === doc.id) setLocalError(error instanceof Error ? error.message : String(error)) }
   }
-  const interrupt = doc.running && onInterrupt && language ? () => void onInterrupt(language).catch(e => {
+  const interrupt = activeRun && onInterrupt ? () => void onInterrupt(activeRun.language).catch(e => {
     if (currentId.current === doc.id) setLocalError(String(e))
   }) : undefined
+  const stopButton = interrupt && progress?.phase !== "recording"
+    ? <Button size="sm" onClick={interrupt}>{t("中断")}</Button> : null
   const run = async (mode?: 'smart'|ReviewRun, acceptAndRun=false) => {
     if (doc.running || doc.saving || savingRun) return
     setLocalError(undefined); setNotice(undefined)
@@ -685,7 +719,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         <Button variant="ghost" size="sm" onClick={() => direct.setOpen(true)}>{t("AI 变更")}</Button>
         <Button variant="ghost" size="sm" onClick={direct.revert}>{t("撤销")}</Button>
       </> : null}
-      {doc.running ? <RunTimer /> : null}
+      {doc.running ? <RunTimer key={doc.id} /> : null}
       {savedNotice ? <span role="status">{notice}</span> : null}
       {!step && !direct.current && !selected ? <span className="code-editor-meta">
         {language === 'python' ? 'Python' : doc.language} · UTF-8 · {language === 'R' ? t("2 空格") : t("4 空格")}
@@ -697,7 +731,10 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
     {!direct.current && (stale || (doc.lastRun && doc.lastRun.snapshot !== doc.text)) ? <p className="code-editor-note code-editor-stale" role="status">{t("代码已修改，结果待更新")}</p> : null}
     {savingRun && <RemoteRunStatus phase="saving" since={savingRun.since} script={false}/>}
     {progress && <RemoteRunStatus phase={progress.phase} since={progress.since} script={progress.mode==="script"}/>}
-    {doc.running && doc.lastRun && onInterrupt && progress?.phase!=="recording" ? <Button size="sm" onClick={() => void onInterrupt(doc.lastRun!.language).catch(error => { if (currentId.current === doc.id) setLocalError(String(error)) })}>{t("中断")}</Button> : null}
+    {!remote && activeRun?.language === 'python' ? <div className="code-plot-wait">
+      {plotWait && <PlotWait key={doc.id} confirmed={plotWait === 'confirmed'} />}
+      {stopButton}
+    </div> : stopButton}
     {doc.outputOpen ? <section className="code-editor-output" aria-label={t("运行结果")}>
       {doc.running && !doc.scope.owner.connectionId ? <p role="status">{t("正在当前会话内核中执行…")}</p> : null}
       {step && results && !doc.running && !doc.lastRun?.selection && <StepResults step={step} links={results} blocked={!!stale || doc.saving}/>}

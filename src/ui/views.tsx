@@ -6315,7 +6315,7 @@ function TranscriptRowImpl({
     return <Chips item={item} onOpen={onOpenSubagent ? (i) => onOpenSubagent(toolCallId, i) : undefined} />
   }
   if (item.type === "kernelOutput") {
-    const output=<ResultActions id={item.id}><KernelOutputRow item={item} showSource={!continuedOutput} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
+    const output=<ResultActions id={item.id}><KernelOutputRow item={item} reveal={!!搜索命中} showSource={!continuedOutput} currentKernel={currentKernel} currentKernels={currentKernels} /></ResultActions>
     return 搜索命中 ? output : <StepOutputRow id={item.id}>{output}</StepOutputRow>
   }
   // 笔记本（2026-08-26）：笔记本里有完整 cell，对话里只留一行痕迹（没有不可见的行动）
@@ -6738,7 +6738,7 @@ function CellNoteRow({ item }: { item: Extract<TranscriptItem, { type: "cell" }>
         {首行}
         {有更多 ? "…" : ""}
       </code>
-      {item.status === "error" ? " · " + t("报错") : item.status === "running" ? " · " + t("运行中") : ""}
+      {item.interrupted ? " · " + t("已中断") : item.status === "error" ? " · " + t("报错") : item.status === "running" ? " · " + t("运行中") : ""}
     </div>
   )
 }

@@ -2701,6 +2701,7 @@ textarea[data-moving-text] { cursor: move; }
 }
 /* stderr 与 stdout 分开：**把报错混进正常输出会让人漏看** */
 .kout-stderr .kout-text { color: var(--dawn-warning); }
+.kout-font-cache summary { cursor: pointer; color: var(--dawn-text-3); font-size: var(--dawn-fs-meta); }
 .kernel-text-fold > .btn {
   display: flex;
   align-items: center;
@@ -11342,7 +11343,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .project-info-empty { margin: var(--dawn-space-2) 0; }
 
 /* Conversation stays in place; this surface is opened only from an explicit code/file action. */
-.right-dock .dock-body:has(> .code-editor-panel) { display: flex; min-height: 0; padding: 0; overflow: hidden; }
+.right-dock .dock-body:has(> .code-editor-panel) { display: flex; min-height: 0; padding: 0; overflow: clip; }
+/* Reveal the editor at its resolved width like the sidebar. Measuring wrapped
+ * lines at the animated track's initial 0px loses CodeMirror's scroll anchor. */
+.right-dock .dock-body > .code-editor-panel {
+  min-width: calc(var(--dawn-dock-w) - var(--dawn-hairline));
+}
 .code-editor-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; background: var(--dawn-surface-panel); }
 .code-editor-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--dawn-space-2); padding: 6px var(--dawn-space-2); border-bottom: 1px solid var(--dawn-rule); background: var(--dawn-fill-5); }
 .code-editor-name > .icon { color: var(--dawn-accent-ink); margin-inline: var(--dawn-space-1); }
@@ -11401,6 +11407,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 .code-editor-footer > button { min-height: 0; height: 23px; padding-block: 0; font: inherit; font-variant-numeric: tabular-nums; }
 .code-editor-meta { overflow: hidden; text-overflow: ellipsis; }
 .code-editor-note { margin: 0; padding: var(--dawn-space-2) var(--dawn-space-3); font-size: var(--dawn-fs-meta); overflow-wrap: anywhere; }
+.code-plot-wait { display: contents; }
+.code-plot-wait:has(> .loader) {
+  display: flex;
+  align-items: center;
+  gap: var(--dawn-space-2);
+  padding: var(--dawn-space-1) var(--dawn-space-2);
+  font-size: var(--dawn-fs-meta);
+}
+.code-plot-wait .loader-glyph { flex-shrink: 0; color: var(--dawn-accent); }
+.code-plot-wait > .loader + .btn { margin-left: auto; flex-shrink: 0; }
 .code-editor-output { flex: 0 1 auto; max-height: 40%; overflow: auto; padding: var(--dawn-space-3); border-top: var(--dawn-hairline) solid var(--dawn-stroke-3); }
 .script-edit-entry { display: flex; justify-content: flex-end; padding: var(--dawn-space-1) var(--dawn-space-2); }
 

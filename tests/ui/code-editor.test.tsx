@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
 import { closeCompletion, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete'
 import { describe, expect, it, vi } from 'vitest'
+import type { Cell } from '../../src/protocol/notebook-cells.js'
 import { withPlot, type PlotAttachment } from '../../src/ui/plot-attachment.js'
 import { CodeEditorPanel } from '../../src/ui/code-editor.js'
 import { createCodeEditorStore, type EditorScope } from '../../src/ui/state/code-editor.js'
@@ -321,6 +322,73 @@ describe('chat-first editor', () => {
     } finally {
       if (original) Object.defineProperty(navigator, 'clipboard', original)
       else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('shows font preparation only for this live Python execution and keeps interrupt available', async () => {
+    const { store, id, run } = setup()
+    const code = 'import matplotlib.pyplot as plt\nplt.plot([1, 2])'
+    const doc = store.openSource(scope, 'plot', code, 'python')
+    let finish!: (result: { cellId: string }) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const running = store.run(doc)
+    const interrupt = vi.fn(async () => {})
+    const cell = {
+      id: 'figure', n: 2, who: 'you', language: 'python', languageKnown: true, code, status: 'running',
+      outputs: [{ type: 'kernelOutput', id: 'msg', kernelInstanceId: 'py', kernelRevision: 1, language: 'python',
+        output: { kind: 'stream', stream: 'stderr', text: 'Matplotlib is building the font cache; this may take a moment.\n' } }],
+    } satisfies Cell
+    const panel = (cells: Cell[]) =>
+      <CodeEditorPanel store={store} scopeKey="s" cells={cells} onClose={() => {}} onInterrupt={interrupt} />
+    const view = render(panel([{ ...cell, status: 'ok' }, { ...cell, code: 'print(42)' }]))
+    expect(screen.queryByText(/正在构建字体缓存/)).toBeNull()
+    expect(screen.queryByText(/首次绘图/)).toBeNull()
+    expect(await screen.findByText(/首次绘图可能需要准备字体/, {}, { timeout: 2500 })).toBeTruthy()
+    const stop = screen.getByRole('button', { name: '中断' })
+    view.rerender(panel([cell]))
+    expect(screen.getByText(/正在构建字体缓存/)).toBeTruthy()
+    expect(screen.queryByText(/首次绘图/)).toBeNull()
+    expect(screen.getByRole('button', { name: '中断' })).toBe(stop)
+    fireEvent.click(stop)
+    expect(interrupt).toHaveBeenCalledWith('python')
+    const next = { ...cell.outputs[0]!, id: 'ready', output: { kind: 'stream', stream: 'stdout', text: 'ready' } } as const
+    view.rerender(panel([{ ...cell, outputs: [...cell.outputs, next] }]))
+    expect(screen.queryByText(/正在构建字体缓存/)).toBeNull()
+    view.rerender(panel([cell]))
+    act(() => store.activate('s', id))
+    expect(screen.queryByText(/正在构建字体缓存/)).toBeNull()
+    act(() => store.activate('s', doc))
+    await act(async () => { finish({ cellId: cell.id }); await running })
+    expect(screen.queryByText(/正在构建字体缓存/)).toBeNull()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not explain a long calculation as a first plot after the current Python kernel has plotted', async () => {
+    const { store, run } = setup()
+    const code = 'import matplotlib.pyplot as plt\nplt.plot(compute())'
+    const doc = store.openSource(scope, 'analysis', code, 'python')
+    const previous: Cell = {
+      id: 'prior', n: 1, who: 'you', language: 'python', languageKnown: true, code, status: 'ok',
+      outputs: [{ type: 'kernelOutput', id: 'png', kernelInstanceId: 'warm', kernelRevision: 1, language: 'python',
+        output: { kind: 'display', mediaType: 'image/png', data: 'AA==', bytes: 1, alsoAvailable: [] } }],
+    }
+    let finish!: (result: { cellId: string }) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const running = store.run(doc)
+    const panel = (pythonInstance: string) => <CodeEditorPanel store={store} scopeKey="s"
+      pythonInstance={pythonInstance} cells={[previous]} onClose={() => {}} />
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const view = render(panel('warm'))
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(screen.queryByText(/首次绘图/)).toBeNull()
+      view.rerender(panel('restarted'))
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(screen.getByText(/首次绘图/)).toBeTruthy()
+      view.unmount()
+    } finally {
+      vi.useRealTimers()
+      await act(async () => { finish({ cellId: 'next' }); await running })
     }
   })
 

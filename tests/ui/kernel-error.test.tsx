@@ -14,6 +14,30 @@ import type { TranscriptItem } from "../../src/protocol/index.js"
 const E = "\x1b"
 type 输出项 = Extract<TranscriptItem, { type: "kernelOutput" }>
 
+it('explains the standalone Matplotlib cache message and preserves the original stderr', () => {
+  const text = 'Matplotlib is building the font cache; this may take a moment.\n'
+  const item: 输出项 = {
+    type: 'kernelOutput', id: 'font', kernelInstanceId: 'k1', kernelRevision: 1, language: 'python',
+    output: { kind: 'stream', stream: 'stderr', text },
+  }
+  const { container, rerender } = render(<KernelOutputRow item={item} />)
+  expect(container.querySelector('details summary')?.textContent).toContain('首次绘图')
+  expect(container.querySelector('details pre')?.textContent).toBe(text)
+  rerender(<KernelOutputRow item={item} reveal />)
+  expect(container.querySelector('details')).toBeNull()
+  expect(container.querySelector('.kout-stderr pre')?.textContent).toBe(text)
+  for (const other of [
+    { ...item, language: 'R' as const },
+    { ...item, output: { kind: 'stream' as const, stream: 'stdout' as const, text } },
+    { ...item, output: { kind: 'stream' as const, stream: 'stderr' as const, text: text + 'Missing glyph' } },
+    { ...item, output: { kind: 'stream' as const, stream: 'stderr' as const, text, truncated: { originalBytes: 200, keptBytes: 90 } } },
+  ]) {
+    rerender(<KernelOutputRow item={other} />)
+    expect(container.querySelector('details')).toBeNull()
+    expect(container.querySelector('pre')?.textContent).toContain(text)
+  }
+})
+
 const 报错 = (ename: string, evalue: string, traceback: string[]): 输出项 => ({
   type: "kernelOutput",
   id: "o1",

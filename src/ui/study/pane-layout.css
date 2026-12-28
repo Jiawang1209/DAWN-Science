@@ -43,9 +43,6 @@
 .study-body[data-short-panes~="sidebar"] .study-sidebar,
 .study-body[data-short-panes~="reader"] [data-study-pane="reader"] { overflow: auto; }
 .study-body[data-short-panes~="reader"] .study-reading { min-height: 170px; }
-@media (max-width: 1120px) {
-  .study-transfer-page > span { display: none; }
-}
 /* Keep the first reference reachable when the table shares a short column
    with its inspector. The remaining controls scroll in their own strip. */
 .study-body[data-short-panes~="library"] .study-head { padding-block: var(--dawn-space-1); }

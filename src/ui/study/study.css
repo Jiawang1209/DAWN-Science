@@ -40,6 +40,7 @@
   min-width: 0;
 }
 .topbar-tooltip[data-scope='study'] {
+  width: max-content;
   max-width: min(480px, calc(100vw - var(--dawn-space-4)));
   max-height: 35vh;
   white-space: pre-line;

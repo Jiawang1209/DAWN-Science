@@ -1144,11 +1144,11 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
               </Button>
             )}
             {destination && (
-              <Button variant="ghost" size="sm" className="study-transfer-page"
+              <Button variant="ghost" size="icon"
                 aria-label={x('在会话中打开', 'Open in conversation')}
-                data-tooltip={x('在会话中打开', 'Open in conversation') + ' · ' + destination.project + ' / ' + destination.title}
+                data-tooltip={x('在会话中打开', 'Open in conversation')}
                 onClick={() => void openInConversation()}>
-                <分支图标 /><span>{x('在会话中打开', 'Open in conversation')}</span>
+                <分支图标 />
               </Button>
             )}
             {ai.picker}

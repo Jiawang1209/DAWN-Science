@@ -23,6 +23,7 @@ export interface StudyReaderProps {
   paperTools?: import('react').ReactNode
   paper: StudyPaper
   pdf: Pick<Blob, 'arrayBuffer'> | undefined
+  attachmentError?: string
   page: number
   marks: StudyMark[]
   onPage: (page: number) => void

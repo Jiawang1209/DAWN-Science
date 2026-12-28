@@ -135,7 +135,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const libraryIndex = useLibraryIndex(rows, owners, nav.pages, filter)
   const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
-  const [readerPanel, panel] = useState<'notes' | 'summary' | undefined>()
+  const [readerPanel, panel] = useState<'notes' | 'comparisonNotes' | 'summary'>()
+  const [mapping, map] = useState(false)
+  // A late translation is still saved to its source, but must not open a
+  // notebook over a different paper or a new comparison.
+  const readingRevision = useRef(0)
+  useEffect(() => {
+    readingRevision.current++
+  }, [view, nav.active, side?.id, mapping])
   const [comparePaper, chooseComparison] = useState(false)
   const [proposal, proposeAnswer] = useState<{
     view: View; topic: string; selection: string[]; draft: AnswerDraft
@@ -153,7 +160,6 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [doi, prepare] = useState('')
   const [screen, screening] = useState(false)
   const [group, discuss] = useState(false)
-  const [mapping, map] = useState(false)
   const [preview, propose] = useState<ReparsePreview & { source: StudyPaper; summary: StudyPaper }>()
   const [metadata, edit] = useState<StudyPaper>()
   const [target, to] = useState<LiteratureTarget | null>(null)
@@ -234,6 +240,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const main = papers.find((p) => p.id === nav.active)
   const second = side ? papers.find((p) => p.id === side.id) : undefined
   const forReader = useMemo(() => marks.filter((m) => m.paperId === main?.id), [marks, main?.id])
+  const forComparison = useMemo(() => second ? marks.filter((m) => m.paperId === second.id) : [], [marks, second?.id])
   const chronological = nav.tabs.map((id) => papers.find((p) => p.id === id)).filter((p): p is StudyPaper => !!p)
   const viewerOpen = view === 'read' && !!main
   // Only the displayed documents require eager hydration. Group questions
@@ -849,7 +856,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         </>
       ),
       page: secondary ? side!.page : page,
-      marks: secondary ? marks.filter((m) => m.paperId === p.id) : forReader,
+      marks: secondary ? forComparison : forReader,
       focus: secondary ? undefined : cursor,
       onPage: (n) => {
         if (secondary) split((v) => (v ? { ...v, page: n } : v))
@@ -901,6 +908,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
           return
         }
         if (action === 'translate') {
+          const revision = readingRevision.current
           void ai
             .ask(
               'Translate into Simplified Chinese. Preserve units, numbers and scientific terms. Return only the translation.' +
@@ -909,7 +917,9 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             )
             .then((note) => {
               remember(p.id, { ...clip, kind: 'translation', note })
-              panel('notes')
+              if (revision === readingRevision.current) {
+                panel(secondary && p.id !== main?.id ? 'comparisonNotes' : 'notes')
+              }
             })
             .catch(handleError)
           return
@@ -1208,6 +1218,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
               {side && (
                 <Button variant="ghost" size="sm" onClick={() => {
                   split(undefined)
+                  if (readerPanel === 'comparisonNotes') panel(undefined)
                   expandReader()
                 }}>
                   {x('结束对照', 'End comparison')}
@@ -1215,7 +1226,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
               )}
               {!mapping && readerPanel && (
                 <Button size="sm" variant="ghost" onClick={() => panel(undefined)}>
-                  {readerPanel === 'notes' ? x('收起摘录', 'Close notes') : x('收起总结', 'Close summary')}
+                  {readerPanel === 'summary' ? x('收起总结', 'Close summary') : x('收起摘录', 'Close notes')}
                   <关闭图标 />
                 </Button>
               )}
@@ -1258,8 +1269,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             )}
             {!mapping && readerPanel && (
               <div className="study-reader-results">
-                {readerPanel === 'notes' ? (
-                  <Notebook {...noteProps} marks={forReader} />
+                {readerPanel !== 'summary' ? (
+                  <Notebook key={readerPanel} {...noteProps} marks={readerPanel === 'comparisonNotes' ? forComparison : forReader} />
                 ) : (
                   <PaperSummary key={main.id} paper={main} marks={forReader} go={open} hand={hand}
                     ask={ai.ask} save={(clip) => remember(main.id, clip)} />
@@ -1537,12 +1548,10 @@ function DocumentPane(props: Omit<StudyReaderProps, 'pdf'>) {
       ok = false
     }
   }, [id, hasPdf])
-  return file.error ? (
-    <p role="alert">{file.error}</p>
-  ) : hasPdf && !file.blob ? (
+  return hasPdf && !file.blob && !file.error ? (
     loading()
   ) : (
-    <Reader {...props} pdf={file.blob} />
+    <Reader {...props} pdf={file.blob} {...(file.error ? { attachmentError: file.error } : {})} />
   )
 }
 

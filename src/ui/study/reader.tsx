@@ -423,10 +423,11 @@ export function StudyReader(props: StudyReaderProps) {
 }
 
 function ReaderPane({
-  inDock = false, paper, pdf, page, marks, onPage, onApply, onClip, onText, ocr, ask,
+  inDock = false, paper, pdf, attachmentError, page, marks, onPage, onApply, onClip, onText, ocr, ask,
   focus, onImageQuestion, onFormulaCode, onExcerpt, paperTools,
 }: StudyReaderProps) {
-  const { doc, initialSheet, error } = useReaderDocument(pdf, inDock, page)
+  const { doc, initialSheet, error: openError } = useReaderDocument(pdf, inDock, page)
+  const error = attachmentError || openError
   const [panel, setPanel] = useState<Panel>()
   const [matchNumber, setMatchNumber] = useState<string>()
   const moreButton = useRef<HTMLButtonElement>(null)

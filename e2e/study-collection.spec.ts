@@ -3,6 +3,83 @@ import { expect, test } from './fixtures.js'
 import { resolve } from 'node:path'
 
 test.use({ dawnOptions: { showHome: true, reply: 'Only measured plots [S1].' } })
+
+async function surveyFile(title: string) {
+  const { PDFDocument } = await import('pdf-lib')
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(title)
+  pdf.addPage([480, 620]).drawText(title + ' field measurements', { x: 36, y: 540, size: 14 })
+  return { name: title + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) }
+}
+
+test('missing PDF keeps indexed text, summary, notes and mind map reachable from the reader', async ({ dawn }) => {
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  const reader = study.locator('.study-reader')
+  const button = (name: string) => study.getByRole('button', { name, exact: true })
+  await study.getByTestId('study-import').setInputFiles(await surveyFile('Alpine grassland'))
+  await expect(reader.locator('canvas[data-rendered=true]')).toBeVisible()
+  await (await readerTool(reader, '总结')).click()
+  await study.locator('.study-summary textarea').fill('核对样地面积')
+  await button('文献库').click()
+  await expect(study.locator('.study-row-paper')).toHaveCount(1)
+  // Simulate a partial restore of this isolated test library, retaining the index.
+  await study.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('dawn-study-library')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const tx = db.transaction('files', 'readwrite')
+      tx.objectStore('files').clear()
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onabort = () => { db.close(); reject(tx.error) }
+    }
+  }))
+  await study.reload()
+  await study.locator('.study-row-paper').getByRole('button', { name: '精读' }).click()
+  await expect(study.getByRole('alert')).toContainText('找不到附件')
+  await expect(reader.locator('.study-reader-fallback')).toContainText('Alpine grassland field measurements')
+  await (await readerTool(reader, '总结')).click()
+  await expect(study.locator('.study-summary textarea')).toHaveValue('核对样地面积')
+  await (await readerTool(reader, /^摘录/)).click()
+  await expect(study.locator('.study-book')).toBeVisible()
+  await (await readerTool(reader, '阅读导图')).click()
+  await expect(button('返回精读')).toBeVisible()
+  expect(dawn.requests).toHaveLength(0)
+})
+
+test('translation from the comparison pane shows its own notebook and keeps the primary paper in place', async ({ dawn }) => {
+  const opened = dawn.app.waitForEvent('window')
+  await dawn.page.getByRole('button', { name: '文献模式', exact: true }).click()
+  const study = await opened
+  const readers = study.locator('.study-reader')
+  const button = (name: string) => study.getByRole('button', { name, exact: true })
+  for (const title of ['Wetland survey', 'Alpine grassland']) {
+    await study.getByTestId('study-import').setInputFiles(await surveyFile(title))
+    await expect(readers.locator('.pdf-text-layer')).toContainText(title)
+  }
+  await (await readerTool(readers.first(), '对照阅读')).click()
+  await study.getByLabel('对照文献').selectOption({ label: 'Wetland survey' })
+  await readers.nth(1).locator('.pdf-text-layer span').filter({ hasText: 'Wetland survey' }).first().evaluate(node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+  await button('翻译').click()
+  await study.getByRole('dialog', { name: '确认文献模型' }).getByText('同意并继续').click()
+  await expect(study.locator('.study-book')).toContainText('Only measured plots')
+  await expect(study.locator('.study-book .study-source')).toContainText('Wetland survey')
+  await expect(readers.first().locator('.pdf-text-layer')).toContainText('Alpine grassland')
+  await button('结束对照').click()
+  await expect(study.locator('.study-book')).toHaveCount(0)
+  await (await readerTool(readers, /^摘录\s*0$/)).click()
+  await expect(study.locator('.study-book')).not.toContainText('Wetland survey')
+  expect(dawn.requests).toHaveLength(1)
+})
+
 test('local collection persists, scopes sources, asks explicitly and compares two panes', async ({ dawn }, info) => {
   const { app, page } = dawn
   const open = async () => {

@@ -114,7 +114,9 @@ test('文献分组与会话侧栏对齐，折叠后图标切换，重开窗口�
     await toggle.press('Enter')
     await expect(icon).toHaveAttribute('fill', 'currentColor')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(await columns(toggle)).toEqual(expected)
+    // getBoundingClientRect includes the rotating chevron's intermediate
+    // bounds. Compare the exact columns once the collapse transition settles.
+    await expect.poll(() => columns(toggle)).toEqual(expected)
   }
   await expect(draft).toHaveValue('保留文献草稿')
   await expect(side.getByRole('button', { name: '综述', exact: true })).toHaveCount(0)

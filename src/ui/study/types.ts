@@ -42,7 +42,7 @@ export interface StudySynthesisProps {
   papers: StudyPaper[]
   topic: string
   ask: StudyAsk
-  onOpen: (paperId: string, page: number, text?: string) => void
+  onOpen: (paperId: string, page: number, text?: string, sourceKey?: string) => void
   onSend: (paperId: string, page: number, text: string, kind: 'quote' | 'pin') => void
   marks: StudyMark[]
 }

@@ -31,6 +31,8 @@ import { commonPaper, type StudyDoc } from './workspace-helpers.js'
 import { x, message, Modal, coverage, goLabel, kindLabel } from './common.js'
 import { StudyCollection, EditPaper, Notebook } from './collection.js'
 import { StudySidebar, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
+import { DiscussionTools } from './discussion-tools.js'
+import { AnswerRoute, type Destination, type AnswerDraft } from './discussion-results.js'
 import { StudyLayout } from './layout.js'
 import { PaperTabs } from './paper-tabs.js'
 import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
@@ -129,11 +131,15 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const libraryIndex = useLibraryIndex(rows, owners, nav.pages, filter)
   const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
-  const [discussionPane, panel] = useState<'chat' | 'notes' | 'summary' | 'closed'>('chat')
-  // Each tool can temporarily use the full width without changing the reader or the main window.
+  const [readerPanel, panel] = useState<'notes' | 'summary' | undefined>()
+  const [proposal, proposeAnswer] = useState<{
+    view: View; topic: string; selection: string[]; draft: AnswerDraft
+  }>()
+  const [toolsSlot, mountTools] = useState<HTMLDivElement | null>(null)
   const tool = view === 'extract' || view === 'review' || view === 'explore' ? view : undefined
-  const [collapsedTools, setCollapsedTools] = useState({ extract: false, review: false, explore: false })
-  const railHidden = tool ? collapsedTools[tool] : false
+  const [collapsed, collapse] = useState({ library: false, read: false, extract: false, review: false, explore: false })
+  const railHidden = collapsed[view]
+  const expandReader = () => collapse(prev => prev.read ? { ...prev, read: false } : prev)
   const [seed, selectQuote] = useState<QuestionSeed>()
   const [pendingTopic, topicInput] = useState<string>()
   const [discovery, discover] = useState<DiscoverySource>()
@@ -153,6 +159,12 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [drag, dragging] = useState(false)
   const [returnMark, restore] = useState<StudyMark>()
   const ai = useStudyAI(railHidden)
+  // An unaccepted transfer belongs to exactly one topic, selection and destination.
+  const previewActive = proposal && proposal.view === view && proposal.topic === nav.topic &&
+    proposal.selection === selected && (view !== 'explore' || tab === 'questions')
+  useEffect(() => {
+    if (proposal && !previewActive) proposeAnswer(undefined)
+  }, [proposal, previewActive])
   const processing = useRef<Job | null>(null)
   const dockProject = useRef<string | undefined>(undefined)
   // A single waiting transfer preserves successive explicit project opens
@@ -294,7 +306,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     pendingPage.current = null
     map(false)
     // Following evidence changes the PDF, not the ongoing multi-paper conversation.
-    if (!sourceKey) discuss(false)
+    const keepGroup = group && (selected.includes(id) || side?.id === id)
+    if (!sourceKey && !keepGroup) discuss(false)
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) {
       if (indexingRef.current) {
@@ -306,7 +319,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     }
     const next = Math.max(1, Math.min(n ?? nav.pages[id] ?? 1, pageCount(paper) || 1))
     if (view !== 'read') previous(view)
-    if (view === 'library' || (tool && sourceKey)) panel('chat')
+    if ((view === 'library' && !railHidden) || sourceKey) expandReader()
+    if (view !== 'read' || sourceKey || nav.active !== id) panel(undefined)
     navigate((v) => ({
       ...v,
       active: id,
@@ -314,7 +328,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       pages: { ...v.pages, [id]: next },
     }))
     if (nav.active !== id) {
-      split(sourceKey && side?.id === id && main ? { id: main.id, page } : undefined)
+      split((sourceKey || keepGroup) && side?.id === id && main ? { id: main.id, page } : undefined)
       selectQuote(undefined)
     }
     if (!nav.pages[id] && !paper.progress) update({ ...paper, progress: 'reading' })
@@ -333,7 +347,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     if (!ids[0] || !ids[1]) return
     open(ids[0])
     split({ id: ids[1], page: nav.pages[ids[1]] ?? 1 })
-    panel('closed')
+    collapse(prev => ({ ...prev, read: true }))
   }
   function leave(id: string) {
     const tabs = nav.tabs.filter((key) => key !== id)
@@ -355,10 +369,18 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     show('library')
   }
   function go(next: View) {
-    if (next === 'read' && view === 'library') panel('chat')
-    if (next === 'read' && view === 'library' && discussionId && discussionId !== main?.id) {
-      open(discussionId)
-      return
+    if (next === 'read' && view !== 'read') {
+      if (!railHidden) expandReader()
+      previous(view)
+      map(false)
+      panel(undefined)
+      const selectedPaper = group && chosen.length > 1 && !selected.includes(discussionId)
+        ? chosen.find(p => p.hasPdf)?.id ?? chosen[0]!.id : discussionId
+      const id = tool ? conversation?.id : selectedPaper
+      if (id && id !== main?.id) {
+        open(id)
+        return
+      }
     }
     if (next === 'read' && !main) {
       const paper = ordered.find((p) => p.id === focus) ?? ordered[0]
@@ -367,6 +389,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       return
     }
     if (view === 'read') highlight(nav.active)
+    if (view === 'library' && next !== 'library' && discussionId) setFocus(discussionId)
     show(next)
   }
   function upload(directory = false, id = '') {
@@ -754,13 +777,36 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     const origin = origins.current.get(id)
     return origin && origin !== target?.origin ? null : target
   }
-  function hand(id: string, page: number, text: string, kind: 'pin' | 'quote', image?: string) {
+  function hand(id: string, page: number, text: string, kind: 'pin' | 'quote', image?: string, plan?: Transfer['plan']) {
     const paper = catalog.current.find((p) => p.id === id)
     if (!paper) return
     stage({
       target: targetFor(id),
+      ...(plan && { plan }),
       reference: { title: paper.title, page, paperId: id, text, kind, ...(image ? { image } : {}) },
     })
+  }
+  function routeAnswer(to: Destination, draft: AnswerDraft) {
+    const { source, cited, answer } = draft
+    const note = x('AI 解读 · 待核', 'AI interpretation · unverified') + '\n' + answer
+    if (to === 'pin' || to === 'quote' || to === 'note' || to === 'method' || to === 'figure') {
+      if (!source || !papers.some(p => p.id === source.id)) return
+      if (to === 'note') remember(source.id, { kind: 'note', text: source.text, page: source.page, note })
+      else {
+        const plan = to === 'method' || to === 'figure' ? to : undefined
+        const text = '[' + source.label + '] ' + source.text + '\n\n' + note
+        hand(source.id, source.page, text, to === 'quote' ? 'quote' : 'pin', undefined, plan)
+      }
+      return
+    }
+    if ((to === 'extract' && source ? [source] : cited).some(s => !poolIds.has(s.id))) {
+      notify(x('引用不在当前研究范围内，请先调整专题或勾选文献。', 'Select the cited papers in this collection first.'))
+      return
+    }
+    if (to === 'explore') switchTab('questions')
+    proposeAnswer({ view: to, topic: nav.topic, selection: selected, draft })
+    collapse(prev => prev[to] ? { ...prev, [to]: false } : prev)
+    go(to)
   }
   function handMark(m: StudyMark, kind: 'quote' | 'pin') {
     hand(m.paperId, m.page, m.text + (m.note ? '\n\n' + x('笔记／解释', 'Notes') + '\n' + m.note : ''), kind, m.image)
@@ -771,7 +817,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       if (secondary) open(p.id, selection.page)
       discuss(false)
       selectQuote(selection)
-      panel('chat')
+      expandReader()
     }
     return {
       paper: p,
@@ -855,36 +901,15 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     : papers.find(p => p.id === discussionId)
   const multi = !!conversation && chosen.length > 1 && (!viewerOpen || selected.includes(conversation.id))
   const chatTools = { modelSlot: ai.mountModel, upload: () => upload(), importing: !!busy, busy: ai.busy }
-  const rail = (view === 'library' || tool || (viewerOpen && discussionPane !== 'closed')) && (
+  const rail = (
     <aside className="study-rail" aria-label={x('文献会话', 'Literature conversation')}>
-      {viewerOpen ? (
-        <nav>
-          {([
-            ['chat', x('文献问答', 'Discuss')],
-            ['notes', x('摘录', 'Notes') + ' ' + forReader.length],
-            ['summary', x('总结', 'Summary')],
-          ] as const).map(([id, label]) => (
-            <Button
-              key={id}
-              variant="ghost"
-              size="menu-row"
-              aria-current={id === discussionPane ? 'page' : undefined}
-              onClick={() => panel(id)}
-            >
-              {label}
-            </Button>
-          ))}
-        </nav>
-      ) : (
-        <div className="study-chat-heading"><对话图标 />{x('文献问答', 'Discuss')}</div>
-      )}
-      {reading && discussionPane === 'notes' ? (
-        <Notebook {...noteProps} marks={forReader} />
-      ) : reading && discussionPane === 'summary' && main ? (
-        <PaperSummary key={main.id} paper={main} marks={forReader} go={open} hand={hand}
-          ask={ai.ask} save={(clip) => remember(main.id, clip)} />
-      ) : conversation ? (
+      <div className="study-chat-heading">
+        <span><对话图标 />{x('文献问答', 'Discuss')}</span>
+        <div className="study-chat-tools" ref={mountTools} />
+      </div>
+      {conversation ? (
         <StudyDiscussion
+          view={view}
           tools={chatTools}
           active={active}
           key={group && (multi || (viewerOpen && second)) ? 'discussion-group' : 'paper-' + conversation.id}
@@ -946,7 +971,9 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         }}
       />
       <StudyLayout
-        rail={rail}
+        rail={<AnswerRoute.Provider value={routeAnswer}>{rail}</AnswerRoute.Provider>}
+        toolsSlot={toolsSlot}
+        preview={previewActive && proposal ? { draft: proposal.draft, close: () => proposeAnswer(undefined) } : null}
         railHidden={railHidden}
         title={windowTitle}
         onBack={() => void window.literature?.returnToMain().catch(handleError)}
@@ -966,25 +993,28 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         }
         actions={
           <div className="study-actions">
+            {tool && conversation && (
+              <Button variant="ghost" size="sm" onClick={() => go('read')}>
+                <返回图标 />{x('查看原文', 'View paper')}
+              </Button>
+            )}
             {ai.picker}
             {ai.busy && (!ai.replying || railHidden) && (
               <Button variant="outline" size="sm" onClick={ai.cancel}>
                 {x('停止 AI', 'Stop AI')}
               </Button>
             )}
-            {tool && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={x('切换文献问答', 'Toggle assistant')}
-                data-tooltip={railHidden ? x('展开文献问答', 'Show discussion') : x('收起文献问答', 'Hide discussion')}
-                aria-expanded={!railHidden}
-                aria-controls="study-discussion"
-                onClick={() => setCollapsedTools(prev => ({ ...prev, [tool]: !prev[tool] }))}
-              >
-                <对话图标 />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={x('切换文献问答', 'Toggle assistant')}
+              data-tooltip={railHidden ? x('展开文献问答', 'Show discussion') : x('收起文献问答', 'Hide discussion')}
+              aria-expanded={!railHidden}
+              aria-controls="study-discussion"
+              onClick={() => collapse(prev => ({ ...prev, [view]: !prev[view] }))}
+            >
+              <对话图标 />
+            </Button>
           </div>
         }
       >
@@ -1046,10 +1076,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             references={linkPapers}
             screening={() => screening(true)}
             discuss={() => {
-              if (chosen[0]) {
-                open(chosen[0].id)
+              // Keep the current full text in view, even if a newer abstract
+              // happens to be the first catalog row. Scope still includes both.
+              const first = chosen.find(p => p.id === discussionId && p.hasPdf) ??
+                chosen.find(p => p.hasPdf) ?? chosen.find(p => p.id === discussionId) ?? chosen[0]
+              if (first) {
+                open(first.id)
                 selectQuote(undefined)
-                panel('chat')
+                expandReader()
                 discuss(true)
               }
             }}
@@ -1097,7 +1131,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                 open(hit.paperId, hit.page, hit.text)
                 if (ask) {
                   selectQuote({ page: hit.page, text: hit.text, kind: 'question' })
-                  panel('chat')
+                  expandReader()
                 }
               }}
               saveHit={(hit) =>
@@ -1147,7 +1181,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                   size="sm"
                   onClick={() => {
                     split(undefined)
-                    panel('chat')
+                    expandReader()
                   }}
                 >
                   {x('结束对照', 'End comparison')}
@@ -1170,16 +1204,18 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                     ))}
                 </select>
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={x('切换文献问答', 'Toggle assistant')}
-                data-tooltip={discussionPane === 'closed' ? x('展开文献问答', 'Show discussion') : x('收起文献问答', 'Hide discussion')}
-                aria-pressed={discussionPane !== 'closed'}
-                onClick={() => panel(discussionPane === 'closed' ? 'chat' : 'closed')}
-              >
-                <对话图标 />
-              </Button>
+              {!mapping && (
+                <>
+                  <Button size="sm" variant="ghost" aria-pressed={readerPanel === 'notes'}
+                    onClick={() => panel(readerPanel === 'notes' ? undefined : 'notes')}>
+                    {x('摘录', 'Notes')} {forReader.length}
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-pressed={readerPanel === 'summary'}
+                    onClick={() => panel(readerPanel === 'summary' ? undefined : 'summary')}>
+                    {x('总结', 'Summary')}
+                  </Button>
+                </>
+              )}
             </div>
             {mapping ? (
               <div className="study-map">
@@ -1196,6 +1232,16 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                   <Suspense fallback={loading()}>
                     <DocumentPane key={'compare-' + second.id} {...propsFor(second, true)} />
                   </Suspense>
+                )}
+              </div>
+            )}
+            {!mapping && readerPanel && (
+              <div className="study-reader-results">
+                {readerPanel === 'notes' ? (
+                  <Notebook {...noteProps} marks={forReader} />
+                ) : (
+                  <PaperSummary key={main.id} paper={main} marks={forReader} go={open} hand={hand}
+                    ask={ai.ask} save={(clip) => remember(main.id, clip)} />
                 )}
               </div>
             )}
@@ -1554,9 +1600,11 @@ function PaperSummary({
           </Button>
         ))}
       </details>
-      <Button disabled={!excerpts.used.length || pending} onClick={() => void run()}>
-        {x('提炼研究问题与方法', 'Prepare brief')}
-      </Button>
+      <DiscussionTools>
+        <Button size="sm" variant="outline" disabled={!excerpts.used.length || pending} onClick={() => void run()}>
+          {x('提炼研究问题与方法', 'Prepare brief')}
+        </Button>
+      </DiscussionTools>
       {error && <p role="alert">{error}</p>}
       {!!candidate && (
         <details open>

@@ -107,6 +107,20 @@
   overflow: auto;
   max-height: 16vh;
 }
+.study-selected-papers .btn {
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--dawn-space-2);
+}
+.study-selected-papers .btn span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.study-selected-papers small {
+  flex: none;
+  color: var(--dawn-text-3);
+}
 .study-inline-quote {
   display: flex;
   align-items: center;

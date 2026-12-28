@@ -6,6 +6,8 @@ import { ShortcutPanel } from '../shortcut-panel.js'
 import { resolveWorkbenchLayout } from '../workbench-layout.js'
 import { SideSash } from '../sash.js'
 import { ButtonHintLayer } from '../topbar.js'
+import { DiscussionSlot } from './discussion-tools.js'
+import { AnswerPreview } from './discussion-results.js'
 import { x } from './common.js'
 
 /** Geometry belongs to the literature window. Never write the analysis sidebar preferences. */
@@ -30,6 +32,8 @@ function useWidth(key: string, fallback: number, min: number, max: number) {
 type Props = {
   navigation: ReactNode
   actions: ReactNode
+  toolsSlot: HTMLDivElement | null
+  preview: React.ContextType<typeof AnswerPreview>
   rail: ReactNode
   railHidden: boolean
   children: ReactNode
@@ -37,7 +41,7 @@ type Props = {
   onBack: () => void
   onHome: () => void
 }
-export function StudyLayout({ navigation, actions, rail, railHidden, children, title, onBack, onHome }: Props) {
+export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, preview, children, title, onBack, onHome }: Props) {
   const [viewport, resize] = useState(window.innerWidth)
   const compact = viewport < 1040
   const [collapsed, collapse] = useState(() => localStorage.getItem('study.nav.collapsed') === '1')
@@ -72,7 +76,13 @@ export function StudyLayout({ navigation, actions, rail, railHidden, children, t
     reveal(false)
   }, [compact])
   useEffect(() => {
-    if (drawer) navigationRef.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
+    const root = navigationRef.current
+    if (!drawer || !root) return
+    // A selected paper may be in a folded group. Escape still needs focus inside the drawer.
+    const current = root.querySelector<HTMLButtonElement>('[aria-current="page"]')
+    const fallback = root.querySelector<HTMLButtonElement>('.workspace-title')
+    const target = current ?? fallback
+    target?.focus()
   }, [drawer])
   return (
     <>
@@ -168,7 +178,9 @@ export function StudyLayout({ navigation, actions, rail, railHidden, children, t
           </div>
         )}
         <div className="study-content" inert={compact && drawer}>
-          {children}
+          <DiscussionSlot.Provider value={toolsSlot}>
+            <AnswerPreview.Provider value={preview}>{children}</AnswerPreview.Provider>
+          </DiscussionSlot.Provider>
         </div>
       </div>
     </>

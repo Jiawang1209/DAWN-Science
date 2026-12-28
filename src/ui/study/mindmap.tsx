@@ -1,3 +1,4 @@
+import { DiscussionTools } from './discussion-tools.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Loader } from '../primitives.js'
 import { 加号图标, 返回图标, 下载图标 } from '../icons.js'
@@ -217,20 +218,22 @@ function Editor({
         >
           {x('整理摘录', 'Add excerpts')} · {excerpts.length}
         </Button>
-        {generating ? (
-          <Button size="sm" onClick={() => controller.current?.abort()}>
-            {x('停止生成', 'Stop generation')}
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={generate}
-            disabled={full || !!draft.length || !material.pages.size}
-          >
-            {x('AI 起草导图', 'Draft with AI')}
-          </Button>
-        )}
+        <DiscussionTools>
+          {generating ? (
+            <Button size="sm" onClick={() => controller.current?.abort()}>
+              {x('停止生成', 'Stop generation')}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={generate}
+              disabled={full || !!draft.length || !material.pages.size}
+            >
+              {x('AI 起草导图', 'Draft with AI')}
+            </Button>
+          )}
+        </DiscussionTools>
         <span className="hint">
           {!material.pages.size
             ? x('无可读文字', 'No text')

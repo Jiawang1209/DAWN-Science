@@ -23,15 +23,11 @@ function TopicSynthesis(props: StudySynthesisProps) {
   const Page = mode === 'extract' ? ExtractPage : ReviewPage
   const scope = JSON.stringify(papers.map((p) => p.id))
   return (
-    <section className="syn-workspace" data-testid={'study-' + mode}>
+    <section className="syn-workspace" data-mode={mode} data-testid={'study-' + mode}>
       <div className="syn-title">
-        <strong>{label('研究问题', 'Research question')}</strong>
         <input
           className="control"
-          placeholder={label(
-            '例如不同研究怎样定义放牧强度？',
-            'Research question, e.g. how is grazing intensity defined?',
-          )}
+          placeholder={label('填写研究主题…', 'Title your study…')}
           aria-label={label('研究问题', 'Research question')}
           maxLength={2000}
           value={ledger.question}

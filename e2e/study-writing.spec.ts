@@ -52,6 +52,7 @@ test('groups shared controls, links conflicting values, and downloads editable W
     await button('确认取值').click()
     await expect(button(title + ' · 主要结果 · 已确认')).toBeVisible()
   }
+  await button('表格工具').click()
   await button('研究分组与差异').click()
   const dialog = study.getByRole('dialog', { name: '研究分组与差异' })
   for (const title of titles) {
@@ -73,9 +74,11 @@ test('groups shared controls, links conflicting values, and downloads editable W
   await dialog.getByRole('button', { name: '关闭' }).click()
   await mode('综述').click()
   await expect(study.getByLabel('论断正文 1')).toHaveValue(line)
+  await study.locator('.syn-claim button[aria-expanded]').first().click()
   const verdicts = study.getByLabel('对本句的支持程度')
   await expect(verdicts).toHaveCount(2)
   for (const verdict of await verdicts.all()) await verdict.selectOption('supports')
+  await button('导出').click()
   await button('论文与组会').click()
   const modal = study.getByRole('dialog', { name: '论文与组会' })
   await modal.getByLabel('引文样式').selectOption('author-year')
@@ -110,6 +113,7 @@ test('groups shared controls, links conflicting values, and downloads editable W
   expect(await dynamic.file('word/document.xml')!.async('string')).toContain('CITATION DAWN')
   expect(await dynamic.file('customXml/item1.xml')!.async('string')).toContain('Trial B')
   await button('返回修改').click()
+  await button('写作工具').click()
   await button('写作计划与核查').click()
   const plan = study.getByRole('dialog', { name: '写作计划与核查' })
   await plan.getByLabel('写作需求').fill('区分共享对照和独立研究。')
@@ -129,6 +133,7 @@ test('groups shared controls, links conflicting values, and downloads editable W
   const xml = await dynamic.file('word/document.xml')!.async('string')
   expect(xml).toContain('DSW_')
   dynamic.file('word/document.xml', xml.replace(line, updated))
+  await button('导出').click()
   await button('论文与组会').click()
   await modal.locator('.syn-word-compare summary').click()
   await modal.getByLabel('选择 Word 修订稿').setInputFiles({

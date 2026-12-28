@@ -4,7 +4,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 0 8px;
+  padding: 0;
   gap: 8px;
 }
 .ex-nav,
@@ -17,12 +17,12 @@
   min-width: 0;
 }
 .ex-nav {
-  padding: 9px 8px 0;
+  padding: 0 var(--dawn-space-2);
   justify-content: space-between;
 }
 .ex-nav nav {
-  overflow: auto;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: var(--dawn-space-1);
 }
 .ex-nav nav .btn {
   font-weight: var(--dawn-weight-medium);
@@ -37,6 +37,15 @@
   flex-wrap: wrap;
   font-size: 13px;
   justify-content: space-between;
+}
+.study-explore > .ex-scope {
+  order: 1;
+  flex: none;
+}
+@media (hover: hover) {
+  .ex-passage:not(:focus-within, :hover) > .study-actions {
+    opacity: 0;
+  }
 }
 .study-explore > .ex-meta {
   color: var(--dawn-text-2);

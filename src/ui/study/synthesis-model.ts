@@ -84,6 +84,8 @@ export interface Claim {
   id: string
   text: string
   links: Link[]
+  /** Local reading pointers only. Never treated as verified evidence or exported as citations. */
+  passages?: { paperId: string; page: number; quote: string }[]
 }
 export interface Section {
   id: string

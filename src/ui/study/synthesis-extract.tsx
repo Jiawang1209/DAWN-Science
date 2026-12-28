@@ -1,3 +1,5 @@
+import { PreviewActions, useAnswerPreview } from './discussion-results.js'
+import { DiscussionTools } from './discussion-tools.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../primitives.js'
 import { downloadResult } from '../result-check.js'
@@ -6,6 +8,7 @@ import { unitLabel } from './synthesis-units.js'
 import { CellEditor } from './synthesis-cell.js'
 import { label, type SynthesisPageProps } from './synthesis-store.js'
 import {
+  attestation,
   cellKey,
   choices,
   columns,
@@ -176,6 +179,7 @@ export function ExtractPage(props: SynthesisPageProps) {
   const [filter, setFilter] = useState<State | 'all'>('all')
   const [fieldId, setFieldId] = useState('')
   const [busy, setBusy] = useState('')
+  const [tools, showTools] = useState(false)
   const [retry, setRetry] = useState(false)
   const pageSize = 60
   const [notice, setNotice] = useState('')
@@ -200,6 +204,11 @@ export function ExtractPage(props: SynthesisPageProps) {
   )
   const page = Math.min(requestedPage, Math.max(0, Math.ceil(grid.length / pageSize) - 1))
   const currentGrid = grid.slice(page * pageSize, (page + 1) * pageSize)
+  const preview = useAnswerPreview()
+  const excerpt = preview?.draft.source
+  const origin = excerpt && byId.get(excerpt.id)
+  const matches = origin && attestation(origin, excerpt.page, excerpt.text).matched
+  const occupied = !!(ledger.cells[ledger.focusKey] || ledger.drafts[ledger.focusKey])
   const redo = retry && active && selected && !ledger.drafts[ledger.focusKey] && ledger.cells[ledger.focusKey]
   const confirmed = [...sources.values()].filter((source) => source.state === 'verified').length
   const plans = useMemo(() => {
@@ -369,37 +378,9 @@ export function ExtractPage(props: SynthesisPageProps) {
             </option>
           ))}
         </select>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={panel === 'fields'}
-          onClick={() => {
-            setFieldId('')
-            toggle('fields')
-          }}
-        >
-          {label('字段设置', 'Fields')}
+        <Button size="sm" variant="ghost" aria-expanded={tools} onClick={() => showTools(!tools)}>
+          {label('表格工具', 'Table tools')}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={panel === 'compare'}
-          disabled={!papers.length}
-          onClick={() => toggle('compare')}
-        >
-          {label('增加比较', 'Add comparison')}
-        </Button>
-        <StudyComparison
-          {...props}
-          initialField={fieldId}
-          onCell={(row, field) => {
-            setFilter('all')
-            setFieldId(field)
-            showPage(Math.floor(rows.findIndex((r) => r.id === row.id) / pageSize))
-            select(cellKey(row.id, field))
-            setPanel('')
-          }}
-        />
         <small className="syn-muted syn-expand">
           {label('已确认', 'Confirmed')} {confirmed} / {available.length * rows.length}
         </small>
@@ -439,22 +420,59 @@ export function ExtractPage(props: SynthesisPageProps) {
         >
           {label('导出', 'Export')}
         </Button>
-        {busy ? (
-          <Button size="sm" variant="outline" onClick={() => run.current?.abort()}>
-            {label('停止提取', 'Stop')}
-          </Button>
-        ) : (
+        <DiscussionTools>
+          {busy ? (
+            <Button size="sm" variant="outline" onClick={() => run.current?.abort()}>
+              {label('停止提取', 'Stop')}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={panel === 'extract'}
+              disabled={!papers.length}
+              onClick={() => toggle('extract')}
+            >
+              {label('AI 提取', 'Extract with AI')}
+            </Button>
+          )}
+        </DiscussionTools>
+      </div>
+      {tools && (
+        <div className="syn-config syn-row">
           <Button
             size="sm"
-            variant="primary"
-            aria-pressed={panel === 'extract'}
-            disabled={!papers.length}
-            onClick={() => toggle('extract')}
+            variant="ghost"
+            aria-pressed={panel === 'fields'}
+            onClick={() => {
+              setFieldId('')
+              toggle('fields')
+            }}
           >
-            {label('AI 提取', 'Extract with AI')}
+            {label('字段设置', 'Fields')}
           </Button>
-        )}
-      </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={panel === 'compare'}
+            disabled={!papers.length}
+            onClick={() => toggle('compare')}
+          >
+            {label('增加比较', 'Add comparison')}
+          </Button>
+          <StudyComparison
+            {...props}
+            initialField={fieldId}
+            onCell={(row, field) => {
+              setFilter('all')
+              setFieldId(field)
+              showPage(Math.floor(rows.findIndex((r) => r.id === row.id) / pageSize))
+              select(cellKey(row.id, field))
+              setPanel('')
+            }}
+          />
+        </div>
+      )}
       {panel === 'fields' && <Fields {...props} />}
       {panel === 'compare' && (
         <div className="syn-config syn-row">
@@ -487,49 +505,51 @@ export function ExtractPage(props: SynthesisPageProps) {
         </div>
       )}
       {panel === 'extract' && (
-        <div className="syn-config syn-column">
-          <div className="syn-row">
-            <strong>{label('逐篇提取', 'Extract per paper')}</strong>
-            <span className="syn-expand">
-              {redo
-                ? label('已核值不会被替换，新结果先保存为草稿。', 'New result will be saved as a draft only.')
-                : executable.length +
-                  ' ' +
-                  label('行可处理 · 仅填筛选范围内的空格。', 'eligible rows · Only empty filtered cells.')}
-            </span>
-            {selected && ledger.cells[ledger.focusKey] && !ledger.drafts[ledger.focusKey] && (
-              <label>
-                <input type="checkbox" checked={!!redo} onChange={(e) => setRetry(e.target.checked)} />{' '}
-                {label('仅重新提取当前格', 'Re-extract active cell only')}
-              </label>
-            )}
-            <Button size="sm" variant="outline" onClick={() => setPanel('')}>
-              {label('取消', 'Cancel')}
-            </Button>
-            <Button size="sm" variant="primary" disabled={!executable.length} onClick={() => void extract()}>
-              {label('开始提取', 'Start extraction')}
-            </Button>
-          </div>
-          <small>
-            {label(
-              '将研究问题、字段定义、比较名称和下列文字发送给已配置的模型。省略号表示只读取了部分内容。',
-              'Sends the question, field definitions, comparisons and text below to your configured model. An ellipsis indicates partial reading.',
-            )}
-          </small>
-          {plans.map((job) => (
-            <div className="syn-row" key={job.row.id}>
+        <DiscussionTools>
+          <div className="syn-config syn-column">
+            <div className="syn-row">
+              <strong>{label('逐篇提取', 'Extract per paper')}</strong>
               <span className="syn-expand">
-                {job.source.paper.title} {job.row.label}
+                {redo
+                  ? label('已核值不会被替换，新结果先保存为草稿。', 'New result will be saved as a draft only.')
+                  : executable.length +
+                    ' ' +
+                    label('行可处理 · 仅填筛选范围内的空格。', 'eligible rows · Only empty filtered cells.')}
               </span>
-              <span className="syn-muted">
-                {job.source.pages.length ? job.source.scope : label('无可读文字，跳过', 'No text, skipped')}
-              </span>
-              <span>
-                {job.fields.length} {label('项', 'fields')}
-              </span>
+              {selected && ledger.cells[ledger.focusKey] && !ledger.drafts[ledger.focusKey] && (
+                <label>
+                  <input type="checkbox" checked={!!redo} onChange={(e) => setRetry(e.target.checked)} />{' '}
+                  {label('仅重新提取当前格', 'Re-extract active cell only')}
+                </label>
+              )}
+              <Button size="sm" variant="outline" onClick={() => setPanel('')}>
+                {label('取消', 'Cancel')}
+              </Button>
+              <Button size="sm" variant="primary" disabled={!executable.length} onClick={() => void extract()}>
+                {label('开始提取', 'Start extraction')}
+              </Button>
             </div>
-          ))}
-        </div>
+            <small>
+              {label(
+                '将研究问题、字段定义、比较名称和下列文字发送给已配置的模型。省略号表示只读取了部分内容。',
+                'Sends the question, field definitions, comparisons and text below to your configured model. An ellipsis indicates partial reading.',
+              )}
+            </small>
+            {plans.map((job) => (
+              <div className="syn-row" key={job.row.id}>
+                <span className="syn-expand">
+                  {job.source.paper.title} {job.row.label}
+                </span>
+                <span className="syn-muted">
+                  {job.source.pages.length ? job.source.scope : label('无可读文字，跳过', 'No text, skipped')}
+                </span>
+                <span>
+                  {job.fields.length} {label('项', 'fields')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </DiscussionTools>
       )}
       {panel === 'export' && (
         <div className="syn-config syn-row">
@@ -565,6 +585,24 @@ export function ExtractPage(props: SynthesisPageProps) {
             </div>
           ))}
         </div>
+      )}
+      {excerpt && (
+        <PreviewActions
+          label={label('填入原文短摘', 'Use excerpt')}
+          disabled={!matches || !selected || active?.paperId !== excerpt.id || occupied || !!busy}
+          hint={(!matches ? label('当前版本未找到原句', 'Passage not found in this version')
+            : selected && active?.paperId === excerpt.id && occupied
+              ? label('已有记录，请选择空格', 'Select an empty cell')
+              : label('选择本篇文献的空格', 'Choose an empty cell in this paper')) +
+            ' · ' + excerpt.title + ' · ' + excerpt.text}
+          accept={() => edit(current => {
+            const key = current.focusKey
+            if (current.cells[key] || current.drafts[key] || key !== ledger.focusKey) return current
+            return { ...current, drafts: { ...current.drafts, [key]: {
+              page: excerpt.page, quote: excerpt.text, note: '', value: '',
+            } } }
+          })}
+        />
       )}
       <div className="syn-split">
         <div ref={table} className="syn-grid">
@@ -640,7 +678,7 @@ export function ExtractPage(props: SynthesisPageProps) {
           {!!grid.length && !selected && (
             <p className="syn-empty">
               {label(
-                '点单元格手动填写并核对原文，或选择 AI 提取。',
+                '点单元格填写并核对原文，也可以在文献问答中选择 AI 提取。',
                 'Select a cell to enter a value and check the source, or use AI extraction.',
               )}
             </p>

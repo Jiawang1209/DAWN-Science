@@ -1,3 +1,5 @@
+import { PreviewActions, useAnswerPreview } from './discussion-results.js'
+import { DiscussionTools } from './discussion-tools.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Loader, Row } from '../primitives.js'
 import type { LiteratureCatalogEntry } from '../../protocol/literature-window.js'
@@ -56,7 +58,11 @@ const titles: Record<ResearchTab, string[]> = {
 export type ReadyResearch = ResearchProps & { state: ResearchState }
 
 export function Research(props: ResearchProps) {
+  const preview = useAnswerPreview()
   const { tab, switchTab, ledger, topic } = props
+  const [more, expand] = useState(false)
+  const primary: ResearchTab[] = ['search', 'digest', 'questions']
+  const extra: ResearchTab[] = ['network', 'tracking', 'terms']
   const [draftQuery, track] = useState('')
   const [question, setQuestion] = useState('')
   const [term, input] = useState(() => sessionStorage.getItem('study.explore.term') ?? '')
@@ -82,23 +88,26 @@ export function Research(props: ResearchProps) {
     <section className="study-explore">
       <div className="ex-nav">
         <nav>
-          {(Object.keys(titles) as ResearchTab[]).map((key) => (
+          {[...primary, ...extra.filter(key => more || tab === key)].map((key) => (
             <Button
               variant="ghost"
               size="menu-row"
               key={key}
               aria-current={tab === key ? 'page' : undefined}
-              onClick={() => switchTab(key)}
+              onClick={() => { switchTab(key); expand(false) }}
             >
               {x(titles[key]![0]!, titles[key]![1]!)}
             </Button>
           ))}
+          <Button variant="ghost" size="sm" aria-expanded={more} onClick={() => expand(!more)}>
+            {more ? x('收起工具', 'Less') : x('更多工具', 'More tools')}
+          </Button>
         </nav>
-        <Button variant="outline" size="sm" onClick={props.analysis}>
+        <Button variant="ghost" size="sm" onClick={props.analysis}>
           {x('关联分析记录', 'Analysis records')}
         </Button>
       </div>
-      <div className="ex-meta">
+      <div className="ex-meta ex-scope">
         <span>
           {topic || x('全部文献', 'All papers')} ·{' '}
           {props.selected ? x('所选', 'Selected') : x('未排除', 'Not excluded')} {props.papers.length}{' '}
@@ -119,6 +128,19 @@ export function Research(props: ResearchProps) {
           )}
         </small>
       </div>
+      {opts && tab === 'questions' && preview && (
+        <PreviewActions
+          hint={preview.draft.question}
+          label={x('保存问题与待核线索', 'Save question and leads')}
+          accept={({ question, answer, cited }) => create(
+            question.slice(0, 300),
+            cited.map(s => ({
+              sourceLabel: s.label, paperId: s.id, title: s.title, page: s.page, quote: s.text, role: 'gap',
+            })),
+            x('AI 解读 · 待核', 'AI interpretation · unverified') + '\n' + answer,
+          )}
+        />
+      )}
       {!opts ? (
         ledger.error ? null : (
           <Loader label={x('正在读取研究记录…', 'Reading research notes…')} />
@@ -358,7 +380,7 @@ function SearchDesk(
             (e) => e.paperId === r.paperId && e.page === r.page && e.quote === r.text,
           )
           return (
-            <article className="ex-entry" key={i}>
+            <article className="ex-entry ex-passage" key={i}>
               <Button variant="text" size="inline" className="ex-link" onClick={() => props.startReader(r, false)}>
                 {title} · {goLabel(r.page)}
               </Button>
@@ -551,26 +573,30 @@ function QuestionDesk(
               <Button variant="outline" size="sm" onClick={() => track(current.name)}>
                 {x('跟踪这个问题', 'Track question')}
               </Button>
-              <Button size="sm" disabled={busy || !current.evidence.length} onClick={() => void propose()}>
-                {busy ? x('分析中…', 'Working…') : x('AI 建议验证方案', 'Suggest test')}
-              </Button>
+              <DiscussionTools>
+                <Button size="sm" variant="outline" disabled={busy || !current.evidence.length} onClick={() => void propose()}>
+                  {busy ? x('分析中…', 'Working…') : x('AI 建议验证方案', 'Suggest test')}
+                </Button>
+              </DiscussionTools>
             </div>
             <div className="ex-scroll">
-              {error && <p role="alert">{error}</p>}
-              {suggestion && (
-                <article className="ex-entry">
-                  <blockquote>{suggestion}</blockquote>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      update({ ...current, notes: current.notes + '\n' + x('AI 草稿', 'AI draft') + '\n' + suggestion })
-                      suggest('')
-                    }}
-                  >
-                    {x('附到研究笔记', 'Append to notes')}
-                  </Button>
-                </article>
-              )}
+              <DiscussionTools>
+                {error && <p role="alert">{error}</p>}
+                {suggestion && (
+                  <article className="study-suggestion">
+                    <p>{suggestion}</p>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        update({ ...current, notes: current.notes + '\n' + x('AI 草稿', 'AI draft') + '\n' + suggestion })
+                        suggest('')
+                      }}
+                    >
+                      {x('附到研究笔记', 'Append to notes')}
+                    </Button>
+                  </article>
+                )}
+              </DiscussionTools>
               <textarea
                 className="control"
                 aria-label={x('研究笔记', 'Research notes')}

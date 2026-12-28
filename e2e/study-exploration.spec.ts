@@ -65,6 +65,7 @@ test('chapter search, a research question, an auditable reference graph and a li
   await button('研究问题').click()
   await expect(hits).toHaveCount(2)
   await study.screenshot({ path: info.outputPath('question.png') })
+  await button('更多工具').click()
   await button('引文网络').click()
   await study.locator('.ex-pick').filter({ hasText: 'Biomass under grazing' }).click()
   await expect(study.getByText(/共同引用待补 · 1/)).toBeVisible()
@@ -82,6 +83,7 @@ test('chapter search, a research question, an auditable reference graph and a li
   await again.getByRole('button', { name: '研究问题', exact: true }).click()
   await expect(again.locator('.ex-entry')).toHaveCount(2)
   await expect(again.getByLabel('问题标题')).toHaveValue('样地重复如何改变估计？')
+  await again.getByRole('button', { name: '更多工具' }).click()
   await again.getByRole('button', { name: '引文网络' }).click()
   await again.locator('.ex-pick').filter({ hasText: 'Biomass under grazing' }).click()
   await expect(again.locator('.ex-chart')).toContainText('补充材料')
@@ -98,6 +100,7 @@ test('saved searches stay manual by default, do not repeat hits and can import o
   const study = await openStudy(dawn)
   const button = (name: string) => study.getByRole('button', { name, exact: true })
   await button('研究探索').click()
+  await button('更多工具').click()
   await button('课题跟踪').click()
   await study.getByLabel('跟踪关键词').fill('soil diversity')
   await button('保存跟踪').click()
@@ -124,6 +127,7 @@ test('terminology is local and only matching glossary entries travel with transl
   const study = await openStudy(dawn)
   const button = (name: string) => study.getByRole('button', { name, exact: true })
   await button('研究探索').click()
+  await button('更多工具').click()
   await button('术语校对').click()
   for (const [en, zh] of [
     ['biomass', '生物量'],

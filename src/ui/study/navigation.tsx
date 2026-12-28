@@ -145,9 +145,7 @@ interface NavigationProps {
   search: () => void
 }
 
-const pages = [
-  { id: 'library', icon: <记忆图标 /> },
-  { id: 'read', icon: <LiteratureIcon /> },
+const results = [
   { id: 'extract', icon: <表格文件图标 /> },
   { id: 'review', icon: <研究文稿图标 /> },
   { id: 'explore', icon: <导航图标 /> },
@@ -219,108 +217,112 @@ function ImportActions({ upload, discover, add }: Pick<NavigationProps, 'upload'
 export function StudySidebar(props: NavigationProps) {
   const { view, index, topic, filter, scope } = props
   const { all } = index
+  const allActive = view === 'library' && !topic && filter === 'all'
   const createLabel = x('新建专题', 'New collection')
   return (
     <aside className="sidebar study-sidebar" lang={$lang.get()}>
       <ImportActions upload={props.upload} discover={props.discover} add={props.add} />
       <hr className="side-divider" />
-      <div className="workspace-header">
-        <span className="workspace-title">{x('工作区', 'Workspace')}</span>
-        <div className="workspace-actions">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="side-search-toggle"
-            aria-label={x('搜索文献', 'Search papers')}
-            data-tooltip={x('搜索文献', 'Search papers')}
-            onClick={props.search}
-          >
-            <搜索图标 />
+      <nav className="study-resources" aria-label={x('文献导航', 'Literature navigation')}>
+        <div className="workspace-header">
+          <Button className="workspace-title" variant="text" size="inline" onClick={() => props.go('library')}>
+            {studyViewLabel('library')}
           </Button>
+          <div className="workspace-actions">
+            <Button variant="ghost" size="icon" aria-label={studyViewLabel('read')}
+              data-tooltip={x('打开当前文献', 'Read current paper')} onClick={() => props.go('read')}>
+              <LiteratureIcon />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="side-search-toggle"
+              aria-label={x('搜索文献', 'Search papers')}
+              data-tooltip={x('搜索文献', 'Search papers')}
+              onClick={props.search}
+            >
+              <搜索图标 />
+            </Button>
+          </div>
         </div>
-      </div>
-      <div className="side-scroll">
-        <nav aria-label={x('文献导航', 'Literature navigation')} className="study-modes">
+        <div className="side-scroll">
           <ul className="session-list loose-list">
-            {pages.map((item) => (
-              <li key={item.id} className={item.id === 'library' ? 'study-library-entry' : undefined}>
-                <Row
-                  active={view === item.id}
-                  aria-current={view === item.id ? 'page' : undefined}
-                  onClick={() => props.go(item.id)}
-                >
-                  {item.icon}
-                  <span className="name">{studyViewLabel(item.id)}</span>
-                </Row>
-                {item.id === 'library' && (
-                  <Button
-                    className="study-all"
-                    variant="ghost"
-                    size="xs"
-                    aria-label={all.title + ' · ' + all.count}
-                    data-tooltip={x('全部文献 · 清除专题、筛选和勾选', 'All papers · Clear collection, filters and selection')}
-                    onClick={() => scope('all')}
-                  >
-                    {x('全部', 'All')} {all.count}
-                  </Button>
-                )}
-              </li>
-            ))}
+            <li>
+              <Row active={allActive} aria-current={allActive ? 'page' : undefined}
+                aria-label={all.title + ' · ' + all.count}
+                data-tooltip={x('全部文献 · 清除专题、筛选和勾选', 'All papers · Clear collection, filters and selection')}
+                onClick={() => scope('all')}>
+                <记忆图标 />
+                <span className="name">{all.title}</span>
+                <span className="side-count">{all.count}</span>
+              </Row>
+            </li>
           </ul>
-        </nav>
-        {!!props.tabs.length && (
-          <Section title={x('正在阅读', 'Open papers')} count={props.tabs.length}>
-            {props.tabs.map((p) => (
-              <li key={p.id}>
-                <Row
-                  active={view === 'read' && props.current === p.id}
-                  data-tooltip={p.title}
-                  aria-label={x('继续阅读 ', 'Resume reading ') + p.title}
-                  onClick={() => props.open(p.id)}
-                >
-                  <PDF文件图标 />
-                  <span className="name">{p.title}</span>
+          {!!props.tabs.length && (
+            <Section title={x('正在阅读', 'Open papers')} count={props.tabs.length}>
+              {props.tabs.map((p) => (
+                <li key={p.id}>
+                  <Row
+                    active={view === 'read' && props.current === p.id}
+                    aria-current={view === 'read' && props.current === p.id ? 'page' : undefined}
+                    data-tooltip={p.title}
+                    aria-label={x('继续阅读 ', 'Resume reading ') + p.title}
+                    onClick={() => props.open(p.id)}
+                  >
+                    <PDF文件图标 />
+                    <span className="name">{p.title}</span>
+                  </Row>
+                </li>
+              ))}
+            </Section>
+          )}
+          <Section
+            title={x('我的专题', 'Collections')}
+            count={props.topics.length}
+            action={
+              <Button variant="ghost" size="icon" className="study-create-topic"
+                aria-label={createLabel} data-tooltip={createLabel} onClick={props.create}>
+                <新增文件夹图标 />
+              </Button>
+            }
+          >
+            {props.topics.map((t) => (
+              <li key={t}>
+                <Row className="study-topic" aria-pressed={topic === t} data-tooltip={t} onClick={() => scope('all', t)}>
+                  <文件夹描边图标 />
+                  <span className="name">{t}</span>
+                  <span className="side-count">{index.topicCounts.get(t) ?? 0}</span>
+                  {topic === t && <勾图标 />}
                 </Row>
               </li>
             ))}
           </Section>
-        )}
-        <Section
-          title={x('我的专题', 'Collections')}
-          count={props.topics.length}
-          action={
-            <Button variant="ghost" size="icon" className="study-create-topic"
-              aria-label={createLabel} data-tooltip={createLabel} onClick={props.create}>
-              <新增文件夹图标 />
-            </Button>
-          }
-        >
-          {props.topics.map((t) => (
-            <li key={t}>
-              <Row className="study-topic" aria-pressed={topic === t} data-tooltip={t} onClick={() => scope('all', t)}>
-                <文件夹描边图标 />
-                <span className="name">{t}</span>
-                <span className="side-count">{index.topicCounts.get(t) ?? 0}</span>
-                {topic === t && <勾图标 />}
-              </Row>
-            </li>
-          ))}
-        </Section>
-        <Section title={x('文献分类', 'Browse')}>
-          {index.categories.map((item) => {
-            const active = view === 'library' && !topic && filter === item.id
-            return (
-              <li key={item.id}>
-                <Row active={active} aria-pressed={active} onClick={() => scope(item.id)}>
-                  {item.icon}
-                  <span className="name">{item.title}</span>
-                  <span className="side-count">{item.count}</span>
+          <Section title={x('研究成果', 'Research outputs')}>
+            {results.map(({ id, icon }) => (
+              <li key={id}>
+                <Row active={view === id} aria-current={view === id ? 'page' : undefined} onClick={() => props.go(id)}>
+                  {icon}
+                  <span className="name">{studyViewLabel(id)}</span>
                 </Row>
               </li>
-            )
-          })}
-        </Section>
-      </div>
+            ))}
+          </Section>
+          <Section title={x('文献分类', 'Browse')}>
+            {index.categories.map((item) => {
+              const active = view === 'library' && !topic && filter === item.id
+              return (
+                <li key={item.id}>
+                  <Row active={active} aria-pressed={active} onClick={() => scope(item.id)}>
+                    {item.icon}
+                    <span className="name">{item.title}</span>
+                    <span className="side-count">{item.count}</span>
+                  </Row>
+                </li>
+              )
+            })}
+          </Section>
+        </div>
+      </nav>
       <div className="side-bottom">
         <Row className="side-action panel-entry" disabled={props.busy} onClick={props.archive}>
           <数据集图标 />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { routeName, StudyModelPicker, unavailableModel } from './model-picker.js'
 import { Button } from '../primitives.js'
 import { StudyComposer, type ComposerTools } from './composer.js'
+import type { View } from './navigation.js'
 import { StudyTranscript, StudyWelcome, type PendingQuestion } from './conversation.js'
 import { citationQuote } from './citation-sources.js'
 import { imagePrompt, selectionSources, type QuestionSeed } from './selection-question.js'
@@ -231,6 +232,7 @@ export function useStudyAI(hideComposer = false) {
 }
 
 interface Props {
+  view: View
   tools: ComposerTools
   active: () => boolean
   group: boolean
@@ -241,11 +243,12 @@ interface Props {
   seed: QuestionSeed | undefined
   clear: () => void
   ask: ReturnType<typeof useStudyAI>['discuss']
-  open: (id: string, page: number, text: string, sourceKey: string, visual?: Material['visual'], region?: Material['region']) => void
+  open: (id: string, page?: number, text?: string, sourceKey?: string, visual?: Material['visual'], region?: Material['region']) => void
   save: (clip: StudyClip) => void
   notify: (text: string) => void
 }
 export function StudyDiscussion({
+  view,
   tools,
   active,
   group,
@@ -459,7 +462,7 @@ export function StudyDiscussion({
           save={saveNote}
         />
       ) : (
-        <StudyWelcome multiple={multi} ask={current && !tools.busy ? (q) => void send(q) : undefined} />
+        <StudyWelcome view={view} multiple={multi} prepare={edit} ask={current && !tools.busy ? (q) => void send(q) : undefined} />
       )}
       {err && (
         <div className="study-chat-error" role="alert">
@@ -469,6 +472,7 @@ export function StudyDiscussion({
       <StudyComposer
         {...tools}
         papers={papers}
+        read={open}
         choices={others.length}
         switchScope={setGroup}
         seed={seed}

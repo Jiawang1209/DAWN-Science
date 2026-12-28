@@ -1,3 +1,4 @@
+import { DiscussionTools } from './discussion-tools.js'
 import { useLayoutEffect, useEffect, useState, useMemo, useRef } from 'react'
 import {
   distill,
@@ -419,36 +420,7 @@ export function DistillDesk(props: Props) {
             'Rule-based suggestions. Check study types and overlapping samples. Only chosen evidence, titles, pages, matched terms and question go to the model.',
           )}
         </small>
-        <textarea
-          className="control"
-          rows={2}
-          disabled={working}
-          maxLength={800}
-          aria-label={x('凝练问题', 'Synthesis question')}
-          placeholder={x('比较各研究的发现和适用范围', 'Compare findings and scope')}
-          value={prompt}
-          onChange={(e) => {
-            write(e.target.value)
-            setReview(undefined)
-          }}
-        />
-        <div className="digest-modes">
-          <label className="study-check">
-            <input
-              type="checkbox"
-              checked={separate}
-              onChange={(e) => perSource(e.target.checked)}
-              disabled={working}
-            />
-            {x('逐句请求', 'Separate requests')} ·{' '}
-            {separate ? (working ? completed + ' / ' : '') + selection.length : selection.length ? 1 : 0}{' '}
-            {x('次模型调用', 'model calls')}
-          </label>
-          <small>
-            {count} {x('篇可区分来源', 'distinct publications')}
-          </small>
-        </div>
-        <div className="ex-tools">
+        <DiscussionTools>
           {working ? (
             <Button size="sm" onClick={() => ctrl.current?.abort()}>
               {x('停止', 'Stop')}
@@ -456,7 +428,7 @@ export function DistillDesk(props: Props) {
           ) : (
             <Button
               size="sm"
-              variant="primary"
+              variant="outline"
               disabled={!ready || !selection.length || props.busy}
               onClick={() => void draft()}
             >
@@ -477,6 +449,39 @@ export function DistillDesk(props: Props) {
               {x('跨篇归纳', 'Compare papers')}
             </Button>
           )}
+          <div className="study-digest-prompt">
+            <textarea
+              className="control"
+              rows={1}
+              disabled={working}
+              maxLength={800}
+              aria-label={x('凝练问题', 'Synthesis question')}
+              placeholder={x('比较各研究的发现和适用范围', 'Compare findings and scope')}
+              value={prompt}
+              onChange={(e) => {
+                write(e.target.value)
+                setReview(undefined)
+              }}
+            />
+          </div>
+        </DiscussionTools>
+        <div className="digest-modes">
+          <label className="study-check">
+            <input
+              type="checkbox"
+              checked={separate}
+              onChange={(e) => perSource(e.target.checked)}
+              disabled={working}
+            />
+            {x('逐句请求', 'Separate requests')} ·{' '}
+            {separate ? (working ? completed + ' / ' : '') + selection.length : selection.length ? 1 : 0}{' '}
+            {x('次模型调用', 'model calls')}
+          </label>
+          <small>
+            {count} {x('篇可区分来源', 'distinct publications')}
+          </small>
+        </div>
+        <div className="ex-tools">
           <Button
             size="sm"
             variant="outline"

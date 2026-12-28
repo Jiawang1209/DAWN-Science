@@ -17,6 +17,7 @@ export interface ComposerTools {
 
 interface Props extends ComposerTools {
   papers?: StudyPaper[]
+  read?: (id: string) => void
   choices?: number
   switchScope?: (multi: boolean) => void
   seed?: QuestionSeed | undefined
@@ -34,6 +35,7 @@ export function StudyComposer({
   importing,
   busy,
   papers = [],
+  read,
   choices = 0,
   switchScope,
   seed,
@@ -98,9 +100,14 @@ export function StudyComposer({
         {expanded && (
           <div className="study-selected-papers">
             {papers.map((p) => (
-              <div key={p.id}>
-                {p.title} · {textCount(p)} {x('正文页', 'text pages')}
-              </div>
+              <Button key={p.id} size="menu-row" variant="ghost" disabled={!read}
+                aria-label={x('查看原文 · ', 'Open paper · ') + p.title}
+                onClick={() => { toggle(false); read?.(p.id) }}>
+                <span>{p.title}</span>
+                <small>{p.hasPdf
+                  ? textCount(p) + x(' 正文页', ' text pages')
+                  : p.abstract ? x('仅摘要', 'Abstract') : x('仅题录', 'Metadata')}</small>
+              </Button>
             ))}
           </div>
         )}

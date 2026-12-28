@@ -35,9 +35,10 @@ test('standalone selections save excerpts and require explicit consent for each 
     node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
   })
   await btn('摘录').click()
-  await study.locator('.study-rail').getByRole('button', { name: /^摘录\s*1$/ }).click()
+  await study.locator('.study-tabs').getByRole('button', { name: /^摘录\s*1$/ }).click()
   await expect(study.locator('.study-book')).toContainText('Grassland biomass across plots.')
-  await btn('文献问答').click()
+  await expect(draft).toBeInViewport()
+  await study.locator('.study-tabs').getByRole('button', { name: /^摘录\s*1$/ }).click()
   await draft.fill('原文献草稿不可发送')
   const crop = async () => {
     await (await readerTool(reader, '截取图表')).click()

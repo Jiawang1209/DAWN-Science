@@ -23,6 +23,8 @@ import { TurnNavigator } from '../turn-navigator.js'
 import type { StudyCitation } from './answer.js'
 import { visualName } from './visual-sources.js'
 import { citationPassages, citationQuote } from './citation-sources.js'
+import type { View } from './navigation.js'
+import { AnswerActions } from './discussion-results.js'
 import { goLabel, x } from './common.js'
 import { pickSources, type Material } from './model.js'
 import { downloadText, type Discussion } from './storage.js'
@@ -33,14 +35,25 @@ type Exchange = Discussion['turns'][number]
 export type PendingQuestion = Pick<Exchange, 'question' | 'askedAt'>
 
 export function StudyWelcome({
+  view,
   multiple,
   ask,
   upload,
+  prepare,
 }: {
+  view?: View
+  prepare?: (text: string) => void
   multiple?: boolean
   ask?: ((text: string) => void) | undefined
   upload?: (() => void) | undefined
 }) {
+  const activity = view === 'review'
+    ? x('想写哪部分综述？', 'What are you writing?')
+    : view === 'extract'
+      ? x('要对照哪些指标？', 'What should we compare?')
+      : view === 'explore'
+        ? x('想研究什么问题？', 'What would you like to investigate?')
+        : ''
   const prompts = [
     {
       kind: 'report',
@@ -71,6 +84,43 @@ export function StudyWelcome({
       question: x('哪些结论需要回看图表？', 'Which findings need figure checks?'),
     },
   ]
+  if (view === 'read') {
+    prompts[0] = {
+      kind: 'report', Icon: 研究文稿图标, title: x('精读论文', 'Read closely'), sub: x('方法、结果与局限', 'Methods and findings'),
+      question: x('请解读研究问题、实验设计、分析方法、主要结果与局限，标明各项的原文依据。', 'Explain the question, design, analysis, results and limitations. Cite each passage.'),
+    }
+    prompts[1] = {
+      kind: 'data', Icon: 数据集图标, title: x('Meta 分析', 'Meta-analysis'), sub: x('提取效应量与样本', 'Effects and samples'),
+      question: x('请按独立研究和处理组列出样本量、均值、SD 或 SE、效应量和单位，标注原文及共享对照。区分未报告和零值，不推算缺失项。', 'List independent studies, arms, sample sizes, means, SD or SE, effects and units with sources and shared controls. Distinguish missing data from zeros. Do not infer missing values.'),
+    }
+    prompts[2] = {
+      kind: 'analysis', Icon: 表格文件图标, title: x('撰写综述', 'Write a review'), sub: x('整合观点与证据', 'Synthesize evidence'),
+      question: x('请围绕研究主题整合所选材料，区分共同发现、分歧和适用条件，写一段综述草稿并逐句标明依据。', 'Synthesize the selected material into a cited review paragraph. Distinguish findings, disagreements and scope.'),
+    }
+    prompts[3] = {
+      kind: 'figure', Icon: 图片文件图标, title: x('参考绘图', 'Adapt a figure'), sub: x('用我的数据绘图', 'Plot my data'),
+      question: x('请解读图 3 的数据处理、坐标轴、分组和统计图层，列出用我的数据画同类图需要的字段。请标注原图，分开说明论文做法和你的建议。', 'Explain Figure 3, its data processing, axes, groups and statistical layers. List the fields needed for my data. Cite the figure and distinguish recommendations from reported methods.'),
+    }
+  } else if (view === 'review') {
+    prompts[0] = {
+      kind: 'report', Icon: 研究文稿图标, title: x('梳理背景', 'Background'), sub: x('已有认识与争议', 'Findings and debates'),
+      question: x('基于所选材料，用一段话概括研究背景和争议，逐句标出依据。', 'Draft a background paragraph with citations and any disagreements.'),
+    }
+    prompts[3] = {
+      kind: 'figure', Icon: 图片文件图标, title: x('核对论据', 'Check evidence'), sub: x('结论与适用范围', 'Limits of the claims'),
+      question: x('哪些结论有直接证据？哪些只适用于特定地点、样本或尺度？请标明原文。', 'Which conclusions have direct support and which are site- or scale-specific? Cite passages.'),
+    }
+  } else if (view === 'extract') {
+    prompts[0] = {
+      kind: 'report', Icon: 研究文稿图标, title: x('提取指标', 'Outcomes'), sub: x('定义、数值与单位', 'Values and units'),
+      question: x('逐篇列出指标定义、取值、单位和原文。缺失的数据请单独注明。', 'List definitions, values, units and missing data for each paper with sources.'),
+    }
+  } else if (view === 'explore') {
+    prompts[0] = {
+      kind: 'report', Icon: 研究文稿图标, title: x('凝练问题', 'Open questions'), sub: x('局限与验证方法', 'Limits and tests'),
+      question: x('从作者明确提到的局限中提炼一个可检验的研究问题。请区分原文与推测。', 'Derive a testable question from stated limitations. Separate evidence from inference.'),
+    }
+  }
   return (
     <div className="study-intro">
       <div className="welcome">
@@ -79,14 +129,20 @@ export function StudyWelcome({
           <h2 className="welcome-title">
             {upload
               ? x('想读哪篇文献？', 'What would you like to read?')
-              : multiple
-                ? x('想对照哪些内容？', 'What would you like to compare?')
-                : x('想从哪里读起？', 'What would you like to ask?')}
+              : view === 'read' && prepare
+                ? multiple ? x('想怎样使用这些文献？', 'How can these papers help?') : x('想怎样使用这篇论文？', 'How can this paper help?')
+              : activity || (multiple
+                  ? x('想对照哪些内容？', 'What would you like to compare?')
+                  : x('想从哪里读起？', 'What would you like to ask?'))}
           </h2>
           <p className="welcome-sub">
             {upload
               ? x('从右侧选择文献，也可以一次勾选多篇。', 'Select one or more papers on the right.')
-              : x('直接输入问题，或选择下方问题开始。', 'Type a question or select a prompt below.')}
+              : view === 'read' && prepare
+                ? x('选择一个起点，修改问题后再发送。', 'Choose a prompt, then edit it before sending.')
+              : activity
+                ? x('讨论后，点「整理回答」把内容放到右侧。', 'Use “Use answer” to add results on the right.')
+                : x('直接输入问题，或选择下方问题开始。', 'Type a question or select a prompt below.')}
           </p>
           {upload ? (
             <Button variant="outline" onClick={upload}>
@@ -100,10 +156,10 @@ export function StudyWelcome({
                   <Button
                     variant="outline"
                     size="card-compact"
-                    aria-label={question}
+                    aria-label={view === 'read' && prepare ? title : question}
                     data-tooltip={question}
                     disabled={!ask}
-                    onClick={() => ask?.(question)}
+                    onClick={() => view === 'read' && prepare ? prepare(question) : ask?.(question)}
                   >
                     <span className="opener-content">
                       <span className="opener-symbol">
@@ -434,6 +490,7 @@ export const StudyTranscript = memo(function StudyTranscript({
                             {x('存为 AI 笔记', 'Save AI note')}
                           </Button>
                         )}
+                        <AnswerActions turn={turn} multiple={count > 1} />
                         <span className="turn-usage">
                           {new Set(turn.sources.map((s) => s.id)).size}/{count} {x('篇提供材料', 'papers used')}
                         </span>

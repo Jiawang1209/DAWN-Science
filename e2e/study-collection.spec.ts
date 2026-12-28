@@ -31,7 +31,7 @@ test('local collection persists, scopes sources, asks explicitly and compares tw
   await expect(study.locator('.study-row-paper')).toHaveCount(1)
   await button('纳入').click()
   await expect(button('撤销决定')).toBeVisible()
-  await study.getByRole('navigation', { name: '文献导航' }).getByRole('button', { name: /全部文献/ }).click()
+  await study.locator('.study-sidebar').getByRole('button', { name: /全部文献/ }).click()
   await study.getByTestId('study-import').setInputFiles(resolve('website/examples/biomass/Grassland-biomass.pdf'))
   await expect(study.locator('.study-reader canvas[data-rendered=true]').first()).toBeVisible()
   await study.screenshot({ path: info.outputPath('read.png') })

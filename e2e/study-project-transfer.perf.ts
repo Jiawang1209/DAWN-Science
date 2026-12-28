@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { expect, test, 在项目里开会话, 进坞 } from './fixtures.js'
 import { readFileSync, copyFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -161,7 +162,7 @@ test('transfer literature methods and figures from four project PDFs to independ
     }
   }
   const methods = async (kind: string, label: string) => {
-    await button('深度解析').click()
+    await (await readerTool(study.locator('.study-reader'), '深度解析')).click()
     await study.getByLabel('参考算法', { exact: true }).selectOption(kind)
     await shot(label + '-paper')
     await button('用所选方法分析').click()
@@ -197,7 +198,7 @@ test('transfer literature methods and figures from four project PDFs to independ
   ] as const) {
     const trend = lang === 'Python'
     await open(title)
-    await button('参考绘图').click()
+    await (await readerTool(study.locator('.study-reader'), '参考绘图')).click()
     const index = study.getByLabel('选择参考图')
     const opts = await index.locator('option').allTextContents()
     const choice = opts.findIndex((o) => /Figure 2.+第 6 页/i.test(o))

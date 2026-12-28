@@ -47,9 +47,10 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
     selection.addRange(range)
     node.dispatchEvent(new MouseEvent("mouseup", {bubbles:true}))
   })
+  await button("更多选区操作").click()
   await button("存为方法").click()
   await expect(at(11).locator(".pdf-annotation-underline").first()).toBeVisible()
-  await (await readerTool(reader, '截取图表')).click()
+  await (await readerTool(reader, '框选图表或公式')).click()
   const box = await at(11).locator(".pdf-region-selector").boundingBox()
   expect(box).toBeTruthy()
   await study.mouse.move(box!.x + 20, box!.y + box!.height * .4)
@@ -78,9 +79,9 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   await study.screenshot({path: info.outputPath("study-reader.png")})
 
   const map = study.getByRole("region",{name:"阅读导图"})
-  const launch = study.getByRole("button",{name:"阅读导图",exact:true})
+  const launch = async () => (await readerTool(reader, "阅读导图")).click()
   const cards = map.locator(".study-map-item")
-  await launch.click()
+  await launch()
   await map.getByRole("button",{name:"整理摘录"}).click()
   await expect(cards).toHaveCount(5)
   await map.getByRole("button",{name:"添加子项"}).click()
@@ -92,7 +93,7 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   await map.getByRole("button",{name:"撤销"}).click()
   await expect(cards).toHaveCount(7)
   await map.getByRole("button",{name:"返回精读"}).click()
-  await launch.click()
+  await launch()
   await expect(cards.filter({hasText:"观测时间短"})).toBeVisible()
   await cards.filter({hasText:"Target estimate"}).click()
   await expect(map.locator("blockquote")).toContainText("-1.25")
@@ -113,7 +114,7 @@ test("literature reader keeps a mixed-size paper searchable, editable and separa
   expect(errors).toEqual([])
 })
 
-test('reader keeps project actions visible and the shared tools menu keyboard-accessible at narrow widths', async ({ dawn }) => {
+test('only reading controls persist, and all paper and page tools remain keyboard-accessible at narrow widths', async ({ dawn }) => {
   const pdf = await PDFDocument.create()
   pdf.addPage([480, 640]).drawText('Independent plots and measured biomass.')
   pdf.addPage([480, 640]).drawText('Results')
@@ -128,7 +129,9 @@ test('reader keeps project actions visible and the shared tools menu keyboard-ac
   await expect(reader.locator('canvas[data-rendered=true]').first()).toBeInViewport()
   const bar = reader.getByRole('toolbar', { name: 'PDF 阅读工具' })
   const button = (name: string) => bar.getByRole('button', { name, exact: true })
-  for (const name of ['下一页', '放大', '目录与图表', '截取图表', '深度解析', '参考绘图', '更多阅读工具']) {
+  await expect(bar.getByRole('button')).toHaveCount(7)
+  await expect(study.locator('.study-tabs select, .study-reader-status, .study-reader-clip')).toHaveCount(0)
+  for (const name of ['上一页', '下一页', '缩小', '还原缩放', '放大', '查找原文', '更多阅读工具']) {
     await expect(button(name)).toBeInViewport()
     await expect(button(name)).toHaveAttribute('data-tooltip', name)
   }
@@ -136,9 +139,23 @@ test('reader keeps project actions visible and the shared tools menu keyboard-ac
   const more = button('更多阅读工具')
   const menu = study.getByRole('menu', { name: '更多阅读工具' })
   await more.press('Enter')
+  await expect(menu.getByRole('menuitem', { name: '框选图表或公式' })).toBeFocused()
+  await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth &&
+    el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('[role=menuitem]')].every(item => item.clientHeight <= 36))).toBe(true)
+  await study.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('menuitem', { name: '目录与图表' })).toBeFocused()
+  for (const name of ['对照阅读', '摘录', '总结', '阅读导图', '深度解析', '参考绘图']) {
+    await expect(menu.getByRole('menuitem', { name })).toBeInViewport()
+  }
+  await study.keyboard.press('End')
+  await study.keyboard.press('ArrowRight')
+  await expect(menu.getByRole('menuitem', { name: '返回阅读工具' })).toBeFocused()
+  await study.keyboard.press('ArrowDown')
   await expect(menu.getByRole('menuitem', { name: '结构' })).toBeFocused()
   await study.keyboard.press('ArrowDown')
   await expect(menu.getByRole('menuitem', { name: '解析文本与 OCR' })).toBeFocused()
+  await study.keyboard.press('ArrowLeft')
+  await expect(menu.getByRole('menuitem', { name: '框选图表或公式' })).toBeFocused()
   await study.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(more).toBeFocused()

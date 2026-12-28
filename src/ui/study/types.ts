@@ -19,6 +19,8 @@ export type StudyVisual = import('./visual-index.js').VisualTarget & {
 }
 export interface StudyReaderProps {
   inDock?: boolean
+  /** Paper actions belong to the primary library reader, never the project dock or comparison pane. */
+  paperTools?: import('react').ReactNode
   paper: StudyPaper
   pdf: Pick<Blob, 'arrayBuffer'> | undefined
   page: number
@@ -30,6 +32,7 @@ export interface StudyReaderProps {
     procedure?: import('./procedure.js').ProcedureSelection,
   ) => void
   onImageQuestion?: ((clip:StudyClip,formula:boolean)=>void) | undefined
+  onFormulaCode?: ((clip: StudyClip) => void) | undefined
   onExcerpt?: ((clip:StudyClip)=>void) | undefined
   onClip: (clip: StudyClip, action: 'save' | 'ask' | 'pin' | 'quote' | 'translate') => void
   onText: (page: number, text: string, origin: 'ocr' | 'edited', ocr?: PdfOcrResult) => void

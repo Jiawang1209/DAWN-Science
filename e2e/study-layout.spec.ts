@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Locator } from '@playwright/test'
@@ -184,11 +185,10 @@ test('literature navigation, discussion and paper share the window without losin
   await shot('03-reader-collapsed.png')
   await expand.click()
   await checkColumns(reader)
-  const notes = study.locator('.study-tabs').getByRole('button', { name: /^摘录(?:\s*\d+)?$/ })
-  await notes.click()
+  await (await readerTool(reader, /^摘录\s*0$/)).click()
   await expect(study.locator('.study-content .study-book')).toBeInViewport()
   await expect(question).toHaveValue(draft)
-  await notes.click()
+  await study.getByRole('button', { name: '收起摘录' }).click()
   await expect(question).toHaveValue(draft)
   await mode('文献库').click()
   await expect(library.locator('.study-row-paper')).toHaveCount(1)

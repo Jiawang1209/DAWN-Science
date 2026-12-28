@@ -61,8 +61,46 @@
   border-top: var(--dawn-hairline) solid var(--dawn-rule);
   margin: var(--dawn-space-1) var(--dawn-space-2);
 }
+.session-context-menu:has(> .study-paper-menu) {
+  width: max-content;
+  min-width: min(11rem, calc(100vw - 16px));
+}
+.study-paper-menu > .btn {
+  gap: var(--dawn-space-2);
+  padding-inline: var(--dawn-space-3);
+}
+.study-paper-menu > .btn > :is(svg, .icon) {
+  width: 16px;
+  height: 16px;
+}
+.study-reader-tools .study-menu-next {
+  margin-inline-start: auto;
+  transform: rotate(180deg);
+}
+.study-reader-tools .hint {
+  margin-inline-start: auto;
+}
 .study-reader .pdf-reader-actions {
   margin-left: auto;
+}
+.study-reader[data-standalone='true'] .study-reader-toolbar {
+  padding-inline: var(--dawn-space-3);
+}
+.study-reader[data-standalone='true'] .study-reader-clip {
+  height: max-content;
+}
+@container study-reader (width >= 390px) {
+  .study-reader[data-standalone='true'] .study-reader-toolbar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .study-reader[data-standalone='true'] .study-reader-zoom {
+    grid-column: 2;
+  }
+}
+.study-reader .study-clip-extra {
+  padding-block-start: var(--dawn-space-2);
+  border-top: 1px solid var(--dawn-rule);
 }
 .study-reader :is(.pdf-reader-actions, .study-reader-zoom) .btn {
   flex: none;
@@ -289,7 +327,18 @@
   }
 }
 @container study-reader (width < 425px) {
-  .study-reader-zoom {
+  .study-reader[data-standalone='true'] .study-reader-toolbar {
+    padding-inline: var(--dawn-space-1);
+  }
+  .study-reader[data-standalone='false'] .study-reader-zoom {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+
+@container study-reader (width < 320px) {
+  .study-reader[data-standalone='true'] .study-reader-zoom {
     order: 3;
     flex-basis: 100%;
     justify-content: center;

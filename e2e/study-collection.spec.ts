@@ -1,3 +1,4 @@
+import { readerTool } from './study-reader-tools.js'
 import { expect, test } from './fixtures.js'
 import { resolve } from 'node:path'
 
@@ -45,7 +46,8 @@ test('local collection persists, scopes sources, asks explicitly and compares tw
   expect(dawn.requests.length).toBe(1)
   expect(JSON.stringify(dawn.requests)).not.toContain('Sensitive article')
   await button('存为 AI 笔记').click()
-  await study.locator('.study-tabs select').selectOption({ label: '同文分屏' })
+  await (await readerTool(study.locator('.study-reader'), '对照阅读')).click()
+  await study.getByLabel('对照文献').selectOption({ label: '同文分屏' })
   await expect(study.locator('.study-reader')).toHaveCount(2)
   await expect(study.locator('.study-reader').nth(1).locator('canvas[data-rendered=true]').first()).toBeVisible()
   await study.screenshot({ path: info.outputPath('compare.png') })
@@ -146,7 +148,7 @@ test('a multi-paper question uses the selected abstracts and a later method hand
   expect(payload).toContain(rows[1]!.abstract)
   expect(payload).not.toContain(rows[2]!.abstract)
   expect(payload).not.toContain('继续原始数据分析')
-  await button('总结').click()
+  await (await readerTool(study.locator('.study-reader'), '总结')).click()
   await study.locator('.study-summary textarea').fill('原研究分组方法待核')
   await button('带入分析').click()
   const dialog = study.getByRole('dialog')

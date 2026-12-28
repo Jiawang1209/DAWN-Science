@@ -102,6 +102,7 @@ test('cross-project transfers require review even if the workbench changed befor
         selection.addRange(range)
         node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
       })
+    await reader.getByRole('button', { name: '更多选区操作' }).click()
     await reader.getByRole('button', { name: '在 IDE 旁看' }).first().click()
   }
   const dialog = study.getByRole('dialog', { name: '在 IDE 旁看' })

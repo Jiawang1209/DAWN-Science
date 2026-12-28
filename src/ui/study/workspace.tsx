@@ -21,6 +21,10 @@ import {
   关闭图标,
   对话图标,
   返回图标,
+  侧栏图标,
+  笔记本文件图标,
+  文本文件图标,
+  分支图标,
   下载图标,
 } from '../icons.js'
 import { sendDockBytes } from '../../protocol/dock-bytes.js'
@@ -132,6 +136,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const [cursor, locate] = useState<NonNullable<StudyReaderProps['focus']> & { sourceKey?: string }>()
   const [side, split] = useState<{ id: string; page: number }>()
   const [readerPanel, panel] = useState<'notes' | 'summary' | undefined>()
+  const [comparePaper, chooseComparison] = useState(false)
   const [proposal, proposeAnswer] = useState<{
     view: View; topic: string; selection: string[]; draft: AnswerDraft
   }>()
@@ -354,6 +359,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     if (nav.active === id) {
       map(false)
       split(undefined)
+      panel(undefined)
       selectQuote(undefined)
       locate(undefined)
       if (!tabs.length) show('library')
@@ -821,6 +827,27 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     }
     return {
       paper: p,
+      paperTools: !secondary && (
+        <>
+          {!side && (
+            <Button role="menuitem" size="sm" variant="ghost" onClick={() => chooseComparison(true)}>
+              <侧栏图标 />{x('对照阅读', 'Compare papers')}
+            </Button>
+          )}
+          <div role="separator" />
+          <Button role="menuitem" size="sm" variant="ghost" aria-pressed={readerPanel === 'notes'}
+            onClick={() => panel(readerPanel === 'notes' ? undefined : 'notes')}>
+            <笔记本文件图标 />{x('摘录', 'Notes')} <span className="hint">{forReader.length}</span>
+          </Button>
+          <Button role="menuitem" size="sm" variant="ghost" aria-pressed={readerPanel === 'summary'}
+            onClick={() => panel(readerPanel === 'summary' ? undefined : 'summary')}>
+            <文本文件图标 />{x('总结', 'Summary')}
+          </Button>
+          <Button role="menuitem" size="sm" variant="ghost" onClick={() => map(true)}>
+            <分支图标 />{x('阅读导图', 'Mind map')}
+          </Button>
+        </>
+      ),
       page: secondary ? side!.page : page,
       marks: secondary ? marks.filter((m) => m.paperId === p.id) : forReader,
       focus: secondary ? undefined : cursor,
@@ -856,6 +883,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       },
       onExcerpt: (clip) => remember(p.id, { ...clip, kind: 'note' }),
       onImageQuestion: (clip, formula) => prepareQuestion({ ...clip, imageQuestion: formula ? 'formula' : 'figure' }),
+      onFormulaCode: (clip) => prepareQuestion({
+        ...clip,
+        ...(clip.image && { imageQuestion: 'formula' }),
+        suggestion: x(
+          '请用 LaTeX 写出选中的公式，解释变量、单位和适用条件，再用 R 或 Python 给出可运行的实现和示例。标明无法确认的符号，不要猜测。',
+          'Transcribe the equation in LaTeX. Explain variables, units and assumptions, then provide a runnable R or Python example. Flag uncertain symbols.',
+        ),
+      }),
       onClip: (clip, action) => {
         if (action === 'pin' || action === 'quote') {
           hand(p.id, clip.page, clip.text, action, clip.image)
@@ -1170,53 +1205,39 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
                 <返回图标 />
               </Button>
               <PaperTabs tabs={chronological} current={nav.active} select={open} close={leave} />
-              {!mapping && (
-                <Button size="sm" variant="ghost" onClick={() => map(true)}>
-                  {x('阅读导图', 'Mind map')}
-                </Button>
-              )}
-              {side ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    split(undefined)
-                    expandReader()
-                  }}
-                >
+              {side && (
+                <Button variant="ghost" size="sm" onClick={() => {
+                  split(undefined)
+                  expandReader()
+                }}>
                   {x('结束对照', 'End comparison')}
                 </Button>
-              ) : (
-                <select
-                  className="control"
-                  aria-label={x('对照阅读', 'Compare papers')}
-                  value=""
-                  onChange={(e) => compare([main.id, e.target.value])}
-                >
-                  <option value="">{x('对照阅读', 'Compare')}</option>
-                  <option value={main.id}>{x('同文分屏', 'Split this paper')}</option>
-                  {visible
-                    .filter((p) => p.id !== main.id)
-                    .map((p) => (
-                      <option value={p.id} key={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                </select>
               )}
-              {!mapping && (
-                <>
-                  <Button size="sm" variant="ghost" aria-pressed={readerPanel === 'notes'}
-                    onClick={() => panel(readerPanel === 'notes' ? undefined : 'notes')}>
-                    {x('摘录', 'Notes')} {forReader.length}
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-pressed={readerPanel === 'summary'}
-                    onClick={() => panel(readerPanel === 'summary' ? undefined : 'summary')}>
-                    {x('总结', 'Summary')}
-                  </Button>
-                </>
+              {!mapping && readerPanel && (
+                <Button size="sm" variant="ghost" onClick={() => panel(undefined)}>
+                  {readerPanel === 'notes' ? x('收起摘录', 'Close notes') : x('收起总结', 'Close summary')}
+                  <关闭图标 />
+                </Button>
               )}
             </div>
+            {comparePaper && (
+              <Modal title={x('对照阅读', 'Compare papers')} close={() => chooseComparison(false)}>
+                <label>
+                  {x('选择另一篇文献，或同时查看本文的两个位置', 'Choose another paper or view two locations in this one')}
+                  <select className="control" aria-label={x('对照文献', 'Comparison paper')} value=""
+                    onChange={(e) => {
+                      chooseComparison(false)
+                      compare([main.id, e.target.value])
+                    }}>
+                    <option value="" disabled>{x('选择文献', 'Choose a paper')}</option>
+                    <option value={main.id}>{x('同文分屏', 'Split this paper')}</option>
+                    {visible.filter((p) => p.id !== main.id).map((p) => (
+                      <option value={p.id} key={p.id}>{p.title}</option>
+                    ))}
+                  </select>
+                </label>
+              </Modal>
+            )}
             {mapping ? (
               <div className="study-map">
                 <Suspense fallback={loading()}>

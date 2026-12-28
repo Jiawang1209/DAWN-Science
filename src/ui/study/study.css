@@ -275,7 +275,6 @@
   text-align: start;
   justify-content: flex-start;
 }
-.study-tabs .btn[aria-pressed='true'],
 .study-detail button[aria-pressed='true'] {
   color: var(--dawn-accent-ink);
   background: var(--dawn-accent-soft);
@@ -326,9 +325,6 @@
   .study-search {
     flex: 1;
   }
-  .study-tabs select {
-    max-width: 108px;
-  }
 }
 .study-table,
 .study-rail,
@@ -376,8 +372,7 @@
 }
 .study-row > select.control,
 .study-filters select,
-.study-bulk > select,
-.study-tabs select {
+.study-bulk > select {
   width: auto;
 }
 .study-filters .btn {
@@ -519,8 +514,9 @@
 .study-tabs {
   padding: 0 0 6px;
 }
-.study-tabs select {
-  max-width: 165px;
+.study-tabs .study-paper-tabs .study-tab:only-child {
+  width: fit-content;
+  max-width: min(100%, 24rem);
 }
 .study-chat-heading,
 .study-chat-heading > span,

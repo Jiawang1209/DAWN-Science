@@ -281,13 +281,13 @@ export function StudyDiscussion({
     },
     [draftKey],
   )
-  // Keep the image prompt transient and separate from the user's paper draft.
-  // Dismissing the crop or completing a request restores the untouched draft.
-  const [cropDraft, editCrop] = useState<string>()
+  // Prompts suggested by a selection must never overwrite the user's paper draft.
+  const suggestion = seed?.suggestion ?? (seed?.imageQuestion ? imagePrompt(seed.imageQuestion === 'formula') : undefined)
+  const [selectionDraft, editSelection] = useState<string>()
   useEffect(() => {
-    editCrop(undefined)
-    if (seed?.imageQuestion) input.current?.focus()
-  }, [seed])
+    editSelection(undefined)
+    if (suggestion) input.current?.focus()
+  }, [seed, suggestion])
   const [err, error] = useState('')
   const running = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -478,10 +478,10 @@ export function StudyDiscussion({
         seed={seed}
         clear={clear}
         input={input}
-        draft={seed?.imageQuestion ? (cropDraft ?? imagePrompt(seed.imageQuestion === 'formula')) : draft}
-        change={seed?.imageQuestion ? editCrop : setDraft}
+        draft={suggestion ? (selectionDraft ?? suggestion) : draft}
+        change={suggestion ? editSelection : setDraft}
         rounds={current?.turns.length ?? 0}
-        send={current ? (question) => void send(question, !seed?.imageQuestion) : undefined}
+        send={current ? (question) => void send(question, !suggestion) : undefined}
         stop={pending ? () => running.current?.abort() : undefined}
       />
     </div>

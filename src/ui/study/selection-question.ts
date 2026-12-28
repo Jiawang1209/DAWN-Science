@@ -6,7 +6,7 @@ import type { StudyClip } from './types.js'
 
 // An explicit action is required. A caption-only question can originate from
 // exactly the same crop and must never inherit permission to attach it.
-export type QuestionSeed = StudyClip & { imageQuestion?: 'formula' | 'figure' }
+export type QuestionSeed = StudyClip & { imageQuestion?: 'formula' | 'figure'; suggestion?: string }
 
 export function imagePrompt(formula: boolean) {
   return formula

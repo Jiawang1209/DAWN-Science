@@ -161,7 +161,7 @@ test('calibrated plot coordinates are manual estimates and never enter a convers
   const button = (name: string) => reader.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
   const page = reader.locator('.pdf-page[data-page="1"]')
   await expect(page.locator('canvas[data-rendered=true]')).toBeVisible()
-  await (await readerTool(reader, '截取图表')).click()
+  await (await readerTool(reader, '框选图表或公式')).click()
   const box = await page.locator('.pdf-region-selector').boundingBox()
   expect(box).toBeTruthy()
   await study.mouse.move(box!.x + box!.width * 0.08, box!.y + box!.height * 0.25)

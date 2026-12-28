@@ -37,6 +37,7 @@ import { StudyCollection, EditPaper, Notebook, useLibraryBrowser } from './colle
 import { StudySidebar, ResearchGuide, useLibraryIndex, studyViewLabel, type View } from './navigation.js'
 import { DiscussionTools } from './discussion-tools.js'
 import { AnswerRoute, type Destination, type AnswerDraft } from './discussion-results.js'
+import type { StudyLayoutAction } from '../session-layout.js'
 import { StudyLayout } from './layout.js'
 import { PaperTabs } from './paper-tabs.js'
 import { EmptyStudyDiscussion, StudyDiscussion, useStudyAI } from './assistant.js'
@@ -120,6 +121,8 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   // Per-window provenance, separate from reusable library topics and persisted navigation.
   const origins = useRef(new Map<string, string>())
   const [view, show] = useState<View>('library')
+  const [alongside, showCollection] = useState(false)
+  const splitLibrary = view === 'read' && alongside
   const research = useResearch()
   const [tab, switchTab] = useState<ResearchTab>('search')
   const [digestSession] = useState<import('./distill-desk.js').DigestSession>(() => ({}))
@@ -187,11 +190,11 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
   const input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     attach = useRef('')
-  const notebook = view === 'library' && filter === 'notes'
+  const notebook = (view === 'library' || splitLibrary) && filter === 'notes'
   const demand = useMemo(() => {
     const ids = new Set<string>()
     if (view === 'read') {
-      ids.add(nav.active)
+      if (nav.active) ids.add(nav.active)
       if (side) ids.add(side.id)
     }
     if (screen) for (const id of selected) ids.add(id)
@@ -382,7 +385,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     changeScope((revision) => revision + 1)
     search('')
     select([])
-    show('library')
+    if (!splitLibrary) show('library')
   }
   function go(next: View) {
     if (next === 'read' && view !== 'read') {
@@ -407,6 +410,36 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     if (view === 'read') highlight(nav.active)
     if (view === 'library' && next !== 'library' && discussionId) setFocus(discussionId)
     show(next)
+  }
+  function arrange(action: StudyLayoutAction) {
+    if (action === 'reset') {
+      showCollection(false)
+      collapse(prev => ({ ...prev, library: true, read: false }))
+      if (!main) show('library')
+      return
+    }
+    if (action === 'discussion') {
+      collapse(prev => ({ ...prev, [view]: !prev[view] }))
+      return
+    }
+    if (action === 'reader' && view === 'read') {
+      showCollection(false)
+      go('library')
+      collapse(prev => ({ ...prev, library: railHidden }))
+      return
+    }
+    if (action === 'library' && view === 'read') {
+      showCollection(!alongside)
+      return
+    }
+    // Keep either a collection or a reader visible, including for an empty library.
+    showCollection(action === 'both' || action === 'reader')
+    if (view === 'library') {
+      const current = papers.find(p => p.id === discussionId) ?? main ?? ordered[0]
+      if (current) open(current.id)
+      else { previous('library'); show('read') }
+    }
+    collapse(prev => ({ ...prev, read: action === 'focus' || (action !== 'both' && railHidden) }))
   }
   function upload(directory = false, id = '') {
     attach.current = id
@@ -770,7 +803,10 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         item.page,
         { origin: item.origin },
       )
-    } else if (item.paperId) open(item.paperId, item.page)
+    } else if (item.paperId) {
+      if (item.origin && !origins.current.has(item.paperId)) origins.current.set(item.paperId, item.origin)
+      open(item.paperId, item.page)
+    }
   }
   useEffect(() => {
     const unbind = window.literature?.onOpen((item) => {
@@ -948,7 +984,65 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
     : tool ? pool.find(p => p.id === discussionId) ?? pool[0]
     : papers.find(p => p.id === discussionId)
   const multi = !!conversation && chosen.length > 1 && (!viewerOpen || selected.includes(conversation.id))
+  const transferPaper = view === 'library' ? conversation : viewerOpen ? main : undefined
+  const destination = transferPaper?.hasPdf && targetFor(transferPaper.id)
+  async function openInConversation() {
+    if (!destination || !transferPaper || !window.literature) return
+    try {
+      await window.literature.send(destination, {
+        kind: 'open', paperId: transferPaper.id, title: transferPaper.title.slice(0, 1000) || 'PDF',
+        page: nav.pages[transferPaper.id] || 1,
+      })
+      await window.literature.returnToMain()
+    } catch (error) { handleError(error) }
+  }
   const chatTools = { modelSlot: ai.mountModel, upload: () => upload(), importing: !!busy, busy: ai.busy }
+  const collection = (view === 'library' || splitLibrary) && (
+    <StudyCollection
+      owners={owners}
+      index={libraryIndex}
+      onCurrent={highlight}
+      browser={libraryBrowser}
+      setScope={setScope}
+      pending={indexing || waitingForText}
+      active={active}
+      references={linkPapers}
+      screening={() => screening(true)}
+      discuss={() => {
+        // Keep the current full text in view, even if a newer abstract
+        // happens to be the first catalog row. Scope still includes both.
+        const first = chosen.find(p => p.id === discussionId && p.hasPdf) ??
+          chosen.find(p => p.hasPdf) ?? chosen.find(p => p.id === discussionId) ?? chosen[0]
+        if (first) {
+          open(first.id)
+          selectQuote(undefined)
+          expandReader()
+          discuss(true)
+        }
+      }}
+      discover={discover}
+      {...noteProps}
+      topic={nav.topic}
+      topics={nav.topics}
+      create={() => topicInput('')}
+      addToTopic={addToTopic}
+      selected={selected}
+      select={select}
+      update={update}
+      focus={focus}
+      setFocus={setFocus}
+      compare={compare}
+      extract={() => go('extract')}
+      upload={upload}
+      pages={nav.pages}
+      ocr={ocr}
+      reparse={reparse}
+      processing={!!busy}
+      filter={filter}
+      query={query}
+      search={search}
+    />
+  )
   const rail = (
     <aside className="study-rail" aria-label={x('文献会话', 'Literature conversation')}>
       <div className="study-chat-heading">
@@ -993,7 +1087,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
       onDrop={(e) => {
         e.preventDefault()
         dragging(false)
-        if (!corpus) ingest([...e.dataTransfer.files])
+        if (!corpus && e.dataTransfer.files.length) ingest([...e.dataTransfer.files])
       }}
     >
       <input
@@ -1023,6 +1117,9 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         toolsSlot={toolsSlot}
         preview={previewActive && proposal ? { draft: proposal.draft, close: () => proposeAnswer(undefined) } : null}
         railHidden={railHidden}
+        primary={view === 'read' ? 'reader' : view === 'library' ? 'library' : undefined}
+        collection={splitLibrary && collection}
+        arrange={arrange}
         title={windowTitle}
         onBack={() => void window.literature?.returnToMain().catch(handleError)}
         onHome={() => go('library')}
@@ -1034,7 +1131,7 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             add={() => edit(emptyPaper(crypto.randomUUID(), ''))}
             search={() => {
               if (filter === 'notes') setScope('all')
-              else show('library')
+              else if (!splitLibrary) show('library')
               requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.study-search input')?.focus())
             }}
           />
@@ -1044,6 +1141,14 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             {tool && conversation && (
               <Button variant="ghost" size="sm" onClick={() => go('read')}>
                 <返回图标 />{x('查看原文', 'View paper')}
+              </Button>
+            )}
+            {destination && (
+              <Button variant="ghost" size="sm" className="study-transfer-page"
+                aria-label={x('在会话中打开', 'Open in conversation')}
+                data-tooltip={x('在会话中打开', 'Open in conversation') + ' · ' + destination.project + ' / ' + destination.title}
+                onClick={() => void openInConversation()}>
+                <分支图标 /><span>{x('在会话中打开', 'Open in conversation')}</span>
               </Button>
             )}
             {ai.picker}
@@ -1113,51 +1218,15 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
             )}
           </div>
         )}
-        {view === 'library' && (
-          <StudyCollection
-            owners={owners}
-            index={libraryIndex}
-            onCurrent={highlight}
-            browser={libraryBrowser}
-            setScope={setScope}
-            pending={indexing || waitingForText}
-            active={active}
-            references={linkPapers}
-            screening={() => screening(true)}
-            discuss={() => {
-              // Keep the current full text in view, even if a newer abstract
-              // happens to be the first catalog row. Scope still includes both.
-              const first = chosen.find(p => p.id === discussionId && p.hasPdf) ??
-                chosen.find(p => p.hasPdf) ?? chosen.find(p => p.id === discussionId) ?? chosen[0]
-              if (first) {
-                open(first.id)
-                selectQuote(undefined)
-                expandReader()
-                discuss(true)
-              }
-            }}
-            discover={discover}
-            {...noteProps}
-            topic={nav.topic}
-            topics={nav.topics}
-            create={() => topicInput('')}
-            addToTopic={addToTopic}
-            selected={selected}
-            select={select}
-            update={update}
-            focus={focus}
-            setFocus={setFocus}
-            compare={compare}
-            extract={() => go('extract')}
-            upload={upload}
-            pages={nav.pages}
-            ocr={ocr}
-            reparse={reparse}
-            processing={!!busy}
-            filter={filter}
-            query={query}
-            search={search}
-          />
+        {view === 'library' && collection}
+        {view === 'read' && !main && (
+          <div className="study-empty-reader">
+            <文本文件图标 />
+            <strong>{x('选择一篇文献开始阅读', 'Select a paper to read')}</strong>
+            {alongside && <span>{x('双击文献库中的题名打开原文', 'Double-click a title in the library to open it.')}</span>}
+            {!alongside && <Button variant="outline" size="sm" onClick={() => go('library')}>{x('打开文献库', 'Open library')}</Button>}
+            <Button variant="secondary" size="sm" onClick={() => upload()}>{x('导入 PDF', 'Import PDF')}</Button>
+          </div>
         )}
         {view === 'explore' && !waitingForText && !indexing && (
           <Suspense fallback={loading()}>

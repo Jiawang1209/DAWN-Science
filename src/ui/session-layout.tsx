@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t, tf } from './i18n/index.js'
-import { 代码文件图标, 侧栏图标, 对话图标, 关闭图标 } from './icons.js'
+import { 代码文件图标, 文本文件图标, LiteratureIcon, 侧栏图标, 对话图标, 关闭图标 } from './icons.js'
 import { DockIcon } from './dock-icons.js'
 import { 房客名, type DockPanel } from './dock-tabs.js'
 import { Button } from './primitives.js'
 import { SideSash } from './sash.js'
 import {
-  arrangements, defaultLayout, readSessionLayout, resizePane, saveSessionLayout, sessionGeometry, swapPanes,
+  arrangements, defaultLayout, studyLayout, studyPanes, type LayoutMode, readSessionLayout, resizePane, saveSessionLayout, sessionGeometry, swapPanes,
   type Arrangement, type SessionGeometry, type SessionLayout, type SessionPane,
 } from './session-layout-model.js'
 
-export function useSessionLayout(enabled: boolean, viewport: number, visible: SessionPane[]) {
+export function useSessionLayout(enabled: boolean, viewport: number, visible: SessionPane[], mode: LayoutMode = 'session') {
   const body = useRef<HTMLDivElement>(null)
-  const [saved, setSaved] = useState(readSessionLayout)
+  const [saved, setSaved] = useState(() => readSessionLayout(mode))
   const [height, setHeight] = useState(800)
   const active = enabled && !!saved
   useLayoutEffect(() => {
@@ -26,9 +26,9 @@ export function useSessionLayout(enabled: boolean, viewport: number, visible: Se
   }, [active])
   const change = (value: SessionLayout | undefined, commit = true) => {
     setSaved(value)
-    if (commit) saveSessionLayout(value)
+    if (commit) saveSessionLayout(value, mode)
   }
-  const layout = saved ?? defaultLayout
+  const layout = saved ?? (mode === 'study' ? studyLayout : defaultLayout)
   const geometry = sessionGeometry(layout, visible, viewport, height)
   const sashes = active && geometry.dividers.map(divider => {
     const { column, horizontal, key, min, max, value } = divider
@@ -46,7 +46,8 @@ export function useSessionLayout(enabled: boolean, viewport: number, visible: Se
 }
 
 function paneName(pane: SessionPane) {
-  return { sidebar: t("侧栏"), chat: t("会话"), editor: 'IDE', panel: t("面板") }[pane]
+  return { sidebar: t("侧栏"), chat: t("会话"), editor: 'IDE', panel: t("面板"),
+    discussion: t("问答"), library: t("文献库"), reader: 'PDF' }[pane]
 }
 function Diagram({ arrangement, count }: { arrangement: Arrangement; count: number }) {
   const path = count === 2 && arrangement !== 'columns' ? 'M2 11h28' : {
@@ -62,12 +63,53 @@ function Diagram({ arrangement, count }: { arrangement: Arrangement; count: numb
 
 export type LayoutAction = 'chat' | 'both' | 'sidebar' | 'editor' | 'literature' | 'panel' | 'reset'
 
-export function SessionLayoutMenu({ layout, change, geometry, panel, onAction }: {
+type MenuProps = {
   layout: SessionLayout
   change: (value: SessionLayout) => void
   geometry: SessionGeometry
+}
+export type StudyLayoutAction = 'sidebar' | 'discussion' | 'library' | 'reader' | 'focus' | 'both' | 'reset'
+type Action = { label: string; click: () => void; pressed?: boolean; separate?: boolean }
+export function SessionLayoutMenu({ panel, onAction, ...props }: MenuProps & {
   panel: DockPanel | undefined
   onAction: (action: LayoutAction) => void
+}) {
+  const visible = props.geometry.columns.flat()
+  return <PaneLayoutMenu {...props} title={t("会话布局")} panel={panel}
+    presets={[
+      { label: t("仅会话"), click: () => onAction('chat') },
+      { label: t("会话 + IDE + 文献"), click: () => onAction('both') },
+    ]}
+    toggles={[
+      { label: t("侧栏"), pressed: visible.includes('sidebar'), click: () => onAction('sidebar') },
+      { label: 'IDE', pressed: visible.includes('editor'), click: () => onAction('editor') },
+      { label: t("文献"), pressed: panel === 'literature', separate: true, click: () => onAction('literature') },
+      { label: panel && panel !== 'literature' ? 房客名(panel) : t("文件"), pressed: !!panel && panel !== 'literature', click: () => onAction('panel') },
+    ]}
+    reset={() => onAction('reset')} />
+}
+
+export function StudyLayoutMenu({ onAction, ...props }: MenuProps & {
+  onAction: (action: StudyLayoutAction) => void
+}) {
+  const visible = props.geometry.columns.flat()
+  return <PaneLayoutMenu {...props} title={t("文献布局")}
+    presets={[
+      { label: t("专注阅读"), click: () => onAction('focus') },
+      { label: t("文献库 + 问答 + PDF"), click: () => onAction('both') },
+    ]}
+    toggles={studyPanes.map(pane => ({
+      label: paneName(pane), pressed: visible.includes(pane), click: () => onAction(pane),
+    }))}
+    reset={() => onAction('reset')} />
+}
+
+function PaneLayoutMenu({ layout, change, geometry, panel, title, presets, toggles, reset }: MenuProps & {
+  panel?: DockPanel | undefined
+  title: string
+  presets: Action[]
+  toggles: Action[]
+  reset: () => void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -96,42 +138,37 @@ export function SessionLayoutMenu({ layout, change, geometry, panel, onAction }:
   const count = visible.length
   const name = (pane: SessionPane) => pane === 'panel' && panel ? 房客名(panel) : paneName(pane)
   const icon = (pane: SessionPane) => pane === 'panel' ? <DockIcon who={panel ?? 'files'} /> :
-    pane === 'sidebar' ? <侧栏图标 /> : pane === 'chat' ? <对话图标 /> : <代码文件图标 />
+    pane === 'library' ? <LiteratureIcon /> : pane === 'reader' ? <文本文件图标 /> :
+    pane === 'sidebar' ? <侧栏图标 /> : pane === 'chat' || pane === 'discussion' ? <对话图标 /> : <代码文件图标 />
   const swap = (from: SessionPane, to: SessionPane) => {
     if (from !== to) change(swapPanes(layout, from, to))
     select(undefined)
     hover(undefined)
   }
-  const action = (id: LayoutAction) => { select(undefined); onAction(id) }
-  const toggle = (id: LayoutAction, label: string, active: boolean) =>
-    <Button variant={active ? 'secondary' : 'ghost'} size="sm" aria-pressed={active} onClick={() => action(id)}>{label}</Button>
+  const action = (run: () => void) => { select(undefined); run() }
   const options = arrangements.slice(0, count)
   const labels = { columns: t("左右并排"), right: count === 2 ? t("上下排列") : t("右侧分栏"), left: t("左侧分栏"), grid: t("四宫格") }
   return <div ref={root} className="session-layout">
     <Button ref={trigger} variant="ghost" size="sm" className="session-layout-trigger"
-      data-tooltip={open ? undefined : t("会话布局")} aria-label={t("会话布局")} aria-haspopup="dialog" aria-expanded={open}
+      data-tooltip={open ? undefined : title} aria-label={title} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}>
       <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <rect x="2" y="2.5" width="16" height="15" rx="2.5" /><path d="M9 2.5v15m0-7.5h9" />
       </svg>
       <span>{t("布局")}</span>
     </Button>
-    {open && <div className="session-layout-menu" role="dialog" aria-label={t("会话布局")}>
+    {open && <div className="session-layout-menu" role="dialog" aria-label={title}>
       <header>
-        <strong>{t("会话布局")}</strong>
+        <strong>{title}</strong>
         <Button variant="ghost" size="icon" aria-label={t("关闭布局设置")} onClick={done}><关闭图标 /></Button>
       </header>
       <div className="layout-presets">
-        <Button variant="outline" size="sm" onClick={() => action('chat')}>{t("仅会话")}</Button>
-        <Button variant="outline" size="sm" onClick={() => action('both')}>{t("会话 + IDE + 文献")}</Button>
+        {presets.map(item => <Button key={item.label} variant="outline" size="sm" onClick={() => action(item.click)}>{item.label}</Button>)}
       </div>
       <div className="layout-show">
         <span>{t("显示区域")}</span>
-        {toggle('sidebar', t("侧栏"), visible.includes('sidebar'))}
-        {toggle('editor', 'IDE', visible.includes('editor'))}
-        <span className="layout-separator" aria-hidden="true" />
-        {toggle('literature', t("文献"), panel === 'literature')}
-        {toggle('panel', panel && panel !== 'literature' ? 房客名(panel) : t("文件"), !!panel && panel !== 'literature')}
+        {toggles.map((item, index) => <Button key={index} variant={item.pressed ? 'secondary' : 'ghost'} size="sm"
+          data-separate={item.separate} aria-pressed={item.pressed} onClick={() => action(item.click)}>{item.label}</Button>)}
       </div>
       {count > 1 && <div className="layout-choices">
         {options.map(mode => <Button key={mode} variant="ghost" size="sm" data-tooltip={labels[mode]} aria-label={labels[mode]}
@@ -172,7 +209,7 @@ export function SessionLayoutMenu({ layout, change, geometry, panel, onAction }:
         {geometry.compact && <span>{t("窗口较窄，已自动分行")}</span>}
       </span>}
       <footer>
-        <Button variant="ghost" size="sm" onClick={() => action('reset')}>{t("恢复默认")}</Button>
+        <Button variant="ghost" size="sm" onClick={() => action(reset)}>{t("恢复默认")}</Button>
         <Button variant="primary" size="sm" onClick={done}>{t("完成调整")}</Button>
       </footer>
     </div>}

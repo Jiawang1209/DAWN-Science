@@ -5,7 +5,7 @@ import { useJumpDockSource } from './pdf-reading-context.js'
 import { analysisOptions, ReviewAnalysis } from './literature-evidence.js'
 import type {Cell} from '../protocol/notebook-cells.js'
 import { atom } from 'nanostores'
-import type { LiteratureReference, LiteratureTarget } from '../protocol/literature-window.js'
+import type { LiteraturePage, LiteratureReference, LiteratureTarget } from '../protocol/literature-window.js'
 import type { CodeDocument, CodeEditorStore, EditorScope } from './state/code-editor.js'
 import { 主槽 } from './state/transcript.js'
 import { $activeSessionId } from './state/view.js'
@@ -84,9 +84,12 @@ export function useLiteratureHandoff(
   cells: readonly Cell[],
   showEditor: () => void,
   analysisBusy: boolean,
+  openPage: (item: LiteraturePage) => void,
   modelContext: { session: string | undefined; provider: string | undefined; model: string | undefined; directory: object },
 ) {
   const bridge = window.literatureHost
+  const onOpenPage = useRef(openPage)
+  useLayoutEffect(() => { onOpenPage.current = openPage }, [openPage])
   const [active, setActive] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const inbox = useRef(entries)
@@ -174,6 +177,10 @@ export function useLiteratureHandoff(
         (editing && editor.$active.get()[key] !== script)
       )
         throw Error(t("目标会话已变化，请重新确认"))
+      if (item.kind === 'open') {
+        onOpenPage.current(item)
+        return
+      }
       // Resolve only on an explicit user action, against the still-active editor.
       const doc = item.reviewScript ? reviewDocument(script) : undefined
       const next = incomingReference(inbox.current, key, script, item)

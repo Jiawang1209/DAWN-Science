@@ -44,10 +44,11 @@ export default function StudyDock() {
     const owner: Owner = {
       sessionId,
       scope,
+      origin: context.origin,
       onStudyReference: (item, key) => handler.current?.(item, key) ?? false,
     }
     return <Shelf key={JSON.stringify([scope, sessionId])} owner={owner} />
-  }, [scope, sessionId, context?.transfer, language])
+  }, [scope, sessionId, context?.origin, context?.transfer, language])
   if (!reader || !window.literatureHost?.dockRead)
     return <p className="hint">{x('请先在桌面端打开项目会话。', 'Open a project session in the desktop app first.')}</p>
   return reader
@@ -69,7 +70,7 @@ function Shelf({ owner }: { owner: Owner }) {
     }
   }, [reading])
   const library = () =>
-    void window.literatureHost!.open(active ? { paperId: active.id, page: active.page } : undefined).catch(fail)
+    void window.literatureHost!.open(active ? { paperId: active.id, page: active.page, origin: owner.origin } : undefined).catch(fail)
   return (
     <ButtonHints className="dock-reading">
       {active ? (

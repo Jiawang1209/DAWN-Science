@@ -143,7 +143,7 @@ import { sendProject } from './literature-stream.js'
 import { sendDockBytes } from '../protocol/dock-bytes.js'
 import { callDock } from './literature-dock.js'
 import type { DockDocument, DockRequest } from '../protocol/literature-window.js'
-import { literatureChannels as literature, type LiteratureHost, type LiteratureReference } from '../protocol/literature-window.js'
+import { literatureChannels as literature, type LiteratureHost, type LiteratureDelivery } from '../protocol/literature-window.js'
 
 function literaturePreferences() {
   try {
@@ -234,7 +234,7 @@ const literatureHost: LiteratureHost = {
     return () => { ipcRenderer.removeListener(literature.active, listener) }
   },
   onReceive(callback) {
-    const listener = (_event: IpcRendererEvent, receipt: string, id: string, item: LiteratureReference) => {
+    const listener = (_event: IpcRendererEvent, receipt: string, id: string, item: LiteratureDelivery) => {
       try {
         callback(id, item)
       } catch (error) {

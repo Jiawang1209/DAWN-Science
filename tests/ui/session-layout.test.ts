@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest'
 import {
   arrangements, defaultLayout, groupPanes, panes, readSessionLayout, resizePane, saveSessionLayout,
-  SESSION_LAYOUT_KEY, sessionGeometry, swapPanes, type SessionPane,
+  SESSION_LAYOUT_KEY, STUDY_LAYOUT_KEY, studyLayout, studyPanes, sessionGeometry, swapPanes, type SessionPane,
 } from '../../src/ui/session-layout-model.js'
 
 beforeEach(() => { localStorage.clear() })
@@ -74,4 +74,20 @@ it('restores only validated layout preferences and leaves original workbench pro
   saveSessionLayout(undefined)
   expect(localStorage.getItem(SESSION_LAYOUT_KEY)).toBeNull()
   expect(localStorage.getItem('dawn.global.workbench-proportions')).toBe('{"editor":0.6}')
+})
+
+it('keeps literature arrangements separate from sessions and rejects mixed pane identities', () => {
+  const saved = swapPanes(studyLayout, 'library', 'sidebar')
+  const layout = { ...saved, arrangement: 'grid' as const }
+  saveSessionLayout(defaultLayout)
+  saveSessionLayout(layout, 'study')
+  expect(readSessionLayout()).toEqual(defaultLayout)
+  expect(readSessionLayout('study')).toEqual(layout)
+  expect(sessionGeometry(layout, studyPanes, 1420, 800).columns).toEqual([['library', 'discussion'], ['sidebar', 'reader']])
+  expect(sessionGeometry(layout, ['library', 'reader'], 1200, 800).columns).toEqual([['library', 'reader']])
+  expect(sessionGeometry(layout, ['reader'], 900, 500).columns).toEqual([['reader']])
+  localStorage.setItem(STUDY_LAYOUT_KEY, JSON.stringify(defaultLayout))
+  expect(readSessionLayout('study')).toBeUndefined()
+  saveSessionLayout(undefined, 'study')
+  expect(readSessionLayout()).toEqual(defaultLayout)
 })

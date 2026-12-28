@@ -105,6 +105,15 @@ export const literatureReference = z
   .strict()
   .refine((item) => !item.draft || item.text.includes(item.draft.code), '代码必须在预览文本中完整显示')
   .refine((item) => !item.reviewScript || item.kind === 'pin', '脚本对照需要原文参考')
+export const literatureDelivery = z.union([
+  literatureReference,
+  z.object({
+    kind: z.literal('open'),
+    paperId: dockPaperId,
+    title: z.string().min(1).max(1000),
+    page: page.positive(),
+  }).strict(),
+])
 export const literaturePreferences = z
   .object({
     theme: z.enum(['light', 'dark', 'system']).nullable(),

@@ -7,6 +7,8 @@ import '../styles.css'
 import '../preview-surfaces.css'
 import '../research-surfaces.css'
 import './study.css'
+import '../session-layout.css'
+import './pane-layout.css'
 import { StudyWorkspace } from './workspace.js'
 loadTheme()
 loadAccent()

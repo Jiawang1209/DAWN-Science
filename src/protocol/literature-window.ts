@@ -39,6 +39,9 @@ export interface LiteratureOpen {
   page?: number
   paperId?: string
 }
+/** Navigation never carries an excerpt, script, file path or model request. */
+export type LiteraturePage = { kind: 'open'; paperId: string; title: string; page: number }
+export type LiteratureDelivery = LiteratureReference | LiteraturePage
 export interface LiteratureReference {
   title: string
   paperId: string
@@ -135,7 +138,7 @@ export interface LiteratureBridge {
   search(source: LiteratureSource, query: string, doi: boolean): Promise<LiteratureReport>
   onOpen(callback: (source: LiteratureOpen) => void): () => void
   onTarget(callback: (target: LiteratureTarget | null) => void): () => void
-  send(target: LiteratureTarget, item: LiteratureReference): Promise<void>
+  send(target: LiteratureTarget, item: LiteratureDelivery): Promise<void>
   returnToMain(): Promise<void>
   ocr(pngBase64: string): Promise<PdfOcrResult>
   model(): Promise<string>
@@ -177,7 +180,7 @@ export interface LiteratureHost {
   setTarget(target: LiteratureTarget | null, localSession?: string): Promise<void>
   evidence(excerpt: AnalysisExcerpt): Promise<void>
   onActive(callback: (active: boolean) => void): () => void
-  onReceive(callback: (id: string, reference: LiteratureReference) => void): () => void
+  onReceive(callback: (id: string, reference: LiteratureDelivery) => void): () => void
 }
 
 declare global {

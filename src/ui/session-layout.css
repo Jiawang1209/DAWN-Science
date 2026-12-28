@@ -115,7 +115,7 @@
 .layout-presets, .layout-choices { gap: var(--dawn-space-2); }
 .layout-show { color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); }
 .layout-show > span:first-child { margin-right: var(--dawn-space-2); }
-.layout-separator { width: 1px; height: var(--dawn-space-4); margin-inline: var(--dawn-space-1); background: var(--dawn-rule); }
+.layout-show .btn[data-separate] { margin-left: var(--dawn-space-2); }
 .layout-show .btn, .layout-choices .btn, .layout-presets .btn { flex: 1 1 auto; justify-content: center; }
 .layout-choices .btn { color: var(--dawn-text-2); min-height: var(--dawn-space-10); }
 .layout-show .btn[aria-pressed="true"], .layout-choices .btn[aria-pressed="true"],

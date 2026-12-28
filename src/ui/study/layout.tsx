@@ -4,6 +4,8 @@ import { LiteratureIcon, 返回图标 } from '../icons.js'
 import { TopbarNavigation } from '../topbar-navigation.js'
 import { ShortcutPanel } from '../shortcut-panel.js'
 import { resolveWorkbenchLayout } from '../workbench-layout.js'
+import { StudyLayoutMenu, useSessionLayout, type StudyLayoutAction } from '../session-layout.js'
+import type { SessionPane } from '../session-layout-model.js'
 import { SideSash } from '../sash.js'
 import { ButtonHintLayer } from '../topbar.js'
 import { DiscussionSlot } from './discussion-tools.js'
@@ -36,14 +38,16 @@ type Props = {
   preview: React.ContextType<typeof AnswerPreview>
   rail: ReactNode
   railHidden: boolean
+  primary: 'library' | 'reader' | undefined
+  collection: ReactNode
+  arrange: (action: StudyLayoutAction) => void
   children: ReactNode
   title: string
   onBack: () => void
   onHome: () => void
 }
-export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, preview, children, title, onBack, onHome }: Props) {
+export function StudyLayout({ navigation, actions, rail, railHidden, primary, collection, arrange, toolsSlot, preview, children, title, onBack, onHome }: Props) {
   const [viewport, resize] = useState(window.innerWidth)
-  const compact = viewport < 1040
   const [collapsed, collapse] = useState(() => localStorage.getItem('study.nav.collapsed') === '1')
   const [drawer, reveal] = useState(false)
   // This standalone window also hosts menus rendered through portals.
@@ -52,7 +56,24 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
   const shortcuts = useRef<HTMLButtonElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const navigationRef = useRef<HTMLDivElement>(null)
+  const visible: SessionPane[] = []
+  if (!collapsed) visible.push('sidebar')
+  if (!railHidden) visible.push('discussion')
+  if (primary) visible.push(primary)
+  if (collection) visible.push('library')
+  const layout = useSessionLayout(!!primary, viewport, visible, 'study')
+  const compact = !layout.active && viewport < 1040
   const shown = compact ? drawer : !collapsed
+  function setSidebar(hidden: boolean) {
+    localStorage.setItem('study.nav.collapsed', hidden ? '1' : '0')
+    collapse(hidden)
+  }
+  function configure(action: StudyLayoutAction) {
+    layout.change(action === 'reset' ? undefined : layout.layout)
+    if (action === 'sidebar') { setSidebar(!collapsed); return }
+    if (action === 'reset' || action === 'both' || action === 'focus') setSidebar(action === 'focus')
+    arrange(action)
+  }
   const backLabel = x('返回主窗口', 'Back to main window')
   const mode = x('文献模式', 'Literature mode')
   const side = useWidth(
@@ -61,6 +82,8 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
     222,
     compact ? 380 : Math.min(420, viewport - 770),
   )
+  const headerWidth = layout.active && layout.geometry.columns[0]?.[0] === 'sidebar'
+    ? Math.min(layout.geometry.paneWidth.sidebar ?? side.width, 380) : side.width
   const space = viewport - (shown && !compact ? side.width + 8 : 0) - 24
   const middle = useWidth('study.chat.width', Math.round(space * 0.41), 300, Math.max(300, space - 432))
   const close = () => {
@@ -90,7 +113,7 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
       <header
         className="topbar study-top"
         data-sidebar-collapsed={!shown}
-        style={{ '--dawn-sidebar-content-w': side.width + 'px' } as CSSProperties}
+        style={{ '--dawn-sidebar-content-w': headerWidth + 'px' } as CSSProperties}
       >
         <TopbarNavigation
           back={
@@ -101,16 +124,13 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
           }
           brandHint={x('返回文献库', 'Back to library')}
           onBrand={() => { reveal(false); onHome() }}
-          sidebarWidth={side.width}
+          sidebarWidth={headerWidth}
           sidebarOpen={shown}
           sidebarId="study-navigation"
           sidebarRef={toggle}
           onToggleSidebar={() => {
             if (compact) reveal(!drawer)
-            else {
-              localStorage.setItem('study.nav.collapsed', collapsed ? '0' : '1')
-              collapse(!collapsed)
-            }
+            else setSidebar(!collapsed)
           }}
           shortcutsRef={shortcuts}
           shortcutsOpen={shortcutsOpen}
@@ -122,6 +142,7 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
           </span>
           <h1 className="conv-title" data-hint-anchor data-tooltip={title}>{title}</h1>
         </div>
+        {primary && <StudyLayoutMenu layout={layout.layout} geometry={layout.geometry} change={layout.change} onAction={configure} />}
         {actions}
       </header>
       {shortcutsOpen && (
@@ -149,6 +170,10 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
       )}
       <div
         className="study-body"
+        ref={layout.body}
+        data-pane-layout={layout.active || undefined}
+        data-short-panes={layout.active ? layout.geometry.short.join(' ') : undefined}
+        style={layout.active ? layout.geometry.styles : undefined}
         data-compact={compact}
         onKeyDown={(event) => {
           if (compact && drawer && event.key === 'Escape' && !(event.target as Element).closest('[role="menu"]')) {
@@ -163,21 +188,23 @@ export function StudyLayout({ navigation, actions, rail, railHidden, toolsSlot, 
           className="study-navigation"
           id="study-navigation"
           hidden={!shown}
-          style={{ width: side.width }}
+          style={layout.active ? undefined : { width: side.width }}
           onClick={(event) => {
             if (compact && (event.target as Element).closest('button:not([aria-expanded])')) close()
           }}
         >
           {navigation}
-          {!compact && <SideSash attach="edge" {...side} />}
+          {!compact && !layout.active && <SideSash attach="edge" {...side} />}
         </div>
         {rail && (
-          <div id="study-discussion" className="study-middle" hidden={railHidden} style={{ width: middle.width }} inert={compact && drawer}>
+          <div id="study-discussion" className="study-middle" hidden={railHidden} style={layout.active ? undefined : { width: middle.width }} inert={compact && drawer}>
             {rail}
-            <SideSash attach="edge" label={x('调整文献会话宽度', 'Resize literature chat')} {...middle} />
+            {!layout.active && <SideSash attach="edge" label={x('调整文献会话宽度', 'Resize literature chat')} {...middle} />}
           </div>
         )}
-        <div className="study-content" inert={compact && drawer}>
+        {layout.sashes}
+        {collection && <div className="study-content" data-study-pane="library">{collection}</div>}
+        <div className="study-content" data-study-pane={primary} inert={compact && drawer}>
           <DiscussionSlot.Provider value={toolsSlot}>
             <AnswerPreview.Provider value={preview}>{children}</AnswerPreview.Provider>
           </DiscussionSlot.Provider>

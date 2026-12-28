@@ -9,6 +9,7 @@ import {focusQuotedComposer} from './focus-quoted-composer.js'
 import {PdfReadingProvider,requestPdfJump} from './pdf-reading-context.js'
 import { selectionNavigation } from './selection-navigation.js'
 import type { SelectionQuote } from '../protocol/selection-quotes.js'
+import { openLibraryPage } from './study-dock-tabs.js'
 import { useLiteratureHandoff } from './literature-handoff.js'
 import { $selectionQuotes, $selectionQuoteJump, addSelectionQuote, stageSelectionQuestion } from './state/selection-quotes.js'
 import { resolveWorkbenchLayout, readWorkbenchProportions, saveWorkbenchProportions } from './workbench-layout.js'
@@ -3981,6 +3982,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     session?.remote?.label ?? projects.find(row => row.projectId === session?.projectId)?.name ?? t("本机"),
     editing, !!session?.remote, 笔记本cells, () => showCodeEditor(),
     busy || 笔记本在跑 || 跑着的会话.size > 0 || 笔记本cells.at(-1)?.status === 'running',
+    item => {
+      if (!sessionId || !editorScope) throw Error(t("目标会话已变化，请重新确认"))
+      // A paper explicitly sent back from the library must not displace an open script.
+      if (editing && !layout.active) applyLayout(layout.layout)
+      showWorkbench()
+      setView('conversation')
+      openLibraryPage({ sessionId, scope: pdfReadingScope }, item)
+    },
     { session: sessionId, provider: 状态栏模型?.provider, model: 状态栏模型?.model, directory: providers })
   useLayoutEffect(() => {
     if (pinnedScope && pinnedScope !== editorScope?.key) $pinnedEditorScope.set(undefined)

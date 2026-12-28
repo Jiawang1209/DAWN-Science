@@ -2,7 +2,11 @@
 // their session, even when several sessions use the same arrangement.
 export const SESSION_LAYOUT_KEY = 'dawn.global.session-layout'
 export const panes = ['sidebar', 'chat', 'editor', 'panel'] as const
-export type SessionPane = typeof panes[number]
+export const studyPanes = ['sidebar', 'discussion', 'library', 'reader'] as const
+export type SessionPane = typeof panes[number] | typeof studyPanes[number]
+export type LayoutMode = 'session' | 'study'
+export const STUDY_LAYOUT_KEY = 'study.pane-layout'
+const storageKey = (mode: LayoutMode) => mode === 'study' ? STUDY_LAYOUT_KEY : SESSION_LAYOUT_KEY
 export const arrangements = ['columns', 'right', 'left', 'grid'] as const
 export type Arrangement = typeof arrangements[number]
 export type SessionLayout = {
@@ -12,13 +16,15 @@ export type SessionLayout = {
 }
 export const defaultLayout: SessionLayout = { order: panes, arrangement: 'columns', sizes: {} }
 
-export function readSessionLayout(): SessionLayout | undefined {
+export const studyLayout: SessionLayout = { order: studyPanes, arrangement: 'columns', sizes: {} }
+export function readSessionLayout(mode: LayoutMode = 'session'): SessionLayout | undefined {
   try {
-    const raw = localStorage.getItem(SESSION_LAYOUT_KEY)
+    const expected = mode === 'study' ? studyPanes : panes
+    const raw = localStorage.getItem(storageKey(mode))
     if (!raw) return
     const data = JSON.parse(raw)
-    if (!data || !Array.isArray(data.order) || data.order.length !== panes.length ||
-        !panes.every(pane => data.order.includes(pane)) || !arrangements.includes(data.arrangement)) return
+    if (!data || !Array.isArray(data.order) || data.order.length !== expected.length ||
+        !expected.every(pane => data.order.includes(pane)) || !arrangements.includes(data.arrangement)) return
     const sizes: Record<string, number> = {}
     for (const [key, ratio] of Object.entries(data.sizes ?? {})) {
       if (/^[1-2]{1,4}:[xy][0-3]$/.test(key) && typeof ratio === 'number' && ratio > 0 && ratio < 1) sizes[key] = ratio
@@ -30,10 +36,10 @@ export function readSessionLayout(): SessionLayout | undefined {
   }
 }
 
-export function saveSessionLayout(layout: SessionLayout | undefined) {
+export function saveSessionLayout(layout: SessionLayout | undefined, mode: LayoutMode = 'session') {
   try {
-    if (layout) localStorage.setItem(SESSION_LAYOUT_KEY, JSON.stringify(layout))
-    else localStorage.removeItem(SESSION_LAYOUT_KEY)
+    if (layout) localStorage.setItem(storageKey(mode), JSON.stringify(layout))
+    else localStorage.removeItem(storageKey(mode))
   } catch (error) { console.error('[layout] Could not save session layout', error) }
 }
 
@@ -112,7 +118,7 @@ export function sessionGeometry(layout: SessionLayout, visible: readonly Session
     const key = shape + ':y' + i
     const min = Math.min(210, Math.floor(rowHeight * .4))
     const max = rowHeight - min
-    const top = clamp(rowHeight * (layout.sizes[key] ?? (column[1] === 'panel' ? .43 : .5)), min, max)
+    const top = clamp(rowHeight * (layout.sizes[key] ?? (column[1] === 'panel' || column[1] === 'reader' ? .43 : .5)), min, max)
     heights[i] = top
     dividers.push({ column: i, horizontal: true, key, value: top, min, max, basis: rowHeight, offset: 0 })
   })

@@ -13,7 +13,7 @@ import {
   dockPaperId,
   literatureOpen,
   literaturePreferences,
-  literatureReference,
+  literatureDelivery,
   literatureReview,
   literatureTarget,
 } from './literature-safety.js'
@@ -265,9 +265,9 @@ export function attachLiteratureWindow(host: BrowserWindow, options: Options) {
     contents.ipc.handle(channels.send, (event, id: unknown, raw: unknown) => {
       check(event)
       if (!target || target.id !== id || host.isDestroyed()) throw Error('目标会话已变化，请重新确认')
-      const item = literatureReference.safeParse(raw)
+      const item = literatureDelivery.safeParse(raw)
       if (!item.success) throw Error('请检查文献出处、图片和摘录，文字最多 20000 字符')
-      if (item.data.reviewScript && (target.remote || !target.canReviewScript || !localSession))
+      if (item.data.kind !== 'open' && item.data.reviewScript && (target.remote || !target.canReviewScript || !localSession))
         throw Error('请在本机分析会话打开要对照的脚本')
       if (receipts.size >= 4) throw Error('有文献正在传递，请稍后再试')
       const token = randomUUID()

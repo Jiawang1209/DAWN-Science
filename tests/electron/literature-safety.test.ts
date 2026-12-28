@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { checkLiteraturePrompt, literatureOpen, literaturePreferences, literatureReference, literatureTarget } from '../../src/electron/literature-safety.js'
+import { literatureDelivery, checkLiteraturePrompt, literatureOpen, literaturePreferences, literatureReference, literatureTarget } from '../../src/electron/literature-safety.js'
 
 describe('study window IPC payloads', () => {
+  it('passes only a library id, title and valid page when opening a paper in a conversation', () => {
+    const page = {kind:'open', paperId:crypto.randomUUID(), title:'Study', page:1}
+    expect(literatureDelivery.safeParse(page).success).toBe(true)
+    expect(literatureDelivery.safeParse({...page, paperId:'a'.repeat(64)}).success).toBe(true)
+    for (const patch of [{page:0}, {page:1.5}, {paperId:'/tmp/file.pdf'}, {text:'prompt'}, {reviewScript:'figure'}, {sessionId:'other'}]) {
+      expect(literatureDelivery.safeParse({...page,...patch}).success).toBe(false)
+    }
+  })
   it('rejects paths without an authorized PDF or a known paper reference', () => {
     expect(literatureOpen.safeParse({path:'/another/project/path'}).success).toBe(false)
     expect(literatureOpen.safeParse({paperId:'study-a', page:4}).success).toBe(true)

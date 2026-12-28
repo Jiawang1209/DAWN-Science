@@ -10,6 +10,7 @@ import {
   jumpDockSource,
   type Owner,
 } from '../../src/ui/study-dock-state.js'
+import { openLibraryPage } from '../../src/ui/study-dock-tabs.js'
 import { citationPages, excerpt, selectEvidence, stageEvidence } from '../../src/ui/study-dock-questions.js'
 import { emptyPaper } from '../../src/ui/study/model.js'
 import { $activeSessionId, draftOf, setDraft } from '../../src/ui/state/view.js'
@@ -111,4 +112,20 @@ it('retains only the hit page and its original offset when comparing multiple pa
   expect(summary.pages[0]).toBeUndefined()
   expect(summary.pages[1]).toEqual({ text: paper.pages[1]!.text, origin: 'native' })
   expect(rememberSource(owner, summary, 2, hit.text).anchor).toEqual(rememberSource(owner, paper, 2, hit.text).anchor)
+})
+
+it('navigates an existing tab only in the active session, without staging text or overwriting its draft', () => {
+  const active = { sessionId: 's1', scope: 'local:library-navigation' }
+  const old = { ...active, sessionId: 's2' }
+  const request = { kind: 'open' as const, title: 'Study', paperId: crypto.randomUUID(), page: 2 }
+  $activeSessionId.set('s1')
+  setDraft('s1', 'analysis in progress')
+  expect(() => openLibraryPage(old, request)).toThrow()
+  expect(shelfFor(old).get().tabs).toHaveLength(0)
+  openLibraryPage(active, request)
+  openLibraryPage(active, { ...request, page: 4 })
+  expect(shelfFor(active).get().tabs).toMatchObject([{ id:request.paperId, page:4, focus:{page:4} }])
+  expect($rightDockTenant.get()).toBe('literature')
+  expect(draftOf('s1')).toBe('analysis in progress')
+  expect($selectionQuotes.get()['s1'] ?? []).toEqual([])
 })

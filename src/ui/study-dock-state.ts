@@ -1,58 +1,13 @@
-import { atom } from 'nanostores'
-import type { usePdfReadingContext } from './pdf-reading-context.js'
 import type { projectPaperBundle } from './project-literature.js'
-import type { StudyPaper, StudyReaderProps, StudyVisual } from './study/types.js'
+import type { StudyPaper, StudyVisual } from './study/types.js'
 import type { PdfRect } from '../protocol/pdf-reading.js'
-import { $activeSessionId } from './state/view.js'
-import { $rightDockOpen, $rightDockTenant, setRightDockOpen, setRightDockTenant } from './state/right-dock.js'
-import { 坞上位 } from './state/settings-column.js'
+import { $rightDockOpen, $rightDockTenant } from './state/right-dock.js'
 import { x } from './study/common.js'
+import { addTabs, checkOwner, revealPanel, shelfFor, type Owner } from './study-dock-tabs.js'
+export { addTabs, closeTab, shelfFor, revealPanel, type Owner, type Tab, type Shelf } from './study-dock-tabs.js'
 
-export type Owner = Pick<
-  NonNullable<ReturnType<typeof usePdfReadingContext>>,
-  'scope' | 'sessionId' | 'origin' | 'onStudyReference'
->
 export type QuotedPaper = Pick<StudyPaper, 'id' | 'title' | 'fingerprint'> & {
   pages: ReadonlyArray<Pick<StudyPaper['pages'][number], 'text' | 'origin'> | undefined>
-}
-export type Tab = { id: string; title: string; page: number; focus?: StudyReaderProps['focus'] }
-export type Shelf = { tabs: Tab[]; current: string }
-const empty: Shelf = { tabs: [], current: '' }
-// Keep navigation only. Leaving the pane releases the renderer, PDF worker,
-// page text and images. Sessions never share their tab selection.
-const shelves = new Map<string, ReturnType<typeof atom<Shelf>>>()
-export function shelfFor(owner: Owner) {
-  const key = JSON.stringify([owner.sessionId, owner.scope])
-  const old = shelves.get(key)
-  if (old) return old
-  const shelf = atom(empty)
-  shelves.set(key, shelf)
-  if (shelves.size > 32) shelves.delete(shelves.keys().next().value!)
-  return shelf
-}
-export function revealPanel(panel: 'literature' | 'files') {
-  坞上位()
-  setRightDockTenant(panel)
-  setRightDockOpen(true)
-}
-export function addTabs(shelf: Shelf, tabs: Tab[]): Shelf {
-  const next = [...shelf.tabs]
-  for (const tab of tabs) {
-    const index = next.findIndex((t) => t.id === tab.id)
-    if (index < 0) next.push(tab)
-    else if (tab.focus) next[index] = { ...next[index]!, page: tab.page, focus: tab.focus }
-  }
-  return { tabs: next, current: tabs[0]?.id ?? shelf.current }
-}
-export function closeTab(shelf: Shelf, id: string): Shelf {
-  const index = shelf.tabs.findIndex((t) => t.id === id)
-  const tabs = shelf.tabs.filter((t) => t.id !== id)
-  const current = shelf.current === id ? (tabs[Math.min(index, tabs.length - 1)]?.id ?? '') : shelf.current
-  return { tabs, current }
-}
-function check(owner: Owner) {
-  if (!owner.sessionId || owner.sessionId !== $activeSessionId.get())
-    throw Error(x('当前会话已变化，请重新选择文献', 'Session changed. Select the papers again.'))
 }
 export async function openDockProject(
   owner: Owner,
@@ -62,14 +17,14 @@ export async function openDockProject(
 ) {
   const host = window.literatureHost
   if (!host) throw Error(x('请在桌面端打开文献', 'Open the papers in the desktop app.'))
-  check(owner)
+  checkOwner(owner)
   signal.throwIfAborted()
   const cancel = () => host.cancelProject(source.projectPapers.id)
   signal.addEventListener('abort', cancel, { once: true })
   try {
     const ids = await host.openDockProject({ projectPapers: source.projectPapers, origin: owner.origin }, source.pull)
     signal.throwIfAborted()
-    check(owner)
+    checkOwner(owner)
     if (!ids.length) throw Error(x('没有可打开的文献', 'No readable papers.'))
     const shelf = shelfFor(owner)
     const files = source.projectPapers.files
@@ -149,7 +104,7 @@ export function keepSources(items: Location[]) {
 }
 let sequence = 0
 export async function jumpDockSource(owner: Owner, key: string, current: () => boolean) {
-  check(owner)
+  checkOwner(owner)
   const ticket = ++sequence
   const entry = readIndex().find((item) => item.key === key && item.owner === contextKey(owner))
   if (!entry || !window.literatureHost)
@@ -157,7 +112,7 @@ export async function jumpDockSource(owner: Owner, key: string, current: () => b
   const { id, page, start, length, checksum: expected, region, visual, fingerprint } = entry.anchor
   const { paper } = await window.literatureHost.dockRead(id, true, 'omit')
   if (ticket !== sequence || !current()) return
-  check(owner)
+  checkOwner(owner)
   if (paper.id !== id || paper.fingerprint !== fingerprint || !paper.pages[page - 1])
     throw Error(x('文献版本已变化，请重新核对。', 'The document changed. Check the source.'))
   const text = start < 0 ? '' : paper.pages[page - 1]!.text.slice(start, start + length)
@@ -176,7 +131,7 @@ export async function jumpDockSource(owner: Owner, key: string, current: () => b
       }
   }
   if (ticket !== sequence || !current()) return
-  check(owner)
+  checkOwner(owner)
   const shelf = shelfFor(owner)
   const focus = {
     page,

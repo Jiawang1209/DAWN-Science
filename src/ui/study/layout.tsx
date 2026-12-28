@@ -82,8 +82,8 @@ export function StudyLayout({ navigation, actions, rail, railHidden, primary, co
     222,
     compact ? 380 : Math.min(420, viewport - 770),
   )
-  const headerWidth = layout.active && layout.geometry.columns[0]?.[0] === 'sidebar'
-    ? Math.min(layout.geometry.paneWidth.sidebar ?? side.width, 380) : side.width
+  const headerWidth = layout.active && layout.geometry.boxes.sidebar?.x === 0
+    ? Math.min(layout.geometry.boxes.sidebar.width, 380) : side.width
   const space = viewport - (shown && !compact ? side.width + 8 : 0) - 24
   const middle = useWidth('study.chat.width', Math.round(space * 0.41), 300, Math.max(300, space - 432))
   const close = () => {
@@ -173,6 +173,7 @@ export function StudyLayout({ navigation, actions, rail, railHidden, primary, co
         ref={layout.body}
         data-pane-layout={layout.active || undefined}
         data-short-panes={layout.active ? layout.geometry.short.join(' ') : undefined}
+        data-wide-rows={layout.active ? layout.geometry.wideRows.join(' ') : undefined}
         style={layout.active ? layout.geometry.styles : undefined}
         data-compact={compact}
         onKeyDown={(event) => {

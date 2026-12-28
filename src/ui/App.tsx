@@ -441,7 +441,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const workbenchLayout = resolveWorkbenchLayout({ viewportWidth: 视口宽, sidebarWidth: legacySidebarWidth,
     dockWidth: legacyDockWidth, sidebarCollapsed, editing, proportions: workbenchProportions })
   const { sidebarWidth } = workbenchLayout
-  const rightDockWidth = layout.active ? layout.geometry.paneWidth.panel ?? workbenchLayout.dockWidth : workbenchLayout.dockWidth
+  const rightDockWidth = layout.active ? layout.geometry.boxes.panel?.width ?? workbenchLayout.dockWidth : workbenchLayout.dockWidth
   const rememberProportions = (next: typeof workbenchProportions, remember = true) => {
     setWorkbenchProportions(next)
     if (remember) saveWorkbenchProportions(next)
@@ -6295,6 +6295,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         ref={layout.body}
         data-session-layout={layout.active || undefined}
         data-short-panes={layout.active ? layout.geometry.short.join(' ') : undefined}
+        data-wide-rows={layout.active ? layout.geometry.wideRows.join(' ') : undefined}
         data-split-chat={splitChat || undefined}
         className={`body${sidebarCollapsed ? " side-collapsed" : ""}`}
         style={

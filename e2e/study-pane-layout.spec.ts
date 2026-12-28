@@ -279,3 +279,108 @@ test('分栏筛选多篇论文，切换原文保留每篇草稿，旧会话不�
   await expect(editor).toHaveValue('湿地论文的独立问题')
   expect(dawn.requests).toHaveLength(0)
 })
+
+test('会话和文献窗口可预览并应用全部分区，切换分区数量后各自记住选择', async ({ dawn }, info) => {
+  const { page, app } = dawn
+  const viewport = { width: 1560, height: 980 }
+  await page.setViewportSize(viewport)
+  await 在项目里开会话(page)
+  const opened = app.waitForEvent('window')
+  await page.evaluate(() => window.literatureHost!.open())
+  const study = await opened
+  await study.setViewportSize(viewport)
+  await study.getByTestId('study-import').setInputFiles({
+    name: 'Methods.pdf', mimeType: 'application/pdf', buffer: await makePaper('Grassland biomass'),
+  })
+  await go(study.locator('.study-reader'), '2')
+  await button(study, '在会话中打开').click()
+  await expect(number(page.locator('.dock-reading'))).toHaveValue('2')
+
+  for (const win of [page, study]) {
+    const session = win === page
+    const title = session ? '会话布局' : '文献布局'
+    const reader = win.locator('.study-reader')
+    const mounted = await reader.elementHandle()
+    const draft = session ? page.locator('main.main textarea.composer-field') : study.locator('.study-chat').getByLabel('文献提问', { exact: true })
+    await draft.fill(title + '草稿')
+    const menu = win.getByRole('dialog', { name: title })
+    const pick = (name: string) => button(menu, name).click({ timeout: 5000 })
+    const tiles = menu.locator('[data-arrangement]')
+    const panes = win.locator(session ? '.body > :is(.sidebar, main, .right-dock):visible' :
+      '.study-body > :is(.study-navigation,.study-middle,.study-content):visible')
+    const boxes = () => panes.evaluateAll(items => items.map(el => {
+      const { left, top, right, bottom } = el.getBoundingClientRect()
+      return { left, top, right, bottom }
+    }))
+    const checkShapes = async (count: number, total: number) => {
+      await expect(tiles).toHaveCount(total)
+      const shapes = new Set<string>()
+      for (const tile of await tiles.all()) {
+        await tile.click()
+        await expect(tile).toHaveAttribute('aria-pressed', 'true')
+        await expect(win.locator('.session-divider')).toHaveCount(count - 1)
+        const rects = await boxes()
+        expect(rects).toHaveLength(count)
+        for (const [i, a] of rects.entries()) {
+          expect(a.left >= 0 && a.top >= 0 && a.right <= viewport.width && a.bottom <= viewport.height).toBe(true)
+          expect(a.right - a.left).toBeGreaterThan(270)
+          expect(a.bottom - a.top).toBeGreaterThan(190)
+          for (const b of rects.slice(i + 1)) {
+            expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true)
+          }
+        }
+        shapes.add(JSON.stringify(rects.map(r => JSON.stringify(r)).sort()))
+      }
+      expect(shapes.size).toBe(total)
+    }
+
+    await button(win, title).click()
+    await pick(session ? '会话 + IDE + 文献' : '文献库 + 问答 + PDF')
+    await expect(tiles).toHaveCount(5)
+    const before = await boxes()
+    await button(menu, '中间分栏').hover()
+    await expect(menu.locator('.layout-preview')).toHaveAttribute('data-sample', 'true')
+    expect(await boxes()).toEqual(before)
+    await pick('中间分栏')
+    await pick('更多布局')
+    await win.mouse.move(0, 0)
+    await menu.screenshot({ path: info.outputPath(title + '-expanded.png'), scale: 'css' })
+    await checkShapes(4, 21)
+    await win.setViewportSize({ width: 1400, height: 800 })
+    await pick('上下排列')
+    await pick('完成调整')
+    await expect(draft).toBeInViewport({ ratio: .99 })
+    await expect(button(win, session ? '发送' : '发送问题')).toBeInViewport({ ratio: .99 })
+    await expect(reader.locator('.pdf-reader-viewport').first()).toBeInViewport({ ratio: .95 })
+    await win.screenshot({ path: info.outputPath(title + '-rows.png'), scale: 'css' })
+    await win.setViewportSize(viewport)
+    await button(win, title).click()
+    await pick('更多布局')
+    await pick('左栏通高，右上分栏')
+    await pick('完成调整')
+    const nested = win.getByRole('separator', { name: session ? '调整会话宽度' : '调整问答宽度', exact: true })
+    const orig = await boxes()
+    await nested.press('ArrowRight')
+    await expect.poll(boxes).not.toEqual(orig)
+    await nested.press('Enter')
+    await expect.poll(boxes).toEqual(orig)
+    await win.screenshot({ path: info.outputPath(title + '-nested.png'), scale: 'css' })
+    await button(win, title).click()
+    await pick('侧栏')
+    await checkShapes(3, 6)
+    await pick('上方分栏')
+    await win.mouse.move(0, 0)
+    await menu.screenshot({ path: info.outputPath(title + '-three.png'), scale: 'css' })
+    await pick(session ? 'IDE' : '文献库')
+    await checkShapes(2, 2)
+    await pick(session ? 'IDE' : '文献库')
+    await expect(button(menu, '上方分栏')).toHaveAttribute('aria-pressed', 'true')
+    await pick('侧栏')
+    await expect(button(menu, '左栏通高，右上分栏')).toHaveAttribute('aria-pressed', 'true')
+    await pick('完成调整')
+    await expect(number(reader)).toHaveValue('2')
+    await expect(draft).toHaveValue(title + '草稿')
+    expect(await mounted!.evaluate(node => node.isConnected)).toBe(true)
+  }
+  expect(dawn.requests).toHaveLength(0)
+})

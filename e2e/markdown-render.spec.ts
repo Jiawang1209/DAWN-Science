@@ -71,9 +71,6 @@ test("长代码滚动时**语言标题与复制操作仍钉在视口上沿**", a
 
   const header = codeBlock.locator('[data-streamdown="code-block-header"]')
   const actions = codeBlock.locator('[data-streamdown="code-block-actions"]')
-  await header.scrollIntoViewIfNeeded()
-  const before = await header.boundingBox()
-  const beforeActions = await actions.boundingBox()
   const scroll = await header.evaluateHandle((element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       const style = getComputedStyle(parent)
@@ -81,9 +78,23 @@ test("长代码滚动时**语言标题与复制操作仍钉在视口上沿**", a
     }
     throw new Error("找不到对话转录的滚动容器")
   })
+  // 回复完成时可能仍在平滑贴底。先用滚轮接管滚动，再从代码块内同一位置开始量。
+  const viewport = await scroll.evaluate((element) => {
+    const { x, y, height } = element.getBoundingClientRect()
+    return { x: x + 8, y: y + height / 2, top: y + element.clientTop, distance: element.scrollHeight }
+  })
+  await page.mouse.move(viewport.x, viewport.y)
+  await page.mouse.wheel(0, -viewport.distance)
+  await expect(page.locator(".turns .stick-pill")).toBeVisible()
+  await codeBlock.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }))
+  const start = await scroll.evaluate((element) => element.scrollTop)
+  const before = await header.boundingBox()
+  const beforeActions = await actions.boundingBox()
+  expect(Math.abs(before!.y - viewport.top)).toBeLessThan(2)
   await scroll.evaluate((element) => { element.scrollTop += 120 })
+  expect(await scroll.evaluate((element) => element.scrollTop)).toBe(start + 120)
 
-  // sticky 的 top 参照是转录滚动视口（它从窗口 y=140 开始），继续滚时标题应停在原位。
+  // sticky 的 top 参照是转录滚动视口，继续滚时标题应停在原位。
   await expect.poll(async () => Math.abs(((await header.boundingBox())?.y ?? -10) - before!.y)).toBeLessThan(2)
   const afterActions = await actions.boundingBox()
   expect(afterActions!.y).toBeGreaterThanOrEqual(0)

@@ -312,7 +312,9 @@ test("**断开 → 连接 → 同一段会话里的命令仍然打到远端**", 
   await expect(page.locator(".conv-remote")).toBeVisible({ timeout: 30_000 })
 
   // 先说一句，证明这段会话活着、工具已经绑好
-  await page.getByPlaceholder(/输入问题/).fill("看看这儿有什么")
+  // 收到回复后，输入框的占位文字可能变成下一步建议。
+  const input = page.locator("main.main textarea.composer-field")
+  await input.fill("看看这儿有什么")
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText(/假模型已应答/).last()).toBeVisible({ timeout: 30_000 })
   await expect((await showProcessTools(page)).first().locator(".tool-head")).toBeVisible()
@@ -324,7 +326,7 @@ test("**断开 → 连接 → 同一段会话里的命令仍然打到远端**", 
   await expect(row).toHaveAttribute("data-state", "ready", { timeout: 30_000 })
 
   // 同一段会话里再说一句：命令必须还是打到那台机器
-  await page.getByPlaceholder(/输入问题/).fill("再看一眼")
+  await input.fill("再看一眼")
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText(/假模型已应答/).nth(1)).toBeVisible({ timeout: 30_000 })
   const tool = (await showProcessTools(page)).first()

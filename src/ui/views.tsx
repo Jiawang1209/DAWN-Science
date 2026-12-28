@@ -1224,7 +1224,7 @@ export function DockSwitch({
   onIDE?: (() => void) | undefined
   editing?: boolean
   pinned?: boolean
-  onPin?: () => void
+  onPin?: (() => void) | undefined
   /** 开 / 收。**它不再切换房客**——那件事归坞头部那条标签条 */
   onToggle: () => void
 }) {
@@ -1288,6 +1288,7 @@ export function DockSwitch({
  * 右边这一栏还在。「一边看设置一边看图」是成立的动线。
  */
 export function RightDock({
+  managed = false,
   floating = false,
   tenant,
   width,
@@ -1299,6 +1300,7 @@ export function RightDock({
   onPick,
   children,
 }: {
+  managed?: boolean
   floating?: boolean
   tenant: 坞房客
   width: number
@@ -1320,6 +1322,7 @@ export function RightDock({
       * 坞占满那一列，窗口一变按钮跟着变。`width` 这个 prop 现在只喂给那条缝的 `aria-valuenow`。
       */
     <aside className={floating ? "right-dock ide-floating" : "right-dock"} aria-label={房客名(tenant)}
+      data-pane={tenant === "code" ? "editor" : "panel"}
       onKeyDown={event => {
         if (floating && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing &&
             !(event.target as Element).closest?.('[role="dialog"], [role="menu"], .term-host')) {
@@ -1327,7 +1330,7 @@ export function RightDock({
           onClose()
         }
       }}>
-      {!floating && <SideSash
+      {!managed && !floating && <SideSash
         width={width}
         min={minWidth}
         max={maxWidth}

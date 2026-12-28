@@ -120,7 +120,7 @@ export function SideSash({
       role="separator"
       aria-orientation={横 ? "horizontal" : "vertical"}
       aria-label={label ?? t("调整侧栏宽度")}
-      title={onReset ? t("左右拖动调整宽度，双击恢复默认") : undefined}
+      title={onReset ? (横 ? t("上下拖动调整高度，双击恢复默认") : t("左右拖动调整宽度，双击恢复默认")) : undefined}
       onDoubleClick={onReset}
       aria-valuenow={width}
       aria-valuemin={min}

@@ -12,6 +12,8 @@ import type { SelectionQuote } from '../protocol/selection-quotes.js'
 import { useLiteratureHandoff } from './literature-handoff.js'
 import { $selectionQuotes, $selectionQuoteJump, addSelectionQuote, stageSelectionQuestion } from './state/selection-quotes.js'
 import { resolveWorkbenchLayout, readWorkbenchProportions, saveWorkbenchProportions } from './workbench-layout.js'
+import { SessionLayoutMenu, useSessionLayout, type LayoutAction } from './session-layout.js'
+import type { SessionPane } from './session-layout-model.js'
 import { Topbar } from './topbar.js'
 import { LocalToolsPanel } from './local-tools.js'
 import { AppHome, HomeButton } from './app-home.js'
@@ -419,7 +421,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   const [workbenchProportions, setWorkbenchProportions] = useState(readWorkbenchProportions)
   const pinnedScope = useStore($pinnedEditorScope)
   const editing = rightDockOpen && (rightDockTenant === "code" || !!pinnedScope) && !设置栏开着
-  const floatingTool = editing && rightDockTenant !== 'code'
+  const inConversation = view === 'conversation' && !!sessionId && !设置栏开着
+  const visiblePanes: SessionPane[] = ['chat']
+  if (!sidebarCollapsed) visiblePanes.push('sidebar')
+  if (editing) visiblePanes.push('editor')
+  if (rightDockOpen && rightDockTenant !== 'code') visiblePanes.push('panel')
+  const layout = useSessionLayout(inConversation, 视口宽, visiblePanes)
+  const floatingTool = editing && rightDockTenant !== 'code' && !layout.active
   useEffect(() => {
     if (!floatingTool) return
     const dismiss = (event: PointerEvent) => {
@@ -431,7 +439,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
   }, [floatingTool])
   const workbenchLayout = resolveWorkbenchLayout({ viewportWidth: 视口宽, sidebarWidth: legacySidebarWidth,
     dockWidth: legacyDockWidth, sidebarCollapsed, editing, proportions: workbenchProportions })
-  const { sidebarWidth, dockWidth: rightDockWidth } = workbenchLayout
+  const { sidebarWidth } = workbenchLayout
+  const rightDockWidth = layout.active ? layout.geometry.paneWidth.panel ?? workbenchLayout.dockWidth : workbenchLayout.dockWidth
   const rememberProportions = (next: typeof workbenchProportions, remember = true) => {
     setWorkbenchProportions(next)
     if (remember) saveWorkbenchProportions(next)
@@ -3984,17 +3993,75 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     })
   }, [codeEditor, editorScope?.key, editorScope?.kind, 主槽.$items])
   const editorReturnTenant = useRef<import('./state/right-dock.js').坞房客>('files')
+  // Opening a script or pinning an excerpt must leave the adjacent reader mounted.
   const showCodeEditor = () => {
+    if (layout.active && editorScope) {
+      $pinnedEditorScope.set(editorScope.key)
+      if ($rightDockOpen.get()) return
+    }
     if ($rightDockTenant.get() !== 'code') editorReturnTenant.current = $rightDockTenant.get()
     坞上位(); setRightDockTenant('code'); setRightDockOpen(true)
   }
-  const closeCodeEditor = () => { codeEditor.closeEditReview(); setRightDockOpen(false); setRightDockTenant(editorReturnTenant.current) }
+  const hideEditor = (keepTool: boolean) => {
+    codeEditor.closeEditReview()
+    if (keepTool && $rightDockTenant.get() !== 'code') {
+      $pinnedEditorScope.set(undefined)
+      return
+    }
+    setRightDockOpen(false)
+    setRightDockTenant(editorReturnTenant.current)
+  }
+  const closeCodeEditor = () => hideEditor(layout.active)
+  const closeTool = () => {
+    if (editing) {
+      if (layout.active) editorReturnTenant.current = rightDockTenant
+      setRightDockTenant('code')
+    } else setRightDockOpen(false)
+  }
+  const ensureScript = () => {
+    if (editorScope && !codeEditor.current(editorScope.key)) codeEditor.openSource(editorScope, crypto.randomUUID(), '', 'python')
+  }
+  const applyLayout = (next: typeof layout.layout) => {
+    if (editing && editorScope) $pinnedEditorScope.set(editorScope.key)
+    layout.change(next)
+  }
+  const arrangeSession = (action: LayoutAction) => {
+    if (!editorScope) return
+    if (action === 'chat' || action === 'reset') {
+      layout.change(action === 'reset' ? undefined : layout.layout)
+      if (editing) codeEditor.closeEditReview()
+      setRightDockOpen(false)
+      if (rightDockTenant === 'code') setRightDockTenant(editorReturnTenant.current)
+      setSidebarCollapsed(action === 'chat')
+      return
+    }
+    applyLayout(layout.layout)
+    if (action === 'sidebar') { toggleSidebar(); return }
+    if (action === 'editor' && editing) { hideEditor(true); return }
+    const hasPanel = rightDockOpen && rightDockTenant !== 'code'
+    if ((action === 'literature' && hasPanel && rightDockTenant === 'literature') ||
+        (action === 'panel' && hasPanel && rightDockTenant !== 'literature')) {
+      closeTool()
+      return
+    }
+    if (action === 'both' || action === 'editor') {
+      ensureScript()
+      $pinnedEditorScope.set(editorScope.key)
+    }
+    if (action === 'editor') {
+      if (!hasPanel) {
+        if (rightDockTenant !== 'code') editorReturnTenant.current = rightDockTenant
+        setRightDockTenant('code')
+      }
+    } else setRightDockTenant(action === 'panel' ? 'files' : 'literature')
+    setRightDockOpen(true)
+  }
   const toggleIDE = () => {
     if (!editorScope) return
     if (floatingTool) { setRightDockTenant('code'); return }
     if (editing) { closeCodeEditor(); return }
     showWorkbench()
-    if (!codeEditor.current(editorScope.key)) codeEditor.openSource(editorScope, crypto.randomUUID(), '', 'python')
+    ensureScript()
     showCodeEditor()
   }
   useEffect(() => {
@@ -4008,7 +4075,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     }
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
-  }, [editorScope?.key, editing, floatingTool])
+  }, [editorScope?.key, editing, floatingTool, layout.active])
   const resultOutputs = useMemo(()=>outputIndex(笔记本cells),[笔记本cells])
   const cellIndex = useMemo(()=>new Map(笔记本cells.map(cell=>[cell.id,cell])),[笔记本cells])
   const latestCell = useMemo(()=>{
@@ -4366,7 +4433,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         }}
         key={文件面板身份}
         铺开={铺开}
-        {...(floatingTool ? {} : rightDockWidth > workbenchLayout.dockDefault
+        {...(floatingTool || layout.active ? {} : rightDockWidth > workbenchLayout.dockDefault
           ? { onShrink: resetWorkbenchDock }
           : rightDockWidth < workbenchLayout.dockMax
             ? { onExpand: () => resizeWorkbench('dock', workbenchLayout.dockMax) }
@@ -6020,11 +6087,13 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           * 顶栏横跨整个窗口，**开着关着都在同一个位置**。
           */}
         {appPage === 'workbench' && !(向导中 && !跳过向导) && literature.inbox}
+        {inConversation && editorScope && <SessionLayoutMenu layout={layout.layout} geometry={layout.geometry} change={applyLayout}
+          panel={rightDockOpen && rightDockTenant !== 'code' ? rightDockTenant : undefined} onAction={arrangeSession} />}
         <DockSwitch
           onIDE={editorScope ? toggleIDE : undefined}
           editing={editing}
           pinned={!!pinnedScope}
-          onPin={() => {
+          onPin={layout.active ? undefined : () => {
             if (floatingTool) setRightDockTenant('code')
             $pinnedEditorScope.set(pinnedScope ? undefined : editorScope?.key)
           }}
@@ -6033,8 +6102,12 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           onToggle={() => {
             // 这一下要是「开」，设置栏就得先让开（2026-09-16）——右边那一列只有一个位置，
             // 不顶掉它坞只会在状态里开着，屏幕上还是设置栏
-            if (floatingTool) { setRightDockTenant('code'); return }
-            if (editing) { setRightDockTenant(editorReturnTenant.current); return }
+            if (editing && rightDockTenant !== 'code') { closeTool(); return }
+            if (editing) {
+              if (layout.active) $pinnedEditorScope.set(editorScope?.key)
+              setRightDockTenant(editorReturnTenant.current)
+              return
+            }
             if (!rightDockOpen) 坞上位()
             setRightDockOpen(!rightDockOpen)
           }}
@@ -6210,10 +6283,14 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
         * 那样 0.25s 的收合动画没有中间态，一下就没了。
         */}
       <div
+        ref={layout.body}
+        data-session-layout={layout.active || undefined}
+        data-short-panes={layout.active ? layout.geometry.short.join(' ') : undefined}
         data-split-chat={splitChat || undefined}
         className={`body${sidebarCollapsed ? " side-collapsed" : ""}`}
         style={
           {
+            ...(layout.active ? layout.geometry.styles : {}),
             "--dawn-sidebar-w": sidebarCollapsed ? "0px" : `${sidebarWidth}px`,
             "--dawn-main-min-w": `${workbenchLayout.mainMin}px`,
             /**
@@ -6492,7 +6569,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           * 「从零拖回来」，而拖不动（`clampWidth` 的下界是 200）。
           * 一个看得见、拖不动的把手比没有更坏。
           */}
-        {!sidebarCollapsed ? (
+        {layout.sashes}
+        {!layout.active && !sidebarCollapsed ? (
           <SideSash
             width={sidebarWidth}
             min={workbenchLayout.sidebarMin}
@@ -6886,7 +6964,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           />
         ) : rightDockOpen ? (
           <>
-          {editing && <RightDock tenant="code" onResetWidth={() => resetColumn('editor')}
+          {editing && <RightDock managed={layout.active} tenant="code" onResetWidth={() => resetColumn('editor')}
             width={rightDockWidth} minWidth={workbenchLayout.dockMin} maxWidth={workbenchLayout.dockMax}
             onWidth={(px, remember) => resizeWorkbench('dock', px, remember)}
             onClose={closeCodeEditor} onPick={setRightDockTenant}>
@@ -6911,6 +6989,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
               {literature.sidecar}
           </RightDock>}
           {rightDockTenant !== "code" && <RightDock
+            managed={layout.active}
             floating={floatingTool}
             tenant={rightDockTenant}
             onResetWidth={resetWorkbenchDock}
@@ -6918,7 +6997,7 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             minWidth={workbenchLayout.dockMin}
             maxWidth={workbenchLayout.dockMax}
             onWidth={(px, remember) => resizeWorkbench('dock', px, remember)}
-            onClose={() => floatingTool ? setRightDockTenant("code") : setRightDockOpen(false)}
+            onClose={closeTool}
             onPick={setRightDockTenant}
           >
             {rightDockTenant === "literature" ? (

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LinkedScript, followEditorScript, openEditorFile } from '../../src/ui/linked-script.js'
 import { createCodeEditorStore } from '../../src/ui/state/code-editor.js'
+import { $drafts, setDraft } from '../../src/ui/state/view.js'
 import { createLinkedScriptEditRequest } from '../../src/ui/code-editor-ai.js'
 import { ConversationView } from '../../src/ui/views.js'
 
@@ -56,6 +57,39 @@ describe('chat script association', () => {
     expect(onOpen).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: '结束脚本联动' }))
     expect(screen.queryByLabelText('会话关联脚本')).toBeNull()
+  })
+  it('reveals the linked file before offering to collapse it, without ending the connection', () => {
+    const { store, scope, id } = setup()
+    store.linkScript(id, 'draft.R')
+    store.openSource(scope, 'another', 'x <- 2', 'R')
+    const onOpen = vi.fn()
+    const onCollapse = vi.fn()
+    render(<LinkedScript store={store} scopeKey={scope.key} placement="header" onOpen={onOpen} onCollapse={onCollapse} />)
+    fireEvent.click(screen.getByRole('button', { name: '打开关联脚本：draft.R' }))
+    expect(store.current(scope.key)?.id).toBe(id)
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(onCollapse).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '收起关联脚本：draft.R' }))
+    expect(onCollapse).toHaveBeenCalledOnce()
+    expect(store.linkedScript(scope.key)?.document.id).toBe(id)
+  })
+  it('toggles the pending selection target and keeps its line and chat draft intact', () => {
+    const { store, scope, id } = setup()
+    const request = store.prepareEdit(id, 'first.R', 'selection', { from: 0, to: 8, text: 'print(1)' })
+    const other = store.openSource(scope, 'other', 'print(2)', 'R')
+    store.linkScript(other, 'other.R')
+    const onCollapse = vi.fn()
+    const previous = $drafts.get()
+    try {
+      setDraft('s', request.prompt)
+      render(<LinkedScript store={store} scopeKey={scope.key} placement="header" onOpen={vi.fn()} onCollapse={onCollapse} />)
+      fireEvent.click(screen.getByRole('button', { name: '打开关联脚本：first.R' }))
+      expect(store.current(scope.key)?.id).toBe(id)
+      expect(screen.getByText('first.R · L1')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: '收起关联脚本：first.R' }))
+      expect(onCollapse).toHaveBeenCalledOnce()
+      expect($drafts.get().s).toBe(request.prompt)
+    } finally { act(() => $drafts.set(previous)) }
   })
   it('keeps connection controls outside the composer, in the editor or compact conversation header', () => {
     const { store, scope, id } = setup()

@@ -104,12 +104,12 @@
   padding-top: var(--dawn-space-2);
   border-top: var(--dawn-hairline) solid var(--dawn-rule);
 }
-.layout-presets { gap: var(--dawn-space-2); }
-.layout-show { color: var(--dawn-text-2); font-size: var(--dawn-fs-meta); }
-.layout-show > span:first-child { margin-right: var(--dawn-space-2); }
-.layout-show .btn[data-separate] { margin-left: var(--dawn-space-2); }
-.layout-show .btn, .layout-choices .btn, .layout-presets .btn { flex: 1 1 auto; justify-content: center; }
+.layout-presets, .layout-show { gap: var(--dawn-space-2); }
+.layout-presets .btn { flex: 1 1 auto; justify-content: center; }
+.layout-show .btn { flex: 1 1 0; justify-content: center; color: var(--dawn-text-2); }
+.layout-show .btn[aria-pressed="true"] { border-color: var(--dawn-stroke-accent); }
 .layout-choices .btn {
+  justify-content: center;
   color: var(--dawn-text-2);
   min-height: var(--dawn-space-10);
   min-width: 0;
@@ -129,6 +129,7 @@
   border-top: var(--dawn-hairline) solid var(--dawn-rule);
   padding-top: var(--dawn-space-2);
 }
+.layout-picker > h3 { margin: 0; font-size: var(--dawn-fs-sub); }
 .layout-shape-heading {
   display: flex;
   align-items: center;
@@ -191,9 +192,6 @@
 .layout-preview .btn[data-over] { outline: 2px solid var(--dawn-accent); }
 .layout-hint { font-size: var(--dawn-fs-meta); color: var(--dawn-text-2); text-align: center; }
 .layout-hint > span { display: block; margin-top: var(--dawn-space-1); }
-@media (max-width: 1100px) {
-  .session-layout-trigger > span { display: none; }
-}
 
 /* Wide, shallow panes have space beside their content for controls. Keep the
    workspace and the input reachable without scrolling past one to see the other. */
@@ -251,4 +249,9 @@
   .layout-picker { gap: var(--dawn-space-1); padding-top: var(--dawn-space-1); }
   .layout-extra { gap: 0; padding-top: var(--dawn-space-1); }
   .layout-preview { height: 128px; }
+}
+@media (max-height: 680px) {
+  .session-layout-menu:has(.layout-extra) { gap: var(--dawn-space-1); }
+  .session-layout-menu > footer { padding-top: var(--dawn-space-1); }
+  .layout-picker > .layout-choices .btn { min-height: var(--dawn-space-8); }
 }

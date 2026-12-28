@@ -80,7 +80,7 @@ type MenuProps = {
   geometry: SessionGeometry
 }
 export type StudyLayoutAction = 'sidebar' | 'discussion' | 'library' | 'reader' | 'focus' | 'both' | 'reset'
-type Action = { label: string; click: () => void; pressed?: boolean; separate?: boolean }
+type Action = { label: string; click: () => void; pressed?: boolean }
 export function SessionLayoutMenu({ panel, onAction, ...props }: MenuProps & {
   panel: DockPanel | undefined
   onAction: (action: LayoutAction) => void
@@ -94,7 +94,7 @@ export function SessionLayoutMenu({ panel, onAction, ...props }: MenuProps & {
     toggles={[
       { label: t("侧栏"), pressed: visible.includes('sidebar'), click: () => onAction('sidebar') },
       { label: 'IDE', pressed: visible.includes('editor'), click: () => onAction('editor') },
-      { label: t("文献"), pressed: panel === 'literature', separate: true, click: () => onAction('literature') },
+      { label: t("文献"), pressed: panel === 'literature', click: () => onAction('literature') },
       { label: panel && panel !== 'literature' ? 房客名(panel) : t("文件"), pressed: !!panel && panel !== 'literature', click: () => onAction('panel') },
     ]}
     reset={() => onAction('reset')} />
@@ -159,13 +159,12 @@ function PaneLayoutMenu({ layout, change, geometry, panel, title, presets, toggl
     hover(undefined)
   }
   const toggle = (
-    <Button ref={trigger} variant="ghost" size="sm" className="session-layout-trigger"
+    <Button ref={trigger} variant="ghost" size="icon" className="session-layout-trigger"
       data-tooltip={open ? undefined : title} aria-label={title} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}>
       <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <rect x="2" y="2.5" width="16" height="15" rx="2.5" /><path d="M9 2.5v15m0-7.5h9" />
       </svg>
-      <span>{t("布局")}</span>
     </Button>
   )
   if (!open) return <div ref={root} className="session-layout">{toggle}</div>
@@ -202,11 +201,13 @@ function PaneLayoutMenu({ layout, change, geometry, panel, title, presets, toggl
       <div className="layout-presets">
         {presets.map(item => <Button key={item.label} variant="outline" size="sm" onClick={() => action(item.click)}>{item.label}</Button>)}
       </div>
-      <div className="layout-show">
-        <span>{t("显示区域")}</span>
-        {toggles.map((item, index) => <Button key={index} variant={item.pressed ? 'secondary' : 'ghost'} size="sm"
-          data-separate={item.separate} aria-pressed={item.pressed} onClick={() => action(item.click)}>{item.label}</Button>)}
-      </div>
+      <section className="layout-picker">
+        <h3>{t("显示区域")}</h3>
+        <div className="layout-show">
+          {toggles.map((item, index) => <Button key={index} variant="outline" size="sm"
+            aria-pressed={item.pressed} onClick={() => action(item.click)}>{item.label}</Button>)}
+        </div>
+      </section>
       {count > 1 && <div className="layout-picker">
         <div className="layout-shape-heading">
           <strong>{tf("{0} 个分区", count)}</strong>
@@ -264,7 +265,12 @@ function PaneLayoutMenu({ layout, change, geometry, panel, title, presets, toggl
         {geometry.compact && !sample && <span>{tf("窗口较窄，暂用{0}", labels[geometry.actual])}</span>}
       </span>}
       <footer>
-        <Button variant="ghost" size="sm" onClick={() => action(reset)}>{t("恢复默认")}</Button>
+        <Button variant="outline" size="sm" onClick={() => action(reset)}>
+          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 3v5h5M3 8a7 7 0 1 1 .5 5" />
+          </svg>
+          {t("恢复默认")}
+        </Button>
         <Button variant="primary" size="sm" onClick={done}>{t("完成调整")}</Button>
       </footer>
     </div>

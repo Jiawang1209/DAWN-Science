@@ -11489,8 +11489,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
 
 .linked-script-file { flex: 1; min-width: 0; justify-content: flex-start; color: var(--dawn-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.linked-script--header { flex: 0 1 16rem; flex-wrap: nowrap; min-width: 0; max-width: min(16rem, 28vw); margin: 0; padding: 0; border: 0; }
-.linked-script--header .linked-script-file { display: block; max-width: 100%; }
+.linked-script--header { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: min(16rem, 28vw); margin: 0; padding: 0; border: 0; }
+.linked-script--header .linked-script-file { flex: 0 1 auto; max-width: 100%; }
+.linked-script--header .linked-script-file > span { overflow: hidden; text-overflow: ellipsis; }
+.linked-script--header .linked-script-file > svg { flex: none; }
 
 /* Optional local tools share the interpreter save model while keeping their roles separate. */
 .local-tools { container-type: inline-size; min-width: 0; margin-top: var(--dawn-space-6); }

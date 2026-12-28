@@ -6694,7 +6694,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
                   return prepared === text ? withResearchRules(results?.projectKey, text) : prepared
                 } : undefined}
                 followEditorRun={followEditorRun}
-                scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header" editing={editing} onOpen={showCodeEditor} /> : undefined}
+                scriptContext={session.kind === "native" && editorScope ? <LinkedScript store={codeEditor} scopeKey={editorScope.key} placement="header"
+                  onOpen={showCodeEditor} onCollapse={editing && !floatingTool ? closeCodeEditor : undefined} /> : undefined}
 
                 onNewSession={currentIssue?undefined:()=>openFromSession(session)}
                 progressDock={session.kind==="native" ? <SessionProgressDock key={session.sessionId} owner={session.sessionId} client={client}

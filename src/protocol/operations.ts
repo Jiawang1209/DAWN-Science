@@ -6,6 +6,7 @@ import {pdfReadingOperations} from './pdf-reading.js'
 import { TerminalQuotesSchema, TerminalQuoteUpdateSchema } from './selection-quotes.js'
 import { fileBrowserOperations, remoteProjectPath } from './file-browser.js'
 import { validProjectFolderName } from './project-name.js'
+import { providerLimits } from './provider-limits.js'
 import { localToolOperations } from './local-tools.js'
 import {TaskArtifactSchema,TaskArtifactCheckSchema} from './task-artifacts.js'
 import {ToolRecordRequestSchema,ToolRecordResponseSchema} from './tool-record.js'
@@ -3604,10 +3605,10 @@ export const OPERATIONS = {
     request: z
       .object({
         providerId: z.string().min(1),
-        baseUrl: z.string().max(500).optional(),
-        api: z.string().max(100).optional(),
+        baseUrl: z.string().max(providerLimits.baseUrl).optional(),
+        api: z.string().max(providerLimits.api).optional(),
         /** 这个端点有哪些模型。**自建端点必须给**——pi 猜不出你的 vLLM 上跑着什么 */
-        models: z.array(z.string().min(1)).max(200).optional(),
+        models: z.array(z.string().min(1)).max(providerLimits.models).optional(),
       })
       .strict(),
     response: z.object({}).strict(),

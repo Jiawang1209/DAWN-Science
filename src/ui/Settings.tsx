@@ -27,16 +27,18 @@
  * 而左边已经有一条应用侧栏了——**再叠一条会让人不知道自己在哪一层**。
  * 颜色与类名同样不取（那是它的表达，不是事实）。
  */
-import { useEffect, useRef, useState, Fragment } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, Fragment } from "react"
 import { 在组词 } from "./ime.js"
 import { useStore } from "@nanostores/react"
 import { Button } from "./primitives.js"
 import { InterpreterPicker } from "./interpreter-picker.js"
 import { useSettingsTransition } from "./use-settings-transition.js"
 import type { FaultI18n, InterpreterCandidate } from "../protocol/index.js"
+import { providerLimits } from "../protocol/provider-limits.js"
 import { 下拉图标, 关闭图标, 复制图标 } from "./icons.js"
 import { ServiceMark } from "./service-mark.js"
 import { $theme, resolveTheme, setTheme, type ThemeChoice } from "./state/theme.js"
+import { note } from "./state/connection.js"
 import { $accent, setAccent } from "./state/accent.js"
 import { $background, DEFAULT_BACKGROUND, DEFAULT_CONTENT_BACKGROUND, setBackground, chatBackground, settingsBackground } from "./state/background.js"
 import { AppearanceColorControl } from "./appearance-color-control.js"
@@ -689,8 +691,8 @@ export function SettingsPanel({
   /** 「测试连通」：用填着、还没保存的 key 问一句（协议 8.7）。不给就不画那颗按钮 */
   onTest?: 测试 | undefined
   credentials: CredentialState
-  onSet: (providerId: string, secret: string) => void
-  onDelete: (providerId: string) => void
+  onSet: (providerId: string, secret: string) => void | Promise<unknown>
+  onDelete: (providerId: string) => void | Promise<unknown>
   /** 配了却建不出 agent 的那些及其理由（`getProviders.unusable`，B8）——摘要上的「⚠ 没有模型」只说了现象 */
   unusable?: readonly { providerId: string; reason: string; soft?: boolean | undefined; kind?: "catalog" | "key" | undefined; i18n?: FaultI18n | undefined }[] | undefined
 }) {
@@ -731,9 +733,9 @@ export function SettingsPanel({
          * 错觉），所以第一次打开这里就是空的——那一刻更要有一句话。
          */
         <p className="empty">
-          还没有配置任何模型服务。下面「添加模型服务」里
-          {known.length > 0 ? ` pi 认识 ${known.length} 家，` : ""}
-          也可以填一个自建端点。
+          {known.length > 0
+            ? tf("还没有配置任何模型服务。可从 {0} 家内置服务中选择，也可以添加自定义端点。", known.length)
+            : t("还没有配置任何模型服务。点击「添加模型服务」配置自定义端点。")}
         </p>
       ) : (
         已配置.map((id) => (
@@ -756,33 +758,28 @@ export function SettingsPanel({
             onSaveKey={(secret) => onSet(id, secret)}
             onDeleteKey={() => onDelete(id)}
             onSaveConn={(c) => onSaveConnection(id, c)}
-            onRemove={() => {
+            onRemove={async () => {
               // **两处都要清**：钥匙串里的 key（解不开的那份密文也是 key，不删它就永远列在「解不开」里），和配置里的那一段
-              if (credentials.configured.includes(id) || broken.includes(id)) onDelete(id)
-              if (connections?.[id]) onSaveConnection(id, {})
-              set展开(undefined)
+              if (credentials.configured.includes(id) || broken.includes(id)) await onDelete(id)
+              if (connections?.[id]) await onSaveConnection(id, {})
+              set展开(current => current === id ? undefined : current)
             }}
           />
         ))
       )}
 
       {knownProblem ? (
-        <p className="caveat">⚠ 取不到 pi 的模型目录，所以列不出可以挑的 provider：{knownProblem}</p>
+        <p className="caveat">{tf("无法加载内置模型服务。{0}", knownProblem)}</p>
       ) : null}
 
       <添加模型服务
         可挑={known.filter((id) => !已配置.includes(id))}
         needsBaseUrl={needsBaseUrl}
         onTest={onTest}
-        onAddKnown={(id, secret) => {
-          onSet(id, secret)
-          set展开(id)
-        }}
-        onAddCustom={(id, conn, secret) => {
-          // 先落连接、后存 key：存 key 会当场去端点验一句（B9），连接还没写下就验到空处
-          void Promise.resolve(onSaveConnection(id, conn)).then(() => {
-            if (secret) onSet(id, secret)
-          })
+        configured={已配置}
+        onSaveConnection={onSaveConnection}
+        onAddKey={async (id, secret) => {
+          await onSet(id, secret)
           set展开(id)
         }}
       />
@@ -828,9 +825,9 @@ function 服务({
    */
   problem?: { 话: string; soft: boolean } | undefined
   onSaveKey: (secret: string) => void | Promise<unknown>
-  onDeleteKey: () => void
+  onDeleteKey: () => void | Promise<unknown>
   onSaveConn: (conn: Connection) => void | Promise<unknown>
-  onRemove: () => void
+  onRemove: () => Promise<void>
 }) {
   return (
     <div className={`svc${展开 ? " open" : ""}`}>
@@ -936,6 +933,45 @@ function 字段({
   )
 }
 
+function connectionProblem(conn: Connection): string | undefined {
+  if ((conn.baseUrl?.length ?? 0) > providerLimits.baseUrl) return tf("端点地址最多 {0} 个字符", providerLimits.baseUrl)
+  if ((conn.api?.length ?? 0) > providerLimits.api) return tf("协议名称最多 {0} 个字符", providerLimits.api)
+  if ((conn.models?.length ?? 0) > providerLimits.models) return tf("最多填写 {0} 个模型", providerLimits.models)
+}
+
+function ProviderError({ message }: { message: string }) {
+  const alert = useRef<HTMLParagraphElement>(null)
+  // A long form can put a new error below the bottom of a small window.
+  useLayoutEffect(() => { alert.current?.scrollIntoView?.({ block: "nearest" }) }, [message])
+  return <p ref={alert} role="alert" className="caveat">{message}</p>
+}
+
+function useProviderChange(open = true) {
+  const [pending, setPending] = useState<"save" | "remove">()
+  const [error, setError] = useState<string>()
+  const visible = useRef(open)
+  useLayoutEffect(() => {
+    visible.current = open
+    return () => { visible.current = false }
+  }, [open])
+  async function run(change: () => void | Promise<unknown>, action: "save" | "remove" = "save") {
+    if (pending) return
+    setPending(action)
+    setError(undefined)
+    try {
+      await change()
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      // The dialog or editor may have been closed during a slow write.
+      if (visible.current) setError(message)
+      else note(message)
+    } finally {
+      setPending(undefined)
+    }
+  }
+  return { busy: !!pending, saving: pending === "save", error, run, setError }
+}
+
 /**
  * 点开之后的编辑器：**四样都能改**。
  *
@@ -961,15 +997,15 @@ function 服务编辑器({
   整家走Anthropic: boolean
   pi认识: boolean
   onSaveKey: (secret: string) => void | Promise<unknown>
-  onDeleteKey: () => void
+  onDeleteKey: () => void | Promise<unknown>
   onSaveConn: (conn: Connection) => void | Promise<unknown>
-  onRemove: () => void
+  onRemove: () => Promise<void>
 }) {
   const [key, setKey] = useState("")
   const [baseUrl, setBaseUrl] = useState(conn.baseUrl ?? "")
   const [api, setApi] = useState(conn.api ?? "")
   const [models, setModels] = useState((conn.models ?? []).join(", "))
-  const [saving, setSaving] = useState(false)
+  const { busy, saving, error, run, setError } = useProviderChange()
   // 跟着输入框走：改掉 `/v1` 的那一下它就消失，不用先保存才知道改对了没
   const 改成 = anthropic地址多了v1(baseUrl, api, 整家走Anthropic)
 
@@ -978,7 +1014,7 @@ function 服务编辑器({
       className="svc-body"
       onSubmit={(e) => {
         e.preventDefault()
-        if (saving) return
+        if (busy) return
         /**
          * key 与连接设置分两处存，但**一次保存两处都落地**。
          *
@@ -990,13 +1026,16 @@ function 服务编辑器({
          * 字一清空就等于在说「好了」，而那时什么都还没好。
          */
         const k = key.trim()
-        setSaving(true)
-        void Promise.resolve(onSaveConn(连接({ baseUrl, api, models })))
-          .then(() => (k ? onSaveKey(k) : undefined))
-          .then(() => {
-            if (k) setKey("")
-          })
-          .finally(() => setSaving(false))
+        const conn = 连接({ baseUrl, api, models })
+        const problem = connectionProblem(conn)
+        if (problem) return setError(problem)
+        void run(async () => {
+          await onSaveConn(conn)
+          if (k) {
+            await onSaveKey(k)
+            setKey("")
+          }
+        })
       }}
     >
       <字段
@@ -1010,12 +1049,13 @@ function 服务编辑器({
             className="control"
             type="password"
             aria-label={tf("{0} 的 API key", id)}
+            disabled={busy}
             value={key}
             placeholder={isSet ? t("已配置（输入新值可替换）") : t("粘贴 API key")}
             onChange={(e) => setKey(e.target.value)}
           />
           {isSet ? (
-            <Button variant="text" size="sm" onClick={onDeleteKey}>
+            <Button variant="text" size="sm" disabled={busy} onClick={() => void run(onDeleteKey, "remove")}>
               {t("删掉 key")}
             </Button>
           ) : null}
@@ -1048,6 +1088,7 @@ function 服务编辑器({
       >
         <input
           id={`base-${id}`}
+          disabled={busy}
           className="control mono"
           aria-label={tf("{0} 的端点地址", id)}
           value={baseUrl}
@@ -1064,6 +1105,7 @@ function 服务编辑器({
       >
         <input
           id={`api-${id}`}
+          disabled={busy}
           className="control mono"
           aria-label={tf("{0} 的协议", id)}
           value={api}
@@ -1088,6 +1130,7 @@ function 服务编辑器({
       >
         <input
           id={`models-${id}`}
+          disabled={busy}
           className="control mono"
           aria-label={tf("{0} 的模型清单", id)}
           value={models}
@@ -1096,12 +1139,13 @@ function 服务编辑器({
         />
       </字段>
 
+      {error && <ProviderError message={error} />}
       <div className="svc-actions">
-        <Button type="submit" variant="primary" size="sm" disabled={saving}>
+        <Button type="submit" variant="primary" size="sm" disabled={busy}>
           {/* 与向导同一句：只写「正在保存」看着像卡死 */}
           {saving ? t("正在保存并验证 key…") : t("保存")}
         </Button>
-        <Button variant="text" size="sm" onClick={onRemove}>
+        <Button variant="text" size="sm" disabled={busy} onClick={() => void run(onRemove, "remove")}>
           {t("移除这个服务")}
         </Button>
       </div>
@@ -1226,24 +1270,63 @@ export function 测试连通({ 取请求, 指纹, onTest }: { 取请求: () => �
 
 function 添加模型服务({
   可挑,
+  configured,
   needsBaseUrl,
-  onAddKnown,
-  onAddCustom,
+  onAddKey,
+  onSaveConnection,
   onTest,
 }: {
   可挑: string[]
+  configured: string[]
   needsBaseUrl?: readonly string[] | undefined
-  onAddKnown: (providerId: string, secret: string) => void
-  onAddCustom: (providerId: string, conn: Connection, secret: string) => void
+  onAddKey: (providerId: string, secret: string) => Promise<void>
+  onSaveConnection: (providerId: string, conn: Connection) => void | Promise<unknown>
   onTest?: 测试 | undefined
 }) {
   const [开, set开] = useState(false)
   const [路, set路] = useState<"pi" | "自定义">("pi")
+  const { saving, error, run, setError } = useProviderChange(开)
+  const launcher = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const restoreFocus = useRef(false)
+  const written = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    const modal = dialog.current
+    if (modal) {
+      restoreFocus.current = true
+      written.current = undefined
+      if (modal.showModal) modal.showModal()
+      else modal.open = true
+      const first = modal.querySelector("input") ?? modal.querySelector<HTMLElement>("[role=radio][aria-checked=true]")
+      first?.focus()
+      return () => modal.close?.()
+    }
+    if (restoreFocus.current) {
+      restoreFocus.current = false
+      launcher.current?.focus({ preventScroll: true })
+    }
+  }, [开])
+
+  function add(id: string, secret: string, conn?: Connection) {
+    // A retry after a key write failed may reuse this dialog's own connection.
+    if (configured.includes(id) && written.current !== id) {
+      setError(t("服务名已存在，请换个名字或在列表中编辑原服务。"))
+      return
+    }
+    void run(async () => {
+      if (conn) {
+        await onSaveConnection(id, conn)
+        written.current = id
+      }
+      await onAddKey(id, secret)
+      set开(false)
+    })
+  }
 
   if (!开) {
     return (
       <div className="svc-add-entry">
-        <Button variant="primary" size="sm" onClick={() => set开(true)}>
+        <Button ref={launcher} variant="primary" size="sm" disabled={saving} onClick={() => { setError(undefined); set开(true) }}>
           {t("＋ 添加模型服务")}
         </Button>
       </div>
@@ -1262,17 +1345,15 @@ function 添加模型服务({
    * **同一种东西不该有两套外壳**。
    */
   return (
-    <div
-      className="confirm-backdrop"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
+      className="confirm-backdrop svc-dialog"
       aria-label={t("添加模型服务")}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") set开(false)
-      }}
-      // 点到框外也关（2026-08-23 作者：「退不出去了」——Esc 只在焦点落在框里时管用）
+      onCancel={() => set开(false)}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) set开(false)
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        set开(false)
       }}
     >
       <div className="confirm svc-add">
@@ -1281,54 +1362,52 @@ function 添加模型服务({
           <关闭图标 />
         </Button>
         <h2 className="confirm-title">
-          添加模型服务
+          {t("添加模型服务")}
           {/**
             * **说清这里能加什么**（学自截图上那个 chip）。
             * 不说的话，「自定义端点」到底要什么样的地址只能靠试。
             */}
           <span className="svc-add-note">{t("只支持 OpenAI 兼容协议的端点")}</span>
         </h2>
-      <div className="svc-tabs" role="radiogroup" aria-label={t("添加方式")}>
-        <Button
-          variant={路 === "pi" ? "primary" : "secondary"}
-          size="sm"
-          role="radio"
-          aria-checked={路 === "pi"}
-          onClick={() => set路("pi")}
-        >
-          从 pi 认识的里面挑（{可挑.length}）
-        </Button>
-        <Button
-          variant={路 === "自定义" ? "primary" : "secondary"}
-          size="sm"
-          role="radio"
-          aria-checked={路 === "自定义"}
-          onClick={() => set路("自定义")}
-        >
-          {t("自定义端点")}
-        </Button>
+        <fieldset className="svc-add-controls" disabled={saving}>
+          <div className="svc-tabs" role="radiogroup" aria-label={t("添加方式")}>
+            <Button
+              variant={路 === "pi" ? "primary" : "secondary"}
+              size="sm"
+              role="radio"
+              aria-checked={路 === "pi"}
+              onClick={() => { setError(undefined); set路("pi") }}
+            >
+              {tf("从 pi 认识的里面挑（{0}）", 可挑.length)}
+            </Button>
+            <Button
+              variant={路 === "自定义" ? "primary" : "secondary"}
+              size="sm"
+              role="radio"
+              aria-checked={路 === "自定义"}
+              onClick={() => { setError(undefined); set路("自定义") }}
+            >
+              {t("自定义端点")}
+            </Button>
+          </div>
+          {路 === "pi" ? (
+            <从列表里挑
+              可挑={可挑}
+              needsBaseUrl={needsBaseUrl}
+              onTest={onTest}
+              onAdd={(id, secret) => add(id, secret)}
+            />
+          ) : (
+            <自定义端点
+              onTest={onTest}
+              onAdd={(id, conn, secret) => add(id, secret, conn)}
+            />
+          )}
+        </fieldset>
+        {saving && <p className="hint" role="status">{t("正在保存并验证 key…")}</p>}
+        {error && <ProviderError message={error} />}
       </div>
-        {路 === "pi" ? (
-          <从列表里挑
-            可挑={可挑}
-            needsBaseUrl={needsBaseUrl}
-            onTest={onTest}
-            onAdd={(id, secret) => {
-              onAddKnown(id, secret)
-              set开(false)
-            }}
-          />
-        ) : (
-          <自定义端点
-            onTest={onTest}
-            onAdd={(id, conn, secret) => {
-              onAddCustom(id, conn, secret)
-              set开(false)
-            }}
-          />
-        )}
-      </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -1469,6 +1548,8 @@ function 自定义端点({
         }
         if (!baseUrl.trim()) return set问题(t("要填端点地址——pi 不认识这个服务，猜不出它在哪"))
         const conn = 连接({ baseUrl, api, models })
+        const problem = connectionProblem(conn)
+        if (problem) return set问题(problem)
         if (!conn.models) {
           return set问题(t("要填至少一个模型 id——pi 猜不出你的端点上跑着什么"))
         }
@@ -1568,6 +1649,8 @@ function 自定义端点({
             if (!名字规则.test(名)) return t("名字只能用小写字母、数字和连字符，且不超过 32 个字符")
             if (!baseUrl.trim()) return t("要填端点地址——pi 不认识这个服务，猜不出它在哪")
             const conn = 连接({ baseUrl, api, models })
+            const problem = connectionProblem(conn)
+            if (problem) return problem
             const 第一个 = conn.models?.[0]
             if (!第一个) return t("要填至少一个模型 id——pi 猜不出你的端点上跑着什么")
             if (!key.trim()) return t("需要填 key；本地端点可填任意值。")

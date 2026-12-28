@@ -92,6 +92,7 @@ export const 草稿输入框 = forwardRef<HTMLTextAreaElement, 草稿输入框�
 
   return (
     <textarea
+      aria-label={placeholder}
       {...透传}
       placeholder={值 === "" && suggestion ? suggestion : placeholder}
       data-ghost={值 === "" && !!suggestion ? "true" : undefined}

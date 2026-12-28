@@ -370,6 +370,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const step = doc.path ? results?.conversation?.steps.find(s => matchesScript(doc, s.script)) : undefined
   const stale = step && (step.stale || doc.text!==doc.savedText || (step.version && step.version!==doc.version))
   const savingRun = preparing?.id===doc.id ? preparing : undefined
+  const runBusy = doc.running || doc.saving || !!savingRun || !!repairId
   const progress = remoteCell?.progress
   const cell = doc.running ? remoteCell : doc.lastRun?.cellId ? cells.find(c => c.id === doc.lastRun!.cellId) :
     step?.latestRun ? cells.find(c=>c.runId===step.latestRun) : step?.tool ? results?.cellIndex?.get(step.tool) : undefined
@@ -406,7 +407,10 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
   const stopButton = interrupt && progress?.phase !== "recording"
     ? <Button size="sm" onClick={interrupt}>{t("中断")}</Button> : null
   const run = async (mode?: 'smart'|ReviewRun, acceptAndRun=false) => {
-    if (doc.running || doc.saving || savingRun) return
+    if (runBusy) {
+      setNotice(t("脚本正忙，本次未运行"))
+      return
+    }
     setLocalError(undefined); setNotice(undefined)
     try {
       const view = editor.current, state = view?.state
@@ -608,16 +612,16 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
           size="sm" variant="primary" className="code-editor-run"
           data-selection-label={t("运行选区")}
           aria-label={selected ? t("运行选区") : t("运行脚本")}
-          disabled={!!repairId || !!savingRun || doc.running || !!runReason || !doc.text.trim()}
+          disabled={runBusy || !!runReason || !doc.text.trim()}
           onClick={() => void run()}
         >
           <span>{doc.running ? t("运行中…") : selected ? t("运行选区") : t("运行")}</span>
         </Button>
         {!runReason ? <EditorMenu label={t("运行选项")} variant="run">
-          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
-          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
-          <Button size="sm" variant="ghost" disabled={doc.running} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
-          {!doc.scope.owner.connectionId && <Button size="sm" variant="ghost" disabled={doc.running || doc.saving || !!repairId}
+          <Button size="sm" variant="ghost" disabled={runBusy} onClick={() => actions.current?.run('line')}>{t("执行当前行")}</Button>
+          <Button size="sm" variant="ghost" disabled={runBusy} onClick={() => actions.current?.run('function')}>{t("执行函数定义")}</Button>
+          <Button size="sm" variant="ghost" disabled={runBusy} onClick={() => actions.current?.run('section')}>{t("执行当前段")}</Button>
+          {!doc.scope.owner.connectionId && <Button size="sm" variant="ghost" disabled={runBusy}
             data-tooltip={t("仅本次运行。出错时向模型发送执行片段和错误，最多重试三次")}
             onClick={()=>{setLocalError(undefined);setRepairId(doc.id)}}>{t("运行并自动修复")}</Button>}
           {doc.language==='python'&&doc.scope.kind==='native'&&!doc.scope.owner.connectionId?<Button size="sm" variant="ghost" onClick={()=>actions.current?.open('debug')}>{t("断点调试")}</Button>:null}
@@ -683,7 +687,7 @@ export function CodeEditorPanel({ results, revealOutput, store, scopeKey, cells,
         const activate = () => { if (store.current(scopeKey)?.id !== id) store.activate(scopeKey, id) }
         return <div key={index} className={index ? 'studio-secondary' : 'studio-primary'} data-active={activePane} onFocusCapture={activate}>
           <CodeContext key={id} commands={activePane && review ? selectionCommands : undefined}
-            runSelection={activePane && !repairId && !runReason && !file.running && !file.saving ? ()=>void run() : undefined}
+            runSelection={activePane && !runBusy && !runReason ? ()=>void run() : undefined}
             editor={index ? rightView : leftView}
             label={(split ? (index ? t("右栏") : t("左栏")) + ' · ' : '') + scriptName(file, scoped.indexOf(file))}
             report={setLocalError} ask={activePane && onAsk ? () => ask('edit') : undefined}

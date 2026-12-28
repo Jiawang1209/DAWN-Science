@@ -16,7 +16,7 @@
  * 顺带证明：**自建的 vLLM / Ollama / 任何 OpenAI 兼容端点**走的是同一条路。
  */
 import { test, expect, CANNED_REPLY, 开一段临时会话, 等进了对话 , 进设置 } from "./fixtures.js"
-import { readFileSync } from "node:fs"
+import { readFileSync, renameSync } from "node:fs"
 import { join } from "node:path"
 
 test("**填完就能用**：自定义端点 → 模型选择器 → 真的连上了", async ({ dawn }) => {
@@ -82,6 +82,72 @@ test("**填完就能用**：自定义端点 → 模型选择器 → 真的连上
 
   // **反空转**：请求真的用了我填的那个模型 id，不是某个内置 provider 顶了包
   expect(JSON.stringify(requests)).toContain("my-7b")
+})
+
+test("新增服务可直接按 Esc 退出，不能用同名服务覆盖已有配置", async ({ dawn }) => {
+  const { page, dir, mockUrl } = dawn
+  await dawn.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(860, 620))
+  await 进设置(page, "模型服务")
+  const launcher = page.getByRole("button", { name: "＋ 添加模型服务", exact: true })
+  const dialog = page.getByRole("dialog", { name: "添加模型服务" })
+  await launcher.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(launcher).toBeFocused()
+  const file = join(dir, "providers.yaml")
+  const before = readFileSync(file, "utf8")
+  const name = await page.locator(".svc-name").first().innerText()
+  await launcher.click()
+  await dialog.getByRole("radio", { name: "自定义端点" }).click()
+  await dialog.getByLabel("新服务的名字").fill(name)
+  await dialog.getByLabel("新服务的端点地址").fill(mockUrl)
+  await dialog.getByLabel("新服务的模型清单").fill("replacement")
+  await dialog.getByLabel("新服务的 API key").fill("local")
+  await dialog.getByRole("button", { name: "加进来" }).click()
+  await expect(dialog.getByRole("alert")).toContainText("服务名已存在")
+  await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1, timeout: 3000 })
+  expect(readFileSync(file, "utf8")).toBe(before)
+  await page.mouse.click(10, 10)
+  await expect(dialog).toHaveCount(0)
+  await expect(launcher).toBeFocused()
+})
+
+test("添加服务失败可原地重试，在连接保存前不写入密钥", async ({ dawn }) => {
+  const { page, mockUrl, dir } = dawn
+  const file = join(dir, "providers.yaml")
+  const configured = () => page.evaluate(async () => {
+    const r = await window.dawn!.invoke("listCredentials", {})
+    if (!r.ok) throw new Error("无法检查测试凭证")
+    return (r.data as { configured: string[] }).configured
+  })
+  await 进设置(page, "模型服务")
+  await page.getByRole("button", { name: /添加模型服务/ }).click()
+  await page.getByRole("radio", { name: "自定义端点" }).click()
+  const dialog = page.getByRole("dialog", { name: "添加模型服务" })
+  const models = dialog.getByLabel("新服务的模型清单")
+  const add = dialog.getByRole("button", { name: "加进来" })
+  await dialog.getByLabel("新服务的名字").fill("retry-local")
+  await dialog.getByLabel("新服务的端点地址").fill(mockUrl)
+  await dialog.getByLabel("新服务的 API key").fill("local")
+  await models.fill(Array.from({ length: 201 }, (_, i) => `model-${i}`).join(","))
+  await add.click()
+  await expect(dialog).toContainText("最多填写 200 个模型")
+  expect(await configured()).not.toContain("retry-local")
+  await models.fill("demo")
+  renameSync(file, file + ".backup")
+  try {
+    await add.click()
+    await expect(dialog.getByRole("alert")).toContainText("找不到配置文件")
+    expect(await configured()).not.toContain("retry-local")
+    await expect(models).toHaveValue("demo")
+  } finally {
+    renameSync(file + ".backup", file)
+  }
+  await add.click()
+  await expect(dialog).toHaveCount(0)
+  expect(await configured()).toContain("retry-local")
+  expect(readFileSync(file, "utf8")).toContain("retry-local:")
 })
 
 test("**名字不合法当场就说** —— 而不是写进 yaml 之后炸", async ({ dawn }) => {

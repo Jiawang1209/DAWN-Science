@@ -360,6 +360,9 @@ for (const theme of ["亮色", "暗色"] as const) {
 
       const versionLabel = page.locator(".statusbar .app-status-version")
       await expect(versionLabel).toHaveText(`v${version}`)
+      // 遮罩跟着版本号变宽，补丁号从两位变为一位还会挪动整排按钮。
+      // 校验真实版本后，按原基线的七个等宽字符固定样例，保留布局和字体检查。
+      await versionLabel.evaluate(node => { node.textContent = "v0.0.00" })
       // 假模型耗时会在「0 秒」和「0.1 秒」之间波动，遮罩本身也会跟着变宽。
       // 先核对实际显示的秒数，再固定样例数值，让计时器的样式与位置仍参与比较。
       const elapsed = page.locator(".response-elapsed")

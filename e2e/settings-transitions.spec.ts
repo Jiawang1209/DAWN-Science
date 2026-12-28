@@ -4,17 +4,25 @@ import { test, expect } from "./fixtures.js"
 async function sample(page: import("@playwright/test").Page, selector: string) {
   await page.evaluate((selector) => {
     const w = window as any
-    w.settingsMotionSamples = []
-    const until = performance.now() + 700
-    const read = () => {
-      const el = document.querySelector(selector)
-      if (el) for (const animation of el.getAnimations()) {
-        const frames = (animation.effect as KeyframeEffect).getKeyframes()
-        w.settingsMotionSamples.push({ frames, transform: getComputedStyle(el).transform, count: el.getAnimations().length })
+    const samples: unknown[] = []
+    w.settingsMotionSamples = samples
+    // Start at the actual click, after Playwright has waited for the target.
+    // A previous navigation may still be animating on the same element.
+    document.addEventListener("click", () => {
+      const previous = new Set(document.querySelector(selector)?.getAnimations())
+      const until = performance.now() + 700
+      const read = () => {
+        if (w.settingsMotionSamples !== samples) return
+        const el = document.querySelector(selector)
+        if (el) for (const animation of el.getAnimations()) {
+          if (previous.has(animation)) continue
+          const frames = (animation.effect as KeyframeEffect).getKeyframes()
+          samples.push({ frames, transform: getComputedStyle(el).transform, count: el.getAnimations().length })
+        }
+        if (performance.now() < until) requestAnimationFrame(read)
       }
-      if (performance.now() < until) requestAnimationFrame(read)
-    }
-    requestAnimationFrame(read)
+      requestAnimationFrame(read)
+    }, { capture: true, once: true })
   }, selector)
 }
 

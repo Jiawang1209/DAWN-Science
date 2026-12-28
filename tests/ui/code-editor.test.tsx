@@ -30,6 +30,28 @@ function setup() {
 }
 
 describe('chat-first editor', () => {
+  it('disables script and fragment execution until the pending save completes', async () => {
+    const { store, id, save, run } = setup()
+    let finish!: () => void
+    save.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ path: '/workspace/analysis.py', version: 'v1', bytes: 8 })
+    }))
+    render(<CodeEditorPanel store={store} scopeKey="s" cells={[]} onClose={() => {}} />)
+    let pending!: Promise<unknown>
+    act(() => { pending = store.save(id, 'analysis.py') })
+    const button = screen.getByRole('button', { name: '运行脚本' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '运行选项' }))
+    for (const text of ['执行当前行', '执行函数定义', '执行当前段', '运行并自动修复']) {
+      expect((screen.getByText(text).closest('button') as HTMLButtonElement).disabled).toBe(true)
+    }
+    expect(run).not.toHaveBeenCalled()
+    await act(async () => { finish(); await pending })
+    expect(button.disabled).toBe(false)
+    await act(async () => { fireEvent.click(button) })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it('selection handoff keeps this script connected for subsequent plain chat messages', () => {
     const { store, id } = setup()
     let ref: PlotAttachment | undefined

@@ -11,6 +11,7 @@ test('灰色建议不是草稿；Enter 不接受，Tab 接受后才可发送', a
   await expect(input).toHaveAttribute('data-ghost', 'true')
   await expect(input).toHaveValue('')
   await expect(input).toHaveAttribute('placeholder', suggestion)
+  await expect(input).toHaveAccessibleName(/输入问题/)
   expect(dawn.requests).toHaveLength(1)
   expect(dawn.suggestionRequests).toHaveLength(1)
   expect(dawn.suggestionRequests[0]).not.toHaveProperty('body.tools')

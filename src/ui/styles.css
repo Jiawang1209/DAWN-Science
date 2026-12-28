@@ -4338,6 +4338,7 @@ pre[data-wrap="true"] .dawn-code-line::before {
 
 /* 添加入口：**一个按钮**，二选一在点开之后 */
 .svc-add-entry { margin-top: var(--dawn-space-2); }
+.svc-add-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .svc-tabs {
   display: flex;
@@ -5416,6 +5417,17 @@ pre[data-wrap="true"] .dawn-code-line::before {
  * **同一种东西不该有两套外壳**。这里只放它自己的几何：比确认框宽，
  * 因为里面是一张表单而不是一句话；给它自己的滚动，别把按钮顶出屏幕。
  */
+.svc-dialog {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: inherit;
+}
+.svc-dialog::backdrop { background: transparent; }
 .svc-add {
   position: relative;
   width: min(34rem, calc(100vw - 4rem));
@@ -6223,7 +6235,7 @@ pre[data-wrap="true"] .dawn-code-line::before {
 /** 标题旁边那个总数：**同一行、淡一档**——它是分母，不是第二个标题 */
 .usage-block-sum { margin-left: var(--dawn-space-2); color: var(--dawn-text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
 /** 标题行：标题在左，切换在右（形状学自作者给的截图） */
-.usage-block-head { display: flex; align-items: baseline; gap: var(--dawn-space-2); }
+.usage-block-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dawn-space-2); }
 .usage-seg { display: flex; align-items: center; gap: var(--dawn-space-3); margin-left: auto; }
 /**
  * 三选一。**当前那个用「不淡」来表示，不加底色**——
@@ -6322,7 +6334,7 @@ pre[data-wrap="true"] .dawn-code-line::before {
 /** 两栏。窄了自己叠成一栏——**不是靠断点，是靠内容放不下** */
 .usage-two {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--dawn-space-4);
 }
 /** **名与值要看得出是一对**：一整屏宽的时候，两端对齐就成了两列不相干的数 */
@@ -8604,7 +8616,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--dawn-accent); 
   border-radius: var(--dawn-radius-sm);
   padding: var(--dawn-space-2);
 }
-.memory-track-tabs { display: flex; align-items: center; gap: var(--dawn-space-1); }
+.memory-track-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dawn-space-1); }
 .memory-track-tabs [aria-selected="true"] { background: var(--dawn-control-active); }
 .memory-archived-toggle {
   margin-left: auto;

@@ -5611,6 +5611,8 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
     {...(knownProviders.connections
       ? { connections: knownProviders.connections }
       : {})}
+    // The form handles errors. Resolving a failed connection write here would
+    // let it continue saving the key against the previous endpoint.
     onSaveConnection={(providerId, conn) =>
       client
         .get("setProviderConnection", { providerId, ...conn })
@@ -5627,7 +5629,6 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
             loadProviders(client),
           ]),
         )
-        .catch(fail)
     }
     {...(knownProviders.problem ? { knownProblem: knownProviders.problem } : {})}
     // 「测试连通」（协议 8.7）：只问一句、不落盘；失败是回话的一部分（ok: false），不走 `fail`
@@ -5653,13 +5654,11 @@ export function App({ client: injected }: { client?: WorkbenchClient }) {
           const 话 = key没通过($providers.get().unusable, id)
           if (话) 设key没过({ title: tf("{0} 的 key 没通过验证", id), detail: 话 })
         })
-        .catch(fail)
     }
     onDelete={(id) =>
       client
         .get("deleteCredential", { providerId: id })
         .then(() => Promise.all([loadCredentials(client), loadProviders(client)]))
-        .catch(fail)
     }
   />
         </>

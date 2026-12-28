@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { SettingsPanel } from "../../src/ui/Settings.js"
 import { $lang } from "../../src/ui/i18n/index.js"
+import { $notes, dismissNote } from "../../src/ui/state/connection.js"
 
 const noop = () => {}
 
@@ -32,6 +33,15 @@ function 面板(over: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
 /** 点开那一行的编辑器。**先点，再断言**——收起时它根本不在 DOM 里 */
 function 点开(名: string | RegExp = /deepseek/) {
   fireEvent.click(screen.getByRole("button", { name: 名 }))
+}
+
+function 填写本地服务() {
+  点开(/添加模型服务/)
+  fireEvent.click(screen.getByRole("radio", { name: "自定义端点" }))
+  fireEvent.change(screen.getByLabelText("新服务的名字"), { target: { value: "local-model" } })
+  fireEvent.change(screen.getByLabelText("新服务的端点地址"), { target: { value: "http://localhost:8000/v1" } })
+  fireEvent.change(screen.getByLabelText("新服务的模型清单"), { target: { value: "demo" } })
+  fireEvent.change(screen.getByLabelText("新服务的 API key"), { target: { value: "local" } })
 }
 
 describe("模型服务 · 一行摘要", () => {
@@ -212,14 +222,26 @@ describe("模型服务 · 编辑器", () => {
     expect(onDelete).toHaveBeenCalledWith("deepseek")
   })
 
-  it("**移除整个服务：两处一起清** —— 钥匙串里的 key，和配置里的那一段", () => {
+  it("**移除整个服务：两处一起清** —— 钥匙串里的 key，和配置里的那一段", async () => {
     const onDelete = vi.fn()
     const onSaveConnection = vi.fn()
     render(面板({ onDelete, onSaveConnection, connections: { deepseek: { baseUrl: "https://x" } } }))
     点开()
-    fireEvent.click(screen.getByRole("button", { name: "移除这个服务" }))
+    await act(async () => 点开("移除这个服务"))
     expect(onDelete).toHaveBeenCalledWith("deepseek")
     expect(onSaveConnection).toHaveBeenCalledWith("deepseek", {})
+  })
+
+  it("密钥删除失败时保留连接并允许重试", async () => {
+    const onDelete = vi.fn().mockRejectedValueOnce(new Error("暂时不能移除")).mockResolvedValue(undefined)
+    const onSaveConnection = vi.fn()
+    render(面板({ onDelete, onSaveConnection, connections: { deepseek: { baseUrl: "https://x" } } }))
+    点开()
+    await act(async () => 点开("移除这个服务"))
+    expect(screen.getByRole("alert").textContent).toContain("暂时不能移除")
+    expect(onSaveConnection).not.toHaveBeenCalled()
+    await act(async () => 点开("移除这个服务"))
+    expect(onSaveConnection).toHaveBeenCalledExactlyOnceWith("deepseek", {})
   })
 
   it("**解不开的 key 有自己的一行、能移除**（审查 2026-08-29）——不然那句「需要重新填写」指着空处，旧密文也永远删不掉", () => {
@@ -312,6 +334,63 @@ describe("模型服务 · 添加", () => {
     expect(onSet).toHaveBeenCalledWith("my-vllm", "local")
   })
 
+  it("连接保存失败时保留弹窗和填写内容，重试成功后才写入 key", async () => {
+    const onSaveConnection = vi.fn().mockRejectedValueOnce(new Error("磁盘已满")).mockResolvedValue(undefined)
+    const onSet = vi.fn()
+    render(面板({ onSaveConnection, onSet }))
+    填写本地服务()
+    await act(async () => 点开("加进来"))
+    expect(onSet).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert").textContent).toContain("磁盘已满")
+    expect((screen.getByLabelText("新服务的 API key") as HTMLInputElement).value).toBe("local")
+    await act(async () => 点开("加进来"))
+    expect(onSet).toHaveBeenCalledExactlyOnceWith("local-model", "local")
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("连接已保存但密钥写入失败时，可以在同一弹窗重试且不触发重名提示", async () => {
+    const onSet = vi.fn().mockRejectedValueOnce(new Error("暂时无法保存密钥")).mockResolvedValue(undefined)
+    const { rerender } = render(面板({ onSet }))
+    填写本地服务()
+    await act(async () => 点开("加进来"))
+    expect(screen.getByRole("alert").textContent).toContain("暂时无法保存密钥")
+    rerender(面板({ onSet, connections: { "local-model": { baseUrl: "http://localhost:8000/v1" } } }))
+    await act(async () => 点开("加进来"))
+    expect(onSet).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("提交后先关闭弹窗，稍后写入失败也会收到提示", async () => {
+    let reject!: (error: Error) => void
+    const pending = new Promise<void>((_, fail) => { reject = fail })
+    const onSet = vi.fn()
+    render(面板({ onSaveConnection: () => pending, onSet }))
+    填写本地服务()
+    点开("加进来")
+    点开("收起添加模型服务")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    const message = "后台保存连接失败"
+    try {
+      await act(async () => reject(new Error(message)))
+      expect($notes.get()).toContain(message)
+      expect(onSet).not.toHaveBeenCalled()
+    } finally {
+      dismissNote(message)
+    }
+  })
+
+  it("更新服务失败时不会写 key，也不会丢失新的 key", async () => {
+    const onSet = vi.fn()
+    render(面板({ onSaveConnection: async () => { throw new Error("写入失败") }, onSet }))
+    点开()
+    const input = screen.getByLabelText("deepseek 的 API key") as HTMLInputElement
+    fireEvent.change(input, { target: { value: "local" } })
+    await act(async () => 点开("保存"))
+    expect(screen.getByRole("alert").textContent).toContain("写入失败")
+    expect(input.value).toBe("local")
+    expect(onSet).not.toHaveBeenCalled()
+  })
+
   it("**点开那一行改：也是先落连接，落完再存 key**（2026-09-01 终审 F1）——kimi 换成按量线那次，地址和 key 一起填，先存 key 就验到 pi 自带的订阅线上，好 key 被说成「验证失败」", async () => {
     let 连接落地!: () => void
     const onSaveConnection = vi.fn(() => new Promise<void>((r) => (连接落地 = r)))
@@ -378,6 +457,19 @@ describe("模型服务 · 添加", () => {
     fireEvent.change(screen.getByLabelText("新服务的名字"), { target: { value: "我的 端点" } })
     fireEvent.click(screen.getByRole("button", { name: "加进来" }))
     expect(screen.getByText(/只能用小写字母、数字和连字符/)).toBeDefined()
+  })
+
+  it("英文界面的模型服务空状态、标题和添加方式都显示英文", () => {
+    $lang.set("en")
+    try {
+      render(面板({ providers: [], credentials: { configured: [], encrypted: true } }))
+      expect(screen.getByText(/No model providers configured/)).toBeDefined()
+      点开(/Add a model provider/)
+      expect(screen.getByRole("heading", { name: /Add a model provider/ })).toBeDefined()
+      expect(screen.getByRole("radio", { name: /Choose a built-in provider/ })).toBeDefined()
+    } finally {
+      $lang.set("zh")
+    }
   })
 
   it("那一行的理由带 i18n 时按当前语言显示（B15）——英文设置屏上不再是一句中文", () => {

@@ -7,7 +7,7 @@
  * 九条判据各自对着一件会悄悄坏掉的事。
  */
 import { test, expect, 开一段临时会话 } from "./fixtures.js"
-import { RIGHT_DOCK_DEFAULT } from "../src/ui/state/right-dock.js"
+import { RIGHT_DOCK_DEFAULT, RIGHT_DOCK_MIN, RIGHT_DOCK_WIDTH_KEY } from "../src/ui/state/right-dock.js"
 
 /** 侧栏那颗「设置」。**精确匹配**——「设置」是别处按钮文案的子串（那条踩过） */
 const 设置键 = (page: import("@playwright/test").Page) =>
@@ -76,6 +76,34 @@ async function 等这一栏滑到位(
     )
     .toBe(RIGHT_DOCK_DEFAULT)
 }
+
+test("最窄设置栏下中英文用量、记忆面板都不需要横向滚动", async ({ dawn }) => {
+  const { page } = dawn
+  await page.evaluate(({ key, width }) => localStorage.setItem(key, String(width)), {
+    key: RIGHT_DOCK_WIDTH_KEY, width: RIGHT_DOCK_MIN,
+  })
+  await page.reload()
+  await 设置键(page).click()
+  const column = page.locator(".settings-column")
+  const open = async (name: string) => {
+    await column.getByRole("button", { name, exact: true }).click()
+    await expect(column.locator(".dock-title")).toHaveText(name)
+    await 等这一块画完(page)
+  }
+  await expect.poll(() => column.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(RIGHT_DOCK_MIN)
+  for (const name of ["用量", "记忆", "Appearance", "Usage", "Memory"]) {
+    if (name === "Appearance") {
+      await open("外观")
+      await column.getByRole("radio", { name: "English" }).click()
+      await expect(column.locator(".dock-title")).toHaveText(name)
+    } else {
+      await open(name)
+      const overflow = await column.locator(".dock-body").evaluate(el => el.scrollWidth - el.clientWidth)
+      expect(overflow, name).toBeLessThanOrEqual(1)
+    }
+    await column.locator(".settings-column-back").click()
+  }
+})
 
 test("**点设置 → 右边出现一条栏，而对话还在**", async ({ dawn }) => {
   const { page } = dawn

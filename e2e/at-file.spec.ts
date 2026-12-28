@@ -85,7 +85,8 @@ test.describe("对话里", () => {
 test("启动空态及普通会话：不泄漏项目文件", async ({ dawn }) => {
   const { page, workspace } = dawn
   writeFileSync(join(workspace, "project-only.md"), "project")
-  const 框 = page.getByPlaceholder(/输入问题/)
+  // An asynchronous follow-up may replace the placeholder between messages.
+  const 框 = page.getByRole("textbox", { name: /输入问题/ })
   const 菜单 = page.getByRole("listbox", { name: "引用工作区文件" })
   await 框.fill("@")
   await expect(菜单.getByRole("option")).toHaveCount(3)

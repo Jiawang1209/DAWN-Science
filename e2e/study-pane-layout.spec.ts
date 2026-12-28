@@ -145,6 +145,69 @@ test('独立文献窗口可在空库配置，打开论文后自由换位、缩�
   expect(dawn.requests).toHaveLength(0)
 })
 
+test('切回项目会话后可继续打开原页，其他会话与过期跳页请求仍被隔离', async ({ dawn }) => {
+  const { page, workspace, app } = dawn
+  writeFileSync(join(workspace, 'Survey.pdf'), await makePaper('Survey'))
+  await 在项目里开会话(page)
+  const title = '核对样地数据'
+  await page.locator('main.main textarea.composer-field').fill(title)
+  await button(page, '发送').click()
+  const first = page.getByRole('tab', { name: title, exact: true })
+  await expect(first).toBeVisible()
+  await button(page, '会话布局').click()
+  await button(page, '会话 + IDE + 文献').click()
+  await button(page, '完成调整').click()
+  const dock = page.locator('.dock-reading')
+  const openSurvey = async () => {
+    await button(page, '打开项目文件').click()
+    await page.locator('.tree-row[data-file-kind=pdf]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '在文献坞精读', exact: true }).click()
+    await expect(number(dock)).toHaveValue('1')
+  }
+  await openSurvey()
+  const opened = app.windows().find(w => w.url().includes('study.html')) ?? app.waitForEvent('window')
+  await button(dock, '文献库').click()
+  const study = await opened
+  const send = button(study, '在会话中打开')
+  await expect(send).toBeVisible()
+  await go(study.locator('.study-reader'), '2')
+  const old = await study.evaluate(() => {
+    let destination: import('../src/protocol/literature-window.js').LiteratureTarget | null = null
+    window.literature!.onTarget(next => { destination = next })()
+    return { destination, paperId: JSON.parse(localStorage.getItem('study.navigation')!).active as string }
+  })
+  await button(page, '在这里再开一段').click()
+  await expect(study.locator('.study-project-link')).not.toContainText(title)
+  await expect(send).toHaveCount(0)
+  await expect(number(dock)).toHaveCount(0)
+  await first.click()
+  await expect(study.locator('.study-project-link')).toContainText(title)
+  await expect(send).toBeVisible({ timeout: 5000 })
+  await expect(study.evaluate(({ destination, paperId }) => window.literature!.send(destination!, {
+    kind: 'open', title: 'Survey', paperId, page: 2,
+  }), old)).rejects.toThrow(/目标会话已变化/)
+  await expect(number(dock)).toHaveValue('1')
+  await send.click()
+  await expect(number(dock)).toHaveValue('2')
+  await expect(dock.locator('[role="tab"]')).toHaveCount(1)
+
+  // Importing the same paper into a second dock must not redirect the open
+  // study window until the user explicitly opens that copy in the library.
+  await button(page, '在这里再开一段').click()
+  await expect(send).toHaveCount(0)
+  await openSurvey()
+  await expect(send).toHaveCount(0)
+  await button(dock, '文献库').click()
+  await expect(number(study.locator('.study-reader'))).toHaveValue('1')
+  await expect(send).toBeVisible()
+  await first.click()
+  await expect(send).toHaveCount(0)
+  await expect(number(dock)).toHaveValue('2')
+  await button(dock, '文献库').click()
+  await expect(number(study.locator('.study-reader'))).toHaveValue('2')
+  await expect(send).toBeVisible()
+})
+
 test('双向打开同一文献原页，共享高亮和校对文字，保留独立草稿、IDE 和两套布局', async ({ dawn }, info) => {
   const { page, app, workspace } = dawn
   const file = join(workspace,'Grassland.pdf')

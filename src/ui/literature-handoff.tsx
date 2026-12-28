@@ -123,8 +123,15 @@ export function useLiteratureHandoff(
       else delete next[pinScope]
       return next
     })
-  // Bind opens before the study window is ready, independent of the active script.
-  const origin = useMemo(() => (bridge ? crypto.randomUUID() : undefined), [bridge, scope?.key])
+  // Keep a paper tied to its workbench across tab switches. Only the opaque
+  // origin is reusable. The delivery token below must change on every return.
+  const origins = useMemo(() => new Map<string, string>(), [bridge])
+  const scopeKey = scope?.key
+  const origin = useMemo(() => bridge ? (scopeKey && origins.get(scopeKey)) || crypto.randomUUID() : undefined,
+    [bridge, origins, scopeKey])
+  useLayoutEffect(() => {
+    if (scopeKey && origin) origins.set(scopeKey, origin)
+  }, [origins, scopeKey, origin])
   const token = useMemo(() => (key && active ? crypto.randomUUID() : undefined), [active, key, script])
   const current = entries.filter((entry) => entry.scope === key && (!entry.script || entry.script === script))
   // A pinned reference can still be used after the hidden reader has gone.

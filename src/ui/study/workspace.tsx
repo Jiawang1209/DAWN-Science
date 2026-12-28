@@ -804,7 +804,9 @@ function Desk({ initial, activity }: { initial: Directory; activity: ReturnType<
         { origin: item.origin },
       )
     } else if (item.paperId) {
-      if (item.origin && !origins.current.has(item.paperId)) origins.current.set(item.paperId, item.origin)
+      // An explicit open from a dock chooses that workbench, even when another
+      // session previously imported the same PDF. Background imports do not.
+      if (item.origin) origins.current.set(item.paperId, item.origin)
       open(item.paperId, item.page)
     }
   }
